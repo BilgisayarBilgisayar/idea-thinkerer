@@ -1,0 +1,45 @@
+# Idle-quota scheduler settings. See SPEC.md, sections 4 and 5, for what each one does.
+# Percentages are of a whole window (0-100).
+
+[quota]
+spend_zone_minutes = 60            # runs start only this close to the 5-hour reset
+min_minutes_left = 12              # no new run with less time than this before the reset
+wrap_up_minutes_before_reset = 10
+kill_minutes_before_reset = 3
+wrap_up_at = 85                    # 5-hour used %: runs stop working and save progress
+hard_stop_at = 88                  # 5-hour used %: the run is killed; the ceiling is 90
+weekly_ceiling = 90                # the pace line is weekly_ceiling * fraction of the week passed
+user_idle_minutes = 20
+probe_max_age_minutes = 15
+
+[runs]
+max_run_minutes = 45
+wrap_up_grace_minutes = 5
+max_runs_per_trigger = 3
+max_active_items = 1
+max_open_proposals = 5
+claude_suggestions_per_week = 1
+max_alternatives_per_step = 2
+max_attempts = 2                   # failed tries per task before it is listed under "Needs you"
+run_on_battery = true              # false: the scheduled task only starts on AC power
+
+[models]
+proposal = "opus"
+execute = "opus"
+audit = "sonnet"
+probe = "haiku"
+
+[effort]
+proposal = "high"
+execute = "high"
+audit = "medium"
+
+[costs]                            # starting estimates in % of a 5-hour window; Phase 4 calibrates them
+propose = 4
+revise = 3
+suggest = 4
+plan = 3                           # first run on approved work: split the plan into steps
+step = 10                          # a step without its own "(about N% of a window)" estimate
+report = 3                         # last run on approved work: REPORT.md
+audit = 3                          # refreshing a project's stale audits
+audit_setup = 10                   # writing a project's first audits after you approve the units

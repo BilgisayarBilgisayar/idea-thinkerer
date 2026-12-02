@@ -1,0 +1,68 @@
+# Idle-quota scheduler: design notes
+
+Status: the design was agreed in chat (2026-11-29 to 2026-12-01). The spec was written on
+2026-12-01 in [SPEC.md](SPEC.md). Decided on 2026-12-01: D1 is yes (audit runs may write to
+`.claude_audits\`), and D2 is no for v1 (idle runs never start a 5-hour window; decide again after
+the first week of logs). **The user approved the spec on 2026-12-01, and Phase 0 was done the same
+day** (`phase0\FINDINGS.md`). Its changes are folded into SPEC.md. **Phase 1 was done on
+2026-12-02:** the runner is in `runner\`, the real heartbeat hook is in the user settings, and the
+first proposal exists. **Phases 2 and 3 were done on 2026-12-02** (`phase2\RESULTS.md`,
+`phase3\RESULTS.md`). Next: audits for this project itself, which the user asked for on
+2026-12-02, then Phase 4. The user wants no real use, meaning no scheduled task and no real approvals, until all
+phases are done, so tests use throwaway items.
+
+`ideas\inbox.md` exists and holds Gemini's ideas.
+This is a project of its own, so none of its files go in Building_Acc.
+
+## Goal
+Shortly before each 5-hour Claude usage reset, spend the leftover quota on work the user has
+approved, instead of losing it. Rules:
+- Never go past **90% used** in the 5-hour window. The user leaves the exact reserve to Claude.
+- Also pace idle work against the **7-day limit**. Burning every 5-hour window to 90% would use up
+  the weekly limit within days.
+- **Gemini isn't part of this.** The user dropped spending Gemini's budget on 2026-12-01.
+
+## Agreed design
+- **Folder layout** (`c:\Projects\_claude\`):
+  - `ideas\inbox.md`: the user's raw ideas (one line is enough).
+  - `ideas\proposals\<idea>.md`: Claude develops each idea into a plan with feasibility, cost (in
+    5-hour windows), risks and a definition of done. Status moves from PROPOSED to APPROVED or
+    REJECTED, and the user can edit any proposal before approving it. Claude's own ideas are marked
+    "Claude's suggestion", and Gemini's are marked as Gemini's.
+  - `ideas\about-me.md`: what Claude knows about the user, editable by the user.
+  - `lab\<project>\`: one sandbox per project, plus one per brand-new app.
+- **What idle runs do,** in priority order:
+  1. Execute APPROVED items. Big roadmaps are split into steps, each run does the next step and
+     saves its progress.
+  2. Develop inbox ideas into proposals.
+  3. Refresh stale audits.
+- **Sandbox, with no permission prompts inside it:**
+  - Claude may create, edit and delete freely inside `lab\`.
+  - The shell is limited to an allowlist of commands. Headless runs automatically deny everything
+    else, because nobody is there to answer a prompt.
+  - Repo copies contain only git-tracked files, so no real sensor data.
+  - No commits or pushes to the real repos, no installs, and nothing sent off the PC.
+  - Results are a patch plus a report, which the user reviews and applies.
+- **When something unexpected happens:**
+  - Try an alternative in an `alt-1` or `alt-2` subfolder, at most one or two per step, with a
+    note explaining why.
+  - Privacy issues and anything outside the sandbox still stop and wait for the user.
+- **Audits:** add the audit system (per-module `AUDIT.md` files, the staleness hooks and the
+  audit-update skill, as in Building_Acc) to every project. The user approves each project's audit
+  units in a short setup proposal.
+- **Learning about the user:** use `about-me.md`, the memory notes, inbox ideas and the user's
+  approvals and rejections (with reasons). Avoid MATLAB in new ideas.
+- **Trigger:** a Windows scheduled task about every 15 minutes, so it only runs while the PC is on
+  and awake.
+
+## Technical findings so far
+- Claude Code's statusline input reports `rate_limits.five_hour` and `rate_limits.seven_day`, each
+  with `used_percentage` and `resets_at` (epoch seconds). Either window can be missing.
+- The VS Code extension (2.1.332) gets `rate_limit_event` messages carrying
+  `rate_limit_info.unifiedWindows` from the CLI. **First step of the build:** confirm that a
+  headless `claude -p --output-format stream-json` run emits them too. Without that, the scheduler
+  has no reliable way to read usage.
+- Building_Acc's deny rules (e.g. no reading `.mat`/`.gcf`) only apply to sessions started inside
+  Building_Acc. Lab runs need their own deny list.
+- `.claude/TODO.md` in Building_Acc still lists the postponed Qwen model download and the agy
+  sign-in. Neither blocks this project.

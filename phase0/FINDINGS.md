@@ -1,0 +1,147 @@
+# Phase 0 findings
+
+Date: 2026-12-01. CLI tested: 2.1.333, bundled with the VS Code extension. Every test was run by
+the harness in this folder (`run_claude.py`), which removes `CLAUDECODE` and
+`CLAUDE_CODE_ENTRYPOINT` so the runs look like ones the scheduler would start. Raw stream logs are
+next to each test.
+
+## Answers
+
+| # | Question | Answer |
+|---|---|---|
+| 1 | Do headless runs report usage? | **Yes.** Once when a run starts, then again whenever the value changes. |
+| 2 | What does a probe cost? | **Negligible:** about 3,900 tokens on Haiku, mostly a cached system prompt. |
+| 3 | Do `--restricted` and `--settings` behave as the spec assumes? | **Yes, with two corrections** (project rules and skills, below). |
+| 4 | Is there a working sandbox for shell commands? | **No.** Execute runs get no shell. |
+| 5 | Does the heartbeat hook fire in VS Code sessions? | **Yes,** for all three events (confirmed 2026-12-02). |
+| 6 | Can Task Scheduler start the runner hidden? | **Yes,** once the task is allowed to start on battery. |
+
+## 1. Usage reporting (`t1\`, `t1b\`)
+
+Each headless run emits one message like this, before the first reply:
+
+```json
+{"type": "rate_limit_event", "rate_limit_info": {"status": "allowed", "rateLimitType": "five_hour",
+ "unifiedWindows": {"five_hour": {"utilization": 0.37, "resetsAt": 1796150400, "status": "allowed"},
+                    "seven_day": {"utilization": 0.37, "resetsAt": 1796162400, "status": "allowed"}}}}
+```
+
+- `utilization` is a fraction with two decimals, so readings move in 1% steps. `resetsAt` is in
+  epoch seconds. Both windows come in the same message.
+- A run with one user turn and four API requests (`t1b`) emitted only **one** event, so the CLI
+  doesn't report on every request.
+- **An open session reports again when the value changes** (`persist_test.py`, `persist.log`).
+  The test kept one session open, sent it a turn every 2 minutes, and ran a fresh probe each round
+  for comparison:
+
+  | Round | Fresh probe | Events from the open session |
+  |---|---|---|
+  | 1 | 38% | 37%, then 38% |
+  | 2 | 38% | none |
+  | 3 | 41% | 41% |
+  | 4 | 42% | 42% |
+
+- **Consequences:**
+  - During a run, the stream gives each 1% step on the next API response after it happens, which
+    is good enough for the wrap-up and hard-stop thresholds. Probes are only needed between runs,
+    or when a run goes a long time without a response.
+  - A run's first event can be stale (37% just before 38% in round 1), so the runner always uses
+    the latest event.
+
+## 2. Probe cost (`t1\probe.jsonl`)
+
+| Item | Value |
+|---|---|
+| Model and tools | Haiku, no tools, no MCP |
+| Time | 3.3 s |
+| Tokens | 3,253 cache-write + 649 cache-read input tokens, 4 output tokens |
+| API-equivalent price | $0.0008 |
+
+That is far too small to move the 1%-step reading, so probing every few minutes costs nothing
+meaningful.
+
+## 3. `--restricted` with a generated settings file (`t3\`, `t3b\`)
+
+| Check | Result |
+|---|---|
+| A deny rule in `--settings` (`Read(**/*.mat)`) | Enforced: the read was denied. |
+| A deny rule in the project's own `.claude\settings.json` | **Ignored:** the file was read. So the runner must copy each project's deny rules into the run settings. The spec already says so; this test makes it a requirement. |
+| Reading a file outside the working folder | Denied. |
+| A PreToolUse hook from `--settings` (the wrap-up gate) | It ran and could deny (`notes.txt` refused) or allow (`PROGRESS.md` written). Claude stopped as the deny reason told it to. |
+| Your own skills (`audit-update`, `council`, `kgg`, `refine`, `spec`) | **Not loaded** under `--restricted`. Only built-in skills remain. |
+| A skill copied into a folder passed with `--plugin-dir` | Loaded, as `idle:audit-update`. |
+
+**Change for the build:** audit runs get the skill through a per-run plugin folder. The runner
+copies the current `~/.claude/skills/audit-update/SKILL.md` into it before each run, so the copy
+never goes stale.
+
+## 4. Sandbox for shell commands (`t4\`)
+
+With `sandbox.enabled: true` and `allowUnsandboxedCommands: false` in the run settings, the CLI
+printed:
+
+> Sandbox disabled: sandbox is enabled but the Windows sandbox is not active on this session
+> (feature gate off). Commands will run WITHOUT sandboxing. Network and filesystem restrictions
+> will NOT be enforced.
+
+- The Bash tool still ran commands. They wrote files outside the lab folder, through both shell
+  redirection and Python, and opened a network connection (a bare TCP connect to 1.1.1.1:443).
+- The PowerShell tool refused to run at all ("no sandbox is available on this computer").
+- WSL isn't installed, so the Linux sandbox isn't an option either.
+
+**Consequences:**
+- Execute runs get **no shell**, which is the spec's fallback. They write code and tests, and you
+  run them.
+- Turning the sandbox setting on does **not** make Bash safe on this machine. The runner must never
+  allow Bash or PowerShell unless the run's startup message reports `sandbox_enabled: true`.
+- The runner logs `sandbox_enabled` from every run. If the feature gate turns on later, `STATUS.md`
+  will say so, and allowing a shell becomes a decision for you.
+
+## 5. Heartbeat hook (`t5\`)
+
+- Added to `~/.claude/settings.json` for UserPromptSubmit, PostToolUse and Stop. The hook runs
+  `t5\heartbeat.py`, which appends a line to `t5\heartbeat.log`.
+- **PostToolUse fired in this VS Code session** without a restart (`entry=claude-vscode`).
+- **UserPromptSubmit and Stop fired too** (checked 2026-12-02): 4 and 1 lines with
+  `entry=claude-vscode`. One of them was the message you sent after reconnecting.
+- A `--restricted` headless run that made a tool call wrote **no** heartbeat line.
+- **The heartbeat does see unrestricted headless runs.** The Phase 0 probes ran without
+  `--restricted` and left 5 UserPromptSubmit and 5 Stop lines with `entry=sdk-cli`. So every
+  session the runner starts, **probes included**, must use `--restricted`. As a second guard, the
+  runner sets `IDLE_RUNNER=1`, and the real heartbeat ignores sessions that carry it. It doesn't
+  ignore every `sdk-cli` session, because your own scripts may call `claude -p` too.
+- The test hook was removed from `~/.claude/settings.json` on 2026-12-02. Phase 1 installs the real
+  one, which writes to `state\heartbeat`.
+
+## 6. Task Scheduler (`t6\`)
+
+A temporary task, "Interactive only" as your user, ran `pythonw.exe t6\task_probe.py`, which has no
+console. That script started `claude.exe` with `CREATE_NO_WINDOW`.
+
+- **First attempt:** the task sat in **Queued** and never ran. Tasks made with `schtasks` don't
+  start on battery by default, and the laptop was on battery (86%).
+- **After allowing battery:** it ran. It found the newest `claude.exe`, signed in with no help,
+  read usage (5-hour window 42%, 7-day 38%) and finished in 2.9 s. The result is in
+  `t6\result.json`.
+- The task was deleted afterwards.
+
+**Change for the build:** a new `run_on_battery` setting, default `true`, because idle runs are
+mostly network waits and light on CPU. When it's `false`, the task keeps Windows' default and only
+starts on AC power.
+
+Nothing should have flashed on screen at 20:34, because nothing in the chain opens a console. If
+you saw a window at that time, tell me.
+
+## What changes in the spec
+
+1. **4.2:** the run stream reports changes as they happen, and probes are only needed between runs.
+2. **5.4 and 6:** audit runs load `audit-update` through a per-run `--plugin-dir` copy.
+3. **6:** execute runs get no shell until a run reports `sandbox_enabled: true`, and then only
+   after you decide.
+   - Audit runs still need the skill's fixed commands: `audit_status.py status`, and `git`
+     `rev-parse`, `diff`, `log`, `status`, `grep` and `ls-tree`.
+   - Because Bash isn't sandboxed, a PreToolUse validator allows only those exact command shapes.
+     It refuses redirection, chaining, pipes, `--output`, `-c`, `--ext-diff` and anything else.
+   - The runner itself runs `init`, `layout` and `install-hooks`.
+4. **Appendix A:** a new `run_on_battery = true` setting.
+5. **The heartbeat test hook** is removed after the next turn confirms UserPromptSubmit and Stop.

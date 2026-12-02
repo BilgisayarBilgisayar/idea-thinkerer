@@ -1,0 +1,30 @@
+# Task: plan the build of an approved proposal
+
+Today is {{date}}. You are in `lab\{{slug}}\`, the sandbox for this approved proposal.
+`PROPOSAL.md` is the approved version. The work goes in `{{workdir}}\`{{workdir_note}}.
+
+Read `PROPOSAL.md`{{read_workdir}}. Then write `PROGRESS.md` in exactly the format below. Create
+or change no other file.
+
+- Turn the proposal's plan into numbered steps. Each step produces files, fits in about 10% of a
+  5-hour window, and leaves things in a state another run can pick up from. Keep the proposal's
+  order and scope. You may split a big step in two.
+- Things only the user can do, such as running tests, installing or building, are not steps. List
+  them under "Needs from you", saying after which step each is needed.
+- Reply with one sentence.
+
+```markdown
+# Progress: <proposal title>
+State: ACTIVE
+{{base_line}}
+## Steps
+- [ ] 01 <step>: <files it produces> (about N% of a window)
+- [ ] 02 <step>: <files it produces> (about N% of a window)
+
+## Needs from you
+- <after step NN: what the user runs or decides>
+
+## Notes for the next run
+```
+
+{{rules}}

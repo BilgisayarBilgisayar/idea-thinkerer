@@ -1,0 +1,539 @@
+"""Idle-quota scheduler, one trigger (SPEC.md). Task Scheduler starts it every 15 minutes.
+
+  python runner\\idle_runner.py            decide, maybe probe usage, maybe run tasks
+  python runner\\idle_runner.py --dry-run  print the decision and its reasons; change nothing
+  python runner\\idle_runner.py --force    manual run of one task: skips the spend-zone, idle and
+                                          weekly-pace gates, keeps every usage limit
+  python runner\\idle_runner.py --status   only regenerate STATUS.md
+"""
+from __future__ import annotations
+
+import argparse
+import ctypes
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import audits                                                          # noqa: E402
+import claude_run                                                      # noqa: E402
+import lab                                                             # noqa: E402
+import status                                                          # noqa: E402
+from common import (IDEAS, LAB, LOGS, PROPOSALS, ROOT, RUNNER, STATE, find_claude, local,  # noqa: E402
+                    read_json, write_json, write_text)
+from config import load_config, load_projects                          # noqa: E402
+from decide import Decision, Snapshot, Task, decide                    # noqa: E402
+from tasks import (detect_decisions, load_inbox, load_proposals, load_state,  # noqa: E402
+                   parse_progress, parse_proposal, plan_tasks, slugify, unique_slug)
+from usage import load_reading, merge, save_reading                    # noqa: E402
+
+LOCK = STATE / "lock.json"
+LEARNED = IDEAS / "learned.md"
+PROMPTS = RUNNER / "prompts"
+PROPOSAL_TOOLS = ["Read", "Glob", "Grep", "Write", "Edit"]
+LEARNED_HEADER = ("# What idle runs learned from your decisions\n\n"
+                  "Idle runs append dated lines here when you approve, reject or ask to revise a proposal.\n"
+                  "Proposals read this file. You can edit or delete anything.\n\n")
+
+
+# ---------- lock ----------
+
+def pid_alive(pid: int) -> bool:
+    k = ctypes.windll.kernel32
+    handle = k.OpenProcess(0x1000, False, pid)            # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return False
+    code = ctypes.c_ulong()
+    ok = k.GetExitCodeProcess(handle, ctypes.byref(code))
+    k.CloseHandle(handle)
+    return bool(ok) and code.value == 259                 # STILL_ACTIVE
+
+
+def lock_holder() -> dict | None:
+    info = read_json(LOCK, None)
+    if info and pid_alive(int(info.get("pid", 0))) and time.time() - info.get("started", 0) < 3 * 3600:
+        return info
+    return None
+
+
+def acquire_lock() -> bool:
+    STATE.mkdir(exist_ok=True)
+    for _ in range(2):
+        try:
+            fd = os.open(LOCK, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            if lock_holder():
+                return False
+            LOCK.unlink(missing_ok=True)                  # stale: its process is gone
+            continue
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({"pid": os.getpid(), "started": time.time()}, f)
+        return True
+    return False
+
+
+# ---------- state ----------
+
+def save_state(st: dict) -> None:
+    write_json(STATE / "proposals.json", st["seen"])
+    write_json(STATE / "decisions.json", st["decisions"])
+    write_json(STATE / "inbox.json", st["inbox_map"])
+    write_json(STATE / "attempts.json", st["attempts"])
+    write_json(STATE / "meta.json", st["meta"])
+
+
+def log_decision(d: Decision) -> None:
+    day = LOGS / time.strftime("%Y-%m-%d")
+    day.mkdir(parents=True, exist_ok=True)
+    extra = f" [bypassed: {', '.join(d.bypassed)}]" if d.bypassed else ""
+    with (day / "decisions.log").open("a", encoding="utf-8") as f:
+        f.write(f"{time.strftime('%H:%M:%S')} {d.action}: {'; '.join(d.reasons)}{extra}\n")
+
+
+def decision_to_dict(d: Decision) -> dict:
+    return {"action": d.action, "reasons": d.reasons, "bypassed": d.bypassed, "at": time.time(),
+            "task": d.task.title if d.task else None}
+
+
+def decision_from_dict(d: dict | None) -> Decision | None:
+    if not d:
+        return None
+    return Decision(d["action"], [f"{local(d['at'], '%H:%M')}: " + "; ".join(d["reasons"])],
+                    bypassed=d.get("bypassed", []))
+
+
+# ---------- tasks ----------
+
+def projects_for(opts) -> dict:
+    """projects.toml, or the file given with --projects (used to keep tests off real projects)."""
+    return load_projects(Path(opts.projects)) if getattr(opts, "projects", None) else load_projects()
+
+
+def check_projects(opts) -> list:
+    return [audits.check_project(name, p) for name, p in projects_for(opts).items()]
+
+
+def render_prompt(name: str, **values: str) -> str:
+    text = (PROMPTS / name).read_text(encoding="utf-8")
+    values.setdefault("rules", (PROMPTS / "rules.md").read_text(encoding="utf-8").strip())
+    values.setdefault("template", (PROMPTS / "proposal_template.md").read_text(encoding="utf-8").strip())
+    for key, value in values.items():
+        text = text.replace("{{" + key + "}}", value)
+    return text
+
+
+def decisions_block(pending: list[dict]) -> tuple[str, str]:
+    """The prompt section asking the run to record your recent decisions in learned.md."""
+    if not pending:
+        return "", ""
+    lines = "\n".join(f"- `proposals/{d['proposal']}` ({d['title']}): {d.get('from') or 'new'} -> "
+                      f"{d['to']}, {local(d['at'])}" for d in pending)
+    block = ("\n## Also: record the user's recent decisions\n\n"
+             "The user changed these proposals since the last run:\n\n" + lines + "\n\n"
+             "Read each one, especially \"Your notes\". Then append one dated line per decision to "
+             "`learned.md`: what the user decided, their reason if they gave one, and any pattern "
+             "worth remembering for future proposals. Keep the existing lines.\n")
+    return block, " Also append to `learned.md` as described below."
+
+
+def execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
+    if task.kind == "execute":
+        return run_execute(task, cfg, st, reading, opts)
+    if task.kind.startswith("audit"):
+        return run_audit_task(task, cfg, st, reading, opts)
+    return run_proposal_task(task, cfg, st, reading, opts)
+
+
+def run_audit_task(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
+    """audit_propose: write a setup proposal; audit_setup: first audits; audit: refresh stale ones."""
+    d, kind = task.data, task.kind
+    name = d["project"]
+    project = projects_for(opts)[name]
+    path = Path(project["path"])
+    key = f"{kind}:{name}"
+    deny = lab.project_deny_rules(project)
+    values = {"date": time.strftime("%Y-%m-%d"), "project": name, "path": str(path)}
+    before = audits.git_snapshot(path)
+    audits_dir = path / audits.AUDITS
+    shell = {"allow": audits.SHELL_PERMISSIONS, "shell_allow": audits.SHELL_ALLOW}
+
+    def audit_rules(config_writable: bool) -> str:
+        text = (PROMPTS / "rules_audit.md").read_text(encoding="utf-8").strip()
+        return text.replace("{{config_rule}}", "" if config_writable else
+                            " (but not `config.json`, which holds the project's rules)")
+
+    if kind == "audit_propose":
+        _, layout = audits.run_script(path, "layout")
+        target = PROPOSALS / d["file"]
+        PROPOSALS.mkdir(parents=True, exist_ok=True)
+        spec = claude_run.RunSpec(
+            kind=kind, prompt=render_prompt("audit_propose.md", **values, file=f"proposals/{target.name}",
+                                            layout=layout.strip()),
+            cwd=IDEAS, tools=PROPOSAL_TOOLS, add_dirs=[path],
+            model=opts.model or cfg["models"]["proposal"], effort=opts.effort or cfg["effort"].get("proposal"),
+            writable=[str(target)], wrap_up_writable=[str(target)],
+            wrap_up_message=f"Quota wrap-up: finish {target.name} as it stands and stop.",
+            deny=deny + [f"Edit({claude_run.rule_path(IDEAS / 'inbox.md')})",
+                         f"Edit({claude_run.rule_path(IDEAS / 'about-me.md')})"])
+    else:
+        if kind == "audit_setup":
+            audits.run_script(path, "init")
+            prompt = render_prompt("audit_setup.md", **values, rules=audit_rules(True),
+                                   proposal=(PROPOSALS / d["proposal"]).read_text(encoding="utf-8"))
+            protected = [str(audits_dir / ".gitignore")]
+        else:
+            prompt = render_prompt("audit_refresh.md", **values, rules=audit_rules(False),
+                                   scopes=", ".join(f"`{s}`" for s in d["scopes"]))
+            protected = [str(audits_dir / ".gitignore"), str(audits_dir / "config.json")]
+        spec = claude_run.RunSpec(
+            kind=kind, prompt=prompt, cwd=path, tools=PROPOSAL_TOOLS + ["Skill", "Bash"],
+            plugin_dir=audits.build_plugin(),
+            model=opts.model or cfg["models"]["audit"], effort=opts.effort or cfg["effort"].get("audit"),
+            writable=[str(audits_dir / "*")], wrap_up_writable=[], protected=protected,
+            wrap_up_message=("Quota wrap-up: stop now. Don't update last_audited_commit in an audit you "
+                             "haven't finished."),
+            deny=deny + audits.never_read_rules(path), **shell)
+
+    res = claude_run.run(spec, cfg, reading, watch_user=not opts.force,
+                         test_wrap_after=opts.test_wrap_up_after, test_kill_after=opts.test_kill_after)
+
+    outside = audits.git_snapshot(path) != before
+    note, report = "", None
+    if kind == "audit_propose":
+        ok = target.exists()
+        if ok:
+            text = target.read_text(encoding="utf-8")
+            p = parse_proposal(target.name, text)
+            ok = p.status == "PROPOSED" and p.kind == audits.SETUP_KIND and bool(audits.parse_units(text))
+            note = "" if ok else "the setup proposal is missing its status, kind or units"
+        else:
+            note = "the run didn't write the setup proposal"
+    else:
+        if kind == "audit_setup":
+            _, hooks = audits.run_script(path, "install-hooks")
+            note = "; ".join(line for line in hooks.splitlines() if line.startswith("SKIPPED"))
+        audits.run_script(path, "status")                      # regenerates AUDIT_INDEX.md
+        pa = audits.check_project(name, project)
+        wanted = audits.parse_units((PROPOSALS / d["proposal"]).read_text(encoding="utf-8")) \
+            if kind == "audit_setup" else d["scopes"]
+        missing = [s for s in wanted if s not in pa.scopes]
+        ok = pa.has_audits and not pa.stale and (kind == "audit" or not missing)
+        if not ok:
+            note = (f"still stale: {', '.join(pa.stale)}" if pa.stale else
+                    f"no audit for: {', '.join(missing)}" if missing else "no audits written")
+        report = LOGS / time.strftime("%Y-%m-%d") / f"{res.run_id}-report.md"
+        write_text(report, f"# {task.title}\n\n{res.reply}\n")
+    if outside:
+        ok = False
+        note = "FILES OUTSIDE .claude_audits CHANGED during the run; check `git status` in the project. " + note
+        st["meta"].setdefault("alerts", []).append(f"{local(time.time())}: {task.title}: {note}")
+    if ok:
+        st["attempts"].pop(key, None)
+    elif res.stop.startswith("finished"):
+        st["attempts"][key] = st["attempts"].get(key, 0) + 1
+    return {"id": res.run_id, "kind": kind, "title": task.title,
+            "file": f"proposals/{d['file']}" if kind == "audit_propose" else str(path),
+            "ok": ok, "note": note, "stop": res.stop, "started": res.started, "ended": res.ended,
+            "usage_before": res.usage_before, "usage_after": res.usage_after, "cost_usd": res.cost_usd,
+            "sandbox_enabled": res.sandbox_enabled, "denials": len(res.denials),
+            "exit_code": res.exit_code, "reply": res.reply[:500], "log": res.log,
+            "report": str(report) if report else None, "outside_changed": outside,
+            "stderr": res.stderr[-500:]}
+
+
+def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
+    """One run on approved work in lab\\<slug>\\: plan the steps, do one step, or write the report."""
+    d, now = task.data, time.time()
+    slug, phase, step = d["slug"], d["phase"], d["step"]
+    item_dir, key = LAB / slug, f"execute:{slug}:{d['phase']}:{d['step']}"
+    projects = projects_for(opts)
+    if not item_dir.exists():
+        try:
+            lab.setup_item(slug, PROPOSALS / d["proposal"], projects)
+        except Exception as e:                            # noqa: BLE001  (setup must never crash a trigger)
+            lab.remove_item(slug)
+            st["attempts"][key] = st["attempts"].get(key, 0) + 1
+            return {"id": time.strftime("%Y%m%d-%H%M%S") + "-setup", "kind": "execute", "title": task.title,
+                    "file": f"lab/{slug}", "ok": False, "note": f"setup failed: {e}", "stop": "error: setup",
+                    "started": now, "ended": time.time(), "usage_before": None, "usage_after": None}
+    item = lab.load_item(item_dir)
+    work, repo = lab.workdir(item_dir, item), item["kind"] == "repo"
+    project = projects.get(item["project"]) if repo else None
+    progress_file = item_dir / "PROGRESS.md"
+    values = {
+        "date": time.strftime("%Y-%m-%d"), "slug": slug, "workdir": work.name,
+        "workdir_note": (f" (a copy of {item['project']} at commit {item['base_commit'][:10]}, tracked "
+                         "files only)" if repo else " (a new app)"),
+        "rules": (PROMPTS / "rules_exec.md").read_text(encoding="utf-8").strip(),
+    }
+    if phase == "plan":
+        prompt = render_prompt(
+            "execute_plan.md", **values,
+            read_workdir=f" and look through `{work.name}\\` to see the existing code" if repo else "",
+            base_line=f"Base: {item['project']} @ {item['base_commit'][:10]}\n" if repo else "")
+        label = "plan"
+    elif phase == "step":
+        if str(step) not in item["step_bases"]:
+            item["step_bases"][str(step)] = lab.head(work)
+            lab.save_item(item_dir, item)
+        interrupted = (f"\n**The previous run on this item was stopped before it finished "
+                       f"({d['interrupted']}).** Check the files and the notes in PROGRESS.md, then "
+                       "finish or redo the step.\n" if d.get("interrupted") else "")
+        prompt = render_prompt("execute_step.md", **values, step=f"{step:02d}", step_text=d["step_text"],
+                               max_alt=str(cfg["runs"]["max_alternatives_per_step"]), interrupted=interrupted)
+        label = f"step {step:02d}"
+    else:
+        take = (f"apply `patches\\all.patch` in `{item['project_path']}` with `git apply`. It is based on "
+                f"commit {item['base_commit'][:10]}; if that repo has moved on, apply it on a branch made "
+                "from that commit." if repo else f"copy `{work.name}\\` to wherever the app should live.")
+        prompt = render_prompt("execute_report.md", **values, take=take)
+        label = "report"
+
+    spec = claude_run.RunSpec(
+        kind="execute", prompt=prompt, cwd=item_dir, tools=PROPOSAL_TOOLS,
+        model=opts.model or cfg["models"]["execute"], effort=opts.effort or cfg["effort"].get("execute"),
+        writable=[str(item_dir / "*")],
+        wrap_up_writable=[str(progress_file), str(item_dir / "steps" / "*")],
+        protected=[str(item_dir / "PROPOSAL.md"), str(item_dir / "item.json"),
+                   str(item_dir / "patches" / "*"), str(work / ".git" / "*")],
+        wrap_up_message=("Quota wrap-up: stop working now. Write exactly where you stopped and what is "
+                         "half-done under '## Notes for the next run' in PROGRESS.md, then stop."),
+        deny=lab.project_deny_rules(project) if project else [])
+    res = claude_run.run(spec, cfg, reading, watch_user=not opts.force,
+                         test_wrap_after=opts.test_wrap_up_after, test_kill_after=opts.test_kill_after)
+
+    stopped_early = not res.stop.startswith("finished")
+    progress = parse_progress(progress_file.read_text(encoding="utf-8")) if progress_file.exists() else None
+    if phase == "plan":
+        ok = bool(progress and progress.steps and progress.state == "ACTIVE")
+    elif phase == "step":
+        ok = bool(progress and (progress.state == "BLOCKED"
+                                or any(s.n == step and s.done for s in progress.steps)))
+    else:
+        ok = bool(progress and progress.state == "DONE" and (item_dir / "REPORT.md").exists())
+    lab.commit(work, f"{label}{'' if ok else ' (unfinished)'}: {res.run_id}")
+    patches = lab.export_patches(item_dir, item, step if phase == "step" else None)
+    note = "" if ok else f"{label} not finished"
+    if not ok and stopped_early:
+        lab.append_note(progress_file, f"{time.strftime('%Y-%m-%d %H:%M')}: run {res.run_id} was stopped "
+                                       f"({res.stop}) during {label}. Check the files before continuing.")
+    if ok:
+        st["attempts"].pop(key, None)
+    elif not stopped_early:                               # a run cut short by quota is not a failure
+        st["attempts"][key] = st["attempts"].get(key, 0) + 1
+    item["last_run"] = {"id": res.run_id, "phase": phase, "step": step, "stop": res.stop, "ok": ok,
+                        "at": time.time()}
+    lab.save_item(item_dir, item)
+    return {"id": res.run_id, "kind": "execute", "title": task.title, "file": f"lab/{slug}", "ok": ok,
+            "note": note, "stop": res.stop, "started": res.started, "ended": res.ended,
+            "usage_before": res.usage_before, "usage_after": res.usage_after, "cost_usd": res.cost_usd,
+            "sandbox_enabled": res.sandbox_enabled, "denials": len(res.denials),
+            "exit_code": res.exit_code, "reply": res.reply[:500], "log": res.log, "patches": patches,
+            "state": progress.state if progress else None, "stderr": res.stderr[-500:]}
+
+
+def run_proposal_task(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
+    now = time.time()
+    pending = [d for d in st["decisions"] if not d.get("learned")]
+    block, clause = decisions_block(pending)
+    values = {"date": time.strftime("%Y-%m-%d"), "decisions": block, "learn_clause": clause}
+    PROPOSALS.mkdir(parents=True, exist_ok=True)
+    if task.kind == "propose":
+        target = PROPOSALS / task.data["file"]
+        prompt = render_prompt("propose.md", line=task.data["line"], origin=task.data["origin"],
+                               path=f"proposals/{target.name}", **values)
+        key = f"propose:{task.data['line']}"
+    elif task.kind == "revise":
+        target = PROPOSALS / task.data["proposal"]
+        prompt = render_prompt("revise.md", path=f"proposals/{target.name}", **values)
+        key = f"revise:{target.name}"
+    elif task.kind == "suggest":
+        target = PROPOSALS / "_new-suggestion.md"
+        target.unlink(missing_ok=True)
+        prompt = render_prompt("suggest.md", path=f"proposals/{target.name}", **values)
+        key = "suggest:"
+    else:
+        raise ValueError(f"unknown task kind {task.kind}")
+
+    before = target.stat().st_mtime if target.exists() else None
+    learned_before = LEARNED.stat().st_mtime if LEARNED.exists() else None
+    spec = claude_run.RunSpec(
+        kind=task.kind, prompt=prompt, cwd=IDEAS, tools=PROPOSAL_TOOLS,
+        model=opts.model or cfg["models"]["proposal"], effort=opts.effort or cfg["effort"].get("proposal"),
+        writable=[str(target), str(LEARNED)], wrap_up_writable=[str(target)],
+        wrap_up_message=(f"Quota wrap-up: finish {target.name} as it stands (mark unfinished sections "
+                         "'TODO: unfinished, quota ran out') and stop. Write nothing else."),
+        deny=[f"Edit({claude_run.rule_path(IDEAS / 'inbox.md')})",
+              f"Edit({claude_run.rule_path(IDEAS / 'about-me.md')})"])
+    res = claude_run.run(spec, cfg, reading, watch_user=not opts.force)
+
+    ok, note = False, ""
+    if target.exists() and target.stat().st_mtime != before:
+        proposal = parse_proposal(target.name, target.read_text(encoding="utf-8"))
+        ok = proposal.status == "PROPOSED"
+        note = "" if ok else f"the proposal's status is {proposal.status}, not PROPOSED"
+        if ok and task.kind == "suggest":
+            final = PROPOSALS / (unique_slug(slugify(proposal.title), {p.name for p in load_proposals()}) + ".md")
+            os.replace(target, final)
+            target = final
+            st["meta"]["last_suggestion"] = now
+    else:
+        note = "the run didn't write the proposal"
+    if ok and task.kind == "propose":
+        st["inbox_map"][task.data["line"]] = {"proposal": target.name, "at": now}
+    if ok:
+        st["attempts"].pop(key, None)
+    else:
+        st["attempts"][key] = st["attempts"].get(key, 0) + 1
+    if pending and LEARNED.exists() and LEARNED.stat().st_mtime != learned_before:
+        for d in pending:
+            d["learned"] = True
+    return {"id": res.run_id, "kind": task.kind, "title": task.title, "file": target.name, "ok": ok,
+            "note": note, "stop": res.stop, "started": res.started, "ended": res.ended,
+            "usage_before": res.usage_before, "usage_after": res.usage_after, "cost_usd": res.cost_usd,
+            "sandbox_enabled": res.sandbox_enabled, "denials": len(res.denials),
+            "exit_code": res.exit_code, "reply": res.reply[:500], "log": res.log,
+            "stderr": res.stderr[-500:]}
+
+
+# ---------- trigger ----------
+
+def write_status(cfg: dict, st: dict, decision: Decision | None, problems: list[str], paused: bool,
+                 opts=None) -> None:
+    runs = read_json(STATE / "runs.json", [])
+    problems = [f"**Alert:** {a}" for a in st["meta"].get("alerts", [])] + problems
+    if find_claude() is None:
+        problems = problems + ["No `claude.exe` found under `.vscode\\extensions`. Is the VS Code extension installed?"]
+    if runs and str(runs[-1].get("stop", "")).startswith("error"):
+        problems = problems + [f"The last run failed to start: {runs[-1]['stop']}"]
+    proposals = load_proposals()
+    titles = {p.name: p.title for p in proposals}
+    work = []
+    for slug, it in lab.load_items().items():
+        meta = lab.load_item(LAB / slug) or {}
+        steps = it.progress.steps if it.progress else []
+        work.append({"slug": slug, "title": titles.get(meta.get("proposal"), slug),
+                     "state": it.progress.state if it.progress else None,
+                     "done": sum(s.done for s in steps), "total": len(steps),
+                     "question": it.progress.question if it.progress else "",
+                     "where": f"copy of {meta['project']}" if meta.get("project") else "new app"})
+    status.write_status(status.render(cfg, load_reading(), decision, runs, proposals, load_inbox(),
+                                      st["inbox_map"], st["attempts"], problems, paused, work=work,
+                                      projects=check_projects(opts)))
+
+
+def say(text: str) -> None:
+    print(text)                                            # a no-op under pythonw.exe
+
+
+def trigger(args) -> int:
+    cfg = load_config()
+    paused = (ROOT / "PAUSE").exists()
+    st = load_state()
+    if args.status:
+        write_status(cfg, st, decision_from_dict(read_json(STATE / "last_decision.json", None)), [], paused,
+                     args)
+        say("STATUS.md updated.")
+        return 0
+    if args.dry_run:
+        locked = lock_holder() is not None
+    else:
+        if not acquire_lock():
+            log_decision(Decision("skip", ["another idle run is in progress"]))
+            return 0
+        locked = False
+        if not LEARNED.exists():
+            write_text(LEARNED, LEARNED_HEADER)
+    problems: list[str] = []
+    decision = None
+    try:
+        reading = load_reading()
+        proposals, inbox = load_proposals(), load_inbox()
+        seen, new_decisions = detect_decisions(proposals, st["seen"], time.time())
+        if not args.dry_run:
+            st["seen"], st["decisions"] = seen, st["decisions"] + new_decisions
+            save_state(st)
+        probed, runs_done = False, 0
+        while True:
+            tasks = plan_tasks(inbox, proposals, st["inbox_map"], st["attempts"],
+                               st["meta"].get("last_suggestion"), cfg, time.time(),
+                               items=lab.load_items(), seen=st["seen"], projects=check_projects(args))
+            if args.only:
+                tasks = [t for t in tasks if t.kind == args.only]
+            decision = decide(Snapshot(time.time(), reading, claude_run.read_heartbeat(), tasks, paused,
+                                       locked, probed, args.force), cfg)
+            say(f"{decision.action.upper()}: " + "; ".join(decision.reasons)
+                + (f"  [bypassed: {', '.join(decision.bypassed)}]" if decision.bypassed else ""))
+            if args.dry_run:
+                say("Candidate tasks: " + ("; ".join(f"{t.kind} '{t.title[:60]}' ~{t.cost:g}%"
+                                                     for t in tasks) or "none"))
+                if reading:
+                    say(f"Usage reading from {local(reading.at)} ({reading.source}).")
+                break
+            log_decision(decision)
+            write_json(STATE / "last_decision.json", decision_to_dict(decision))
+            if decision.action == "probe":
+                probed = True
+                new, err = claude_run.probe(cfg)
+                if new is None:
+                    problems.append("Usage probe failed: " + err)
+                    break
+                reading = merge(reading, new)
+                save_reading(reading)
+                continue
+            if decision.action == "run":
+                say(f"Running {decision.task.kind}: {decision.task.title[:80]} ...")
+                record = execute(decision.task, cfg, st, reading, args)
+                runs = read_json(STATE / "runs.json", [])
+                write_json(STATE / "runs.json", (runs + [record])[-100:])
+                reading = load_reading() or reading
+                proposals, inbox = load_proposals(), load_inbox()
+                st["seen"], _ = detect_decisions(proposals, st["seen"], time.time())
+                save_state(st)
+                say(f"{'OK' if record['ok'] else 'FAILED'}: {record['file']} ({record['stop']}; "
+                    f"5-hour usage {record['usage_before']} -> {record['usage_after']}){' ' + record['note'] if record['note'] else ''}")
+                runs_done += 1
+                if args.force or not record["ok"] or runs_done >= cfg["runs"]["max_runs_per_trigger"]:
+                    break
+                continue
+            break
+        if not args.dry_run:
+            write_status(cfg, st, decision, problems, paused, args)
+    finally:
+        if not args.dry_run:
+            LOCK.unlink(missing_ok=True)
+    return 0
+
+
+def main() -> int:
+    if sys.stdout:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--once", action="store_true", help="one trigger (the default)")
+    parser.add_argument("--dry-run", action="store_true", help="print the decision; change nothing")
+    parser.add_argument("--force", action="store_true", help="manual run of one task")
+    parser.add_argument("--status", action="store_true", help="only regenerate STATUS.md")
+    manual = parser.add_argument_group("manual runs and testing (with --force)")
+    manual.add_argument("--model", help="model for this run instead of config.toml's")
+    manual.add_argument("--effort", help="effort for this run instead of config.toml's")
+    manual.add_argument("--test-wrap-up-after", type=float, metavar="SECONDS",
+                        help="force a quota wrap-up this many seconds into the run")
+    manual.add_argument("--test-kill-after", type=float, metavar="SECONDS",
+                        help="force a hard stop this many seconds into the run")
+    manual.add_argument("--only", metavar="KIND",
+                        help="consider only tasks of this kind (execute, revise, propose, suggest, "
+                             "audit_propose, audit_setup, audit)")
+    manual.add_argument("--projects", metavar="FILE",
+                        help="a projects file to use instead of projects.toml (keeps tests off real projects)")
+    args = parser.parse_args()
+    if (args.model or args.effort or args.test_wrap_up_after or args.test_kill_after or args.only
+            or args.projects) and not (args.force or args.dry_run):
+        parser.error("--model, --effort, --only, --projects and the --test options need --force or --dry-run")
+    return trigger(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

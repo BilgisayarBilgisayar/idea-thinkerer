@@ -1,0 +1,455 @@
+# Idle-quota scheduler: spec
+
+Status: **APPROVED on 2026-12-01.** Decisions D1 and D2 are in section 11.
+- **Phase 0, done 2026-12-01:** see `phase0\FINDINGS.md`. Its changes are folded into sections
+  4.1, 4.2, 5.4 and 6.
+- **Phase 1, done 2026-12-02:**
+  - The runner is in `runner\`, with 36 unit tests.
+  - The heartbeat hook is installed.
+  - A forced manual run wrote `ideas\proposals\fea-teaching-sandbox.md` and used 1% of the
+    5-hour window.
+  - The scheduled task isn't installed yet (Phase 4), so nothing runs unattended.
+- **Phase 2, done 2026-12-02:** see `phase2\RESULTS.md`. A throwaway item went from plan through 3
+  steps and a report. Its patches applied cleanly, including to a CRLF working tree, and both forced
+  interruptions resumed. Two bugs were found and fixed. Throwaway items are marked `Origin: test`
+  and are never recorded as your decisions.
+- **Phase 3, done 2026-12-02:** see `phase3\RESULTS.md`. Proposing, setting up and refreshing
+  audits all worked on a throwaway repo:
+  - only `.claude_audits\` changed
+  - the private file stayed private
+  - two bugs were found and fixed
+- **Next:** Phase 4 (scheduling and calibration). By your decision of 2026-12-02, nothing is used
+  for real until the whole workflow is complete.
+Based on [DESIGN-NOTES.md](DESIGN-NOTES.md). Once you approve this spec, it wins wherever the two
+differ.
+
+## 1. What it does
+
+Shortly before each 5-hour usage reset, a background job uses quota that would otherwise be lost
+for work you've approved. It turns your ideas into proposals, builds approved ones in a sandbox
+and refreshes stale audits. It never takes the 5-hour window past 90%, it keeps pace with the
+weekly limit, and it stays out of your way while you're using Claude.
+
+## 2. How you use it
+
+| To | Do this |
+|---|---|
+| Add an idea | Add a line to `ideas\inbox.md`, in Turkish or English. One rough line is enough. |
+| See what's going on | Open `STATUS.md`. Anything waiting on you is listed under **Needs you**. |
+| Approve or reject a proposal | In `ideas\proposals\<idea>.md`, set `Status:` to `APPROVED` or `REJECTED`. When you reject one, write the reason under "Your notes". |
+| Ask for changes to a proposal | Set `Status: REVISE` and write what to change under "Your notes". |
+| Order approved work | Set `Priority:` in the proposals (1 goes first). |
+| Take a finished result | Read `lab\<idea>\REPORT.md`, then apply `lab\<idea>\patches\all.patch` to your repo or copy the app folder. |
+| Pause everything | Create an empty file named `PAUSE` in `C:\Projects\_claude\`. Delete it to resume. |
+| Change limits or models | Edit `config.toml` (defaults are in appendix A). |
+
+## 3. Folder layout (`C:\Projects\_claude\`)
+
+```
+DESIGN-NOTES.md        the agreed design
+SPEC.md                this file
+STATUS.md              generated after every trigger; start here
+PAUSE                  (optional) its presence stops all idle runs
+config.toml            limits, timings, models
+projects.toml          registered projects: path, git or not, extra deny rules
+ideas\
+  inbox.md             your raw ideas (idle runs only read it)
+  about-me.md          your profile (idle runs only read it)
+  learned.md           what idle runs learned from your decisions
+  proposals\<slug>.md  one proposal per idea
+lab\<slug>\            one sandbox per approved item (layout in 5.3)
+runner\                scheduler code, prompts, hook scripts, tests
+state\                 machine-written: usage cache, heartbeat, lock, proposal states
+logs\<date>\           full stream log and decision record of every trigger and run
+```
+
+## 4. When it runs
+
+### 4.1 Trigger
+A Windows scheduled task starts `runner\idle_runner.py` through `pythonw.exe` every 15 minutes,
+only while you're logged on and the PC is awake. It never wakes the PC. It also runs on battery
+when `run_on_battery = true`, which is the default. Without that, Windows' default keeps the task
+queued and never starts it while the laptop is unplugged. Most triggers check the gates and exit in
+about a second without calling Claude.
+
+### 4.2 Reading usage
+The runner uses three sources:
+
+1. **The run stream.** Every idle run uses `--output-format stream-json`, and the runner reads
+   rate-limit events from it as they arrive: used % and reset time for the 5-hour and 7-day
+   windows. The latest reading goes to `state\usage.json`. Phase 0 measured how this works: a run
+   reports once at the start and again whenever the value changes, in 1% steps, and the runner
+   always uses the latest report.
+2. **Probes.** When the cached reading is more than 15 minutes old and a decision depends on it,
+   the runner sends a minimal headless request (Haiku, no tools) to get a fresh reading. It only
+   probes when a 5-hour window is known to be active, so a probe never starts a new window.
+3. **An activity heartbeat.** A tiny hook in your user settings writes the time of your latest
+   Claude Code activity to `state\heartbeat` on each prompt, tool call and stop. It holds no
+   usage numbers. It tells the runner whether you're active, and that a window must have started
+   even when no reading exists yet. Idle runs don't trigger it, because they ignore user settings
+   (see section 6).
+
+A 5-hour window counts as active if the cached reset time is still in the future, or if the
+heartbeat is newer than the last known reset. In the second case the reset time is unknown, so
+the runner probes.
+
+**Known gap:** usage on claude.ai (web or phone) doesn't trigger the heartbeat. In a window where
+that is your only use, the runner doesn't know a window is active and skips it. Skipping is the
+safe way to fail here.
+
+**Former build blocker, now cleared:** Phase 0 confirmed that headless runs report usage. The
+evidence is in `phase0\FINDINGS.md`.
+
+### 4.3 Gates
+A run starts only if every gate passes:
+
+| Gate | Default |
+|---|---|
+| There's no `PAUSE` file, and no other idle run holds the lock | |
+| A 5-hour window is active, and its reset is 12 to 60 minutes away (the "spend zone") | `spend_zone_minutes = 60`, `min_minutes_left = 12` |
+| You haven't used Claude Code for 20 minutes | `user_idle_minutes = 20` |
+| The 5-hour headroom (85%, the wrap-up point, minus current usage) covers the chosen task's cost estimate, so the task can finish before wrap-up | estimates start at 3–10% and are recalibrated from logs |
+| Weekly usage is below the pace line (4.5) and below 90% | |
+
+### 4.4 Stopping
+| When | What happens |
+|---|---|
+| 5-hour usage reaches **85%**, or 10 minutes are left before the reset, or the run has gone 45 minutes, or you start using Claude Code | **Wrap-up.** A PreToolUse hook blocks every tool call except saving `PROGRESS.md` and the step report, and tells Claude to stop. |
+| 5-hour usage reaches **88%**, or 3 minutes are left before the reset, or weekly usage reaches 90%, or wrap-up has lasted 5 minutes | **Hard stop.** The runner kills the run. Saved progress stays. |
+
+Readings arrive with a short delay, and a step in progress keeps spending briefly after wrap-up
+starts. Stopping new work at 85% and killing the run at 88% keeps the final figure under 90%.
+Phase 4 measures the real overshoot from the logs and adjusts these numbers.
+
+A run never continues past a reset. Usage after the reset would come out of your fresh window,
+and could start a new window that you didn't start.
+
+### 4.5 Weekly pacing
+Let `f` be the fraction of the 7-day window that has passed: 0 right after the weekly reset and 1
+just before it. An idle run may start only if weekly usage is below `90 × f` percent.
+
+- **Example:** on day 2 of 7 (`f` ≈ 0.29), idle runs start only while weekly usage is under 26%.
+- **What you keep:** you always have at least 10% of the week, plus a proportional share of
+  whatever time is left in it. Idle work never gets ahead of the calendar.
+- **Heavy weeks:** if your own usage is above the line, idle runs pause. That's correct, because
+  then the weekly limit is the tighter one, and an unused 5-hour window costs you nothing.
+
+If a separate model-specific weekly limit shows up in the readings, the same rule applies to it.
+
+## 5. What it works on
+
+### 5.1 Priority
+Each run takes the first task in this list that fits the remaining headroom:
+
+1. **The next step of the active approved item.** Only one approved item is active at a time
+   (`max_active_items = 1`), so items get finished rather than just started. This answers the
+   "half-polished utilities" point in your profile. When the active item is done, the next
+   `APPROVED` one becomes active, ordered by `Priority:` and then by approval date.
+2. **Revising proposals** that you marked `REVISE`.
+3. **Developing the next inbox idea into a proposal.** Your ideas come first, then Gemini's,
+   top to bottom. This pauses while 5 proposals are waiting for your review
+   (`max_open_proposals = 5`), so you don't get flooded.
+4. **Refreshing a stale audit.**
+5. **One of Claude's own suggestions,** only when every inbox idea already has a proposal. At
+   most one per week, under the same 5-proposal limit.
+
+After a run the runner checks the gates again and can start another task in the same spend zone.
+
+### 5.2 Proposals
+Each proposal is `ideas\proposals\<slug>.md`, from this template:
+
+```markdown
+# <Title>
+Status: PROPOSED
+Origin: your idea | Gemini's suggestion | Claude's suggestion
+Inbox line: "<the line as you wrote it>"
+Priority:
+Cost estimate: about 1.5 windows over 6 steps
+
+## Your notes
+(Your reason when you reject it, or what to change when you set REVISE.)
+
+## What it is
+## Why it fits you
+## Plan
+1. <step>: <what it produces> (about N% of a window)
+## Feasibility
+## Risks
+## Definition of done
+- [ ] <checkable outcome>
+## Needs from you
+Installs, data, hardware or decisions. "Nothing" if there are none.
+## Where it lives
+New app in lab\<slug>\app\, or a copy of <project> in lab\<slug>\repo\ delivered as a patch.
+```
+
+**Writing rules**
+- Proposals are in English and follow `about-me.md` and `learned.md`. That means no MATLAB for
+  new work, local AI models of 9B or smaller (6 GB GPU), and never C#, Unity or Arduino.
+- A proposal that is mostly unknowns says so instead of guessing.
+- A "window" means one whole 5-hour window, from 0 to 100%.
+
+**Who edits what**
+- Idle runs never edit `inbox.md`. The runner tracks which inbox lines already have a proposal in
+  `state\inbox.json`. If you change a line, it counts as a new idea.
+- Claude edits a proposal only while it is `PROPOSED` or `REVISE`.
+- When you approve a proposal, the runner copies it to `lab\<slug>\PROPOSAL.md`. That frozen copy
+  is what gets built.
+
+### 5.3 Executing approved items
+```
+lab\<slug>\
+  PROPOSAL.md        frozen copy of the approved proposal
+  PROGRESS.md        step checklist, state, notes for the next run
+  REPORT.md          written when the item is finished
+  repo\  or  app\    the work itself
+  steps\NN-report.md what each step changed, how it was checked, what comes next
+  patches\NN.patch, all.patch   (repo items only)
+  alt-1\, alt-2\     alternatives, each with a WHY.md
+```
+
+1. **Setup (done by the runner, not Claude).** If the item works on an existing repo, the runner
+   exports the tracked files at `HEAD` with `git archive` into `repo\`, and makes that copy its
+   own git repo with a baseline commit. It records the source commit. Untracked and ignored files,
+   such as sensor data and outputs, never come across. Otherwise the runner creates `app\`.
+2. **First run.** Claude splits the plan into steps in `PROGRESS.md`. Each step should fit in one
+   spend zone, which means about 10% of a window or less.
+3. **Each later run.** Claude does the next step, saves progress after each meaningful change, and
+   writes `steps\NN-report.md`.
+4. **After each run (runner).** The runner commits the lab copy as "step NN" and exports
+   `patches\NN.patch` plus a cumulative `patches\all.patch` against the baseline.
+5. **When something unexpected happens.** Claude may try up to two alternatives, in `alt-1\` and
+   `alt-2\`, each with a `WHY.md`. If those fail too, the item becomes `BLOCKED`, and its question
+   shows up under **Needs you**. A privacy question, or a need for files outside the sandbox,
+   blocks the item immediately.
+6. **When the item is finished.** Claude writes `REPORT.md`: the definition-of-done checklist with
+   evidence for each line, how to apply the result, and what is still untested. **Needs you**
+   then lists the item as ready for review. Taking the result is up to you: run `git apply` on
+   the patch in the real repo (the report names the commit it's based on), or copy the app.
+
+`PROGRESS.md` format:
+
+```markdown
+# Progress: <title>
+State: ACTIVE | BLOCKED | DONE
+Base: Building_Acc @ <commit>     (repo items only)
+## Steps
+- [x] 01 <step> (2026-12-03, 6% of a window)
+- [ ] 02 <step>   <- next
+## Notes for the next run
+```
+
+### 5.4 Audits
+- **Finding stale audits.** The runner runs `audit_status.py status` in every registered git
+  project. This is free: no Claude calls.
+- **Refreshing them.** Refresh runs use the `audit-update` skill. `--restricted` doesn't load your
+  own skills, so before each run the runner copies the current `SKILL.md` into a per-run plugin
+  folder and passes it with `--plugin-dir`. The skill then appears as `idle:audit-update`.
+- **Current state of the projects.**
+  - Building_Acc already has audits.
+  - `council` and `order66` aren't git repos, and the audit tools need git. `STATUS.md` lists
+    them under "Projects and audits". Once a project is a git repo with a first commit, it gets a
+    setup proposal like any other.
+- **Setting up a project.** Each registered git project without audits gets an audit-setup
+  proposal (`Kind: audit setup`), with audit units chosen from `audit_status.py layout`, which
+  reports counts and sizes and never file contents, plus the project's `CLAUDE.md` and README.
+  Approving it doesn't count as an idea decision in `learned.md`. After you approve it:
+  1. The runner runs `init`.
+  2. A setup run writes the approved config and the first audits.
+  3. The runner installs the staleness hooks with `audit_status.py install-hooks`.
+- **Safety checks.** Staleness is checked read-only (`git diff --quiet`, as the script does it).
+  After every audit run, the runner compares `git status` with its state before the run, and any
+  change outside `.claude_audits\` raises an alert in `STATUS.md`.
+- **Writing audits (D1, decided 2026-12-01: yes).** `.claude_audits\` is git-ignored by design
+  (its `.gitignore` is `*`), so audits can't be delivered in a patch. Audit runs therefore write
+  directly to `<repo>\.claude_audits\` in your real projects, and to nothing else in the repo.
+  They also get read-only git commands and the project's own deny rules.
+
+### 5.5 Learning about you
+- When you change a proposal's status, the runner records the change together with your notes.
+- The next proposal run summarizes new decisions into `ideas\learned.md` as dated lines: what you
+  approved or rejected, why, and any patterns.
+- Proposals read both `about-me.md` and `learned.md`. Idle runs never edit `about-me.md`. In a
+  normal session I can merge `learned.md` into it when you ask.
+
+## 6. Sandbox and permissions
+
+Every idle run is started like this. The flags were checked against the installed CLI, 2.1.333.
+
+```
+claude.exe -p "<task prompt>" --output-format stream-json --verbose
+  --restricted --strict-mcp-config --permission-prompts none --permission-mode acceptEdits
+  --settings state\run-settings.json --tools <per run type> --model <per run type>
+  --no-session-persistence
+```
+
+What each flag does here:
+- `--restricted` ignores your user and project settings, keeps the file tools inside the run's
+  folders, removes shell tools unless they're named, and refuses bypass mode.
+- `--strict-mcp-config`, with no MCP config given, means no connectors (Gmail, Drive, Docs and so
+  on), so nothing leaves the PC through them.
+- `--permission-prompts none` automatically denies anything that isn't allowed.
+- `--no-session-persistence` keeps idle runs out of your `/resume` list. The runner keeps the full
+  log instead.
+- The generated `run-settings.json` holds the allow and deny rules below, the wrap-up hook, and
+  the deny rules copied fresh from the project's own `.claude\settings.json` on every run.
+  Without that copy, `--restricted` would drop Building_Acc's rules against reading `.mat`,
+  `.gcf`, `.csv`, `.xlsx` and the rest.
+
+| Run type | Working folder | Can write | Tools |
+|---|---|---|---|
+| Proposal, revise, learn | `ideas\` | `proposals\` and `learned.md` only | Read, Glob, Grep, Write, Edit |
+| Execute a step | `lab\<slug>\` | anything inside it | the same, no shell (below) |
+| Refresh an audit | the real repo | `.claude_audits\` only (D1) | the same, plus Skill and the skill's fixed commands, each checked by a validator (below) |
+
+**Always denied:** WebFetch, WebSearch, MCP tools, subagents (to keep spending predictable),
+installs (pip, npm, winget and similar), `git push`, `git remote`, `git clone`, and anything
+outside the run's folder.
+
+**There is no shell sandbox here, so execute runs get no shell for now.** Allowing `python` or a
+test runner effectively allows any code, because a script can do anything your user account can
+do. Phase 0 found two things:
+- Claude Code's Windows sandbox isn't active on this machine ("feature gate off").
+- With the sandbox setting turned on anyway, Bash still ran commands unsandboxed.
+
+So:
+- **Execute runs** write code and tests, mark them untested in the report, and you run them.
+- **Watching for a sandbox.** The runner logs `sandbox_enabled` from every run. If it ever reports
+  `true`, `STATUS.md` says so, and enabling a sandboxed shell is your decision.
+- **Audit runs** get only the fixed commands their skill names: `audit_status.py status`, and
+  `git` `rev-parse`, `diff`, `log`, `status`, `grep` and `ls-tree`. A PreToolUse validator allows
+  exactly those command shapes and refuses everything else, including redirection, chaining,
+  pipes, `--output`, `-c` and `--ext-diff`.
+- **Setup steps** (`init`, `layout` and `install-hooks`) are run by the runner, not by Claude.
+
+**Privacy.** This is strict for Building_Acc. Everything an idle run reads goes to Anthropic as
+part of its context, the same as in your normal sessions, so the deny rules are what keep the
+sensor data private. Three things hold that line:
+- Lab copies contain only tracked files.
+- The project's deny rules apply in every run.
+- The skill honors `never_read` in `.claude_audits\config.json`.
+
+## 7. Failures and recovery
+
+| What happens | How it's handled |
+|---|---|
+| The PC sleeps or shuts down during a run | On wake, the runner checks the reset deadline first and kills the run if the deadline has passed. The lock records the process ID, and a lock whose process is gone is cleared. The next run continues from `PROGRESS.md`. |
+| A run is killed mid-step | The step is marked interrupted. The next run checks the files, then finishes the step or redoes it. |
+| VS Code updates the extension, which moves `claude.exe` (2.1.332 and 2.1.333 are both installed right now) | The runner uses the newest `claude.exe` under `.vscode\extensions\anthropic.claude-code-*`. If none is found, the error shows in `STATUS.md`. |
+| The sign-in expired, the CLI fails, or usage can't be read | There's no run, and the problem shows under **Needs you**. The runner never guesses usage. |
+| A limit gets hit anyway | The run ends, the overshoot is logged, and the thresholds get reviewed. |
+| The runner itself has a bug | The decision logic is a pure function with unit tests, and every decision is logged with its reasons. |
+
+## 8. Build plan
+
+Everything is built in this folder in Python 3.13 using only the standard library (`tomllib` for
+config, `unittest` for tests), so nothing gets installed. Each phase ends with your review.
+
+**Phase 0: check the assumptions.** About one session, run together with you. It costs a little
+quota.
+1. Does headless stream-json report 5-hour and 7-day usage? Which fields, and on every request or
+   only at thresholds?
+2. What does one probe cost?
+3. Under `--restricted` plus `--settings`: do the allow and deny rules apply, can a PreToolUse
+   hook from the settings file deny tool calls, and does the `audit-update` skill load?
+4. Does Claude Code's shell sandbox work on Windows in headless runs, with writes confined and the
+   network blocked?
+5. Does the heartbeat hook fire in VS Code extension sessions?
+6. Can Task Scheduler start the runner hidden, without a console window flashing?
+
+Done when `FINDINGS.md` answers each question with evidence. If question 1 fails, section 4.2 gets
+redesigned before Phase 1.
+
+**Phase 1: skeleton and proposals.**
+- Build `config.toml`, `projects.toml`, the runner with its decision logic and tests, usage
+  reading, the lock, logs, `STATUS.md`, and the proposal, revise and learn runs.
+- Add the heartbeat hook to your user settings.
+- Trigger runs by hand with `python runner\idle_runner.py --once`. Add `--dry-run` to show the
+  decision and its reasons without running anything.
+
+Done when the tests pass, a dry run explains its decision, and one manual run turns an inbox idea
+into a proposal within the limits.
+
+**Phase 2: execution.** Build the lab setup, repo copies, step runs, patches, alternatives, the
+wrap-up hook and the hard stop.
+
+Done when:
+- a small test item you approve completes at least two steps, and their patches apply cleanly to a
+  fresh copy of the repo
+- a forced wrap-up and a forced kill both leave a `PROGRESS.md` that the next run can continue from
+
+**Phase 3: audits.** Add the staleness checks, refresh runs for Building_Acc, and setup proposals
+for `council` and `order66`.
+
+Done when an idle run refreshes a stale Building_Acc audit and `git status` shows that only
+`.claude_audits\` changed.
+
+**Phase 4: scheduling and calibration.** Set up the Task Scheduler entry and calibrate the cost
+estimates from the logs.
+
+Done when the v1 definition of done below is met.
+
+## 9. Definition of done for v1
+
+- [ ] It ran unattended for 3 days of normal use.
+- [ ] The logs show all of the following:
+  - no 5-hour window above 90%
+  - no idle run while you were active
+  - no idle run across a reset
+  - no idle run started above the weekly pace line
+- [ ] At least one inbox idea became a proposal you approved, and its first steps produced a report
+      and a patch you could apply.
+- [ ] At least one stale audit was refreshed unattended.
+- [ ] `STATUS.md` shows usage, recent runs and everything that needs you.
+- [ ] The runner's tests pass headless.
+
+## 10. Not in v1
+
+- Gemini (dropped on 2026-12-01)
+- notifications beyond `STATUS.md`
+- web research during idle runs
+- installs by idle runs
+- more than one active item at a time
+- running while the PC sleeps
+- starting new 5-hour windows (D2: decide again after the first week of logs)
+
+## 11. Decisions
+
+Both were made on 2026-12-01.
+
+- **D1: may audit runs write to `<repo>\.claude_audits\`? Yes,** to that folder only (see 5.4).
+  Without it, audits couldn't be refreshed unattended.
+- **D2: may idle runs start a 5-hour window themselves? No, not in v1.** One example would be
+  overnight, when the week is under pace. That would use weekly quota you'd otherwise lose, but if
+  you sat down during that window you'd find most of it already used. Decide again after the first
+  week of logs.
+
+## Appendix A: `config.toml` defaults
+
+```toml
+[quota]
+spend_zone_minutes = 60            # runs start only this close to the 5-hour reset
+min_minutes_left = 12              # no new run with less time than this before the reset
+wrap_up_minutes_before_reset = 10
+kill_minutes_before_reset = 3
+wrap_up_at = 85                    # 5-hour used %
+hard_stop_at = 88                  # 5-hour used %; the ceiling is 90
+weekly_ceiling = 90                # the pace line is weekly_ceiling * fraction of the week passed
+user_idle_minutes = 20
+probe_max_age_minutes = 15
+
+[runs]
+max_run_minutes = 45
+wrap_up_grace_minutes = 5
+max_active_items = 1
+max_open_proposals = 5
+claude_suggestions_per_week = 1
+max_alternatives_per_step = 2
+run_on_battery = true              # false: the scheduled task only starts on AC power
+
+[models]
+proposal = "opus"
+execute = "opus"
+audit = "sonnet"
+probe = "haiku"
+```

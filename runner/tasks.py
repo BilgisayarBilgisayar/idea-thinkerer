@@ -1,0 +1,276 @@
+"""What there is to do: inbox ideas, proposals and your decisions on them (SPEC.md section 5)."""
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import dataclass
+from pathlib import Path
+
+from common import IDEAS, PROPOSALS, STATE, read_json
+from decide import Task
+
+SECTIONS = {"your ideas": "your idea", "gemini's suggestions": "Gemini's suggestion"}
+USER_STATUSES = {"APPROVED", "REJECTED", "REVISE"}       # statuses only you set
+WEEK = 7 * 24 * 3600
+
+
+# ---------- parsing ----------
+
+def parse_inbox(text: str) -> list[tuple[str, str]]:
+    """(origin, line) for every "- " bullet under a known section: your ideas first, then Gemini's."""
+    found: dict[str, list[str]] = {origin: [] for origin in SECTIONS.values()}
+    origin = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith("## "):
+            origin = SECTIONS.get(line[3:].strip().lower())
+        elif origin and line.startswith("- ") and line[2:].strip():
+            found[origin].append(line[2:].strip())
+    return [(o, line) for o in SECTIONS.values() for line in found[o]]
+
+
+@dataclass
+class Proposal:
+    name: str            # file name, e.g. "fea-teaching-sandbox.md"
+    title: str
+    status: str
+    origin: str
+    inbox_line: str
+    priority: int | None
+    kind: str = ""       # "" for idea proposals, "audit setup" for audit-setup proposals
+    project: str = ""    # the project an audit-setup proposal is for
+
+
+SETUP_KIND = "audit setup"
+
+
+def _field(text: str, name: str) -> str:
+    m = re.search(rf"^{name}:[ \t]*(.*)$", text, re.MULTILINE)
+    return m.group(1).strip() if m else ""
+
+
+def parse_proposal(name: str, text: str) -> Proposal:
+    title = re.search(r"^# (.+)$", text, re.MULTILINE)
+    status = (_field(text, "Status").split() or ["?"])[0].upper()
+    priority = re.match(r"\d+", _field(text, "Priority"))
+    return Proposal(name, title.group(1).strip() if title else name, status, _field(text, "Origin"),
+                    _field(text, "Inbox line").strip('"'), int(priority.group()) if priority else None,
+                    _field(text, "Kind").lower(), _field(text, "Project"))
+
+
+def slugify(text: str) -> str:
+    head = text.split(":")[0] if ":" in text[:80] else " ".join(text.split()[:6])
+    head = re.sub(r"\(.*?\)", "", head).replace("ı", "i").replace("İ", "I")
+    head = unicodedata.normalize("NFKD", head).encode("ascii", "ignore").decode()   # ç->c, ş->s, ğ->g
+    slug = re.sub(r"[^a-z0-9]+", "-", head.lower()).strip("-")
+    return slug[:50].rstrip("-") or "idea"
+
+
+def unique_slug(slug: str, taken: set[str]) -> str:
+    name, n = slug, 2
+    while f"{name}.md" in taken:
+        name, n = f"{slug}-{n}", n + 1
+    return name
+
+
+# ---------- decisions ----------
+
+def is_test(p: Proposal) -> bool:
+    """Throwaway test items (Origin: test ...) are never recorded as your decisions."""
+    return p.origin.lower().startswith("test")
+
+
+def teaches_nothing(p: Proposal) -> bool:
+    """Decisions that say nothing about which ideas you like: test items and audit setups."""
+    return is_test(p) or p.kind == SETUP_KIND
+
+
+def detect_decisions(proposals: list[Proposal], seen: dict, now: float) -> tuple[dict, list[dict]]:
+    """Compare statuses with the last scan. Returns the new 'seen' map and new decision records."""
+    new_seen, decisions = {}, []
+    for p in proposals:
+        old = seen.get(p.name, {})
+        entry = {"status": p.status, "since": old.get("since", now)}
+        if old.get("status") != p.status:
+            entry["since"] = now
+            if p.status in USER_STATUSES and not teaches_nothing(p):
+                decisions.append({"proposal": p.name, "title": p.title, "from": old.get("status"),
+                                  "to": p.status, "at": now, "learned": False})
+        new_seen[p.name] = entry
+    return new_seen, decisions
+
+
+# ---------- approved items in lab\ ----------
+
+@dataclass
+class Step:
+    n: int
+    done: bool
+    text: str
+    cost: float | None
+
+
+@dataclass
+class Progress:
+    state: str                     # ACTIVE, BLOCKED or DONE
+    steps: list[Step]
+    question: str = ""
+
+
+@dataclass
+class Item:
+    slug: str
+    progress: Progress | None      # None until the plan run has written PROGRESS.md
+    interrupted: str = ""          # why the last run on it stopped early, if it did
+
+
+# "- [x] 01 text", also tolerating a date or note before the number: "- [x] (2026-12-02) 01 text"
+STEP_RE = re.compile(r"^\s*- \[([ xX])\]\s*(?:\([^)]*\)\s*|\d{4}-\d{2}-\d{2}:?\s+)?(\d+)\.?\s+(.+?)\s*$")
+COST_RE = re.compile(r"about\s+(\d+(?:\.\d+)?)\s*%")
+
+
+def parse_progress(text: str) -> Progress:
+    state = (_field(text, "State").split() or ["ACTIVE"])[0].upper()
+    steps = []
+    for line in text.splitlines():
+        m = STEP_RE.match(line)
+        if m:
+            cost = COST_RE.search(m.group(3))
+            steps.append(Step(int(m.group(2)), m.group(1) != " ", m.group(3),
+                              float(cost.group(1)) if cost else None))
+    q = re.search(r"^## Question for you\s*\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL)
+    return Progress(state, steps, q.group(1).strip() if q else "")
+
+
+def plan_execute(proposals: list[Proposal], items: dict[str, Item], seen: dict, attempts: dict,
+                 cfg: dict) -> Task | None:
+    """The next run for approved work: plan the steps, do the next step, or write the report.
+
+    Only max_active_items items are worked on at a time; a blocked item keeps its slot until you
+    answer its question, so items get finished rather than just started.
+    """
+    costs, runs = cfg["costs"], cfg["runs"]
+    approved = sorted((p for p in proposals if p.status == "APPROVED" and p.kind != SETUP_KIND),
+                      key=lambda p: (p.priority or 999, seen.get(p.name, {}).get("since", 0), p.name))
+    active = [p for p in approved if p.name[:-3] in items
+              and not (items[p.name[:-3]].progress and items[p.name[:-3]].progress.state == "DONE")]
+    candidates = active[:runs["max_active_items"]] if active else \
+        [p for p in approved if p.name[:-3] not in items][:1]
+    for p in candidates:
+        slug = p.name[:-3]
+        item = items.get(slug)
+        progress = item.progress if item else None
+        step_text = ""
+        if progress is None:
+            phase, cost, step, label = "plan", costs["plan"], 0, "plan the steps"
+        elif progress.state == "BLOCKED":
+            continue
+        else:
+            nxt = next((s for s in progress.steps if not s.done), None)
+            if nxt:
+                phase, cost, step, step_text = "step", nxt.cost or costs["step"], nxt.n, nxt.text
+                label = f"step {nxt.n:02d}"
+            else:
+                phase, cost, step, label = "report", costs["report"], 0, "final report"
+        if attempts.get(f"execute:{slug}:{phase}:{step}", 0) >= runs["max_attempts"]:
+            continue
+        return Task("execute", f"{p.title}: {label}", cost,
+                    {"slug": slug, "proposal": p.name, "phase": phase, "step": step,
+                     "step_text": step_text, "interrupted": item.interrupted if item else ""})
+    return None
+
+
+def plan_audits(projects: list, proposals: list[Proposal], attempts: dict, cfg: dict,
+                open_count: int) -> list[Task]:
+    """Audit work for registered git projects (projects: audits.ProjectAudits records).
+
+    - Audits exist and some are stale: refresh them.
+    - No audits yet: propose audit units first (an audit-setup proposal); once you approve it,
+      write the first audits. A rejected setup proposal means no audits for that project.
+    Projects that aren't git repositories get nothing here; STATUS.md lists them.
+    """
+    costs, max_attempts = cfg["costs"], cfg["runs"]["max_attempts"]
+    setups = {p.project: p for p in proposals if p.kind == SETUP_KIND}
+    tasks = []
+    for pa in projects:
+        if not pa.git:
+            continue
+        if pa.has_audits:
+            if pa.stale and attempts.get(f"audit:{pa.name}", 0) < max_attempts:
+                tasks.append(Task("audit", f"{pa.name}: refresh {len(pa.stale)} stale audit(s)",
+                                  costs["audit"], {"project": pa.name, "scopes": list(pa.stale)}))
+            continue
+        setup = setups.get(pa.name)
+        if setup is None:
+            if (open_count < cfg["runs"]["max_open_proposals"]
+                    and attempts.get(f"audit_propose:{pa.name}", 0) < max_attempts):
+                tasks.append(Task("audit_propose", f"{pa.name}: propose audit units", costs["propose"],
+                                  {"project": pa.name, "file": f"audit-setup-{slugify(pa.name)}.md"}))
+        elif setup.status == "APPROVED" and attempts.get(f"audit_setup:{pa.name}", 0) < max_attempts:
+            tasks.append(Task("audit_setup", f"{pa.name}: write the first audits", costs["audit_setup"],
+                              {"project": pa.name, "proposal": setup.name}))
+    return tasks
+
+
+# ---------- planning ----------
+
+def plan_tasks(inbox: list[tuple[str, str]], proposals: list[Proposal], inbox_map: dict,
+               attempts: dict, last_suggestion: float | None, cfg: dict, now: float,
+               items: dict[str, Item] | None = None, seen: dict | None = None,
+               projects: list | None = None) -> list[Task]:
+    """Candidate tasks in priority order: execute, revise, propose, audits, suggest."""
+    runs, costs = cfg["runs"], cfg["costs"]
+    tasks: list[Task] = []
+
+    work = plan_execute(proposals, items or {}, seen or {}, attempts, cfg)
+    if work:
+        tasks.append(work)
+
+    for p in proposals:
+        if p.status == "REVISE" and attempts.get(f"revise:{p.name}", 0) < runs["max_attempts"]:
+            tasks.append(Task("revise", p.title, costs["revise"], {"proposal": p.name}))
+
+    open_count = sum(1 for p in proposals if p.status == "PROPOSED")
+    pending = [(o, line) for o, line in inbox if line not in inbox_map]
+    if open_count < runs["max_open_proposals"]:
+        taken = {p.name for p in proposals}
+        for origin, line in pending:
+            if attempts.get(f"propose:{line}", 0) >= runs["max_attempts"]:
+                continue
+            slug = unique_slug(slugify(line), taken)
+            tasks.append(Task("propose", line, costs["propose"],
+                              {"line": line, "origin": origin, "file": f"{slug}.md"}))
+            break                                  # one idea at a time, in inbox order
+    tasks += plan_audits(projects or [], proposals, attempts, cfg, open_count)
+    if open_count < runs["max_open_proposals"]:
+        per_week = runs["claude_suggestions_per_week"]
+        if (not pending and per_week > 0 and attempts.get("suggest:", 0) < runs["max_attempts"]
+                and (last_suggestion is None or now - last_suggestion >= WEEK / per_week)):
+            tasks.append(Task("suggest", "one new idea of Claude's own", costs["suggest"], {}))
+    return tasks
+
+
+# ---------- file access ----------
+
+def load_proposals(folder: Path = PROPOSALS) -> list[Proposal]:
+    if not folder.exists():
+        return []
+    return [parse_proposal(p.name, p.read_text(encoding="utf-8"))
+            for p in sorted(folder.glob("*.md")) if not p.name.startswith("_")]
+
+
+def load_inbox(path: Path = IDEAS / "inbox.md") -> list[tuple[str, str]]:
+    try:
+        return parse_inbox(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+
+
+def load_state() -> dict:
+    return {
+        "seen": read_json(STATE / "proposals.json", {}),
+        "decisions": read_json(STATE / "decisions.json", []),
+        "inbox_map": read_json(STATE / "inbox.json", {}),
+        "attempts": read_json(STATE / "attempts.json", {}),
+        "meta": read_json(STATE / "meta.json", {}),
+    }

@@ -1,0 +1,51 @@
+"""Load config.toml and projects.toml on top of built-in defaults."""
+from __future__ import annotations
+
+import copy
+import tomllib
+from pathlib import Path
+
+from common import ROOT
+
+DEFAULTS = {
+    "quota": {
+        "spend_zone_minutes": 60, "min_minutes_left": 12, "wrap_up_minutes_before_reset": 10,
+        "kill_minutes_before_reset": 3, "wrap_up_at": 85, "hard_stop_at": 88,
+        "weekly_ceiling": 90, "user_idle_minutes": 20, "probe_max_age_minutes": 15,
+    },
+    "runs": {
+        "max_run_minutes": 45, "wrap_up_grace_minutes": 5, "max_runs_per_trigger": 3,
+        "max_active_items": 1, "max_open_proposals": 5, "claude_suggestions_per_week": 1,
+        "max_alternatives_per_step": 2, "max_attempts": 2, "run_on_battery": True,
+    },
+    "models": {"proposal": "opus", "execute": "opus", "audit": "sonnet", "probe": "haiku"},
+    "effort": {"proposal": "high", "execute": "high", "audit": "medium"},
+    "costs": {"propose": 4, "revise": 3, "suggest": 4, "plan": 3, "step": 10, "report": 3,
+              "audit": 3, "audit_setup": 10},
+}
+
+
+def _merge(base: dict, extra: dict) -> dict:
+    out = copy.deepcopy(base)
+    for key, value in extra.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = _merge(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
+def load_config(path: Path = ROOT / "config.toml") -> dict:
+    try:
+        with open(path, "rb") as f:
+            return _merge(DEFAULTS, tomllib.load(f))
+    except FileNotFoundError:
+        return copy.deepcopy(DEFAULTS)
+
+
+def load_projects(path: Path = ROOT / "projects.toml") -> dict:
+    try:
+        with open(path, "rb") as f:
+            return tomllib.load(f).get("projects", {})
+    except FileNotFoundError:
+        return {}

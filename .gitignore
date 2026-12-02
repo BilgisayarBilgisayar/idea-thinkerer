@@ -1,0 +1,14 @@
+# Machine-written runtime data
+state/
+logs/
+lab/
+STATUS.md
+PAUSE
+__pycache__/
+
+# Throwaway test data (the test repos are git repositories of their own)
+phase0/t*/
+phase0/persist.log
+phase2/testrepo/
+phase2/evidence-lab-item/
+phase3/auditrepo/

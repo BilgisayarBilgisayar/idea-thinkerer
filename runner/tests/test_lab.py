@@ -1,0 +1,182 @@
+"""Phase 2: PROGRESS.md parsing, choosing approved work, protected paths, lab setup and patches."""
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+sys.path.insert(0, str(HERE.parent / "hooks"))
+
+import lab                                                     # noqa: E402
+from config import DEFAULTS                                    # noqa: E402
+from gate import check                                         # noqa: E402
+from tasks import Item, Proposal, parse_progress, plan_execute, plan_tasks  # noqa: E402
+
+PROGRESS = """# Progress: Test item
+State: ACTIVE
+Base: testrepo @ abc123
+
+## Steps
+- [x] 01 Add helper: utils.py (about 5% of a window) 2026-12-02
+- [ ] 02 Add tests: tests/test_utils.py (about 7% of a window)
+- [ ] 3. Update README
+
+## Needs from you
+- after step 02: run pytest
+
+## Notes for the next run
+- helper done
+"""
+
+
+def prop(name, status, priority=None):
+    return Proposal(name, name[:-3].title(), status, "your idea", "", priority)
+
+
+class ProgressTests(unittest.TestCase):
+    def test_parse(self):
+        p = parse_progress(PROGRESS)
+        self.assertEqual(p.state, "ACTIVE")
+        self.assertEqual([(s.n, s.done, s.cost) for s in p.steps], [(1, True, 5.0), (2, False, 7.0), (3, False, None)])
+
+    def test_tolerates_a_date_before_the_number(self):
+        p = parse_progress("State: ACTIVE\n- [x] (2026-12-02) 01 Add x (about 3% of a window)\n"
+                           "- [x] 2026-12-03: 02 Add y\n- [ ] 03 Add z\n")
+        self.assertEqual([(s.n, s.done) for s in p.steps], [(1, True), (2, True), (3, False)])
+
+    def test_blocked_question(self):
+        p = parse_progress(PROGRESS.replace("State: ACTIVE", "State: BLOCKED")
+                           + "\n## Question for you\nWhich units?\n")
+        self.assertEqual((p.state, p.question), ("BLOCKED", "Which units?"))
+
+
+class PlanExecuteTests(unittest.TestCase):
+    cfg = DEFAULTS
+
+    def test_new_approved_item_gets_a_plan_run(self):
+        t = plan_execute([prop("a.md", "APPROVED")], {}, {}, {}, self.cfg)
+        self.assertEqual((t.data["phase"], t.data["slug"], t.cost), ("plan", "a", 3))
+
+    def test_next_unticked_step_with_its_own_cost(self):
+        items = {"a": Item("a", parse_progress(PROGRESS))}
+        t = plan_execute([prop("a.md", "APPROVED")], items, {}, {}, self.cfg)
+        self.assertEqual((t.data["phase"], t.data["step"], t.cost), ("step", 2, 7.0))
+
+    def test_all_ticked_means_report_then_nothing(self):
+        done = parse_progress(PROGRESS.replace("[ ]", "[x]"))
+        t = plan_execute([prop("a.md", "APPROVED")], {"a": Item("a", done)}, {}, {}, self.cfg)
+        self.assertEqual(t.data["phase"], "report")
+        done.state = "DONE"
+        self.assertIsNone(plan_execute([prop("a.md", "APPROVED")], {"a": Item("a", done)}, {}, {}, self.cfg))
+
+    def test_one_active_item_at_a_time_and_blocked_keeps_the_slot(self):
+        items = {"a": Item("a", parse_progress(PROGRESS))}
+        proposals = [prop("a.md", "APPROVED"), prop("b.md", "APPROVED", priority=1)]
+        self.assertEqual(plan_execute(proposals, items, {}, {}, self.cfg).data["slug"], "a")
+        items["a"].progress.state = "BLOCKED"
+        self.assertIsNone(plan_execute(proposals, items, {}, {}, self.cfg))
+
+    def test_order_priority_then_approval_time(self):
+        proposals = [prop("a.md", "APPROVED"), prop("b.md", "APPROVED", priority=1), prop("c.md", "APPROVED")]
+        seen = {"a.md": {"since": 200}, "c.md": {"since": 100}}
+        self.assertEqual(plan_execute(proposals, {}, seen, {}, self.cfg).data["slug"], "b")
+        self.assertEqual(plan_execute(proposals[::2], {}, seen, {}, self.cfg).data["slug"], "c")
+
+    def test_failed_attempts_and_interruption(self):
+        items = {"a": Item("a", parse_progress(PROGRESS), interrupted="killed: test")}
+        t = plan_execute([prop("a.md", "APPROVED")], items, {}, {}, self.cfg)
+        self.assertEqual(t.data["interrupted"], "killed: test")
+        self.assertIsNone(plan_execute([prop("a.md", "APPROVED")], items, {}, {"execute:a:step:2": 2}, self.cfg))
+
+    def test_execution_comes_first(self):
+        tasks = plan_tasks([("your idea", "x")], [prop("a.md", "APPROVED")], {}, {}, None, self.cfg, 0)
+        self.assertEqual([t.kind for t in tasks], ["execute", "propose"])
+
+    def test_only_approved_proposals_run(self):
+        self.assertIsNone(plan_execute([prop("a.md", "PROPOSED"), prop("b.md", "REJECTED")], {}, {}, {}, self.cfg))
+
+
+class ProtectedTests(unittest.TestCase):
+    state = {"mode": "open", "writable": ["C:/lab/x/*"], "wrap_up_writable": ["C:/lab/x/PROGRESS.md"],
+             "protected": ["C:/lab/x/PROPOSAL.md", "C:/lab/x/repo/.git/*", "C:/lab/x/patches/*"]}
+
+    def test_protected_beats_writable(self):
+        self.assertIsNone(check(self.state, "Write", {"file_path": "C:/lab/x/repo/a.py"}))
+        self.assertIn("managed by the runner", check(self.state, "Edit", {"file_path": "C:/lab/x/PROPOSAL.md"}))
+        self.assertIn("managed by the runner", check(self.state, "Write", {"file_path": "C:/lab/x/repo/.git/config"}))
+        self.assertIn("managed by the runner", check(self.state, "Write", {"file_path": "C:/lab/x/patches/all.patch"}))
+
+
+class LabTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="labtest-"))
+        self.src = self.tmp / "src"
+        self.src.mkdir()
+        (self.src / "a.py").write_text("x = 1\n", encoding="utf-8")
+        (self.src / "data.csv").write_text("secret\n", encoding="utf-8")      # untracked: must not be copied
+        lab.git(self.src, "init", "-q")
+        lab.git(self.src, "add", "a.py")
+        lab.git(self.src, "commit", "-q", "-m", "init")
+        self.projects = {"srcproj": {"path": str(self.src)}}
+        self.lab = self.tmp / "lab"
+
+    def tearDown(self):
+        subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(self.tmp)], capture_output=True)
+
+    def proposal(self, where):
+        p = self.tmp / "t.md"
+        p.write_text(f"# T\nStatus: APPROVED\n\n## Where it lives\n{where}\n", encoding="utf-8")
+        return p
+
+    def test_where_it_lives(self):
+        self.assertEqual(lab.where_it_lives("## Where it lives\nA copy of srcproj in lab", self.projects), "srcproj")
+        self.assertIsNone(lab.where_it_lives("## Where it lives\nNew app in lab\\x\\app\\", self.projects))
+        self.assertIsNone(lab.where_it_lives("## Plan\nsrcproj\n## Where it lives\nnew app", self.projects))
+
+    def test_repo_item_copies_tracked_files_and_makes_patches(self):
+        item = lab.setup_item("t", self.proposal("a copy of srcproj"), self.projects, lab=self.lab)
+        work = self.lab / "t" / "repo"
+        self.assertEqual(item["kind"], "repo")
+        self.assertTrue((work / "a.py").exists())
+        self.assertFalse((work / "data.csv").exists())
+        self.assertEqual((self.lab / "t" / "PROPOSAL.md").read_text(encoding="utf-8")[:3], "# T")
+        item["step_bases"]["1"] = lab.head(work)
+        (work / "a.py").write_text("x = 2\n", encoding="utf-8")
+        self.assertTrue(lab.commit(work, "step 01"))
+        self.assertFalse(lab.commit(work, "nothing"))
+        written = lab.export_patches(self.lab / "t", item, 1)
+        self.assertEqual(written, ["all.patch", "01.patch"])
+        patch = (self.lab / "t" / "patches" / "all.patch").read_text(encoding="utf-8")
+        self.assertIn("+x = 2", patch)
+        # the patch applies to the source repo
+        r = subprocess.run(["git", "apply", "--check", str(self.lab / "t" / "patches" / "all.patch")],
+                           cwd=self.src, capture_output=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_app_item(self):
+        item = lab.setup_item("n", self.proposal("New app in lab\\n\\app\\"), self.projects, lab=self.lab)
+        self.assertEqual(item["kind"], "app")
+        self.assertTrue((self.lab / "n" / "app").is_dir())
+        self.assertEqual(lab.export_patches(self.lab / "n", item, 1), [])
+
+    def test_append_note_and_load_items(self):
+        lab.setup_item("n", self.proposal("new app"), self.projects, lab=self.lab)
+        progress = self.lab / "n" / "PROGRESS.md"
+        progress.write_text(PROGRESS + "\n## Extra\ntext\n", encoding="utf-8")
+        lab.append_note(progress, "stopped early")
+        text = progress.read_text(encoding="utf-8")
+        self.assertIn("- helper done\n- stopped early\n", text)
+        self.assertTrue(text.rstrip().endswith("text"))
+        meta = json.loads((self.lab / "n" / "item.json").read_text(encoding="utf-8"))
+        meta["last_run"] = {"stop": "killed: test", "ok": False}
+        lab.save_item(self.lab / "n", meta)
+        items = lab.load_items(self.lab)
+        self.assertEqual(items["n"].interrupted, "killed: test")
+        self.assertEqual(items["n"].progress.steps[1].n, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

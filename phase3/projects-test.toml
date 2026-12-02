@@ -1,0 +1,4 @@
+# Phase 3 throwaway test: used with --projects so real projects are never touched.
+[projects.idle-audittest]
+path = 'C:\Projects\_claude\phase3\auditrepo'
+extra_deny = ["Read(**/*.csv)"]

@@ -1,0 +1,240 @@
+"""Start one headless Claude run and watch it (SPEC.md sections 4.4 and 6), and probes."""
+from __future__ import annotations
+
+import json
+import subprocess
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from common import LOGS, NOWIN, RUNNER, STATE, child_env, find_claude, minutes, python_exe, write_json
+from usage import Reading, merge, parse_event, save_reading
+
+GATE_FILE = STATE / "gate.json"
+SETTINGS_FILE = STATE / "run-settings.json"
+HEARTBEAT = STATE / "heartbeat"
+# Flags confirmed in Phase 0 (phase0\FINDINGS.md): no user/project settings or skills, file tools
+# confined to the working folder, no connectors, anything not allowed is denied, no /resume clutter.
+BASE_FLAGS = ["--output-format", "stream-json", "--verbose", "--restricted", "--strict-mcp-config",
+              "--permission-prompts", "none", "--no-session-persistence"]
+
+
+@dataclass
+class RunSpec:
+    kind: str
+    prompt: str
+    cwd: Path
+    tools: list[str]
+    model: str
+    effort: str | None
+    writable: list[str]
+    wrap_up_writable: list[str]
+    wrap_up_message: str
+    deny: list[str] = field(default_factory=list)
+    protected: list[str] = field(default_factory=list)
+    allow: list[str] = field(default_factory=list)          # permission allow rules (audit shell)
+    shell_allow: list[str] = field(default_factory=list)    # whole-command regexes the gate accepts
+    add_dirs: list[Path] = field(default_factory=list)
+    plugin_dir: Path | None = None
+
+
+@dataclass
+class RunResult:
+    run_id: str
+    stop: str                       # "finished", "wrap-up: <why>", "killed: <why>", "error: <why>"
+    started: float
+    ended: float
+    exit_code: int | None = None
+    usage_before: float | None = None
+    usage_after: float | None = None
+    reply: str = ""
+    denials: list = field(default_factory=list)
+    log: str = ""
+    sandbox_enabled: bool | None = None
+    cost_usd: float | None = None
+    stderr: str = ""
+
+
+def rule_path(path: Path | str) -> str:
+    """C:\\a\\b -> //c/a/b, the absolute-path form permission rules use."""
+    p = Path(path).resolve().as_posix()
+    return "//" + p[0].lower() + p[2:] if len(p) > 1 and p[1] == ":" else p
+
+
+def run_settings(spec: RunSpec) -> dict:
+    return {
+        "permissions": {"deny": spec.deny, "allow": spec.allow},
+        "autoMemoryEnabled": False,
+        "hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{
+            "type": "command", "command": python_exe(),
+            "args": [str(RUNNER / "hooks" / "gate.py"), str(GATE_FILE)], "timeout": 10}]}]},
+    }
+
+
+def read_heartbeat() -> float | None:
+    try:
+        return float(HEARTBEAT.read_text(encoding="utf-8").split()[0])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _kill_tree(pid: int) -> None:
+    subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True, creationflags=NOWIN)
+
+
+def run(spec: RunSpec, cfg: dict, before: Reading | None, watch_user: bool = True,
+        test_wrap_after: float | None = None, test_kill_after: float | None = None) -> RunResult:
+    """Run and watch. test_wrap_after / test_kill_after (seconds) force a wrap-up or kill, for testing."""
+    q, r = cfg["quota"], cfg["runs"]
+    started = time.time()
+    run_id = time.strftime("%Y%m%d-%H%M%S", time.localtime(started)) + "-" + spec.kind
+    claude = find_claude()
+    five_before = before.five_hour.util if before and before.five_hour else None
+    if claude is None:
+        return RunResult(run_id, "error: no claude.exe under .vscode\\extensions", started, time.time(),
+                         usage_before=five_before)
+    log_path = LOGS / time.strftime("%Y-%m-%d", time.localtime(started)) / f"{run_id}.jsonl"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    write_json(SETTINGS_FILE, run_settings(spec))
+    gate = {"mode": "open", "writable": spec.writable, "wrap_up_writable": spec.wrap_up_writable,
+            "protected": spec.protected, "shell_allow": spec.shell_allow,
+            "wrap_up_message": spec.wrap_up_message}
+    write_json(GATE_FILE, gate)
+
+    cmd = [str(claude), "-p", *BASE_FLAGS, "--permission-mode", "acceptEdits",
+           "--settings", str(SETTINGS_FILE), "--tools", ",".join(spec.tools), "--model", spec.model]
+    if spec.effort:
+        cmd += ["--effort", spec.effort]
+    for d in spec.add_dirs:
+        cmd += ["--add-dir", str(d)]
+    if spec.plugin_dir:
+        cmd += ["--plugin-dir", str(spec.plugin_dir)]
+
+    proc = subprocess.Popen(cmd, cwd=spec.cwd, env=child_env(), stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NOWIN)
+    proc.stdin.write(spec.prompt.encode("utf-8"))          # the prompt goes in on stdin
+    proc.stdin.close()
+
+    shared = {"reading": before, "result": None, "sandbox": None, "stderr": b""}
+    lock = threading.Lock()
+
+    def read_stdout() -> None:
+        with log_path.open("w", encoding="utf-8") as log:
+            for raw in proc.stdout:
+                text = raw.decode("utf-8", "replace").strip()
+                if not text:
+                    continue
+                t = time.time()
+                try:
+                    msg = json.loads(text)
+                except ValueError:
+                    msg = {"raw": text}
+                log.write(json.dumps({"t": round(t - started, 2), "msg": msg}, ensure_ascii=False) + "\n")
+                log.flush()
+                if msg.get("type") == "rate_limit_event":
+                    new = parse_event(msg, t, f"run:{run_id}")
+                    if new:
+                        with lock:
+                            if new.five_hour and shared.get("first") is None:
+                                shared["first"] = new.five_hour.util     # usage when this run started
+                            shared["reading"] = merge(shared["reading"], new)
+                            save_reading(shared["reading"])
+                elif msg.get("subtype") == "init":
+                    shared["sandbox"] = msg.get("sandbox_enabled")
+                elif msg.get("type") == "result":
+                    shared["result"] = msg
+
+    def read_stderr() -> None:
+        shared["stderr"] = proc.stderr.read()
+
+    readers = [threading.Thread(target=read_stdout, daemon=True),
+               threading.Thread(target=read_stderr, daemon=True)]
+    for t in readers:
+        t.start()
+
+    stop, wrap_started = "finished", None
+    while proc.poll() is None:
+        time.sleep(2)
+        now = time.time()
+        with lock:
+            reading = shared["reading"]
+        five = reading.five_hour if reading else None
+        seven = reading.seven_day if reading else None
+
+        kill = None
+        if five and five.resets_at - now <= q["kill_minutes_before_reset"] * 60:
+            kill = f"the 5-hour window resets in {minutes(max(0, five.resets_at - now))}"
+        elif five and five.util >= q["hard_stop_at"]:
+            kill = f"5-hour usage reached {five.util:g}%"
+        elif seven and seven.util >= q["weekly_ceiling"]:
+            kill = f"7-day usage reached {seven.util:g}%"
+        elif wrap_started and now - wrap_started >= r["wrap_up_grace_minutes"] * 60:
+            kill = "the wrap-up took too long"
+        elif test_kill_after is not None and now - started >= test_kill_after:
+            kill = f"test: forced kill after {test_kill_after:g} s"
+        if kill:
+            _kill_tree(proc.pid)
+            stop = "killed: " + kill
+            break
+
+        if wrap_started is None:
+            why = None
+            if five and five.util >= q["wrap_up_at"]:
+                why = f"5-hour usage reached {five.util:g}%"
+            elif five and five.resets_at - now <= q["wrap_up_minutes_before_reset"] * 60:
+                why = f"the 5-hour window resets in {minutes(five.resets_at - now)}"
+            elif now - started >= r["max_run_minutes"] * 60:
+                why = f"the run reached {r['max_run_minutes']} minutes"
+            elif watch_user and (read_heartbeat() or 0) > started:
+                why = "you started using Claude Code"
+            elif test_wrap_after is not None and now - started >= test_wrap_after:
+                why = f"test: forced wrap-up after {test_wrap_after:g} s"
+            if why:
+                gate["mode"] = "wrap_up"
+                write_json(GATE_FILE, gate)
+                wrap_started, stop = now, "wrap-up: " + why
+
+    proc.wait()
+    for t in readers:
+        t.join(timeout=10)
+    GATE_FILE.unlink(missing_ok=True)
+    result = shared["result"] or {}
+    after = shared["reading"]
+    # The run's own first report is a truer "before" than the decision's reading, which can be
+    # minutes old (and include your own usage since then).
+    first = shared.get("first")
+    return RunResult(
+        run_id, stop, started, time.time(), proc.returncode, first if first is not None else five_before,
+        after.five_hour.util if after and after.five_hour else None,
+        str(result.get("result") or ""), result.get("permission_denials") or [], str(log_path),
+        shared["sandbox"], result.get("total_cost_usd"),
+        shared["stderr"].decode("utf-8", "replace")[-2000:])
+
+
+def probe(cfg: dict) -> tuple[Reading | None, str]:
+    """One minimal Haiku request to get a fresh usage reading. Returns (reading, error)."""
+    claude = find_claude()
+    if claude is None:
+        return None, "no claude.exe under .vscode\\extensions"
+    STATE.mkdir(exist_ok=True)
+    cmd = [str(claude), "-p", "Reply with just OK.", *BASE_FLAGS, "--model", cfg["models"]["probe"],
+           "--tools", ""]
+    try:
+        out = subprocess.run(cmd, cwd=STATE, env=child_env(), stdin=subprocess.DEVNULL,
+                             capture_output=True, timeout=120, creationflags=NOWIN)
+    except subprocess.TimeoutExpired:
+        return None, "the probe timed out"
+    reading, now = None, time.time()
+    for raw in out.stdout.decode("utf-8", "replace").splitlines():
+        try:
+            msg = json.loads(raw)
+        except ValueError:
+            continue
+        new = parse_event(msg, now, "probe")
+        if new:
+            reading = merge(reading, new)
+    if reading is None:
+        err = out.stderr.decode("utf-8", "replace").strip()[-300:]
+        return None, f"the probe returned no usage reading (exit {out.returncode}){': ' + err if err else ''}"
+    return reading, ""
