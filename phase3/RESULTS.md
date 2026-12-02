@@ -36,7 +36,7 @@ It has two source packages (`src/sensors`, `src/report`), a test suite, and a **
 2. **Two harmless commands refused.** The shell validator refused `git grep -c "" HEAD` and
    `git status --short` without a path. Both are read-only, with no contents, so the no-path forms
    are now allowed too. Chaining, pipes, redirection, `--output`, `-c` and `--ext-diff` stay refused
-   (15 test cases).
+   (17 test cases).
 
 ## Deliberate behaviour
 

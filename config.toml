@@ -22,6 +22,7 @@ claude_suggestions_per_week = 1
 max_alternatives_per_step = 2
 max_attempts = 2                   # failed tries per task before it is listed under "Needs you"
 run_on_battery = true              # false: the scheduled task only starts on AC power
+keep_logs_days = 30                # logs\<date>\ folders older than this are deleted
 
 [models]
 proposal = "opus"

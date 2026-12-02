@@ -73,10 +73,37 @@ def run_settings(spec: RunSpec) -> dict:
 
 
 def read_heartbeat() -> float | None:
+    """When the heartbeat hook last fired (your last Claude Code activity it saw)."""
     try:
         return float(HEARTBEAT.read_text(encoding="utf-8").split()[0])
     except (OSError, ValueError, IndexError):
         return None
+
+
+TRANSCRIPTS = Path.home() / ".claude" / "projects"
+
+
+def newest_transcript(root: Path | None = None) -> float | None:
+    """Modification time of the newest Claude Code session transcript.
+
+    Claude Code writes these itself on every message, so they show your activity even if the
+    heartbeat hook breaks. Idle runs and probes never write one (--no-session-persistence).
+    Only file times are read, never contents.
+    """
+    newest = None
+    for path in (root or TRANSCRIPTS).glob("*/*.jsonl"):
+        try:
+            t = path.stat().st_mtime
+        except OSError:
+            continue
+        newest = t if newest is None or t > newest else newest
+    return newest
+
+
+def last_activity() -> float | None:
+    """Your last Claude Code activity: the newer of the heartbeat and the session transcripts."""
+    times = [t for t in (read_heartbeat(), newest_transcript()) if t]
+    return max(times) if times else None
 
 
 def _kill_tree(pid: int) -> None:
@@ -186,7 +213,7 @@ def run(spec: RunSpec, cfg: dict, before: Reading | None, watch_user: bool = Tru
                 why = f"the 5-hour window resets in {minutes(five.resets_at - now)}"
             elif now - started >= r["max_run_minutes"] * 60:
                 why = f"the run reached {r['max_run_minutes']} minutes"
-            elif watch_user and (read_heartbeat() or 0) > started:
+            elif watch_user and (last_activity() or 0) > started:
                 why = "you started using Claude Code"
             elif test_wrap_after is not None and now - started >= test_wrap_after:
                 why = f"test: forced wrap-up after {test_wrap_after:g} s"

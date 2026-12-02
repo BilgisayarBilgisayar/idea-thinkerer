@@ -16,12 +16,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from common import NOWIN, STATE, python_exe, write_text
+from tasks import SETUP_KIND                     # noqa: F401  (one definition, in tasks.py)
 
 AUDITS = ".claude_audits"
 SCRIPT = Path.home() / ".audit" / "scripts" / "audit_status.py"
 SKILL = Path.home() / ".claude" / "skills" / "audit-update" / "SKILL.md"
 PLUGIN = STATE / "plugin"
-SETUP_KIND = "audit setup"
 
 # Shapes of the only shell commands an audit run may use (the skill's own list). The gate
 # fullmatches the whole command against these, after rejecting chaining, pipes and redirection.

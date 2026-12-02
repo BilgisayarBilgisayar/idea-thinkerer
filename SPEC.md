@@ -18,8 +18,22 @@ Status: **APPROVED on 2026-12-01.** Decisions D1 and D2 are in section 11.
   - only `.claude_audits\` changed
   - the private file stayed private
   - two bugs were found and fixed
-- **Next:** Phase 4 (scheduling and calibration). By your decision of 2026-12-02, nothing is used
-  for real until the whole workflow is complete.
+- **Phase 4, built 2026-12-02:**
+  - `runner\schedule.py` installs, shows and removes the scheduled task. It was tested with a
+    throwaway task that ran `--status` hidden, with result 0.
+  - `--calibrate` compares measured costs with the `[costs]` estimates.
+  - The audit findings were fixed: the second activity signal, crash handling, the placeholder
+    check, a single `SETUP_KIND`, and log pruning.
+  - 72 unit tests.
+- **Go-live, waiting for your OK:**
+  1. Commit.
+  2. Refresh this project's audits.
+  3. Add this project to `projects.toml`.
+  4. `python runner\schedule.py install`.
+- **After go-live:**
+  - check the v1 definition of done (section 9) after 3 days
+  - run `--calibrate` and update `[costs]` after about a week
+  - decide D2 again after the first week of logs
 Based on [DESIGN-NOTES.md](DESIGN-NOTES.md). Once you approve this spec, it wins wherever the two
 differ.
 
@@ -88,6 +102,12 @@ The runner uses three sources:
    usage numbers. It tells the runner whether you're active, and that a window must have started
    even when no reading exists yet. Idle runs don't trigger it, because they ignore user settings
    (see section 6).
+
+4. **Claude Code's session files** (`~/.claude/projects/*/*.jsonl`), added in Phase 4. Claude Code
+   writes them on every message, without any hook, and idle runs never write one. Only their
+   modification times are read. The runner uses the newer of these and the heartbeat. If the
+   session files are more than 10 minutes newer than the heartbeat, `STATUS.md` warns that the
+   heartbeat hook looks broken.
 
 A 5-hour window counts as active if the cached reset time is still in the future, or if the
 heartbeat is newer than the last known reset. In the second case the reset time is unknown, so
@@ -339,6 +359,10 @@ sensor data private. Three things hold that line:
 | The sign-in expired, the CLI fails, or usage can't be read | There's no run, and the problem shows under **Needs you**. The runner never guesses usage. |
 | A limit gets hit anyway | The run ends, the overshoot is logged, and the thresholds get reviewed. |
 | The runner itself has a bug | The decision logic is a pure function with unit tests, and every decision is logged with its reasons. |
+| A run crashes (Python exception) | The traceback goes to `logs\<date>\`, a failed run record shows in `STATUS.md`, and the crash counts as a failed attempt, so it can't repeat forever. A crash outside any run puts a notice at the top of `STATUS.md`. |
+| The heartbeat hook breaks (for example, Python was upgraded) | The session files still show your activity, and `STATUS.md` warns about the hook (4.2). |
+| A prompt template and its caller drift apart | A placeholder with no value stops the run with an error instead of reaching Claude as literal `{{name}}`. |
+| Logs pile up | `logs\<date>\` folders older than `keep_logs_days` (30) are deleted. |
 
 ## 8. Build plan
 

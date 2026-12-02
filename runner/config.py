@@ -17,6 +17,7 @@ DEFAULTS = {
         "max_run_minutes": 45, "wrap_up_grace_minutes": 5, "max_runs_per_trigger": 3,
         "max_active_items": 1, "max_open_proposals": 5, "claude_suggestions_per_week": 1,
         "max_alternatives_per_step": 2, "max_attempts": 2, "run_on_battery": True,
+        "keep_logs_days": 30,
     },
     "models": {"proposal": "opus", "execute": "opus", "audit": "sonnet", "probe": "haiku"},
     "effort": {"proposal": "high", "execute": "high", "audit": "medium"},

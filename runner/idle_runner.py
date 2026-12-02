@@ -12,8 +12,11 @@ import argparse
 import ctypes
 import json
 import os
+import re
+import shutil
 import sys
 import time
+import traceback
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -34,6 +37,7 @@ LOCK = STATE / "lock.json"
 LEARNED = IDEAS / "learned.md"
 PROMPTS = RUNNER / "prompts"
 PROPOSAL_TOOLS = ["Read", "Glob", "Grep", "Write", "Edit"]
+HEARTBEAT_LAG = 10 * 60          # sessions this much newer than the heartbeat: the hook is broken
 LEARNED_HEADER = ("# What idle runs learned from your decisions\n\n"
                   "Idle runs append dated lines here when you approve, reject or ask to revise a proposal.\n"
                   "Proposals read this file. You can edit or delete anything.\n\n")
@@ -117,12 +121,83 @@ def check_projects(opts) -> list:
 
 
 def render_prompt(name: str, **values: str) -> str:
+    """Fill a template's {{placeholders}}. A placeholder with no value is an error, not a silent
+    literal "{{name}}" in the prompt."""
     text = (PROMPTS / name).read_text(encoding="utf-8")
     values.setdefault("rules", (PROMPTS / "rules.md").read_text(encoding="utf-8").strip())
     values.setdefault("template", (PROMPTS / "proposal_template.md").read_text(encoding="utf-8").strip())
+    missing = set(re.findall(r"\{\{(\w+)\}\}", text)) - set(values)
+    for key in ("rules", "template"):                     # placeholders inside the inserted parts
+        if "{{" + key + "}}" in text:
+            missing |= set(re.findall(r"\{\{(\w+)\}\}", values[key])) - set(values)
+    if missing:
+        raise ValueError(f"prompt {name}: no value for {', '.join(sorted(missing))}")
     for key, value in values.items():
         text = text.replace("{{" + key + "}}", value)
     return text
+
+
+def task_key(task: Task) -> str:
+    """The attempts key the planners in tasks.py check for this task."""
+    d = task.data
+    if task.kind == "propose":
+        return f"propose:{d['line']}"
+    if task.kind == "revise":
+        return f"revise:{d['proposal']}"
+    if task.kind == "suggest":
+        return "suggest:"
+    if task.kind == "execute":
+        return f"execute:{d['slug']}:{d['phase']}:{d['step']}"
+    return f"{task.kind}:{d.get('project', '')}"
+
+
+def crash_record(task: Task, error: BaseException) -> dict:
+    """A run record for a run that raised instead of finishing. The traceback goes to logs\\."""
+    now = time.time()
+    run_id = time.strftime("%Y%m%d-%H%M%S", time.localtime(now)) + f"-{task.kind}-crash"
+    trace = LOGS / time.strftime("%Y-%m-%d", time.localtime(now)) / f"{run_id}.txt"
+    write_text(trace, traceback.format_exc())
+    return {"id": run_id, "kind": task.kind, "title": task.title, "file": "", "ok": False,
+            "note": f"crashed: {type(error).__name__}: {error}", "stop": f"error: {type(error).__name__}: {error}",
+            "started": now, "ended": now, "usage_before": None, "usage_after": None, "log": str(trace)}
+
+
+def cost_key(record: dict) -> str:
+    """Which config.toml [costs] entry a run record belongs to."""
+    kind = record.get("kind", "")
+    if kind == "execute":
+        title = record.get("title", "")
+        return "plan" if title.endswith("plan the steps") else "report" if title.endswith("final report") else "step"
+    return {"audit_propose": "propose"}.get(kind, kind)
+
+
+def calibrate(cfg: dict) -> int:
+    """Print measured cost per run type against the estimates in config.toml."""
+    runs = [r for r in read_json(STATE / "runs.json", [])
+            if r.get("usage_before") is not None and r.get("usage_after") is not None
+            and not str(r.get("stop", "")).startswith("error")]
+    groups: dict[tuple[str, str], list[dict]] = {}
+    for r in runs:
+        groups.setdefault((cost_key(r), r.get("model") or "?"), []).append(r)
+    say("Measured 5-hour usage per run (after - before), by run type and model:\n")
+    say(f"{'type':<12} {'model':<8} {'runs':>4} {'mean %':>7} {'max %':>6} {'mean $':>7} {'estimate %':>10}")
+    for (key, model), rs in sorted(groups.items()):
+        deltas = [max(0.0, r["usage_after"] - r["usage_before"]) for r in rs]
+        dollars = [r["cost_usd"] for r in rs if r.get("cost_usd") is not None]
+        say(f"{key:<12} {model:<8} {len(rs):>4} {sum(deltas) / len(deltas):>7.1f} {max(deltas):>6.1f} "
+            f"{(sum(dollars) / len(dollars)) if dollars else 0:>7.3f} {cfg['costs'].get(key, '-'):>10}")
+    say("\nReadings move in whole-percent steps, so small runs show 0 or 1%. A manual run made while you\n"
+        "work can include your own usage. Only unattended runs with the configured model give a fair\n"
+        "number: update [costs] in config.toml after about a week of them, keeping some margin.")
+    return 0
+
+
+def prune_logs(keep_days: int, logs: Path = LOGS) -> None:
+    """Delete logs\\<date>\\ folders older than keep_days."""
+    cutoff = time.strftime("%Y-%m-%d", time.localtime(time.time() - keep_days * 86400))
+    for day in logs.glob("????-??-??"):
+        if day.is_dir() and day.name < cutoff:
+            shutil.rmtree(day, ignore_errors=True)
 
 
 def decisions_block(pending: list[dict]) -> tuple[str, str]:
@@ -239,7 +314,7 @@ def run_audit_task(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
             "ok": ok, "note": note, "stop": res.stop, "started": res.started, "ended": res.ended,
             "usage_before": res.usage_before, "usage_after": res.usage_after, "cost_usd": res.cost_usd,
             "sandbox_enabled": res.sandbox_enabled, "denials": len(res.denials),
-            "exit_code": res.exit_code, "reply": res.reply[:500], "log": res.log,
+            "exit_code": res.exit_code, "reply": res.reply[:500], "log": res.log, "model": spec.model,
             "report": str(report) if report else None, "outside_changed": outside,
             "stderr": res.stderr[-500:]}
 
@@ -332,6 +407,7 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
             "usage_before": res.usage_before, "usage_after": res.usage_after, "cost_usd": res.cost_usd,
             "sandbox_enabled": res.sandbox_enabled, "denials": len(res.denials),
             "exit_code": res.exit_code, "reply": res.reply[:500], "log": res.log, "patches": patches,
+            "model": spec.model,
             "state": progress.state if progress else None, "stderr": res.stderr[-500:]}
 
 
@@ -395,7 +471,7 @@ def run_proposal_task(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
             "note": note, "stop": res.stop, "started": res.started, "ended": res.ended,
             "usage_before": res.usage_before, "usage_after": res.usage_after, "cost_usd": res.cost_usd,
             "sandbox_enabled": res.sandbox_enabled, "denials": len(res.denials),
-            "exit_code": res.exit_code, "reply": res.reply[:500], "log": res.log,
+            "exit_code": res.exit_code, "reply": res.reply[:500], "log": res.log, "model": spec.model,
             "stderr": res.stderr[-500:]}
 
 
@@ -405,6 +481,13 @@ def write_status(cfg: dict, st: dict, decision: Decision | None, problems: list[
                  opts=None) -> None:
     runs = read_json(STATE / "runs.json", [])
     problems = [f"**Alert:** {a}" for a in st["meta"].get("alerts", [])] + problems
+    beat, sessions = claude_run.read_heartbeat(), claude_run.newest_transcript()
+    if sessions and (beat is None or sessions - beat > HEARTBEAT_LAG):
+        problems.append(
+            f"The activity hook looks broken: Claude Code sessions were active at {local(sessions)}, but "
+            f"the heartbeat last fired at {local(beat)}. Idle runs still see your activity through the "
+            "session files. Check the `hooks` entries in `~/.claude/settings.json` (the Python path in "
+            "particular), then use Claude Code once and look here again.")
     if find_claude() is None:
         problems = problems + ["No `claude.exe` found under `.vscode\\extensions`. Is the VS Code extension installed?"]
     if runs and str(runs[-1].get("stop", "")).startswith("error"):
@@ -447,6 +530,7 @@ def trigger(args) -> int:
         locked = False
         if not LEARNED.exists():
             write_text(LEARNED, LEARNED_HEADER)
+        prune_logs(cfg["runs"]["keep_logs_days"])
     problems: list[str] = []
     decision = None
     try:
@@ -463,7 +547,7 @@ def trigger(args) -> int:
                                items=lab.load_items(), seen=st["seen"], projects=check_projects(args))
             if args.only:
                 tasks = [t for t in tasks if t.kind == args.only]
-            decision = decide(Snapshot(time.time(), reading, claude_run.read_heartbeat(), tasks, paused,
+            decision = decide(Snapshot(time.time(), reading, claude_run.last_activity(), tasks, paused,
                                        locked, probed, args.force), cfg)
             say(f"{decision.action.upper()}: " + "; ".join(decision.reasons)
                 + (f"  [bypassed: {', '.join(decision.bypassed)}]" if decision.bypassed else ""))
@@ -486,7 +570,12 @@ def trigger(args) -> int:
                 continue
             if decision.action == "run":
                 say(f"Running {decision.task.kind}: {decision.task.title[:80]} ...")
-                record = execute(decision.task, cfg, st, reading, args)
+                try:
+                    record = execute(decision.task, cfg, st, reading, args)
+                except Exception as e:                    # noqa: BLE001  (record it; never lose a trigger)
+                    record = crash_record(decision.task, e)
+                    key = task_key(decision.task)
+                    st["attempts"][key] = st["attempts"].get(key, 0) + 1
                 runs = read_json(STATE / "runs.json", [])
                 write_json(STATE / "runs.json", (runs + [record])[-100:])
                 reading = load_reading() or reading
@@ -528,11 +617,26 @@ def main() -> int:
                              "audit_propose, audit_setup, audit)")
     manual.add_argument("--projects", metavar="FILE",
                         help="a projects file to use instead of projects.toml (keeps tests off real projects)")
+    parser.add_argument("--calibrate", action="store_true",
+                        help="compare the cost estimates in config.toml with what runs actually used")
     args = parser.parse_args()
     if (args.model or args.effort or args.test_wrap_up_after or args.test_kill_after or args.only
             or args.projects) and not (args.force or args.dry_run):
         parser.error("--model, --effort, --only, --projects and the --test options need --force or --dry-run")
-    return trigger(args)
+    if args.calibrate:
+        return calibrate(load_config())
+    try:
+        return trigger(args)
+    except Exception:                                     # noqa: BLE001  (pythonw has no console)
+        trace = LOGS / time.strftime("%Y-%m-%d") / f"{time.strftime('%Y%m%d-%H%M%S')}-trigger-crash.txt"
+        write_text(trace, traceback.format_exc())
+        try:
+            text = (ROOT / "STATUS.md").read_text(encoding="utf-8") if (ROOT / "STATUS.md").exists() else ""
+            write_text(ROOT / "STATUS.md", f"> **The scheduler crashed at {local(time.time())}.** "
+                                           f"Traceback: `{trace}`\n\n" + text)
+        except OSError:
+            pass
+        return 1
 
 
 if __name__ == "__main__":
