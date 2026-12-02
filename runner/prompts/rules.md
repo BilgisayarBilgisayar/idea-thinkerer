@@ -9,10 +9,11 @@
 - Write in English, even when the idea is in Turkish.
 - Read `about-me.md` first. Its numbered corrections and additions override Gemini's profile text
   below them. In particular:
-  - no MATLAB for new work
+  - you choose whatever language, platform and stack fit best: C#, Unity and Arduino are all fine
+    when the project needs them
+  - prefer free tools. MATLAB or other paid tools only for a really large benefit, and then
+    explain why under "Feasibility"
   - local AI models of 9B or smaller (6 GB GPU)
-  - you choose whatever language and stack fit best, C# included
-  - no Unity or Arduino
   - each idea is its own app, used from phone and PC where that makes sense
 - Read `learned.md` too. It records what the user approved and rejected, and why.
 - Be honest about uncertainty. If a proposal is mostly unknowns, it says so.
