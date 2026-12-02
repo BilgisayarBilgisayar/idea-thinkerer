@@ -25,11 +25,11 @@ Status: **APPROVED on 2026-12-01.** Decisions D1 and D2 are in section 11.
   - The audit findings were fixed: the second activity signal, crash handling, the placeholder
     check, a single `SETUP_KIND`, and log pruning.
   - 72 unit tests.
-- **Go-live, waiting for your OK:**
-  1. Commit.
-  2. Refresh this project's audits.
-  3. Add this project to `projects.toml`.
-  4. `python runner\schedule.py install`.
+- **Live since 2026-12-02 21:12.**
+  - The go-live work is in commit `a39ea10`. This project's audits were refreshed and it's
+    registered in `projects.toml`.
+  - The scheduled task "Claude idle scheduler" is installed. Its first trigger exited with result 0
+    and skipped because the reset was 3 h 27 min away.
 - **After go-live:**
   - check the v1 definition of done (section 9) after 3 days
   - run `--calibrate` and update `[costs]` after about a week

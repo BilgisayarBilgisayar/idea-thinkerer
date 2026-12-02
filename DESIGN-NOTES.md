@@ -9,8 +9,7 @@ day** (`phase0\FINDINGS.md`). Its changes are folded into SPEC.md. **Phase 1 was
 first proposal exists. **Phases 2 and 3 were done on 2026-12-02** (`phase2\RESULTS.md`,
 `phase3\RESULTS.md`). On 2026-12-02 this folder became a git repo and got 4 audit units
 (`.claude_audits\`). **Phase 4 was built on 2026-12-02** (see the status block at the top of
-SPEC.md). Go-live waits for the user's OK: commit, refresh the audits, register this project, and
-install the task. The user wants no real use, meaning no scheduled task and no real approvals, until all
+SPEC.md). **It went live at 2026-12-02 21:12** with the user's OK. The user wants no real use, meaning no scheduled task and no real approvals, until all
 phases are done, so tests use throwaway items.
 
 `ideas\inbox.md` exists and holds Gemini's ideas.
