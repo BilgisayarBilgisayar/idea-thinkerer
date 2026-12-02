@@ -60,18 +60,28 @@ class TaskKeyTests(unittest.TestCase):
 class PromptTests(unittest.TestCase):
     def test_missing_value_is_an_error(self):
         with self.assertRaisesRegex(ValueError, "no value for line, origin"):
-            idle_runner.render_prompt("propose.md", date="d", path="p", decisions="", learn_clause="")
+            idle_runner.render_prompt("propose.md", date="d", path="p", decisions="", learn_clause="",
+                                      project_note="")
+
+    def test_projects_named_needs_backticks(self):
+        projects = {"council": {"path": "C:/x"}, "piano-practice": {"path": "C:/p"}}
+        self.assertEqual(idle_runner.projects_named("Improve `piano-practice` (my app)", projects),
+                         ["piano-practice"])
+        self.assertEqual(idle_runner.projects_named("Ask the city council about piano-practice", projects), [])
+        note = idle_runner.project_note(["piano-practice"], projects)
+        self.assertIn("`piano-practice` at `C:/p`", note)
 
     def test_full_values_render(self):
         text = idle_runner.render_prompt("propose.md", date="d", path="p", decisions="", learn_clause="",
-                                         line="an idea", origin="your idea")
+                                         line="an idea", origin="your idea", project_note="")
         self.assertNotIn("{{", text)
         self.assertIn("> an idea", text)
 
     def test_templates_use_only_known_placeholders(self):
         known = {"date", "line", "origin", "path", "decisions", "learn_clause", "rules", "template", "slug",
                  "workdir", "workdir_note", "step", "step_text", "max_alt", "interrupted", "read_workdir",
-                 "base_line", "take", "project", "file", "layout", "scopes", "proposal", "config_rule"}
+                 "base_line", "take", "project", "file", "layout", "scopes", "proposal", "config_rule",
+                 "project_note"}
         for f in idle_runner.PROMPTS.glob("*.md"):
             used = set(re.findall(r"\{\{(\w+)\}\}", f.read_text(encoding="utf-8")))
             self.assertLessEqual(used, known, f.name)

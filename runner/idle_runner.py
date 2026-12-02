@@ -411,11 +411,36 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
             "state": progress.state if progress else None, "stderr": res.stderr[-500:]}
 
 
+def projects_named(text: str, projects: dict) -> list[str]:
+    """Registered projects a text names in backticks (`piano-practice`). Backticks only, so an idea
+    that merely uses a common word like "council" doesn't pull in a project of that name."""
+    return [name for name in projects if f"`{name.lower()}`" in text.lower()]
+
+
+def project_note(named: list[str], projects: dict) -> str:
+    return "".join(
+        f"\n**Your code for this idea:** the registered project `{n}` at `{projects[n]['path']}`. Read "
+        "it before proposing (you can read it but not change it), so the plan builds on what exists. "
+        "Approved work runs on a copy of it and comes back as a patch, so say that under \"Where it "
+        "lives\".\n" for n in named)
+
+
 def run_proposal_task(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     now = time.time()
     pending = [d for d in st["decisions"] if not d.get("learned")]
     block, clause = decisions_block(pending)
-    values = {"date": time.strftime("%Y-%m-%d"), "decisions": block, "learn_clause": clause}
+    projects = projects_for(opts)
+    if task.kind == "propose":
+        named = projects_named(task.data["line"], projects)
+    elif task.kind == "revise":
+        text = (PROPOSALS / task.data["proposal"]).read_text(encoding="utf-8")
+        named = projects_named(text, projects)
+        lives = lab.where_it_lives(text, projects)
+        named += [lives] if lives and lives not in named else []
+    else:
+        named = []
+    values = {"date": time.strftime("%Y-%m-%d"), "decisions": block, "learn_clause": clause,
+              "project_note": project_note(named, projects)}
     PROPOSALS.mkdir(parents=True, exist_ok=True)
     if task.kind == "propose":
         target = PROPOSALS / task.data["file"]
@@ -442,8 +467,10 @@ def run_proposal_task(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         writable=[str(target), str(LEARNED)], wrap_up_writable=[str(target)],
         wrap_up_message=(f"Quota wrap-up: finish {target.name} as it stands (mark unfinished sections "
                          "'TODO: unfinished, quota ran out') and stop. Write nothing else."),
+        add_dirs=[Path(projects[n]["path"]) for n in named],
         deny=[f"Edit({claude_run.rule_path(IDEAS / 'inbox.md')})",
-              f"Edit({claude_run.rule_path(IDEAS / 'about-me.md')})"])
+              f"Edit({claude_run.rule_path(IDEAS / 'about-me.md')})"]
+             + [rule for n in named for rule in lab.project_deny_rules(projects[n])])
     res = claude_run.run(spec, cfg, reading, watch_user=not opts.force)
 
     ok, note = False, ""

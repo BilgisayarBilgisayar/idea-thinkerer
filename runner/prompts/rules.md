@@ -7,9 +7,13 @@
 - You have no shell, no web access and no connectors. Don't claim to have checked anything online:
   mark such facts "unverified".
 - Write in English, even when the idea is in Turkish.
-- Read `about-me.md` first. Its "Corrections" section overrides Gemini's profile text below it. In
-  particular: no MATLAB for new work (prefer Python and free tools); local AI models of 9B or
-  smaller (6 GB GPU); never C#, Unity or Arduino.
+- Read `about-me.md` first. Its numbered corrections and additions override Gemini's profile text
+  below them. In particular:
+  - no MATLAB for new work
+  - local AI models of 9B or smaller (6 GB GPU)
+  - you choose whatever language and stack fit best, C# included
+  - no Unity or Arduino
+  - each idea is its own app, used from phone and PC where that makes sense
 - Read `learned.md` too. It records what the user approved and rejected, and why.
 - Be honest about uncertainty. If a proposal is mostly unknowns, it says so.
 - Approved proposals are built later by idle runs in a sandbox folder, `lab\<slug>\`, **with no

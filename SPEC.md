@@ -204,8 +204,11 @@ New app in lab\<slug>\app\, or a copy of <project> in lab\<slug>\repo\ delivered
 ```
 
 **Writing rules**
-- Proposals are in English and follow `about-me.md` and `learned.md`. That means no MATLAB for
-  new work, local AI models of 9B or smaller (6 GB GPU), and never C#, Unity or Arduino.
+- Proposals are in English and follow `about-me.md` and `learned.md`:
+  - no MATLAB for new work
+  - local AI models of 9B or smaller (6 GB GPU)
+  - the language and stack are Claude's choice, C# included (since 2026-12-02)
+  - no Unity or Arduino
 - A proposal that is mostly unknowns says so instead of guessing.
 - A "window" means one whole 5-hour window, from 0 to 100%.
 
