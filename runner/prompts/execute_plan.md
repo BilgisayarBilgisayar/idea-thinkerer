@@ -13,6 +13,8 @@ into "Notes for the next run".
 - Turn the proposal's plan into numbered steps. Each step produces files, fits in about 10% of a
   5-hour window, and leaves things in a state another run can pick up from. Keep the proposal's
   order and scope. You may split a big step in two.
+- Size each step at about 300 to 600 new lines in total, including tests. A step that would need
+  more becomes two steps. Small steps cost less quota and are easier for the user to check.
 - Things only the user can do, such as running tests, installing or building, are not steps. List
   them under "Needs from you", saying after which step each is needed.
 - Reply with one sentence.

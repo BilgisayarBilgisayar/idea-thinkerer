@@ -37,7 +37,7 @@ import time
 import traceback
 import urllib.request
 import webbrowser
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable
@@ -52,7 +52,7 @@ import lab                                                             # noqa: E
 from common import (NOWIN, ROOT, RUNNER, local, minutes, python_exe, read_json, write_json,  # noqa: E402
                     write_text)
 from config import load_config, load_projects                          # noqa: E402
-from decide import WEEK                                                # noqa: E402
+from decide import WEEK, Snapshot, decide_all                          # noqa: E402
 from tasks import (load_inbox, load_proposals, parse_inbox, parse_progress, parse_proposal,  # noqa: E402
                    plan_tasks)
 from usage import from_dict                                            # noqa: E402
@@ -704,6 +704,68 @@ def settings(site: Site) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def resume_estimate(cfg: dict, reading, now: float, cost: float, own: bool) -> float | None:
+    """Roughly when the limits that stop a whole-project step lift: the window's reset if the step
+    doesn't fit in it, and the moment the weekly pace line passes current weekly usage."""
+    q = cfg["quota"]
+    five = reading.five_hour if reading else None
+    seven = reading.seven_day if reading else None
+    times = []
+    if five and five.resets_at > now:
+        limit = q["own_window_cap"] if own else q["wrap_up_at"]
+        if five.util + cost > limit or five.resets_at - now < q["min_minutes_left"] * 60:
+            times.append(five.resets_at)
+    if seven and seven.resets_at > now:
+        pace = q["weekly_ceiling"] * min(1.0, max(0.0, 1 - (seven.resets_at - now) / WEEK))
+        if seven.util >= pace:
+            times.append(seven.resets_at - WEEK * (1 - min(seven.util, q["weekly_ceiling"]) / q["weekly_ceiling"]))
+    return max(times) if times else None
+
+
+def waiting_reason(site: Site, cfg: dict, st: dict, slug: str) -> str:
+    """For a whole-project build: what it's doing or waiting for, in one or two sentences, using the
+    scheduler's own decision (decide_all) on the current state."""
+    now = time.time()
+    if site.pause.exists():
+        return "Waiting: you paused idle runs. Press “Paused: resume” at the top to continue."
+    if busy(site, st):
+        return "A step is running right now."
+    task = task_for(next_tasks(site, cfg, st), "execute", slug=slug)
+    if task is None:
+        item_dir = valid_item(site, slug)
+        progress_file = item_dir / "PROGRESS.md" if item_dir else None
+        if progress_file and progress_file.exists() and parse_progress(read_doc(progress_file)[0]).state == "BLOCKED":
+            return "Waiting for your answer to its question (below)."
+        failed = [k for k, n in st["attempts"].items()
+                  if k.startswith(f"execute:{slug}:") and n >= cfg["runs"]["max_attempts"]]
+        if failed:
+            return "Waiting: a step failed twice and needs someone to look at it (logs in logs\\)."
+        return ""
+    own = idle_runner.is_own_window(st["reading"], st["meta"].get("own_windows", []), now)
+    may_start = bool(settings(site).get("start_windows"))
+    reading = replace(st["reading"], at=now) if st["reading"] else None    # judge by the latest numbers
+    d = decide_all(Snapshot(now, reading, site.activity(), [task], may_start_window=may_start,
+                            own_window=own), cfg)
+    if d.action == "probe" and d.starts_window:
+        return (f"Ready: the scheduler's next check (every 15 minutes) starts a new 5-hour window for it and "
+                f"stops at {cfg['quota']['own_window_cap']}% of that window.")
+    if d.action != "skip":
+        return "Ready: the scheduler's next check (every 15 minutes) starts the next step."
+    whole = [r[len("whole project: "):] for r in d.reasons if r.startswith("whole project: ")]
+    reason = "; ".join(whole or d.reasons)
+    text = f"Waiting: {reason[:1].lower() + reason[1:]}."
+    eta = resume_estimate(cfg, st["reading"], now, task.cost, own)
+    five = st["reading"].five_hour if st["reading"] else None
+    window_needed = not (five and five.resets_at > now) or (eta is not None and five and eta >= five.resets_at)
+    when = local(eta, "%H:%M" if eta and eta - now < 20 * 3600 else "%a %H:%M") if eta else ""
+    if window_needed and not may_start:
+        text += (f" It continues after {when}, " if when else " It continues ") + \
+            "the next time you use Claude (starting new windows is switched off)."
+    elif when:
+        text += f" It should continue at about {when}."
+    return text
+
+
 def windows_switch(site: Site, here: str) -> str:
     """Your switch: may whole-project builds start a new 5-hour window when none is active?"""
     on, cap = bool(settings(site).get("start_windows")), site.config()["quota"]["own_window_cap"]
@@ -731,9 +793,10 @@ def build_controls(site: Site, st: dict, name: str, here: str) -> str:
                 f'<button class="btn {style}">{esc(label)}</button></form>')
 
     if slug in keep_going(site):
-        waiting = " It is waiting for your answer to its question." if progress and progress.state == "BLOCKED" else ""
+        status = waiting_reason(site, site.config(), st, slug)
         return ('<div class="banner ok"><b>Building the whole project.</b> Steps follow one after another until '
-                f"it's finished, it has a question for you, or you press Stop.{waiting}</div>"
+                "it's finished, it has a question for you, or you press Stop.</div>"
+                + (f"<p><b>Now:</b> {esc(status)}</p>" if status else "")
                 + stop_or_go("0", "bad", "Stop after the current step"))
     out = [stop_or_go("1", "ok", "Build the rest" if progress else "Build the whole project")]
     if not busy(site, st):
@@ -1191,10 +1254,14 @@ def page_work(site: Site) -> View:
     if not work:
         return View("Work", "<h1>Work</h1>" + card("", '<p class="muted">Nothing approved yet. Approved proposals '
                                                      "are built here, one at a time.</p>"), "work")
-    rows, whole = [], keep_going(site)
+    rows, whole, st, cfg = [], keep_going(site), site.state(), site.config()
     for w in work:
         progress = meter(100 * w["done"] / w["total"]) if w["total"] else ""
-        flag = ' <span class="badge s-approved">building the whole project</span>' if w["slug"] in whole else ""
+        flag = ""
+        if w["slug"] in whole:
+            status = waiting_reason(site, cfg, st, w["slug"])
+            flag = (' <span class="badge s-approved">building the whole project</span>'
+                    + (f'<br><span class="small">{esc(status)}</span>' if status else ""))
         rows.append(f'<li><a class="title" href="/work/{quote(w["slug"])}">{esc(w["title"])}</a> {badge(w["state"])}{flag}'
                     f'<br><span class="muted small">{w["done"]} of {w["total"]} steps · {esc(w["where"])}</span>'
                     f"{progress}</li>")

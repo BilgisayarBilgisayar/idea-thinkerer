@@ -8,6 +8,12 @@ First read `PROGRESS.md` (especially "Notes for the next run"), `PROPOSAL.md`, t
 {{interrupted}}
 Do **step {{step}} only**: "{{step_text}}"
 
+- **Keep it small.** This runs on the user's quota, and every line you write, every thinking
+  token and every extra turn costs it. Aim for about 300 to 600 new lines in total, including
+  tests. Write the files the step names, and nothing else unless the step can't work without it.
+  Build the simplest version that works and is tested. Put extras such as more options, more
+  validation, more edge cases or more tests under "Notes for the next run" as ideas for later
+  steps, not into this one. Prefer a few clear functions to a framework.
 - Save as you go, so that after each meaningful change the files on disk are something the next
   run can continue from.
 - When the step is done:

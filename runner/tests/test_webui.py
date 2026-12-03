@@ -178,6 +178,22 @@ class NextChanceTests(unittest.TestCase):
         self.assertIn("next 5-hour window", webui.next_chance(DEFAULTS, None, now))
 
 
+class ResumeEstimateTests(unittest.TestCase):
+    def test_pace_line_and_window_reset(self):
+        from config import DEFAULTS
+        from usage import Reading, Window
+        now, day = 1_800_000_000.0, 24 * 3600
+        seven = Window(20, now + 5.5 * day)                         # pace now 19.3%: passes 20% in 1.33 h
+        expected_pace = now + 5.5 * day - 7 * day * (1 - 20 / 90)
+        r = Reading(Window(10, now + 2.5 * 3600), seven, now)
+        self.assertAlmostEqual(webui.resume_estimate(DEFAULTS, r, now, 10, False), expected_pace, delta=1)
+        full = Reading(Window(83, now + 2.5 * 3600), seven, now)    # step doesn't fit: the reset is later
+        self.assertEqual(webui.resume_estimate(DEFAULTS, full, now, 10, False), now + 2.5 * 3600)
+        self.assertEqual(webui.resume_estimate(DEFAULTS, Reading(Window(25, now + 2.5 * 3600), None, now), now,
+                                               10, True), now + 2.5 * 3600)          # own window: 30% cap
+        self.assertIsNone(webui.resume_estimate(DEFAULTS, Reading(Window(10, now + 3600), None, now), now, 10, False))
+
+
 class TargetTests(unittest.TestCase):
     def test_task_targets(self):
         import idle_runner
@@ -391,6 +407,38 @@ class HttpTests(unittest.TestCase):
         self.request("POST", "/keep-going", {**form, "on": "0"})
         self.assertEqual(self.keep_going_file(), {})
         self.assertIn("Build the rest", self.request("GET", "/work/throwaway-test-idea")[3])
+
+    def building(self, five, seven, start_windows=False):
+        """An approved, active item in "build the whole project" mode, with a given usage reading."""
+        import time as _time
+        now = _time.time()
+        self.set_status("APPROVED")
+        (self.item / "PROGRESS.md").write_text(PROGRESS.replace("State: BLOCKED", "State: ACTIVE"), encoding="utf-8")
+        state = self.root / "state"
+        state.mkdir(exist_ok=True)
+        (state / "keep_going.json").write_text('{"throwaway-test-idea": {}}', encoding="utf-8")
+        (state / "settings.json").write_text(json.dumps({"start_windows": start_windows}), encoding="utf-8")
+        (state / "usage.json").write_text(json.dumps({
+            "five_hour": {"util": five, "resets_at": now + 2.5 * 3600, "status": "allowed"},
+            "seven_day": {"util": seven, "resets_at": now + 5.5 * 24 * 3600, "status": "allowed"},
+            "at": now - 3600, "source": "test"}), encoding="utf-8")
+        return now
+
+    def test_waiting_reason_on_the_work_pages(self):
+        """The user asked why a build stopped (2026-12-03): the pages now say, with a time."""
+        now = self.building(five=83, seven=20)                    # pace line ~19%: above it
+        page = self.request("GET", "/work/throwaway-test-idea")[3]
+        self.assertIn("<b>Now:</b> Waiting: 7-day usage is 20%, above the pace line", page)
+        reset = webui.local(now + 2.5 * 3600, "%H:%M")
+        self.assertIn(f"It continues after {reset}, the next time you use Claude (starting new windows is "
+                      "switched off)", page)
+        self.assertIn("Waiting: 7-day usage", self.request("GET", "/work")[3])
+        self.building(five=83, seven=20, start_windows=True)
+        self.assertIn(f"It should continue at about {reset}", self.request("GET", "/work/throwaway-test-idea")[3])
+        self.building(five=10, seven=5)
+        self.assertIn("Ready: the scheduler&#x27;s next check", self.request("GET", "/work/throwaway-test-idea")[3])
+        (self.root / "PAUSE").write_text("x", encoding="utf-8")
+        self.assertIn("Waiting: you paused idle runs", self.request("GET", "/work/throwaway-test-idea")[3])
 
     def test_start_windows_switch(self):
         path = self.root / "state" / "settings.json"
