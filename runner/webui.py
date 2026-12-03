@@ -1132,7 +1132,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.get(site, path, query)
             origin = self.headers.get("Origin")
             if origin and origin not in tuple(f"http://{h}" for h in hosts):
-                return self.send_text(403, "Cross-site request refused.")
+                return self.send_text(403, f"Refused: this request came from {origin}, not from the Idea "
+                                           "thinkerer page. Nothing was changed. Go back, reload the page "
+                                           "and try again.")
             return self.post(site, path, self.read_form())
         except Exception:                                  # noqa: BLE001
             log_error(site)
@@ -1151,7 +1153,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Security-Policy", CSP)
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Referrer-Policy", "no-referrer")
+        # Not "no-referrer": with it, browsers send "Origin: null" on form posts, which the origin
+        # check below then refuses. "same-origin" keeps the real origin on our own forms only.
+        self.send_header("Referrer-Policy", "same-origin")
         self.end_headers()
         self.wfile.write(data)
 

@@ -216,15 +216,30 @@ class HttpTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def request(self, method, path, form=None, headers=None):
+        """Like a browser: form posts carry the page's own Origin unless headers say otherwise."""
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         body = urlencode(form) if form is not None else None
-        hdrs = {"Content-Type": "application/x-www-form-urlencoded"} if body else {}
+        hdrs = {"Content-Type": "application/x-www-form-urlencoded",
+                "Origin": f"http://127.0.0.1:{self.port}"} if body is not None else {}
         conn.request(method, path, body=body, headers={**hdrs, **(headers or {})})
         r = conn.getresponse()
+        self.referrer_policy = r.getheader("Referrer-Policy")
         out = (r.status, r.getheader("Location"), r.getheader("Content-Security-Policy"),
                r.read().decode("utf-8"))
         conn.close()
         return out
+
+    def test_pages_let_the_browser_send_their_origin(self):
+        """With "no-referrer", browsers post forms with "Origin: null", which is refused (this broke
+        the Approve button on 2026-12-03)."""
+        self.request("GET", "/proposals/throwaway-test-idea.md")
+        self.assertEqual(self.referrer_policy, "same-origin")
+        page = self.request("GET", "/proposals/throwaway-test-idea.md")[3]
+        form = {"t": self.site.token, "h": self.form_hash(page), "action": "APPROVED", "note": ""}
+        self.assertEqual(self.request("POST", "/proposals/throwaway-test-idea.md", form,
+                                      headers={"Origin": "null"})[0], 403)
+        self.assertEqual(self.request("POST", "/proposals/throwaway-test-idea.md", form,
+                                      headers={"Origin": "http://localhost:%d" % self.port})[0], 303)
 
     def form_hash(self, page):
         return re.search(r'name="h" value="([0-9a-f]+)"', page).group(1)
