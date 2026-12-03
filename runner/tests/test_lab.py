@@ -103,10 +103,18 @@ class PlanExecuteTests(unittest.TestCase):
         t = plan_execute([prop("a.md", "APPROVED")], {"a": Item("a", done, needs_detail=True)}, {}, {}, self.cfg)
         self.assertEqual(t.data["phase"], "report")                          # nothing left to design
 
+    def test_steps_run_on_sonnet_and_retry_on_opus(self):
+        """The user's choice of 2026-12-03: Sonnet (high) follows the plan; a failed step retries on Opus."""
+        import idle_runner
+        self.assertEqual(idle_runner.execute_model(self.cfg, "execute", 0), "sonnet")
+        self.assertEqual(idle_runner.execute_model(self.cfg, "execute", 1), "opus")
+        self.assertEqual(idle_runner.execute_model(self.cfg, "plan", 0), "opus")
+        self.assertEqual(idle_runner.execute_model(self.cfg, "plan", 1), "opus")
+        self.assertEqual(self.cfg["effort"]["execute"], "high")
+
     def test_plan_and_detail_runs_use_the_plan_settings(self):
         import idle_runner
         self.assertEqual((self.cfg["models"]["plan"], self.cfg["effort"]["plan"]), ("opus", "xhigh"))
-        self.assertEqual(self.cfg["effort"]["execute"], "medium")
         self.assertEqual(idle_runner.cost_key({"kind": "execute", "title": "X: detail the plan"}), "detail")
         for name in ("execute_plan.md", "execute_detail.md"):
             text = idle_runner.render_prompt(name, date="d", slug="s", workdir="app", workdir_note="",

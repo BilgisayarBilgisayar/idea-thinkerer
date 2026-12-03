@@ -229,7 +229,8 @@ New app in lab\<slug>\app\, or a copy of <project> in lab\<slug>\repo\ delivered
 approved item writes `PROGRESS.md` (the steps) and `PLAN.md`. `PLAN.md` holds the conventions, the
 shared design and, for each step, its files, interfaces, behaviour, tests and a size of at most
 about 600 lines. That run uses `[models] plan` / `[effort] plan` (Opus, xhigh). Each step then
-follows its section of `PLAN.md` with `[effort] execute` (medium). An item planned before
+follows its section of `PLAN.md` on `[models] execute` (Sonnet, high effort). A step that failed
+once is retried on `[models] execute_retry` (Opus). A run cut short by quota isn't a failure. An item planned before
 `PLAN.md` existed gets one "detail" run first, at the plan settings. That run writes `PLAN.md` for
 the remaining steps, and may split them into smaller steps.
 

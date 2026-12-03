@@ -29,14 +29,15 @@ keep_logs_days = 30                # logs\<date>\ folders older than this are de
 [models]
 proposal = "opus"
 plan = "opus"                      # planning approved work in detail (PLAN.md): think hard once...
-execute = "opus"                   # ...then follow the plan, step by step
+execute = "sonnet"                 # ...then follow the plan, step by step (your choice of 2026-12-03)
+execute_retry = "opus"             # a step that failed once is retried on this model
 audit = "sonnet"
 probe = "haiku"
 
 [effort]                           # low, medium, high, xhigh, max
 proposal = "high"
 plan = "xhigh"                     # your choice of 2026-12-03: plan very carefully...
-execute = "medium"                 # ...and follow the plan with less thinking per step
+execute = "high"                   # ...and follow the plan on Sonnet at high effort
 audit = "medium"
 
 [costs]                            # starting estimates in % of a 5-hour window; Phase 4 calibrates them

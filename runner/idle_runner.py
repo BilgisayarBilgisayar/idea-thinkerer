@@ -436,7 +436,7 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     role = "plan" if phase in ("plan", "detail", "council_revise") else "execute"
     spec = claude_run.RunSpec(
         kind="execute", prompt=prompt, cwd=item_dir, tools=PROPOSAL_TOOLS,
-        model=opts.model or cfg["models"].get(role, cfg["models"]["execute"]),
+        model=opts.model or execute_model(cfg, role, st["attempts"].get(key, 0)),
         effort=opts.effort or cfg["effort"].get(role),
         writable=[str(item_dir / "*")],
         wrap_up_writable=[str(progress_file), str(item_dir / "PLAN.md"), str(item_dir / council.SYNTHESIS),
@@ -502,6 +502,16 @@ def project_note(named: list[str], projects: dict) -> str:
         "it before proposing (you can read it but not change it), so the plan builds on what exists. "
         "Approved work runs on a copy of it and comes back as a patch, so say that under \"Where it "
         "lives\".\n" for n in named)
+
+
+def execute_model(cfg: dict, role: str, failures: int) -> str:
+    """The model for a run on approved work. Steps run on [models] execute (Sonnet); a step that
+    already failed once is retried on [models] execute_retry (Opus): the user's choice of 2026-12-03.
+    A run cut short by quota isn't a failure, so it continues on the same model."""
+    models = cfg["models"]
+    if role == "execute" and failures >= 1 and models.get("execute_retry"):
+        return models["execute_retry"]
+    return models.get(role, models["execute"])
 
 
 def run_council_review(task: Task, item_dir: Path, item: dict, st: dict, key: str, cfg: dict,
