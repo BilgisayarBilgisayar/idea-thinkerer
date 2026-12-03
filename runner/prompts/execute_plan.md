@@ -6,6 +6,10 @@ Today is {{date}}. You are in `lab\{{slug}}\`, the sandbox for this approved pro
 Read `PROPOSAL.md`{{read_workdir}}. Then write `PROGRESS.md` in exactly the format below. Create
 or change no other file.
 
+The user's lines under "Your notes" in `PROPOSAL.md` (often answers to "Needs from you") override
+the rest of the proposal where they differ. Plan accordingly, and copy what later steps must know
+into "Notes for the next run".
+
 - Turn the proposal's plan into numbered steps. Each step produces files, fits in about 10% of a
   5-hour window, and leaves things in a state another run can pick up from. Keep the proposal's
   order and scope. You may split a big step in two.

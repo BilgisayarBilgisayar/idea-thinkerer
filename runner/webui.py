@@ -1,0 +1,1395 @@
+"""Idea thinkerer: a local web page for the idle scheduler.
+
+  python runner\\webui.py              start it (if it isn't running) and open it in your browser
+  python runner\\webui.py --no-browser
+  python runner\\webui.py shortcut     put an "Idea thinkerer" shortcut on your desktop
+
+It listens on 127.0.0.1 only, so nothing outside this PC can reach it. It never starts a run and
+never calls Claude. Everything it changes is a small edit you could also make by hand:
+- a proposal's `Status:` and `Priority:` lines, plus a dated line under "Your notes"
+- a new line under "Your ideas" in ideas\\inbox.md
+- a blocked lab item's PROGRESS.md (your answer, then `State: ACTIVE`)
+- the PAUSE file
+It stops by itself after 3 hours without a page view; the shortcut starts it again.
+"""
+from __future__ import annotations
+
+import argparse
+import ctypes
+import hashlib
+import html
+import json
+import os
+import posixpath
+import re
+import secrets
+import socket
+import socketserver
+import sys
+import threading
+import time
+import traceback
+import urllib.request
+import webbrowser
+from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Callable
+from urllib.parse import parse_qs, quote, unquote, urlsplit
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import audits                                                          # noqa: E402
+import claude_run                                                      # noqa: E402
+import idle_runner                                                     # noqa: E402
+import lab                                                             # noqa: E402
+from common import ROOT, RUNNER, local, minutes, python_exe, read_json, write_text  # noqa: E402
+from config import load_config, load_projects                          # noqa: E402
+from decide import WEEK                                                # noqa: E402
+from tasks import load_inbox, load_proposals, parse_inbox, parse_progress, parse_proposal  # noqa: E402
+from usage import from_dict                                            # noqa: E402
+
+PORT = 8710
+APP = "idea-thinkerer"
+IDLE_EXIT = 3 * 3600                 # stop after this long without a page view
+MAX_TEXT = 8000                      # longest note, answer or idea accepted
+DOCS = {"STATUS.md", "SPEC.md", "DESIGN-NOTES.md", "CLAUDE.md", "config.toml", "projects.toml"}
+BROWSABLE = {"ideas", "lab"}         # folders the file viewer may show, besides DOCS
+EDIT_LOCK = threading.Lock()
+CSP = ("default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'; "
+       "frame-ancestors 'none'; base-uri 'none'")
+
+
+# ---------- Markdown ----------
+
+LINK_RE = re.compile(r"\[([^\]\n]+)\]\(([^)\s]+)\)")
+LIST_RE = re.compile(r"^( *)([-*+]|\d+[.)])\s+(.*)$")
+FIELD_RE = re.compile(r"^[A-Z][A-Za-z ]{0,30}:(\s|$)")
+HEAD_RE = re.compile(r"^(#{1,6})\s+(.*)$")
+TABLE_SEP_RE = re.compile(r"^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
+
+
+def esc(s) -> str:
+    return html.escape(str(s), quote=True)
+
+
+def route_for(rel: str) -> str:
+    """The UI page for a path relative to the project root."""
+    parts = rel.split("/")
+    if (len(parts) == 3 and parts[:2] == ["ideas", "proposals"] and parts[2].endswith(".md")
+            and not parts[2].startswith("_")):
+        return "/proposals/" + quote(parts[2])
+    if parts[0] == "lab" and (len(parts) == 2 or (len(parts) == 3 and parts[2] == "PROGRESS.md")):
+        return "/work/" + quote(parts[1])
+    return "/file/" + quote(rel)
+
+
+def ui_link(href: str, base: str = "") -> str | None:
+    """Where a link in a Markdown file goes in the UI; None shows the text without a link.
+
+    base is the folder of the file the link is in, relative to the project root."""
+    if re.match(r"(?i)https?://", href):
+        return href
+    if re.match(r"(?i)[a-z][a-z0-9+.-]*:", href) or href.startswith(("/", "\\", "#")):
+        return None                       # javascript:, file:, C:\..., absolute paths, anchors
+    path = unquote(href.partition("#")[0]).replace("\\", "/")
+    rel = posixpath.normpath(posixpath.join(base, path))
+    if rel in (".", "..") or rel.startswith("../"):
+        return None
+    return route_for(rel)
+
+
+def _emph(s: str) -> str:
+    """Bold and italics, in text that is already escaped."""
+    s = re.sub(r"\*\*(?=\S)(.+?)(?<=\S)\*\*", r"<strong>\1</strong>", s)
+    s = re.sub(r"(?<![\w*])\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?![\w*])", r"<em>\1</em>", s)
+    return re.sub(r"(?<!\w)_(?=\S)(.+?)(?<=\S)_(?!\w)", r"<em>\1</em>", s)
+
+
+def _spans(text: str) -> str:
+    out = []
+    for part in re.split(r"(`[^`\n]+`)", text):
+        if len(part) > 1 and part[0] == part[-1] == "`":
+            out.append(f"<code>{esc(part[1:-1])}</code>")
+        else:
+            out.append(_emph(esc(part)))
+    return "".join(out)
+
+
+def inline(text: str, base: str = "") -> str:
+    out, pos = [], 0
+    for m in LINK_RE.finditer(text):
+        out.append(_spans(text[pos:m.start()]))
+        label, href = _spans(m.group(1)), ui_link(m.group(2), base)
+        if href is None:
+            out.append(label)
+        else:
+            ext = ' target="_blank" rel="noopener noreferrer"' if href.startswith("http") else ""
+            out.append(f'<a href="{esc(href)}"{ext}>{label}</a>')
+        pos = m.end()
+    out.append(_spans(text[pos:]))
+    return "".join(out)
+
+
+def _li(text: str, base: str) -> str:
+    m = re.match(r"\[([ xX])\]\s+(.*)", text)
+    if m:
+        box = '<input type="checkbox" disabled' + (" checked" if m.group(1) != " " else "") + ">"
+        return f'<li class="task">{box} {inline(m.group(2), base)}</li>'
+    return f"<li>{inline(text, base)}</li>"
+
+
+def _list(items: list, i: int, base: str) -> tuple[str, int]:
+    """items: [indent, ordered, marker, text]. Renders one level starting at items[i]."""
+    indent, ordered = items[i][0], items[i][1]
+    tag, start = ("ol", int(re.match(r"\d+", items[i][2]).group())) if ordered else ("ul", 1)
+    parts = [f"<{tag}" + (f' start="{start}"' if start != 1 else "") + ">"]
+    while i < len(items) and items[i][0] >= indent:
+        if items[i][0] == indent and items[i][1] != ordered:
+            break                                    # bullets <-> numbers: a new list starts
+        if items[i][0] > indent:
+            sub, i = _list(items, i, base)
+            if parts[-1].endswith("</li>"):
+                parts[-1] = parts[-1][:-5] + sub + "</li>"
+            else:
+                parts.append(f"<li>{sub}</li>")
+            continue
+        parts.append(_li(items[i][3], base))
+        i += 1
+    parts.append(f"</{tag}>")
+    return "".join(parts), i
+
+
+def _cells(row: str) -> list[str]:
+    row = row.strip()
+    row = row[1:] if row.startswith("|") else row
+    row = row[:-1] if row.endswith("|") else row
+    return [c.strip() for c in re.split(r"(?<!\\)\|", row)]
+
+
+def md(text: str, base: str = "") -> str:
+    """A small Markdown renderer for the files this project writes: headings, paragraphs, "Name:
+    value" field lines, lists with checkboxes, tables, code blocks and quotes. Everything is escaped,
+    so no HTML from a file ever reaches the page."""
+    lines = text.replace("\r\n", "\n").split("\n")
+    out: list[str] = []
+    para: list[str] = []
+
+    def flush() -> None:
+        if not para:
+            return
+        if all(FIELD_RE.match(p) for p in para):
+            rows = "".join(f"<div><dt>{esc(k)}</dt><dd>{inline(v.strip(), base)}</dd></div>"
+                           for k, _, v in (p.partition(":") for p in para))
+            out.append(f'<dl class="fields">{rows}</dl>')
+        else:
+            out.append("<p>" + inline(" ".join(para), base) + "</p>")
+        para.clear()
+
+    i = 0
+    while i < len(lines):
+        raw, s = lines[i], lines[i].strip()
+        if s.startswith("```"):
+            flush()
+            j = i + 1
+            while j < len(lines) and not lines[j].strip().startswith("```"):
+                j += 1
+            out.append("<pre><code>" + esc("\n".join(lines[i + 1:j])) + "</code></pre>")
+            i = j + 1
+            continue
+        if not s:
+            flush()
+            i += 1
+            continue
+        head = HEAD_RE.match(s)
+        if head and not raw.startswith("    "):
+            flush()
+            n, words = len(head.group(1)), re.sub(r"\s+#+\s*$", "", head.group(2))
+            out.append(f"<h{n}>{inline(words, base)}</h{n}>")
+            i += 1
+            continue
+        if re.fullmatch(r"(-{3,}|\*{3,}|_{3,})", s):
+            flush()
+            out.append("<hr>")
+            i += 1
+            continue
+        if s.startswith("|") and i + 1 < len(lines) and TABLE_SEP_RE.match(lines[i + 1].strip()):
+            flush()
+            j = i + 2
+            while j < len(lines) and lines[j].strip().startswith("|"):
+                j += 1
+            th = "".join(f"<th>{inline(c, base)}</th>" for c in _cells(raw))
+            rows = "".join("<tr>" + "".join(f"<td>{inline(c, base)}</td>" for c in _cells(r)) + "</tr>"
+                           for r in lines[i + 2:j])
+            out.append(f'<div class="table"><table><thead><tr>{th}</tr></thead><tbody>{rows}</tbody></table></div>')
+            i = j
+            continue
+        if s.startswith(">"):
+            flush()
+            j, quoted = i, []
+            while j < len(lines) and lines[j].strip().startswith(">"):
+                quoted.append(re.sub(r"^\s*>\s?", "", lines[j]))
+                j += 1
+            out.append("<blockquote>" + md("\n".join(quoted), base) + "</blockquote>")
+            i = j
+            continue
+        if LIST_RE.match(raw):
+            flush()
+            items: list = []
+            j = i
+            while j < len(lines):
+                line = lines[j]
+                if not line.strip():
+                    k = j + 1
+                    while k < len(lines) and not lines[k].strip():
+                        k += 1
+                    if k < len(lines) and (LIST_RE.match(lines[k]) or lines[k].startswith("  ")):
+                        j = k
+                        continue
+                    break
+                m = LIST_RE.match(line)
+                if m:
+                    items.append([len(m.group(1)), m.group(2)[0].isdigit(), m.group(2), m.group(3)])
+                elif line.startswith(" "):
+                    items[-1][3] += " " + line.strip()
+                else:
+                    break
+                j += 1
+            k = 0
+            while k < len(items):
+                html_list, k = _list(items, k, base)
+                out.append(html_list)
+            i = j
+            continue
+        para.append(s)
+        i += 1
+    flush()
+    return "\n".join(out)
+
+
+def split_head(text: str) -> tuple[str, dict, str]:
+    """(title, fields, body): the "# title" line, the "Name: value" lines under it, and the rest
+    from the first "## " heading on."""
+    text = text.replace("\r\n", "\n")
+    m = re.search(r"^## ", text, re.MULTILINE)
+    head, body = (text[:m.start()], text[m.start():]) if m else (text, "")
+    title, fields = "", {}
+    for line in head.splitlines():
+        if line.startswith("# ") and not title:
+            title = line[2:].strip()
+        elif FIELD_RE.match(line):
+            key, _, value = line.partition(":")
+            fields[key.strip()] = value.strip()
+    return title, fields, body
+
+
+# ---------- the edits the UI makes ----------
+
+class EditError(Exception):
+    """A change the UI refuses, with the reason shown on the page."""
+
+
+ACTIONS = {"APPROVED": "approved", "REJECTED": "rejected", "REVISE": "asked for changes",
+           "PROPOSED": "moved back to waiting"}
+
+
+def today() -> str:
+    return time.strftime("%Y-%m-%d")
+
+
+def text_hash(text: str) -> str:
+    return hashlib.sha256(text.replace("\r\n", "\n").encode("utf-8")).hexdigest()[:16]
+
+
+def read_doc(path: Path) -> tuple[str, str]:
+    """(text with \\n line ends, the file's own line end), so a save keeps the file's style."""
+    raw = path.read_bytes().decode("utf-8")
+    return raw.replace("\r\n", "\n"), "\r\n" if "\r\n" in raw else "\n"
+
+
+def write_doc(path: Path, text: str, newline: str = "\n") -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        tmp.write_text(text.replace("\n", newline), encoding="utf-8", newline="")
+        os.replace(tmp, path)
+    except OSError as e:
+        raise EditError(f"Couldn't save {path.name}: {e}") from e
+
+
+def set_field(text: str, name: str, value: str) -> str:
+    """Set the first "Name: value" line, or add one under the title."""
+    line = f"{name}: {value}".rstrip()
+    pattern = re.compile(rf"^{re.escape(name)}:[^\n]*$", re.MULTILINE)
+    if pattern.search(text):
+        return pattern.sub(lambda _: line, text, count=1)
+    title = re.search(r"^# [^\n]*\n", text, re.MULTILINE)
+    cut = title.end() if title else 0
+    return text[:cut] + line + "\n" + text[cut:]
+
+
+def section_bounds(text: str, heading: str) -> tuple[int, int] | None:
+    """Start and end of the "## heading" section, heading line included."""
+    m = re.search(rf"^## {re.escape(heading)}[^\n]*(\n|$)", text, re.MULTILINE | re.IGNORECASE)
+    if not m:
+        return None
+    nxt = re.search(r"^## ", text[m.end():], re.MULTILINE)
+    return m.start(), m.end() + (nxt.start() if nxt else len(text) - m.end())
+
+
+def append_to_section(text: str, heading: str, block: str) -> str:
+    """Add block at the end of the "## heading" section. A missing section is created before the
+    first other "## " heading (or at the end)."""
+    bounds = section_bounds(text, heading)
+    if bounds is None:
+        first = re.search(r"^## ", text, re.MULTILINE)
+        cut = first.start() if first else len(text)
+        return (text[:cut].rstrip("\n") + f"\n\n## {heading}\n{block}\n"
+                + ("\n" + text[cut:] if first else ""))
+    start, end = bounds
+    rest = text[end:]
+    return text[:start] + text[start:end].rstrip("\n") + "\n" + block + "\n" + ("\n" + rest if rest else "")
+
+
+def note_block(note: str, day: str, verb: str) -> str:
+    """A dated list item; later lines are indented so they stay part of it."""
+    lines = [line.strip() for line in note.strip().splitlines() if line.strip()]
+    return "\n".join([f"- {day}, {verb}: {lines[0]}"] + [f"  {line}" for line in lines[1:]])
+
+
+def decide_proposal(text: str, action: str, note: str, priority: str, day: str) -> str:
+    """Set Status (and Priority), and add your note under "Your notes"."""
+    if action not in ACTIONS:
+        raise EditError("Unknown decision.")
+    note, priority = note.strip(), priority.strip()
+    if len(note) > MAX_TEXT:
+        raise EditError(f"The note is too long (over {MAX_TEXT} characters).")
+    if action == "REVISE" and not note:
+        raise EditError("Write what should change: the revision works from your note.")
+    if priority and not (priority.isdigit() and 1 <= int(priority) <= 99):
+        raise EditError("Priority is a whole number from 1 (built first) to 99, or empty.")
+    text = set_field(text, "Status", action)
+    if priority:
+        text = set_field(text, "Priority", str(int(priority)))
+    if note:
+        text = append_to_section(text, "Your notes", note_block(note, day, ACTIONS[action]))
+    return text
+
+
+def add_idea(text: str, idea: str, project: str = "", projects=()) -> str:
+    """Add "- idea" at the end of the "## Your ideas" section of inbox.md."""
+    idea = " ".join(idea.split())
+    if not idea:
+        raise EditError("Write the idea first.")
+    if len(idea) > MAX_TEXT:
+        raise EditError(f"That's too long for one idea (over {MAX_TEXT} characters).")
+    if project:
+        if project not in projects:
+            raise EditError("Unknown project.")
+        if f"`{project}`" not in idea:
+            idea += f" (project `{project}`)"
+    if idea in {line for _, line in parse_inbox(text)}:
+        raise EditError("That idea is already in the inbox.")
+    return append_to_section(text, "Your ideas", f"- {idea}")
+
+
+def answer_question(text: str, answer: str, day: str) -> str:
+    """Record your answer to a blocked item's question and make it active again.
+
+    The question's heading becomes "Answered question (date)", so a later question isn't confused
+    with this one, and the answer also goes under "Notes for the next run"."""
+    answer = answer.strip()
+    if not answer:
+        raise EditError("Write your answer first.")
+    if len(answer) > MAX_TEXT:
+        raise EditError(f"The answer is too long (over {MAX_TEXT} characters).")
+    if parse_progress(text).state != "BLOCKED":
+        raise EditError("This item isn't waiting for an answer any more.")
+    bounds = section_bounds(text, "Question for you")
+    if bounds:
+        start, end = bounds
+        quoted = "\n".join(f"> {line}" if line.strip() else ">" for line in answer.splitlines())
+        section = re.sub(r"^## Question for you[^\n]*", f"## Answered question ({day})",
+                         text[start:end].rstrip("\n"), count=1, flags=re.IGNORECASE)
+        rest = text[end:]
+        text = text[:start] + section + f"\n\n**Your answer:**\n\n{quoted}\n" + ("\n" + rest if rest else "")
+    text = append_to_section(text, "Notes for the next run",
+                             f"- {day}: the user answered the blocked question: {' '.join(answer.split())}")
+    return set_field(text, "State", "ACTIVE")
+
+
+# ---------- where the data comes from ----------
+
+@dataclass
+class Site:
+    """The project folder the UI shows. Tests point it at a temporary copy."""
+    root: Path = ROOT
+    problems: Callable | None = None      # (st, runs) -> list of Markdown lines for "Needs you"
+    activity: Callable | None = None      # () -> your last Claude Code activity (epoch) or None
+    token: str = field(default_factory=lambda: secrets.token_urlsafe(24))
+
+    def __post_init__(self):
+        self.root = Path(self.root)
+        self.problems = self.problems or idle_runner.status_problems
+        self.activity = self.activity or claude_run.last_activity
+
+    ideas = property(lambda self: self.root / "ideas")
+    proposals = property(lambda self: self.root / "ideas" / "proposals")
+    inbox = property(lambda self: self.root / "ideas" / "inbox.md")
+    lab = property(lambda self: self.root / "lab")
+    state_dir = property(lambda self: self.root / "state")
+    logs = property(lambda self: self.root / "logs")
+    pause = property(lambda self: self.root / "PAUSE")
+    projects_file = property(lambda self: self.root / "projects.toml")
+
+    def config(self) -> dict:
+        return load_config(self.root / "config.toml")
+
+    def state(self) -> dict:
+        s = self.state_dir
+        return {"meta": read_json(s / "meta.json", {}), "attempts": read_json(s / "attempts.json", {}),
+                "inbox_map": read_json(s / "inbox.json", {}), "runs": read_json(s / "runs.json", []),
+                "last_decision": read_json(s / "last_decision.json", None),
+                "reading": from_dict(read_json(s / "usage.json", None)),
+                "lock": read_json(s / "lock.json", None)}
+
+
+def run_in_progress(st: dict) -> dict | None:
+    info = st.get("lock")
+    try:
+        if info and time.time() - float(info.get("started", 0)) < 3 * 3600 \
+                and idle_runner.pid_alive(int(info.get("pid", 0))):
+            return info
+    except (TypeError, ValueError):
+        pass
+    return None
+
+
+def recent_checks(logs: Path, n: int = 8) -> list[str]:
+    """The scheduler's last n decisions from logs\\<day>\\decisions.log, newest first."""
+    lines: list[str] = []
+    for day in sorted((p for p in logs.glob("????-??-??") if p.is_dir()), reverse=True)[:3]:
+        try:
+            got = (day / "decisions.log").read_text(encoding="utf-8").splitlines()
+        except OSError:
+            continue
+        lines = [f"{day.name[5:]} {line}" for line in got if line.strip()] + lines
+        if len(lines) >= n:
+            break
+    return list(reversed(lines[-n:]))
+
+
+def resolve_file(site: Site, rel: str) -> Path | None:
+    """A file or folder the viewer may show: under ideas\\ or lab\\, or one of the root docs."""
+    parts = [p for p in rel.replace("\\", "/").split("/") if p]
+    if not parts or any(p in (".", "..") or p.lower().startswith(".git") or ":" in p for p in parts):
+        return None
+    if not (parts[0] in BROWSABLE or (len(parts) == 1 and parts[0] in DOCS)):
+        return None
+    root = site.root.resolve()
+    path = root.joinpath(*parts).resolve()
+    if not path.is_relative_to(root) or not path.exists():
+        return None
+    return path
+
+
+def valid_proposal(site: Site, name: str) -> Path | None:
+    if not re.fullmatch(r"[\w.\-]+\.md", name) or name.startswith(("_", ".")):
+        return None
+    path = site.proposals / name
+    return path if path.is_file() else None
+
+
+def valid_item(site: Site, slug: str) -> Path | None:
+    if not re.fullmatch(r"[\w.\-]+", slug) or not slug.strip("."):
+        return None
+    item_dir = site.lab / slug
+    return item_dir if (item_dir / "item.json").is_file() else None
+
+
+# ---------- page pieces ----------
+
+LABELS = {"PROPOSED": "waiting for you", "APPROVED": "approved", "REVISE": "being revised",
+          "REJECTED": "rejected", "ACTIVE": "in progress", "BLOCKED": "needs your answer",
+          "DONE": "finished", "SETUP": "not planned yet"}
+NOTICES = {
+    "APPROVED": "Approved. Idle runs start building it when there's room before a reset.",
+    "REJECTED": "Rejected. Future proposals learn from your reason.",
+    "REVISE": "Sent back for changes. An idle run rewrites it from your notes, then it comes back to you.",
+    "PROPOSED": "Moved back to waiting for your review.",
+    "idea": "Added to your ideas. An idle run turns it into a proposal.",
+    "answer": "Answer saved, and the item is active again. The next idle run continues from it.",
+    "paused": "Paused. No idle runs start until you resume.",
+    "resumed": "Resumed. Idle runs start again when the time is right.",
+}
+STALE = ("This page was opened before the UI restarted, so nothing was saved. "
+         "Your text is kept below: send it again.")
+STALE_SHORT = "That page was opened before the UI restarted, so nothing changed. Try again."
+
+
+@dataclass
+class View:
+    title: str
+    body: str
+    active: str = ""
+    status: int = 200
+    refresh: int = 0
+
+
+def hm(ts: float | None) -> str:
+    return local(ts, "%H:%M")
+
+
+def badge(status: str | None) -> str:
+    s = (status or "SETUP").upper()
+    return f'<span class="badge s-{esc(s.lower())}">{esc(LABELS.get(s, s.lower()))}</span>'
+
+
+def card(title: str, inner: str, cls: str = "") -> str:
+    return f'<section class="card {cls}">' + (f"<h2>{title}</h2>" if title else "") + inner + "</section>"
+
+
+def error_box(error: str) -> str:
+    return f'<div class="banner bad">{esc(error)}</div>' if error else ""
+
+
+def meter(value: float, marks=()) -> str:
+    v = max(0.0, min(100.0, float(value)))
+    level = "bad" if v >= 85 else "warn" if v >= 60 else ""
+    ticks = "".join(f'<i style="left:{max(0.0, min(100.0, x)):.1f}%" title="{esc(label)}"></i>'
+                    for x, label in marks)
+    return f'<div class="meter"><b class="{level}" style="width:{v:.1f}%"></b>{ticks}</div>'
+
+
+def hidden(site: Site, **values: str) -> str:
+    values = {"t": site.token, **values}
+    return "".join(f'<input type="hidden" name="{esc(k)}" value="{esc(v)}">' for k, v in values.items())
+
+
+CSS = """
+:root{--bg:#f5f6f8;--card:#fff;--text:#1c2230;--muted:#5f6878;--line:#e1e4ea;--accent:#2f56d0;
+--accent-soft:#e7ecfb;--ok:#1d7a4c;--ok-soft:#e2f3e9;--warn:#985800;--warn-soft:#fcf0da;--bad:#b3261e;
+--bad-soft:#fce8e6;--code:#eef0f4;--mark:#1c2230}
+@media (prefers-color-scheme:dark){:root{--bg:#111419;--card:#1a1e26;--text:#e5e8ee;--muted:#9ba3b1;
+--line:#2b313c;--accent:#86a0ff;--accent-soft:#222b44;--ok:#62c992;--ok-soft:#173025;--warn:#f0b65a;
+--warn-soft:#342814;--bad:#ff8b80;--bad-soft:#3a1c1a;--code:#242933;--mark:#e5e8ee}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+a{color:var(--accent)}
+header{background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+.bar{max-width:1000px;margin:0 auto;padding:8px 16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.brand{font-weight:700;color:var(--text);text-decoration:none;margin-right:8px;white-space:nowrap}
+nav{display:flex;gap:2px;flex-wrap:wrap;flex:1}
+nav a{color:var(--muted);text-decoration:none;padding:6px 10px;border-radius:8px;white-space:nowrap}
+nav a.on,nav a:hover{background:var(--accent-soft);color:var(--accent)}
+.count{display:inline-block;background:var(--accent);color:#fff;border-radius:10px;padding:0 7px;font-size:12px;margin-left:5px;line-height:18px}
+main{max-width:1000px;margin:0 auto;padding:18px 16px 64px}
+h1{font-size:24px;line-height:1.25;margin:4px 0 10px}
+h2{font-size:17px;margin:0 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:0 0 16px;overflow-wrap:anywhere}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.grid>.card{margin:0}
+.grid{margin-bottom:16px}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+.banner{border-radius:10px;padding:10px 14px;margin:0 0 14px;border:1px solid transparent}
+.banner.ok{background:var(--ok-soft);color:var(--ok)}
+.banner.info{background:var(--accent-soft);color:var(--accent)}
+.banner.warn{background:var(--warn-soft);color:var(--warn)}
+.banner.bad{background:var(--bad-soft);color:var(--bad)}
+.badge{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:1px 9px;vertical-align:middle;white-space:nowrap;background:var(--code);color:var(--muted)}
+.s-proposed,.s-active{background:var(--accent-soft);color:var(--accent)}
+.s-approved,.s-done,.s-ok{background:var(--ok-soft);color:var(--ok)}
+.s-revise,.s-blocked{background:var(--warn-soft);color:var(--warn)}
+.s-rejected,.s-failed{background:var(--bad-soft);color:var(--bad)}
+ul.needs{list-style:none;margin:0;padding:0}
+ul.needs li{border-left:4px solid var(--accent);background:var(--bg);border-radius:6px;padding:8px 12px;margin:0 0 8px}
+ul.needs li.bad{border-color:var(--bad)} ul.needs li.warn{border-color:var(--warn)} ul.needs li.ok{border-color:var(--ok)}
+.metric{display:flex;justify-content:space-between;align-items:baseline;margin:4px 0}
+.metric b{font-size:20px}
+.meter{position:relative;height:10px;background:var(--code);border-radius:6px;margin:4px 0 8px}
+.meter b{display:block;height:100%;border-radius:6px;background:var(--accent)}
+.meter b.warn{background:var(--warn)} .meter b.bad{background:var(--bad)}
+.meter i{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--mark);opacity:.55}
+.table{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600}
+.md table{width:auto}
+.md td,.md th{border:1px solid var(--line)}
+code{background:var(--code);border-radius:5px;padding:1px 5px;font-size:.92em;font-family:ui-monospace,Consolas,monospace}
+pre{background:var(--code);border-radius:8px;padding:10px 12px;overflow:auto;font-size:13px}
+pre code{background:none;padding:0}
+blockquote{margin:8px 0;padding:2px 14px;border-left:3px solid var(--line);color:var(--muted)}
+.md h1{font-size:22px} .md h2{font-size:18px;margin-top:22px;padding-top:6px;border-top:1px solid var(--line)}
+.md h3{font-size:16px}
+li.task{list-style:none;margin-left:-1.4em}
+li.task input{margin:0 6px 0 0;vertical-align:middle}
+dl.fields{display:grid;grid-template-columns:max-content 1fr;gap:2px 14px;margin:6px 0 10px}
+dl.fields div{display:contents} dl.fields dt{color:var(--muted)} dl.fields dd{margin:0}
+label{font-weight:600;display:block;margin:10px 0 4px}
+textarea,input[type=text],input[type=number],select{width:100%;font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+textarea{min-height:120px;resize:vertical}
+input.narrow{width:90px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.buttons{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.btn{font:inherit;font-weight:600;border:1px solid var(--line);border-radius:9px;padding:8px 16px;cursor:pointer;background:var(--card);color:var(--text)}
+.btn.ok{background:var(--ok);border-color:var(--ok);color:#fff}
+.btn.warn{background:var(--warn-soft);border-color:var(--warn);color:var(--warn)}
+.btn.bad{background:var(--bad-soft);border-color:var(--bad);color:var(--bad)}
+.btn.main{background:var(--accent);border-color:var(--accent);color:#fff}
+form.pause{margin:0}
+.pill{font:inherit;font-size:13px;font-weight:600;border-radius:999px;padding:4px 12px;cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--muted);white-space:nowrap}
+.pill.paused{background:var(--warn-soft);color:var(--warn);border-color:var(--warn)}
+.crumbs{margin:0;color:var(--muted);font-size:14px}
+details>summary{cursor:pointer}
+details.card>summary{font-weight:600}
+.list a.title{font-weight:600}
+.log li{font-family:ui-monospace,Consolas,monospace;font-size:13px;margin:2px 0}
+"""
+
+
+def render(site: Site, view: View, here: str = "/", notice: str = "", error: str = "") -> str:
+    """The full page: header with navigation and the pause switch, then the view's body."""
+    paused = site.pause.exists()
+    try:
+        waiting = sum(1 for p in load_proposals(site.proposals) if p.status == "PROPOSED")
+    except OSError:
+        waiting = 0
+    nav = []
+    for href, label, key in (("/", "Home", "home"), ("/proposals", "Proposals", "proposals"),
+                             ("/ideas", "Ideas", "ideas"), ("/work", "Work", "work"),
+                             ("/projects", "Projects", "projects"), ("/profile", "Profile", "profile")):
+        count = f'<span class="count">{waiting}</span>' if key == "proposals" and waiting else ""
+        nav.append(f'<a href="{href}"' + (' class="on"' if key == view.active else "") + f">{label}{count}</a>")
+    pause = (f'<form method="post" action="/pause" class="pause">{hidden(site, on="0" if paused else "1", back=here)}'
+             + (f'<button class="pill paused" title="Idle runs are paused">Paused: resume</button>' if paused else
+                '<button class="pill" title="Stop idle runs from starting until you resume">Pause idle runs</button>')
+             + "</form>")
+    banners = (f'<div class="banner ok">{esc(NOTICES[notice])}</div>' if notice in NOTICES else "") + error_box(error)
+    refresh = f'<meta http-equiv="refresh" content="{view.refresh}">' if view.refresh else ""
+    return (f'<!doctype html><html lang="en"><head><meta charset="utf-8">'
+            f'<meta name="viewport" content="width=device-width,initial-scale=1">{refresh}'
+            f"<title>{esc(view.title)} · Idea thinkerer</title><style>{CSS}</style></head><body>"
+            f'<header><div class="bar"><a class="brand" href="/">💡 Idea thinkerer</a><nav>{"".join(nav)}</nav>'
+            f"{pause}</div></header><main>{banners}{view.body}</main></body></html>")
+
+
+# ---------- pages ----------
+
+def needs_card(site: Site, cfg: dict, st: dict, proposals: list, work: list[dict]) -> str:
+    needs: list[tuple[str, str]] = [("bad", inline(p)) for p in site.problems(st, st["runs"])]
+    for p in proposals:
+        if p.status == "PROPOSED":
+            needs.append(("", f'Proposal waiting for your review: <a href="/proposals/{quote(p.name)}">'
+                              f"<b>{esc(p.title)}</b></a>"))
+    for w in work:
+        link = f'<a href="/work/{quote(w["slug"])}"><b>{esc(w["title"])}</b></a>'
+        if w["state"] == "BLOCKED":
+            needs.append(("warn", f"{link} is blocked and needs your answer: "
+                                  f"{inline(w['question'][:300] or 'see the item')}"))
+        elif w["state"] == "DONE":
+            needs.append(("ok", f"{link} is finished. Read its report and try it out."))
+    max_attempts = cfg["runs"]["max_attempts"]
+    for key, n in st["attempts"].items():
+        if n >= max_attempts:
+            kind, _, what = key.partition(":")
+            needs.append(("bad", f"The {esc(kind)} task for “{esc(what[:80])}” failed {n} times and is "
+                                 "skipped until someone looks at it (logs in <code>logs\\</code>)."))
+    if any(r.get("sandbox_enabled") for r in st["runs"][-5:]):
+        needs.append(("warn", "Claude Code now reports a working sandbox. Allowing a shell in idle runs "
+                              "is your decision (SPEC.md section 6)."))
+    if not needs:
+        return card("Needs you", '<p class="muted">Nothing right now.</p>')
+    items = "".join(f'<li class="{cls}">{text}</li>' for cls, text in needs)
+    return card("Needs you", f'<ul class="needs">{items}</ul>')
+
+
+def usage_card(cfg: dict, reading, activity: float | None, now: float) -> str:
+    q = cfg["quota"]
+    out = []
+    five = reading.five_hour if reading else None
+    if five and five.resets_at > now:
+        start = five.resets_at - q["spend_zone_minutes"] * 60
+        end = five.resets_at - q["min_minutes_left"] * 60
+        out.append(f'<div class="metric"><span>5-hour window</span><b>{five.util:g}%</b></div>')
+        out.append(meter(five.util, [(q["wrap_up_at"], f"runs wrap up at {q['wrap_up_at']}%"),
+                                     (q["hard_stop_at"], f"hard stop at {q['hard_stop_at']}%")]))
+        out.append(f'<p class="muted small">Resets at {hm(five.resets_at)}, in {minutes(five.resets_at - now)}.</p>')
+        if now < end:
+            when = (f"Idle runs may start between <b>{hm(start)}</b> and <b>{hm(end)}</b>" if now < start
+                    else f"Idle runs may start <b>now</b>, until {hm(end)}")
+            out.append(f"<p>{when}, if you've been away from Claude Code for {q['user_idle_minutes']} minutes "
+                       f"and the window is under {q['wrap_up_at']}%.</p>")
+        else:
+            out.append("<p>Too close to the reset for a new run.</p>")
+    else:
+        out.append('<div class="metric"><span>5-hour window</span><b>none active</b></div>')
+        if five and activity and activity > five.resets_at:
+            out.append(f"<p>The last measured window ended at {hm(five.resets_at)}, and you've used Claude "
+                       "since, so a new one has probably started. The scheduler measures it with a tiny "
+                       f"probe once you've been away for {q['user_idle_minutes']} minutes.</p>")
+        else:
+            out.append("<p>A window starts the next time you use Claude. Idle runs never start one.</p>")
+    seven = reading.seven_day if reading else None
+    if seven and seven.resets_at > now:
+        pace = q["weekly_ceiling"] * min(1.0, max(0.0, 1 - (seven.resets_at - now) / WEEK))
+        out.append(f'<div class="metric"><span>7-day window</span><b>{seven.util:g}%</b></div>')
+        out.append(meter(seven.util, [(pace, f"pace line now {pace:.0f}%"),
+                                      (q["weekly_ceiling"], f"ceiling {q['weekly_ceiling']}%")]))
+        out.append(f'<p class="muted small">Resets {local(seven.resets_at, "%a %H:%M")}. The pace line is at '
+                   f"{pace:.0f}% now and reaches {q['weekly_ceiling']}% by the reset.</p>")
+        if seven.util >= pace:
+            out.append('<p class="banner warn">Weekly usage is above the pace line, so idle runs wait.</p>')
+    if activity:
+        out.append(f'<p class="muted small">Your last Claude Code activity: {local(activity, "%a %H:%M")} '
+                   f"({minutes(now - activity)} ago).</p>")
+    out.append(f'<p class="muted small">Measured {local(reading.at, "%a %H:%M")}; readings update during idle '
+               "runs and probes.</p>" if reading else '<p class="muted">No reading yet.</p>')
+    return card("Quota", "".join(out))
+
+
+def scheduler_card(site: Site, st: dict) -> str:
+    out = []
+    d = st["last_decision"]
+    if d:
+        out.append(f"<p><b>Last check, {hm(d.get('at'))}:</b> {esc(d.get('action', ''))}: "
+                   f"{esc('; '.join(d.get('reasons', [])))}</p>")
+    checks = recent_checks(site.logs)
+    if checks:
+        rows = []
+        for line in checks:
+            m = re.match(r"(\d\d-\d\d) (\d\d:\d\d):\d\d (\S+?): (.*)", line)
+            rows.append(f"<li>{esc(m.group(1))} {esc(m.group(2))} <b>{esc(m.group(3))}</b> {esc(m.group(4))}</li>"
+                        if m else f"<li>{esc(line)}</li>")
+        out.append('<p class="muted small">Recent checks (every 15 minutes while the PC is awake):</p>'
+                   f'<ul class="log">{"".join(rows)}</ul>')
+    if not out:
+        out.append('<p class="muted">No checks logged yet.</p>')
+    return card("Scheduler", "".join(out))
+
+
+def runs_table(runs: list[dict], n: int = 8) -> str:
+    if not runs:
+        return '<p class="muted">No runs yet.</p>'
+    rows = []
+    for r in reversed(runs[-n:]):
+        before, after = r.get("usage_before"), r.get("usage_after")
+        used = f"{before:g}% → {after:g}%" if before is not None and after is not None else "–"
+        took = minutes(r["ended"] - r["started"]) if r.get("ended") and r.get("started") else ""
+        result = badge("ok") if r.get("ok") else '<span class="badge s-failed">failed</span>'
+        rows.append(f"<tr><td>{local(r.get('started'), '%m-%d %H:%M')}</td>"
+                    f"<td>{esc(r.get('kind', ''))}: {esc(str(r.get('title', ''))[:70])}</td>"
+                    f"<td>{result} <span class='muted small'>{esc(r.get('stop', ''))}</span></td>"
+                    f"<td>{used}</td><td>{took}</td></tr>")
+    return ('<div class="table"><table><thead><tr><th>Started</th><th>Task</th><th>Result</th>'
+            f'<th>5-hour usage</th><th>Took</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>')
+
+
+def how_card(cfg: dict) -> str:
+    q, r = cfg["quota"], cfg["runs"]
+    return (f'<details class="card"><summary>How idle runs decide</summary><ul>'
+            "<li>They only use a 5-hour window you already started. They never start one.</li>"
+            f"<li>They start in the last {q['spend_zone_minutes']} minutes before the window resets, but not in "
+            f"the last {q['min_minutes_left']}.</li>"
+            f"<li>Only after you've been away from Claude Code for {q['user_idle_minutes']} minutes. When you "
+            "come back, the running task wraps up.</li>"
+            f"<li>They wrap up at {q['wrap_up_at']}% of the window (hard stop at {q['hard_stop_at']}%) and keep "
+            f"weekly usage under the pace line (up to {q['weekly_ceiling']}% by the end of the week).</li>"
+            "<li>Order: approved work first, then revisions you asked for, then new proposals from your inbox, "
+            "then audit refreshes, then one idea of Claude's own per week.</li>"
+            f"<li>At most {r['max_open_proposals']} proposals wait for you at once; new ones pause until you "
+            "review some.</li>"
+            "<li>The PC has to be on and awake. The scheduler checks every 15 minutes and never wakes it.</li>"
+            "</ul></details>")
+
+
+def page_home(site: Site) -> View:
+    cfg, st, now = site.config(), site.state(), time.time()
+    proposals = load_proposals(site.proposals)
+    work = idle_runner.work_items(proposals, site.lab)
+    body = []
+    run = run_in_progress(st)
+    if run:
+        task = (st["last_decision"] or {}).get("task")
+        body.append(f'<div class="banner info"><b>An idle run is working right now</b> (since '
+                    f'{hm(run.get("started"))}){": " + esc(task) if task else ""}.</div>')
+    if site.pause.exists():
+        body.append('<div class="banner warn"><b>Paused.</b> No idle runs start until you press '
+                    "“Paused: resume” at the top.</div>")
+    body.append(needs_card(site, cfg, st, proposals, work))
+    body.append('<div class="grid">' + usage_card(cfg, st["reading"], site.activity(), now)
+                + scheduler_card(site, st) + "</div>")
+    body.append(card("Recent runs", runs_table(st["runs"])))
+    body.append(how_card(cfg))
+    return View("Home", "".join(body), "home", refresh=120)
+
+
+GROUPS = [("Waiting for your review", ("PROPOSED",)), ("Being revised", ("REVISE",)),
+          ("Approved", ("APPROVED",)), ("Rejected", ("REJECTED",))]
+
+
+def page_proposals(site: Site) -> View:
+    rows: dict[str, list[str]] = {}
+    for path in sorted(site.proposals.glob("*.md")) if site.proposals.exists() else []:
+        if path.name.startswith("_"):
+            continue
+        text = read_doc(path)[0]
+        p, fields = parse_proposal(path.name, text), split_head(text)[1]
+        group = next((g for g, statuses in GROUPS if p.status in statuses), "Other")
+        extra = " · ".join(esc(x) for x in (p.origin, fields.get("Cost estimate", ""),
+                                            f"priority {p.priority}" if p.priority else "") if x)
+        rows.setdefault(group, []).append(
+            f'<li><a class="title" href="/proposals/{quote(p.name)}">{esc(p.title)}</a> {badge(p.status)}'
+            f'<br><span class="muted small">{extra} · {local(path.stat().st_mtime, "%b %d")}</span></li>')
+    if not rows:
+        return View("Proposals", card("Proposals", '<p class="muted">No proposals yet. Ideas from your inbox '
+                                                   "become proposals during idle runs.</p>"), "proposals")
+    body = ["<h1>Proposals</h1>"]
+    for group in [g for g, _ in GROUPS] + ["Other"]:
+        if group in rows:
+            body.append(card(esc(group), f'<ul class="list">{"".join(rows[group])}</ul>'))
+    return View("Proposals", "".join(body), "proposals")
+
+
+def page_proposal(site: Site, name: str, error: str = "", note: str = "", priority: str = "",
+                  status: int = 200) -> View | None:
+    path = valid_proposal(site, name)
+    if path is None:
+        return None
+    text = read_doc(path)[0]
+    p = parse_proposal(name, text)
+    title, fields, body = split_head(text)
+    st = site.state()
+    slug = name[:-3]
+    priority = priority or (str(p.priority) if p.priority else "")
+    meta_rows = [(k, fields[k]) for k in ("Origin", "Cost estimate", "Priority", "Kind", "Project") if fields.get(k)]
+    meta = "".join(f"<div><dt>{esc(k)}</dt><dd>{esc(v)}</dd></div>" for k, v in meta_rows)
+    out = [f'<p class="crumbs"><a href="/proposals">Proposals</a> /</p>',
+           f"<h1>{esc(title or name)} {badge(p.status)}</h1>",
+           f'<dl class="fields">{meta}</dl>' if meta else "",
+           f'<blockquote>From the inbox: {inline(p.inbox_line)}</blockquote>' if p.inbox_line else "",
+           error_box(error)]
+    if run_in_progress(st):
+        out.append('<div class="banner info">An idle run is working right now. If it is revising this '
+                   "proposal, wait for it to finish before deciding.</div>")
+    explain = {
+        "APPROVED": "Approved. Idle runs build it step by step in a sandbox folder; approved work goes first.",
+        "REVISE": "Waiting for an idle run to rewrite it from your notes. Then it comes back for review.",
+        "REJECTED": "Rejected. Future proposals learn from your reason.",
+    }.get(p.status, "")
+    item = valid_item(site, slug)
+    if item:
+        explain += f' <a href="/work/{quote(slug)}">See its progress →</a>'
+    form = (f'<form method="post" action="/proposals/{quote(name)}">{hidden(site, h=text_hash(text))}'
+            '<label for="note">Your notes for Claude</label>'
+            '<textarea id="note" name="note" placeholder="Approve: answer the questions under “Needs from you” '
+            'here, e.g. “2D only is fine; SI units”.\nAsk for changes: say what to change.\nReject: say why; '
+            f'future proposals learn from it.">{esc(note)}</textarea>'
+            '<div class="row"><label for="priority" style="margin:8px 0">Priority</label>'
+            f'<input class="narrow" type="number" min="1" max="99" id="priority" name="priority" '
+            f'value="{esc(priority)}"><span class="muted small">optional; when several are approved, 1 is '
+            "built first</span></div>"
+            '<div class="buttons">'
+            '<button class="btn ok" name="action" value="APPROVED">Approve</button>'
+            '<button class="btn warn" name="action" value="REVISE">Ask for changes</button>'
+            '<button class="btn bad" name="action" value="REJECTED">Reject</button>'
+            + ('<button class="btn" name="action" value="PROPOSED">Back to waiting</button>'
+               if p.status != "PROPOSED" else "")
+            + "</div></form>")
+    if p.status == "PROPOSED" or error or note:
+        out.append(card("Your decision", form))
+    else:
+        out.append(card("", f"<p>{explain}</p><details><summary>Change your decision</summary>{form}</details>"))
+    out.append(card("", f'<div class="md">{md(body, "ideas/proposals")}</div>'))
+    out.append(f'<p class="muted small">File: <code>{esc(str(path))}</code>. You can also edit it by hand.</p>')
+    return View(title or name, "".join(out), "proposals", status)
+
+
+def page_ideas(site: Site, error: str = "", idea: str = "", project: str = "", status: int = 200) -> View:
+    cfg, st = site.config(), site.state()
+    inbox = load_inbox(site.inbox)
+    proposals = {p.name: p for p in load_proposals(site.proposals)}
+    projects = list(load_projects(site.projects_file))
+    waiting = sum(1 for p in proposals.values() if p.status == "PROPOSED")
+    cap, max_attempts = cfg["runs"]["max_open_proposals"], cfg["runs"]["max_attempts"]
+    options = "".join(f'<option value="{esc(n)}"' + (" selected" if n == project else "") + f">{esc(n)}</option>"
+                      for n in projects)
+    out = ["<h1>Ideas</h1>", error_box(error),
+           card("Add an idea",
+                f'<form method="post" action="/ideas">{hidden(site)}'
+                '<textarea name="idea" placeholder="Plant watering reminder: an app that ..." '
+                f'style="min-height:90px">{esc(idea)}</textarea>'
+                '<p class="muted small">One idea, in Turkish or English; a rough line is enough. Start with a short '
+                "name and a colon: it becomes the proposal's file name.</p>"
+                '<label for="project">About one of your projects? (lets the proposal read its code)</label>'
+                f'<select id="project" name="project"><option value="">No, a new idea</option>{options}</select>'
+                '<div class="buttons"><button class="btn main">Add to inbox</button></div></form>')]
+    if waiting >= cap:
+        out.append(f'<div class="banner warn">New proposals are on hold: {waiting} are waiting for your review '
+                   f"(the limit is {cap}). Review some to make room.</div>")
+    next_seen = False
+    sections: dict[str, list[str]] = {}
+    for origin, line in inbox:
+        entry = st["inbox_map"].get(line)
+        p = proposals.get(entry.get("proposal")) if isinstance(entry, dict) else None
+        if p:
+            state = f'<a href="/proposals/{quote(p.name)}">proposal</a> {badge(p.status)}'
+        elif entry:
+            state = '<span class="muted">its proposal file was removed</span>'
+        elif st["attempts"].get(f"propose:{line}", 0) >= max_attempts:
+            state = '<span class="badge s-failed">failed twice; see logs</span>'
+        elif not next_seen:
+            next_seen = True
+            state = '<span class="badge s-active">next to be proposed</span>'
+        else:
+            state = '<span class="muted small">waiting</span>'
+        sections.setdefault(origin, []).append(f"<li>{inline(line)}<br>{state}</li>")
+    for origin, heading in (("your idea", "Your ideas"), ("Gemini's suggestion", "Gemini's suggestions")):
+        items = sections.get(origin)
+        out.append(card(heading, f'<ul class="list">{"".join(items)}</ul>' if items
+                        else '<p class="muted">None yet.</p>'))
+    out.append(f'<p class="muted small">From <code>{esc(str(site.inbox))}</code>. To edit or remove an idea, edit '
+               "that file; a changed line counts as a new idea.</p>")
+    return View("Ideas", "".join(out), "ideas", status)
+
+
+def page_work(site: Site) -> View:
+    proposals = load_proposals(site.proposals)
+    work = idle_runner.work_items(proposals, site.lab)
+    if not work:
+        return View("Work", "<h1>Work</h1>" + card("", '<p class="muted">Nothing approved yet. Approved proposals '
+                                                     "are built here, one at a time.</p>"), "work")
+    rows = []
+    for w in work:
+        progress = meter(100 * w["done"] / w["total"]) if w["total"] else ""
+        rows.append(f'<li><a class="title" href="/work/{quote(w["slug"])}">{esc(w["title"])}</a> {badge(w["state"])}'
+                    f'<br><span class="muted small">{w["done"]} of {w["total"]} steps · {esc(w["where"])}</span>'
+                    f"{progress}</li>")
+    return View("Work", "<h1>Work</h1>" + card("", f'<ul class="list">{"".join(rows)}</ul>'), "work")
+
+
+def page_work_item(site: Site, slug: str, error: str = "", answer: str = "", status: int = 200) -> View | None:
+    item_dir = valid_item(site, slug)
+    if item_dir is None:
+        return None
+    meta = lab.load_item(item_dir) or {}
+    proposals = {p.name: p for p in load_proposals(site.proposals)}
+    prop = proposals.get(meta.get("proposal"))
+    title = prop.title if prop else slug
+    progress_path = item_dir / "PROGRESS.md"
+    text = read_doc(progress_path)[0] if progress_path.exists() else ""
+    progress = parse_progress(text) if text else None
+    steps = progress.steps if progress else []
+    done = sum(s.done for s in steps)
+    base = f"lab/{slug}"
+    where = (f"Works on a copy of <b>{esc(meta['project'])}</b>; your real project is never changed. Changes come out "
+             f"as patches in <code>lab\\{esc(slug)}\\patches\\</code>." if meta.get("project")
+             else f"A new app in <code>lab\\{esc(slug)}\\app\\</code>.")
+    out = ['<p class="crumbs"><a href="/work">Work</a> /</p>',
+           f"<h1>{esc(title)} {badge(progress.state if progress else None)}</h1>",
+           f'<p class="muted">{where}</p>', error_box(error)]
+    if steps:
+        out.append(meter(100 * done / len(steps)) + f'<p class="muted small">{done} of {len(steps)} steps done.</p>')
+    elif progress is None:
+        out.append("<p>Not planned yet. The first idle run on it writes the step plan.</p>")
+    if progress and progress.state == "BLOCKED":
+        out.append(card("Question for you",
+                        f'<div class="md">{md(progress.question or "(see PROGRESS.md below)", base)}</div>'
+                        f'<form method="post" action="/work/{quote(slug)}">{hidden(site, h=text_hash(text))}'
+                        f'<label for="answer">Your answer</label><textarea id="answer" name="answer">{esc(answer)}'
+                        '</textarea><div class="buttons"><button class="btn ok">Send answer and continue</button></div>'
+                        '<p class="muted small">Your answer goes into PROGRESS.md, and the item becomes active again.'
+                        "</p></form>"))
+    report = item_dir / "REPORT.md"
+    if report.exists():
+        out.append(card("Final report", f'<div class="md">{md(read_doc(report)[0], base)}</div>'))
+    if text:
+        out.append(card("Progress", f'<div class="md">{md(split_head(text)[2], base)}</div>'))
+    links = [f'<li><a href="/file/{quote(base)}/PROPOSAL.md">The approved proposal</a> (frozen copy)</li>']
+    for sub, label in (("steps", "Step reports"), ("patches", "Patches for your project"),
+                       ("app", "The app's files"), ("repo", "The project copy's files"),
+                       ("alt-1", "Alternative attempt 1"), ("alt-2", "Alternative attempt 2")):
+        if (item_dir / sub).exists():
+            links.append(f'<li><a href="/file/{quote(base)}/{sub}">{label}</a></li>')
+    out.append(card("Files", f'<ul>{"".join(links)}</ul><p class="muted small">Folder: '
+                             f"<code>{esc(str(item_dir))}</code></p>"))
+    return View(title, "".join(out), "work", status)
+
+
+def page_projects(site: Site) -> View:
+    projects = load_projects(site.projects_file)
+    if not projects:
+        return View("Projects", "<h1>Projects</h1>" + card("", '<p class="muted">No projects registered in '
+                                                             "<code>projects.toml</code>.</p>"), "projects")
+    rows = []
+    for name, p in projects.items():
+        pa = audits.check_project(name, p)
+        if not pa.git:
+            state = '<span class="muted">not a git repository</span>'
+        elif not pa.has_audits:
+            state = '<span class="muted">none yet; an audit-setup proposal comes first</span>'
+        elif pa.stale:
+            state = f"{len(pa.scopes)} audits, {len(pa.stale)} stale (idle runs refresh them)"
+        else:
+            state = f"{len(pa.scopes)} audits, all current"
+        privacy = f' <span class="badge s-blocked">privacy: {esc(p["privacy"])}</span>' if p.get("privacy") else ""
+        rows.append(f"<tr><td><b>{esc(name)}</b>{privacy}</td><td><code>{esc(p.get('path', ''))}</code></td>"
+                    f"<td>{state}</td></tr>")
+    table = ('<div class="table"><table><thead><tr><th>Project</th><th>Folder</th><th>Audits</th></tr></thead>'
+             f'<tbody>{"".join(rows)}</tbody></table></div>')
+    note = ('<p class="muted small">Registered in <code>projects.toml</code>. Idle runs never change these folders, '
+            "except audit files under <code>.claude_audits\\</code>. Work on a project happens in a copy under "
+            "<code>lab\\</code>.</p>")
+    return View("Projects", "<h1>Projects</h1>" + card("", table + note), "projects")
+
+
+def page_profile(site: Site) -> View:
+    out = ["<h1>Profile</h1>",
+           '<p class="muted">What proposals know about you, and what they learned from your decisions. Edit the '
+           "files directly to change them.</p>"]
+    for name, label in (("learned.md", "What idle runs learned from your decisions"), ("about-me.md", "About you")):
+        path = site.ideas / name
+        if path.exists():
+            out.append(card(esc(label), f'<div class="md">{md(read_doc(path)[0], "ideas")}</div>'
+                                        f'<p class="muted small">File: <code>{esc(str(path))}</code></p>'))
+    return View("Profile", "".join(out), "profile")
+
+
+def page_file(site: Site, rel: str) -> View | None:
+    path = resolve_file(site, rel)
+    if path is None:
+        return None
+    root = site.root.resolve()
+    relp = path.relative_to(root).as_posix()
+    parts = relp.split("/")
+    crumbs = " / ".join(f'<a href="/file/{quote("/".join(parts[:i + 1]))}">{esc(p)}</a>'
+                        for i, p in enumerate(parts[:-1]))
+    out = [f'<p class="crumbs">{crumbs}{" /" if crumbs else ""}</p>', f"<h1>{esc(parts[-1])}</h1>"]
+    if path.is_dir():
+        entries = sorted((p for p in path.iterdir() if not p.name.lower().startswith(".git")),
+                         key=lambda p: (p.is_file(), p.name.lower()))
+        rows = []
+        for p in entries:
+            child = f"{relp}/{p.name}"
+            href = "/file/" + quote(child) if p.is_dir() else route_for(child)
+            size = "folder" if p.is_dir() else f"{max(1, round(p.stat().st_size / 1024))} KB"
+            rows.append(f'<li><a href="{esc(href)}">{esc(p.name)}{"/" if p.is_dir() else ""}</a> '
+                        f'<span class="muted small">{size}</span></li>')
+        out.append(card("", f'<ul>{"".join(rows)}</ul>' if rows else '<p class="muted">Empty folder.</p>'))
+    else:
+        size = path.stat().st_size
+        raw = path.read_bytes()[:2_000_000]
+        if size > 2_000_000:
+            out.append(card("", f'<p class="muted">Too large to show here ({size // 1024} KB).</p>'))
+        elif b"\0" in raw[:8192]:
+            out.append(card("", f'<p class="muted">A binary file ({max(1, size // 1024)} KB).</p>'))
+        else:
+            text = raw.decode("utf-8", "replace").replace("\r\n", "\n")
+            if path.suffix.lower() == ".md":
+                out.append(card("", f'<div class="md">{md(text, posixpath.dirname(relp))}</div>'))
+            else:
+                out.append(card("", f"<pre><code>{esc(text)}</code></pre>"))
+    out.append(f'<p class="muted small"><code>{esc(str(path))}</code></p>')
+    return View(parts[-1], "".join(out))
+
+
+# ---------- HTTP ----------
+
+def log_error(site: Site) -> None:
+    try:
+        site.logs.mkdir(parents=True, exist_ok=True)
+        with (site.logs / "webui-errors.log").open("a", encoding="utf-8") as f:
+            f.write(f"--- {time.strftime('%Y-%m-%d %H:%M:%S')}\n{traceback.format_exc()}\n")
+    except OSError:
+        pass
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "IdeaThinkerer/1"
+
+    def log_message(self, format, *args):                 # noqa: A002  (no console under pythonw)
+        pass
+
+    def do_GET(self):
+        self.dispatch("GET")
+
+    def do_POST(self):
+        self.dispatch("POST")
+
+    # --- plumbing ---
+
+    def dispatch(self, method: str) -> None:
+        self.server.last_request = time.time()
+        site, port = self.server.site, self.server.server_address[1]
+        hosts = (f"127.0.0.1:{port}", f"localhost:{port}")
+        if self.headers.get("Host", "") not in hosts:      # refuses DNS-rebinding tricks
+            return self.send_text(400, "Unexpected Host header.")
+        url = urlsplit(self.path)
+        path = unquote(url.path)
+        query = {k: v[0] for k, v in parse_qs(url.query).items()}
+        try:
+            if method == "GET":
+                return self.get(site, path, query)
+            origin = self.headers.get("Origin")
+            if origin and origin not in tuple(f"http://{h}" for h in hosts):
+                return self.send_text(403, "Cross-site request refused.")
+            return self.post(site, path, self.read_form())
+        except Exception:                                  # noqa: BLE001
+            log_error(site)
+            self.send_view(site, View("Error", error_box("Something went wrong. The details are in "
+                                                         "logs\\webui-errors.log."), status=500), path)
+
+    def read_form(self) -> dict:
+        n = int(self.headers.get("Content-Length") or 0)
+        data = self.rfile.read(min(n, 256_000)).decode("utf-8", "replace")
+        return {k: v[0] for k, v in parse_qs(data, keep_blank_values=True).items()}
+
+    def send_bytes(self, status: int, data: bytes, ctype: str) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Security-Policy", CSP)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def send_text(self, status: int, text: str) -> None:
+        self.send_bytes(status, text.encode("utf-8"), "text/plain; charset=utf-8")
+
+    def send_view(self, site: Site, view: View | None, here: str, query: dict | None = None) -> None:
+        query = query or {}
+        if view is None:
+            view = View("Not found", "<h1>Not found</h1>" + card("", '<p>Nothing here. <a href="/">Home</a></p>'),
+                        status=404)
+        error = STALE_SHORT if query.get("err") == "stale" else ""
+        page = render(site, view, here, notice=query.get("done", ""), error=error)
+        self.send_bytes(view.status, page.encode("utf-8"), "text/html; charset=utf-8")
+
+    def redirect(self, location: str) -> None:
+        self.send_response(303)
+        self.send_header("Location", location)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    # --- routes ---
+
+    def get(self, site: Site, path: str, query: dict) -> None:
+        if path == "/health":
+            return self.send_bytes(200, json.dumps({"app": APP}).encode(), "application/json")
+        pages = {"/": page_home, "/proposals": page_proposals, "/ideas": page_ideas, "/work": page_work,
+                 "/projects": page_projects, "/profile": page_profile}
+        if path in pages:
+            return self.send_view(site, pages[path](site), path, query)
+        m = re.fullmatch(r"/(proposals|work)/([^/]+)", path)
+        if m:
+            view = (page_proposal if m.group(1) == "proposals" else page_work_item)(site, m.group(2))
+            return self.send_view(site, view, path, query)
+        if path.startswith("/file/"):
+            return self.send_view(site, page_file(site, path[len("/file/"):]), path, query)
+        return self.send_view(site, None, path)
+
+    def post(self, site: Site, path: str, form: dict) -> None:
+        fresh = secrets.compare_digest(form.get("t", ""), site.token)
+        if path == "/pause":
+            back = form.get("back", "/")
+            back = back if back.startswith("/") and not back.startswith("//") else "/"
+            target = quote(back.split("?")[0])
+            if not fresh:
+                return self.redirect(f"{target}?err=stale")
+            on = form.get("on") == "1"
+            if on:
+                write_text(site.pause, f"Paused from the web UI on {time.strftime('%Y-%m-%d %H:%M')}. "
+                                       "Delete this file, or press resume in the UI, to resume.\n")
+            else:
+                site.pause.unlink(missing_ok=True)
+            return self.redirect(f"{target}?done={'paused' if on else 'resumed'}")
+        m = re.fullmatch(r"/proposals/([^/]+)", path)
+        if m:
+            return self.post_proposal(site, m.group(1), form, fresh, path)
+        m = re.fullmatch(r"/work/([^/]+)", path)
+        if m:
+            return self.post_answer(site, m.group(1), form, fresh, path)
+        if path == "/ideas":
+            return self.post_idea(site, form, fresh, path)
+        return self.send_view(site, None, path)
+
+    def post_proposal(self, site: Site, name: str, form: dict, fresh: bool, here: str) -> None:
+        file = valid_proposal(site, name)
+        note, priority, action = form.get("note", ""), form.get("priority", ""), form.get("action", "")
+
+        def again(error: str, status: int) -> None:
+            self.send_view(site, page_proposal(site, name, error, note, priority, status), here)
+
+        if file is None:
+            return self.send_view(site, None, here)
+        if not fresh:
+            return again(STALE, 403)
+        with EDIT_LOCK:
+            text, newline = read_doc(file)
+            if form.get("h") != text_hash(text):
+                return again("This proposal changed after you opened it, probably because an idle run revised "
+                             "it. Read the new version below; your note is kept.", 409)
+            try:
+                write_doc(file, decide_proposal(text, action, note, priority, today()), newline)
+            except EditError as e:
+                return again(str(e), 400)
+        self.redirect(f"/proposals/{quote(name)}?done={action}")
+
+    def post_answer(self, site: Site, slug: str, form: dict, fresh: bool, here: str) -> None:
+        item_dir = valid_item(site, slug)
+        answer = form.get("answer", "")
+
+        def again(error: str, status: int) -> None:
+            self.send_view(site, page_work_item(site, slug, error, answer, status), here)
+
+        if item_dir is None or not (item_dir / "PROGRESS.md").exists():
+            return self.send_view(site, None, here)
+        if not fresh:
+            return again(STALE, 403)
+        with EDIT_LOCK:
+            text, newline = read_doc(item_dir / "PROGRESS.md")
+            if form.get("h") != text_hash(text):
+                return again("PROGRESS.md changed after you opened this page. Check it below; your answer is "
+                             "kept.", 409)
+            try:
+                write_doc(item_dir / "PROGRESS.md", answer_question(text, answer, today()), newline)
+            except EditError as e:
+                return again(str(e), 400)
+        self.redirect(f"/work/{quote(slug)}?done=answer")
+
+    def post_idea(self, site: Site, form: dict, fresh: bool, here: str) -> None:
+        idea, project = form.get("idea", ""), form.get("project", "")
+
+        def again(error: str, status: int) -> None:
+            self.send_view(site, page_ideas(site, error, idea, project, status), here)
+
+        if not fresh:
+            return again(STALE, 403)
+        with EDIT_LOCK:
+            try:
+                text, newline = read_doc(site.inbox)
+            except FileNotFoundError:
+                text, newline = "# Inbox\n\n## Your ideas\n", "\n"
+            try:
+                write_doc(site.inbox, add_idea(text, idea, project, list(load_projects(site.projects_file))),
+                          newline)
+            except EditError as e:
+                return again(str(e), 400)
+        self.redirect("/ideas?done=idea")
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = False      # on Windows, reuse would let a second server share the port
+
+    def __init__(self, site: Site, port: int = PORT):
+        self.site = site
+        self.last_request = time.time()
+        super().__init__(("127.0.0.1", port), Handler)
+
+    def server_bind(self):
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        socketserver.TCPServer.server_bind(self)        # skips HTTPServer's slow reverse DNS lookup
+        self.server_name, self.server_port = "127.0.0.1", self.server_address[1]
+
+    def handle_error(self, request, client_address):
+        log_error(self.site)
+
+
+# ---------- starting it ----------
+
+def say(text: str) -> None:
+    if sys.stdout:
+        print(text)
+
+
+def tell(text: str) -> None:
+    """A message the user sees even under pythonw.exe, which has no console."""
+    if sys.stdout:
+        print(text)
+    else:
+        ctypes.windll.user32.MessageBoxW(None, text, "Idea thinkerer", 0x10)
+
+
+def already_running(port: int) -> bool:
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(f"http://127.0.0.1:{port}/health", timeout=3) as r:
+            return json.loads(r.read()).get("app") == APP
+    except (OSError, ValueError):
+        return False
+
+
+def watchdog(server: Server, idle_exit: float = IDLE_EXIT) -> None:
+    while True:
+        time.sleep(30)
+        if time.time() - server.last_request > idle_exit:
+            server.shutdown()
+            return
+
+
+def serve(site: Site, port: int, open_browser: bool) -> int:
+    url = f"http://127.0.0.1:{port}/"
+    try:
+        server = Server(site, port)
+    except OSError:
+        if already_running(port):
+            if open_browser:
+                webbrowser.open(url)
+            say(f"Already running at {url}")
+            return 0
+        tell(f"Port {port} is in use by another program. Start the UI with --port and another number.")
+        return 1
+    threading.Thread(target=watchdog, args=(server,), daemon=True).start()
+    if open_browser:
+        webbrowser.open(url)
+    say(f"Idea thinkerer at {url}. It stops after 3 hours without a page view; Ctrl+C stops it now.")
+    try:
+        server.serve_forever(poll_interval=0.5)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
+def make_shortcut() -> int:
+    from schedule import ps, q                       # PowerShell helpers
+    pythonw = Path(python_exe()).with_name("pythonw.exe")
+    script = f"""
+$d = [Environment]::GetFolderPath('Desktop')
+$p = Join-Path $d 'Idea thinkerer.lnk'
+$s = (New-Object -ComObject WScript.Shell).CreateShortcut($p)
+$s.TargetPath = {q(pythonw)}
+$s.Arguments = {q('"' + str(RUNNER / 'webui.py') + '"')}
+$s.WorkingDirectory = {q(ROOT)}
+$s.Description = 'Open the idea thinkerer page (idle scheduler)'
+$s.Save()
+$p
+"""
+    out = ps(script)
+    if out.returncode != 0:
+        print(out.stderr.strip())
+        return 1
+    print(f"Shortcut created: {out.stdout.strip()}")
+    return 0
+
+
+def main() -> int:
+    if sys.stdout:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("command", nargs="?", choices=["serve", "shortcut"], default="serve")
+    parser.add_argument("--port", type=int, default=PORT)
+    parser.add_argument("--no-browser", action="store_true", help="don't open a browser tab")
+    a = parser.parse_args()
+    if a.command == "shortcut":
+        return make_shortcut()
+    return serve(Site(), a.port, not a.no_browser)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

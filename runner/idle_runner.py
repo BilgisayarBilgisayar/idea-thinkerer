@@ -504,10 +504,9 @@ def run_proposal_task(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
 
 # ---------- trigger ----------
 
-def write_status(cfg: dict, st: dict, decision: Decision | None, problems: list[str], paused: bool,
-                 opts=None) -> None:
-    runs = read_json(STATE / "runs.json", [])
-    problems = [f"**Alert:** {a}" for a in st["meta"].get("alerts", [])] + problems
+def status_problems(st: dict, runs: list[dict], problems: list[str] = ()) -> list[str]:
+    """Alerts and health problems for "Needs you" (STATUS.md and the web UI), alerts first."""
+    problems = [f"**Alert:** {a}" for a in st["meta"].get("alerts", [])] + list(problems)
     beat, sessions = claude_run.read_heartbeat(), claude_run.newest_transcript()
     if sessions and (beat is None or sessions - beat > HEARTBEAT_LAG):
         problems.append(
@@ -519,20 +518,32 @@ def write_status(cfg: dict, st: dict, decision: Decision | None, problems: list[
         problems = problems + ["No `claude.exe` found under `.vscode\\extensions`. Is the VS Code extension installed?"]
     if runs and str(runs[-1].get("stop", "")).startswith("error"):
         problems = problems + [f"The last run failed to start: {runs[-1]['stop']}"]
-    proposals = load_proposals()
+    return problems
+
+
+def work_items(proposals: list, lab_dir: Path = LAB) -> list[dict]:
+    """One dict per lab item: slug, proposal, title, state, done, total, question, where."""
     titles = {p.name: p.title for p in proposals}
     work = []
-    for slug, it in lab.load_items().items():
-        meta = lab.load_item(LAB / slug) or {}
+    for slug, it in lab.load_items(lab_dir).items():
+        meta = lab.load_item(lab_dir / slug) or {}
         steps = it.progress.steps if it.progress else []
-        work.append({"slug": slug, "title": titles.get(meta.get("proposal"), slug),
+        work.append({"slug": slug, "proposal": meta.get("proposal"),
+                     "title": titles.get(meta.get("proposal"), slug),
                      "state": it.progress.state if it.progress else None,
                      "done": sum(s.done for s in steps), "total": len(steps),
                      "question": it.progress.question if it.progress else "",
                      "where": f"copy of {meta['project']}" if meta.get("project") else "new app"})
+    return work
+
+
+def write_status(cfg: dict, st: dict, decision: Decision | None, problems: list[str], paused: bool,
+                 opts=None) -> None:
+    runs = read_json(STATE / "runs.json", [])
+    proposals = load_proposals()
     status.write_status(status.render(cfg, load_reading(), decision, runs, proposals, load_inbox(),
-                                      st["inbox_map"], st["attempts"], problems, paused, work=work,
-                                      projects=check_projects(opts)))
+                                      st["inbox_map"], st["attempts"], status_problems(st, runs, problems),
+                                      paused, work=work_items(proposals), projects=check_projects(opts)))
 
 
 def say(text: str) -> None:

@@ -1,0 +1,303 @@
+"""The web UI: Markdown rendering, the edits it makes, and the HTTP layer. Temporary folders only."""
+import http.client
+import json
+import re
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from urllib.parse import urlencode
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+
+import webui                                                   # noqa: E402
+from tasks import parse_inbox, parse_progress, parse_proposal  # noqa: E402
+
+PROPOSAL = """# Throwaway test idea
+Status: PROPOSED
+Origin: test
+Inbox line: "test idea"
+Priority:
+Cost estimate: about 1 window
+
+## Your notes
+(For the user: write your reason here when you reject this, or what to change when you set REVISE.)
+
+## What it is
+A <b>test</b> with `code <i>` and [the inbox](../inbox.md).
+
+## Plan
+1. **Step one**: files (about 5%)
+2. Step two
+"""
+
+INBOX = """# Inbox
+
+Intro line.
+
+## Your ideas
+
+- First idea
+
+## Gemini's suggestions
+- Gemini idea
+"""
+
+PROGRESS = """# Progress: Throwaway
+State: BLOCKED
+## Steps
+- [x] 01 a done 2026-12-02
+- [ ] 02 b (about 5% of a window)
+
+## Needs from you
+- after step 02: run it
+
+## Notes for the next run
+- earlier note
+
+## Question for you
+Which units?
+"""
+
+
+class MarkdownTests(unittest.TestCase):
+    def test_everything_is_escaped(self):
+        out = webui.md("<script>alert(1)</script>\n\n- <img src=x onerror=y>\n\n`<b>`")
+        self.assertNotIn("<script", out)
+        self.assertNotIn("<img", out)
+        self.assertIn("&lt;script&gt;", out)
+        self.assertIn("<code>&lt;b&gt;</code>", out)
+
+    def test_links_map_to_ui_pages(self):
+        self.assertIn('href="/proposals/a.md"', webui.md("[a](ideas/proposals/a.md)"))
+        self.assertIn('href="/work/x"', webui.md("[p](lab/x/PROGRESS.md)"))
+        self.assertIn('href="/file/ideas/inbox.md"', webui.inline("[i](../inbox.md)", "ideas/proposals"))
+        self.assertIn('target="_blank"', webui.md("[w](https://example.com)"))
+
+    def test_unsafe_links_become_plain_text(self):
+        for href in ("javascript:alert(1)", "file:///C:/x", "C:\\Projects\\x", "../../outside.md", "/abs"):
+            out = webui.inline(f"[x]({href})")
+            self.assertNotIn("href", out, href)
+
+    def test_blocks(self):
+        out = webui.md("# C# notes\nStatus: APPROVED\nOrigin: test\n\n"
+                       "- [x] done\n- [ ] open\n  - nested\n\n3. third\n4. fourth\n\n"
+                       "| A | B |\n|---|---|\n| 1 | **2** |\n\n```\n<raw>\n```\n\n> quoted _it_")
+        self.assertIn("<h1>C# notes</h1>", out)
+        self.assertIn('<dl class="fields">', out)
+        self.assertIn("<dt>Status</dt>", out)
+        self.assertIn('<input type="checkbox" disabled checked>', out)
+        self.assertRegex(out, r"open<ul><li>nested</li></ul></li>")
+        self.assertIn('<ol start="3">', out)
+        self.assertIn("<td><strong>2</strong></td>", out)
+        self.assertIn("<pre><code>&lt;raw&gt;</code></pre>", out)
+        self.assertIn("<blockquote><p>quoted <em>it</em></p></blockquote>", out)
+
+    def test_split_head(self):
+        title, fields, body = webui.split_head(PROPOSAL)
+        self.assertEqual(title, "Throwaway test idea")
+        self.assertEqual(fields["Status"], "PROPOSED")
+        self.assertEqual(fields["Cost estimate"], "about 1 window")
+        self.assertTrue(body.startswith("## Your notes"))
+
+
+class EditTests(unittest.TestCase):
+    def test_approve_with_note_and_priority(self):
+        out = webui.decide_proposal(PROPOSAL, "APPROVED", "2D only is fine\nSI units", "2", "2026-12-03")
+        p = parse_proposal("x.md", out)
+        self.assertEqual((p.status, p.priority), ("APPROVED", 2))
+        notes = out.split("## Your notes")[1].split("## What it is")[0]
+        self.assertIn("- 2026-12-03, approved: 2D only is fine\n  SI units\n", notes)
+        self.assertIn("(For the user:", notes)
+        self.assertEqual(out.count("Status:"), 1)
+
+    def test_refusals(self):
+        with self.assertRaises(webui.EditError):
+            webui.decide_proposal(PROPOSAL, "REVISE", "  ", "", "2026-12-03")     # changes need a note
+        with self.assertRaises(webui.EditError):
+            webui.decide_proposal(PROPOSAL, "APPROVED", "", "first", "2026-12-03")
+        with self.assertRaises(webui.EditError):
+            webui.decide_proposal(PROPOSAL, "DELETE", "", "", "2026-12-03")
+
+    def test_reject_without_note_only_changes_status(self):
+        out = webui.decide_proposal(PROPOSAL, "REJECTED", "", "", "2026-12-03")
+        self.assertEqual(out, PROPOSAL.replace("Status: PROPOSED", "Status: REJECTED"))
+
+    def test_note_lines_cannot_fake_fields_or_headings(self):
+        out = webui.decide_proposal(PROPOSAL, "REVISE", "ok\nStatus: APPROVED\n## Plan", "", "2026-12-03")
+        self.assertEqual(parse_proposal("x.md", out).status, "REVISE")
+        self.assertEqual(len(re.findall(r"^## Plan", out, re.MULTILINE)), 1)
+
+    def test_set_field_adds_a_missing_line_under_the_title(self):
+        self.assertEqual(webui.set_field("# T\nbody\n", "Priority", "1"), "# T\nPriority: 1\nbody\n")
+
+    def test_add_idea(self):
+        out = webui.add_idea(INBOX, "Plant reminder:\n waters plants", "piano-practice", ["piano-practice"])
+        ideas = parse_inbox(out)
+        self.assertEqual(ideas[1], ("your idea", "Plant reminder: waters plants (project `piano-practice`)"))
+        self.assertEqual(ideas[2], ("Gemini's suggestion", "Gemini idea"))
+        self.assertIn("- First idea\n- Plant reminder", out)
+        self.assertIn("(project `piano-practice`)\n\n## Gemini's suggestions", out)
+        for bad in (("First idea", ""), ("", ""), ("x", "unknown-project")):
+            with self.assertRaises(webui.EditError):
+                webui.add_idea(INBOX, *bad, projects=["piano-practice"])
+
+    def test_add_idea_creates_the_section_before_geminis(self):
+        out = webui.add_idea("# Inbox\n\n## Gemini's suggestions\n- g\n", "New one")
+        self.assertEqual(parse_inbox(out)[0], ("your idea", "New one"))
+        self.assertLess(out.index("## Your ideas"), out.index("## Gemini's"))
+
+    def test_answer_question(self):
+        out = webui.answer_question(PROGRESS, "SI units\nmetres", "2026-12-03")
+        p = parse_progress(out)
+        self.assertEqual(p.state, "ACTIVE")
+        self.assertEqual(p.question, "")
+        self.assertIn("## Answered question (2026-12-03)\nWhich units?\n\n**Your answer:**\n\n> SI units\n> metres", out)
+        notes = out.split("## Notes for the next run")[1].split("## ")[0]
+        self.assertIn("- earlier note\n- 2026-12-03: the user answered the blocked question: SI units metres", notes)
+        self.assertEqual([s.done for s in p.steps], [True, False])
+        with self.assertRaises(webui.EditError):
+            webui.answer_question(out, "again", "2026-12-03")             # no longer blocked
+
+
+class FileAccessTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        for rel in ("ideas/inbox.md", "SPEC.md", "state/usage.json", "lab/x/repo/.git/config", "runner/a.py"):
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).write_text("x", encoding="utf-8")
+        self.site = webui.Site(root, problems=lambda st, runs: [], activity=lambda: None)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_only_ideas_lab_and_root_docs(self):
+        self.assertIsNotNone(webui.resolve_file(self.site, "ideas/inbox.md"))
+        self.assertIsNotNone(webui.resolve_file(self.site, "SPEC.md"))
+        self.assertIsNotNone(webui.resolve_file(self.site, "lab/x"))
+        for rel in ("state/usage.json", "ideas/../state/usage.json", "lab/x/repo/.git/config", "runner/a.py",
+                    "../outside", "C:/Windows/win.ini", "", "ideas/missing.md"):
+            self.assertIsNone(webui.resolve_file(self.site, rel), rel)
+
+    def test_names(self):
+        self.assertIsNone(webui.valid_proposal(self.site, "../inbox.md"))
+        self.assertIsNone(webui.valid_proposal(self.site, "_template.md"))
+        self.assertIsNone(webui.valid_item(self.site, ".."))
+        self.assertIsNone(webui.valid_item(self.site, "x"))                     # no item.json
+
+
+class HttpTests(unittest.TestCase):
+    """A real server on a free port, serving a temporary project folder."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        (root / "ideas" / "proposals").mkdir(parents=True)
+        (root / "ideas" / "inbox.md").write_text(INBOX, encoding="utf-8")
+        self.proposal = root / "ideas" / "proposals" / "throwaway-test-idea.md"
+        self.proposal.write_bytes(PROPOSAL.replace("\n", "\r\n").encode("utf-8"))      # CRLF, like Windows tools
+        item = root / "lab" / "throwaway"
+        item.mkdir(parents=True)
+        (item / "item.json").write_text(json.dumps({"slug": "throwaway", "proposal": self.proposal.name,
+                                                    "kind": "app"}), encoding="utf-8")
+        (item / "PROGRESS.md").write_text(PROGRESS, encoding="utf-8")
+        self.root, self.item = root, item
+        self.site = webui.Site(root, problems=lambda st, runs: ["**Alert:** test alert"], activity=lambda: None)
+        self.server = webui.Server(self.site, 0)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.tmp.cleanup()
+
+    def request(self, method, path, form=None, headers=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        body = urlencode(form) if form is not None else None
+        hdrs = {"Content-Type": "application/x-www-form-urlencoded"} if body else {}
+        conn.request(method, path, body=body, headers={**hdrs, **(headers or {})})
+        r = conn.getresponse()
+        out = (r.status, r.getheader("Location"), r.getheader("Content-Security-Policy"),
+               r.read().decode("utf-8"))
+        conn.close()
+        return out
+
+    def form_hash(self, page):
+        return re.search(r'name="h" value="([0-9a-f]+)"', page).group(1)
+
+    def test_pages(self):
+        status, _, csp, page = self.request("GET", "/")
+        self.assertEqual(status, 200)
+        self.assertIn("default-src 'none'", csp)
+        self.assertIn("Throwaway test idea", page)
+        self.assertIn("<strong>Alert:</strong> test alert", page)
+        self.assertIn("needs your answer", page)
+        for path in ("/proposals", "/ideas", "/work", "/work/throwaway", "/profile", "/projects",
+                     "/file/ideas", "/file/ideas/inbox.md"):
+            self.assertEqual(self.request("GET", path)[0], 200, path)
+        page = self.request("GET", "/proposals/throwaway-test-idea.md")[3]
+        self.assertIn("A &lt;b&gt;test&lt;/b&gt;", page)
+        self.assertIn('href="/file/ideas/inbox.md"', page)
+        for path in ("/proposals/nope.md", "/work/nope", "/file/state", "/file/../SPEC.md", "/nope"):
+            self.assertEqual(self.request("GET", path)[0], 404, path)
+
+    def test_foreign_host_and_origin_are_refused(self):
+        self.assertEqual(self.request("GET", "/", headers={"Host": "evil.example:80"})[0], 400)
+        page = self.request("GET", "/proposals/throwaway-test-idea.md")[3]
+        form = {"t": self.site.token, "h": self.form_hash(page), "action": "APPROVED", "note": ""}
+        status = self.request("POST", "/proposals/throwaway-test-idea.md", form,
+                              headers={"Origin": "http://evil.example"})[0]
+        self.assertEqual(status, 403)
+        self.assertIn("Status: PROPOSED", self.proposal.read_text(encoding="utf-8"))
+
+    def test_decide(self):
+        page = self.request("GET", "/proposals/throwaway-test-idea.md")[3]
+        form = {"t": "old-token", "h": self.form_hash(page), "action": "APPROVED", "note": "kept text"}
+        status, _, _, out = self.request("POST", "/proposals/throwaway-test-idea.md", form)
+        self.assertEqual(status, 403)
+        self.assertIn("kept text", out)                                    # the note survives
+        self.assertIn("Status: PROPOSED", self.proposal.read_text(encoding="utf-8"))
+
+        form["t"] = self.site.token
+        status, location, _, _ = self.request("POST", "/proposals/throwaway-test-idea.md", form)
+        self.assertEqual((status, location), (303, "/proposals/throwaway-test-idea.md?done=APPROVED"))
+        raw = self.proposal.read_bytes().decode("utf-8")
+        self.assertIn("Status: APPROVED\r\n", raw)                         # line ends kept
+        self.assertNotIn("\n", raw.replace("\r\n", ""))                    # no stray bare \n
+        self.assertIn(", approved: kept text", raw)
+
+        status = self.request("POST", "/proposals/throwaway-test-idea.md", form)[0]
+        self.assertEqual(status, 409)                                      # page was stale: refused
+        self.assertEqual(raw, self.proposal.read_bytes().decode("utf-8"))
+
+    def test_add_idea(self):
+        status, location, _, _ = self.request("POST", "/ideas", {"t": self.site.token, "idea": "Added: one",
+                                                                 "project": ""})
+        self.assertEqual((status, location), (303, "/ideas?done=idea"))
+        inbox = parse_inbox((self.root / "ideas" / "inbox.md").read_text(encoding="utf-8"))
+        self.assertIn(("your idea", "Added: one"), inbox)
+        self.assertEqual(self.request("POST", "/ideas", {"t": self.site.token, "idea": "Added: one"})[0], 400)
+
+    def test_answer(self):
+        page = self.request("GET", "/work/throwaway")[3]
+        form = {"t": self.site.token, "h": self.form_hash(page), "answer": "SI units"}
+        self.assertEqual(self.request("POST", "/work/throwaway", form)[0], 303)
+        self.assertEqual(parse_progress((self.item / "PROGRESS.md").read_text(encoding="utf-8")).state, "ACTIVE")
+
+    def test_pause_and_resume(self):
+        status, location, _, _ = self.request("POST", "/pause", {"t": self.site.token, "on": "1", "back": "/ideas"})
+        self.assertEqual((status, location), (303, "/ideas?done=paused"))
+        self.assertTrue((self.root / "PAUSE").exists())
+        self.assertIn("Paused: resume", self.request("GET", "/")[3])
+        self.request("POST", "/pause", {"t": self.site.token, "on": "0", "back": "//evil.example"})
+        self.assertFalse((self.root / "PAUSE").exists())
+        self.assertEqual(self.request("POST", "/pause", {"t": "x", "on": "1"})[1], "/?err=stale")
+        self.assertFalse((self.root / "PAUSE").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
