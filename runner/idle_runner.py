@@ -12,6 +12,7 @@ import argparse
 import ctypes
 import json
 import os
+import subprocess
 import re
 import shutil
 import sys
@@ -26,8 +27,8 @@ import claude_run                                                      # noqa: E
 import council                                                         # noqa: E402
 import lab                                                             # noqa: E402
 import status                                                          # noqa: E402
-from common import (IDEAS, LAB, LOGS, PROPOSALS, ROOT, RUNNER, STATE, find_claude, local,  # noqa: E402
-                    read_json, write_json, write_text)
+from common import (IDEAS, LAB, LOGS, NOWIN, PROPOSALS, ROOT, RUNNER, STATE, find_claude,  # noqa: E402
+                    local, python_exe, read_json, write_json, write_text)
 from config import load_config, load_projects                          # noqa: E402
 from decide import WEEK, Decision, Snapshot, Task, decide_all          # noqa: E402
 from tasks import (detect_decisions, load_inbox, load_proposals, load_state,  # noqa: E402
@@ -681,6 +682,7 @@ def trigger(args) -> int:
         prune_logs(cfg["runs"]["keep_logs_days"])
     problems: list[str] = []
     decision = None
+    runs_done, last_ok, last_keep_going = 0, False, False
     try:
         reading = load_reading()
         proposals, inbox = load_proposals(), load_inbox()
@@ -745,6 +747,7 @@ def trigger(args) -> int:
                 say(f"{'OK' if record['ok'] else 'FAILED'}: {record['file']} ({record['stop']}; "
                     f"5-hour usage {record['usage_before']} -> {record['usage_after']}){' ' + record['note'] if record['note'] else ''}")
                 runs_done += 1
+                last_ok, last_keep_going = record["ok"], bool(decision.task.data.get("keep_going"))
                 if args.force or not record["ok"] or runs_done >= cfg["runs"]["max_runs_per_trigger"]:
                     break
                 continue
@@ -754,7 +757,33 @@ def trigger(args) -> int:
     finally:
         if not args.dry_run:
             LOCK.unlink(missing_ok=True)
+    if not args.dry_run and chain_needed(runs_done, cfg["runs"]["max_runs_per_trigger"], last_ok,
+                                         last_keep_going, (ROOT / "PAUSE").exists(), args.force):
+        spawn_pass()
     return 0
+
+
+def chain_needed(runs_done: int, max_runs: int, last_ok: bool, last_keep_going: bool, paused: bool,
+                 force: bool) -> bool:
+    """Start the next pass right away? Only when this pass stopped because of its run limit, in the
+    middle of a whole-project build that is going well (the user's request of 2026-12-03). Any other
+    stop (a limit, a failure, a pause, nothing to do) waits for the next 15-minute check as before."""
+    return (not force and not paused and last_ok and last_keep_going and runs_done >= max_runs)
+
+
+def spawn_pass() -> None:
+    """A new scheduler pass, detached and windowless, outside the scheduled task's job when allowed."""
+    exe = Path(python_exe()).with_name("pythonw.exe")
+    exe = exe if exe.exists() else Path(python_exe())
+    flags = 0x00000008 | 0x00000200 | NOWIN                    # DETACHED, NEW_PROCESS_GROUP, NO_WINDOW
+    for extra in (0x01000000, 0):                              # CREATE_BREAKAWAY_FROM_JOB, if the job allows
+        try:
+            subprocess.Popen([str(exe), str(RUNNER / "idle_runner.py")], cwd=str(ROOT), close_fds=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             creationflags=flags | extra)
+            return
+        except OSError:
+            continue
 
 
 def main() -> int:

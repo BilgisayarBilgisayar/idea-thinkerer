@@ -480,6 +480,27 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.request("POST", "/council", form)[1], "/?err=strict")
         self.assertIn("never sent anywhere", self.request("GET", "/work/throwaway-test-idea")[3])
 
+    def test_answers_and_the_window_switch_restart_a_waiting_build_at_once(self):
+        """The user's request of 2026-12-03: no waiting for the next 15-minute check."""
+        self.set_status("APPROVED")
+        page = self.request("GET", "/work/throwaway-test-idea")[3]
+        form = {"t": self.site.token, "h": self.form_hash(page), "answer": "SI units"}
+        location = self.request("POST", "/work/throwaway-test-idea", form)[1]
+        self.assertTrue(location.endswith("done=answer"))                  # not building whole: waits
+        self.assertEqual(self.launches, [])
+        (self.item / "PROGRESS.md").write_text(PROGRESS, encoding="utf-8")   # blocked again
+        (self.root / "state").mkdir(exist_ok=True)
+        (self.root / "state" / "keep_going.json").write_text('{"throwaway-test-idea": {}}', encoding="utf-8")
+        page = self.request("GET", "/work/throwaway-test-idea")[3]
+        form["h"] = self.form_hash(page)
+        location = self.request("POST", "/work/throwaway-test-idea", form)[1]
+        self.assertTrue(location.endswith("done=answer_now"))
+        self.assertEqual(self.launches, [[]])
+        self.site.launched = 0
+        location = self.request("POST", "/settings", {"t": self.site.token, "key": "start_windows", "on": "1"})[1]
+        self.assertEqual(location, "/?done=windows_on_now")
+        self.assertEqual(self.launches, [[], []])
+
     def test_start_windows_switch(self):
         path = self.root / "state" / "settings.json"
         self.assertIn("Turn on", self.request("GET", "/work")[3])

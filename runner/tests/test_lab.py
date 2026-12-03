@@ -103,6 +103,16 @@ class PlanExecuteTests(unittest.TestCase):
         t = plan_execute([prop("a.md", "APPROVED")], {"a": Item("a", done, needs_detail=True)}, {}, {}, self.cfg)
         self.assertEqual(t.data["phase"], "report")                          # nothing left to design
 
+    def test_a_whole_project_build_chains_passes_only_while_it_goes_well(self):
+        import idle_runner
+        self.assertTrue(idle_runner.chain_needed(3, 3, True, True, False, False))
+        for args in ((2, 3, True, True, False, False),     # stopped before the cap: nothing more to do
+                     (3, 3, False, True, False, False),    # the last run failed
+                     (3, 3, True, False, False, False),    # not a whole-project build
+                     (3, 3, True, True, True, False),      # paused
+                     (1, 3, True, True, False, True)):     # a manual "Do it now" run
+            self.assertFalse(idle_runner.chain_needed(*args), args)
+
     def test_steps_run_on_sonnet_and_retry_on_opus(self):
         """The user's choice of 2026-12-03: Sonnet (high) follows the plan; a failed step retries on Opus."""
         import idle_runner

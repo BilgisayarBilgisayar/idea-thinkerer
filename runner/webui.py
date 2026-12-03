@@ -591,6 +591,9 @@ NOTICES = {
     "PROPOSED": "Moved back to waiting for your review.",
     "idea": "Added to your ideas. An idle run turns it into a proposal.",
     "answer": "Answer saved, and the item is active again. The next idle run continues from it.",
+    "answer_now": "Answer saved. The build continues right now from where it stopped.",
+    "windows_on_now": "On, and the scheduler is checking right now, so a waiting whole-project build can start "
+                      "a new 5-hour window if it needs one.",
     "paused": "Paused. No idle runs start until you resume.",
     "paused_running": "Paused. The step that was running is wrapping up now (it saves where it stopped); "
                       "nothing new starts until you resume.",
@@ -1537,6 +1540,19 @@ def start_whole(site: Site, slug: str) -> bool | None:
         return True
 
 
+def kick(site: Site, slug: str | None = None) -> bool:
+    """Start a scheduler pass now if a whole-project build (this one, or any) may be waiting on what
+    you just did, instead of leaving it for the next 15-minute check. True if a pass was started."""
+    builds = keep_going(site)
+    with EDIT_LOCK:
+        if not builds or (slug is not None and slug not in builds) or site.pause.exists() \
+                or busy(site, site.state()):
+            return False
+        site.launch([])
+        site.launched = time.time()
+        return True
+
+
 def council_action(site: Site, form: dict, fresh: bool) -> str:
     """A button on the "Gemini review of the plan" card. Returns the query for the page it goes back to."""
     if not fresh:
@@ -1695,7 +1711,8 @@ class Handler(BaseHTTPRequestHandler):
             on = form.get("on") == "1"
             with EDIT_LOCK:
                 write_json(site.state_dir / "settings.json", {**settings(site), "start_windows": on})
-            return self.redirect(f"{target}?done=windows_{'on' if on else 'off'}")
+            started = on and kick(site)
+            return self.redirect(f"{target}?done=windows_{'on_now' if started else 'on' if on else 'off'}")
         if path == "/council":
             return self.redirect(f"{target}?{council_action(site, form, fresh)}")
         if path == "/keep-going":
@@ -1805,7 +1822,7 @@ class Handler(BaseHTTPRequestHandler):
                 write_doc(item_dir / "PROGRESS.md", answer_question(text, answer, today()), newline)
             except EditError as e:
                 return again(str(e), 400)
-        self.redirect(f"/work/{quote(slug)}?done=answer")
+        self.redirect(f"/work/{quote(slug)}?done=" + ("answer_now" if kick(site, slug) else "answer"))
 
     def post_idea(self, site: Site, form: dict, fresh: bool, here: str) -> None:
         idea, project = form.get("idea", ""), form.get("project", "")
