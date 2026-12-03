@@ -6,7 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from config import DEFAULTS                     # noqa: E402
-from decide import WEEK, Snapshot, Task, decide  # noqa: E402
+from decide import WEEK, Snapshot, Task, decide, decide_all  # noqa: E402
 from usage import Reading, Window               # noqa: E402
 
 NOW = 1_800_000_000.0
@@ -33,6 +33,29 @@ class DecideTests(unittest.TestCase):
         if text:
             self.assertIn(text, " ".join(d.reasons))
         return d
+
+    def test_whole_project_ignores_time_of_day_and_activity_only(self):
+        """The user's "build the whole project" (2026-12-03): no waiting for the last hour or for them
+        to be away, but every limit stays, and a window is never started."""
+        step = Task("execute", "FEA: step 03", 10, {"keep_going": True})
+        idea = Task("propose", "idea", 4)
+        early = reading(five_left=3 * 3600)
+        d = decide_all(snap(r=early, heartbeat=NOW - MIN, tasks=[idea, step]), self.cfg)
+        self.assertEqual((d.action, d.task), ("run", step))                  # only the whole-project task
+        self.assertIn("whole project: spend zone", d.bypassed)
+        self.assertIn("whole project: you are active", d.bypassed)
+        self.assertEqual(decide_all(snap(r=early, tasks=[idea]), self.cfg).action, "skip")
+        for r, text in ((reading(five=80, five_left=3 * 3600), "headroom"),
+                        (reading(five=86, five_left=3 * 3600), "wrap-up"),
+                        (reading(seven=89, week_left=3 * 3600, five_left=3 * 3600), "pace line"),
+                        (reading(five_left=5 * MIN), "too close"),
+                        (None, "never start")):
+            d = decide_all(snap(r=r, tasks=[step]), self.cfg)
+            self.assertEqual(d.action, "skip", text)
+            self.assertIn(text, " ".join(d.reasons))
+        self.assertEqual(decide_all(snap(r=early, tasks=[step], paused=True), self.cfg).action, "skip")
+        expired = reading(five_left=-10 * MIN)                                # you used Claude since: probe
+        self.assertEqual(decide_all(snap(r=expired, heartbeat=NOW - MIN, tasks=[step]), self.cfg).action, "probe")
 
     def test_happy_path_runs_first_task(self):
         d = self.check(snap(), "run")

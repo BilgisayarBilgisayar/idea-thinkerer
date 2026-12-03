@@ -4,7 +4,7 @@ Pure function of a Snapshot and the config, so every rule in SPEC.md section 4 i
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from common import minutes
 from usage import Reading
@@ -38,11 +38,33 @@ class Snapshot:
     locked: bool = False             # another idle run holds the lock
     probed: bool = False             # a probe already ran during this trigger
     force: bool = False              # manual run: skip the spend-zone, idle and pace gates
+    keep_going: bool = False         # "build the whole project" tasks only: skip the spend-zone and
+                                     # idle gates, but keep the weekly pace and every limit
+
+
+def decide_all(s: Snapshot, cfg: dict) -> Decision:
+    """decide(), and if that skips, a second chance for "build the whole project" tasks alone.
+
+    You asked for those to continue step after step until they're finished, blocked or stopped, so
+    they don't wait for the last hour before the reset or for you to be away. They still never start
+    a 5-hour window, stop at the wrap-up point and stay under the weekly pace line."""
+    first = decide(s, cfg)
+    if first.action != "skip" or s.force:
+        return first
+    urgent = [t for t in s.tasks if t.data.get("keep_going")]
+    if not urgent:
+        return first
+    second = decide(replace(s, tasks=urgent, keep_going=True), cfg)
+    if second.action != "skip":
+        return second
+    return Decision("skip", first.reasons + [f"whole project: {r}" for r in second.reasons], bypassed=first.bypassed)
 
 
 def decide(s: Snapshot, cfg: dict) -> Decision:
     q = cfg["quota"]
     bypassed: list[str] = []
+    relaxed = s.force or s.keep_going                  # spend-zone and idle gates don't apply
+    why = "whole project: " if s.keep_going and not s.force else ""
 
     def skip(reason: str) -> Decision:
         return Decision("skip", [reason], bypassed=bypassed)
@@ -61,7 +83,7 @@ def decide(s: Snapshot, cfg: dict) -> Decision:
         if s.heartbeat and (last_reset is None or s.heartbeat > last_reset):
             if s.probed:
                 return skip("a probe gave no 5-hour reading")
-            if not s.force and s.now - s.heartbeat < q["user_idle_minutes"] * 60:
+            if not relaxed and s.now - s.heartbeat < q["user_idle_minutes"] * 60:
                 return skip(f"you used Claude Code {minutes(s.now - s.heartbeat)} ago")
             return Decision("probe", ["you used Claude Code after the last known reset, so a "
                                       "window is active; probing for its reset time"], bypassed=bypassed)
@@ -72,16 +94,16 @@ def decide(s: Snapshot, cfg: dict) -> Decision:
     if left < q["min_minutes_left"] * 60:
         return skip(f"the 5-hour window resets in {minutes(left)}, too close to start a run")
     if left > q["spend_zone_minutes"] * 60:
-        if not s.force:
+        if not relaxed:
             return skip(f"the 5-hour window resets in {minutes(left)}; runs start "
                         f"{q['spend_zone_minutes']} min before the reset")
-        bypassed.append("spend zone")
+        bypassed.append(why + "spend zone")
 
     # 3. Stay out of your way.
     if s.heartbeat and s.now - s.heartbeat < q["user_idle_minutes"] * 60:
-        if not s.force:
+        if not relaxed:
             return skip(f"you used Claude Code {minutes(s.now - s.heartbeat)} ago")
-        bypassed.append("you are active")
+        bypassed.append(why + "you are active")
 
     # 4. Usage. Within a window usage only grows, so an old reading that is already too high is enough.
     if five.util >= q["wrap_up_at"]:

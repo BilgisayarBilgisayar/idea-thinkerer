@@ -91,6 +91,27 @@ class PlanExecuteTests(unittest.TestCase):
         self.assertEqual(t.data["interrupted"], "killed: test")
         self.assertIsNone(plan_execute([prop("a.md", "APPROVED")], items, {}, {"execute:a:step:2": 2}, self.cfg))
 
+    def test_whole_project_items_come_first_and_say_so(self):
+        active = Item("a", parse_progress("State: ACTIVE\n- [ ] 01 x\n"))
+        proposals = [prop("a.md", "APPROVED"), prop("b.md", "APPROVED")]
+        t = plan_execute(proposals, {"a": active}, {}, {}, self.cfg)
+        self.assertEqual((t.data["slug"], t.data["keep_going"]), ("a", False))
+        t = plan_execute(proposals, {"a": active}, {}, {}, self.cfg, keep_going={"b"})
+        self.assertEqual((t.data["slug"], t.data["phase"], t.data["keep_going"]), ("b", "plan", True))
+        done = Item("b", parse_progress("State: DONE\n- [x] 01 x\n"))
+        t = plan_execute(proposals, {"a": active, "b": done}, {}, {}, self.cfg, keep_going={"b"})
+        self.assertEqual(t.data["slug"], "a")                                # finished: back to normal
+
+    def test_keep_going_file_drops_finished_and_unapproved_items(self):
+        import idle_runner
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "keep_going.json"
+            path.write_text('{"a": {}, "b": {}, "c": {}}', encoding="utf-8")
+            proposals = [prop("a.md", "APPROVED"), prop("b.md", "APPROVED"), prop("c.md", "REJECTED")]
+            items = {"b": Item("b", parse_progress("State: DONE\n"))}
+            self.assertEqual(idle_runner.keep_going_slugs(proposals, items, path), {"a"})
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"a": {}})
+
     def test_your_ideas_and_revisions_come_before_execution(self):
         """The user's decision of 2026-12-03: their own input first, then building, then Gemini's."""
         approved, revise = prop("a.md", "APPROVED"), prop("r.md", "REVISE")

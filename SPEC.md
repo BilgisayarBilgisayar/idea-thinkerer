@@ -224,6 +224,17 @@ New app in lab\<slug>\app\, or a copy of <project> in lab\<slug>\repo\ delivered
   is what gets built.
 
 ### 5.3 Executing approved items
+
+**Pace of building (your decision of 2026-12-03).** By default an approved item gets steps only in
+idle runs. From the web UI you can instead:
+- **Plan only**: one run that writes `PROGRESS.md`, then wait for your choice
+- **Do just step NN**: one manual run (`--force`)
+- **Build the whole project**: the item goes into `state\keep_going.json`. Its steps then run at any
+  time of day and even while you use Claude, step after step, until it's `DONE`, `BLOCKED` (it goes
+  on after you answer), or you press Stop. Every other limit still applies: the wrap-up point, the
+  weekly pace line and ceiling, no run across a reset, and no new 5-hour window (D2). Such an item
+  comes before the one-active-item rule. Its runs don't wrap up when you become active.
+
 ```
 lab\<slug>\
   PROPOSAL.md        frozen copy of the approved proposal

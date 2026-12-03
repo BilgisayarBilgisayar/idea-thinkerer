@@ -143,19 +143,27 @@ def parse_progress(text: str) -> Progress:
 
 
 def plan_execute(proposals: list[Proposal], items: dict[str, Item], seen: dict, attempts: dict,
-                 cfg: dict) -> Task | None:
+                 cfg: dict, keep_going=()) -> Task | None:
     """The next run for approved work: plan the steps, do the next step, or write the report.
 
     Only max_active_items items are worked on at a time; a blocked item keeps its slot until you
-    answer its question, so items get finished rather than just started.
+    answer its question, so items get finished rather than just started. Items you asked to build
+    whole (keep_going: slugs) come first, even beyond that limit, and their tasks say so in
+    data["keep_going"] so the decision lets them run outside the last hour before the reset.
     """
     costs, runs = cfg["costs"], cfg["runs"]
     approved = sorted((p for p in proposals if p.status == "APPROVED" and p.kind != SETUP_KIND),
                       key=lambda p: (p.priority or 999, seen.get(p.name, {}).get("since", 0), p.name))
-    active = [p for p in approved if p.name[:-3] in items
-              and not (items[p.name[:-3]].progress and items[p.name[:-3]].progress.state == "DONE")]
+
+    def done(p: Proposal) -> bool:
+        item = items.get(p.name[:-3])
+        return bool(item and item.progress and item.progress.state == "DONE")
+
+    active = [p for p in approved if p.name[:-3] in items and not done(p)]
     candidates = active[:runs["max_active_items"]] if active else \
         [p for p in approved if p.name[:-3] not in items][:1]
+    wanted = [p for p in approved if p.name[:-3] in keep_going and not done(p)]
+    candidates = wanted + [p for p in candidates if p not in wanted]
     for p in candidates:
         slug = p.name[:-3]
         item = items.get(slug)
@@ -176,7 +184,8 @@ def plan_execute(proposals: list[Proposal], items: dict[str, Item], seen: dict, 
             continue
         return Task("execute", f"{p.title}: {label}", cost,
                     {"slug": slug, "proposal": p.name, "phase": phase, "step": step,
-                     "step_text": step_text, "interrupted": item.interrupted if item else ""})
+                     "step_text": step_text, "interrupted": item.interrupted if item else "",
+                     "keep_going": slug in keep_going})
     return None
 
 
@@ -217,7 +226,7 @@ def plan_audits(projects: list, proposals: list[Proposal], attempts: dict, cfg: 
 def plan_tasks(inbox: list[tuple[str, str]], proposals: list[Proposal], inbox_map: dict,
                attempts: dict, last_suggestion: float | None, cfg: dict, now: float,
                items: dict[str, Item] | None = None, seen: dict | None = None,
-               projects: list | None = None) -> list[Task]:
+               projects: list | None = None, keep_going=()) -> list[Task]:
     """Candidate tasks in priority order (the user's decision of 2026-12-03: their own input first):
 
     1. revise: proposals you asked to change
@@ -247,7 +256,7 @@ def plan_tasks(inbox: list[tuple[str, str]], proposals: list[Proposal], inbox_ma
                            {"line": line, "origin": origin, "file": f"{slug}.md"})
             break                                  # one idea at a time, in inbox order
 
-    work = plan_execute(proposals, items or {}, seen or {}, attempts, cfg)
+    work = plan_execute(proposals, items or {}, seen or {}, attempts, cfg, keep_going)
     yours_first = propose is not None and propose.data["origin"] == SECTIONS["your ideas"]
     tasks += [t for t in ((propose, work) if yours_first else (work, propose)) if t]
     tasks += plan_audits(projects or [], proposals, attempts, cfg, open_count)

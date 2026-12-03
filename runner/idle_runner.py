@@ -28,12 +28,13 @@ import status                                                          # noqa: E
 from common import (IDEAS, LAB, LOGS, PROPOSALS, ROOT, RUNNER, STATE, find_claude, local,  # noqa: E402
                     read_json, write_json, write_text)
 from config import load_config, load_projects                          # noqa: E402
-from decide import Decision, Snapshot, Task, decide                    # noqa: E402
+from decide import Decision, Snapshot, Task, decide_all                # noqa: E402
 from tasks import (detect_decisions, load_inbox, load_proposals, load_state,  # noqa: E402
                    parse_progress, parse_proposal, plan_tasks, slugify, unique_slug)
 from usage import load_reading, merge, save_reading                    # noqa: E402
 
 LOCK = STATE / "lock.json"
+KEEP_GOING = STATE / "keep_going.json"     # {slug: {"since": epoch}}: "build the whole project" items
 LEARNED = IDEAS / "learned.md"
 PROMPTS = RUNNER / "prompts"
 PROPOSAL_TOOLS = ["Read", "Glob", "Grep", "Write", "Edit"]
@@ -87,6 +88,20 @@ def save_state(st: dict) -> None:
     write_json(STATE / "inbox.json", st["inbox_map"])
     write_json(STATE / "attempts.json", st["attempts"])
     write_json(STATE / "meta.json", st["meta"])
+
+
+def keep_going_slugs(proposals: list, items: dict, path: Path = KEEP_GOING) -> set[str]:
+    """Items you asked to build whole (the web UI writes this file). Finished items, and items whose
+    proposal is no longer APPROVED, are dropped from the file here."""
+    wanted = read_json(path, {})
+    if not isinstance(wanted, dict):
+        return set()
+    approved = {p.name[:-3] for p in proposals if p.status == "APPROVED"}
+    finished = {slug for slug, it in items.items() if it.progress and it.progress.state == "DONE"}
+    keep = {slug: v for slug, v in wanted.items() if slug in approved and slug not in finished}
+    if keep != wanted:
+        write_json(path, keep)
+    return set(keep)
 
 
 def log_decision(d: Decision) -> None:
@@ -382,7 +397,8 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         wrap_up_message=("Quota wrap-up: stop working now. Write exactly where you stopped and what is "
                          "half-done under '## Notes for the next run' in PROGRESS.md, then stop."),
         deny=lab.project_deny_rules(project) if project else [])
-    res = claude_run.run(spec, cfg, reading, watch_user=not opts.force,
+    # A "build the whole project" step doesn't wrap up when you start using Claude: you asked it to go on.
+    res = claude_run.run(spec, cfg, reading, watch_user=not (opts.force or d.get("keep_going")),
                          test_wrap_after=opts.test_wrap_up_after, test_kill_after=opts.test_kill_after)
 
     stopped_early = not res.stop.startswith("finished")
@@ -585,15 +601,19 @@ def trigger(args) -> int:
             save_state(st)
         probed, runs_done = False, 0
         while True:
+            items = lab.load_items()
+            keep_going = keep_going_slugs(proposals, items) if not args.dry_run else \
+                {s for s in read_json(KEEP_GOING, {}) if isinstance(s, str)}
             tasks = plan_tasks(inbox, proposals, st["inbox_map"], st["attempts"],
                                st["meta"].get("last_suggestion"), cfg, time.time(),
-                               items=lab.load_items(), seen=st["seen"], projects=check_projects(args))
+                               items=items, seen=st["seen"], projects=check_projects(args),
+                               keep_going=keep_going)
             if args.only:
                 tasks = [t for t in tasks if t.kind == args.only]
             if args.target:
                 tasks = [t for t in tasks if args.target in task_targets(t)]
-            decision = decide(Snapshot(time.time(), reading, claude_run.last_activity(), tasks, paused,
-                                       locked, probed, args.force), cfg)
+            decision = decide_all(Snapshot(time.time(), reading, claude_run.last_activity(), tasks, paused,
+                                           locked, probed, args.force), cfg)
             say(f"{decision.action.upper()}: " + "; ".join(decision.reasons)
                 + (f"  [bypassed: {', '.join(decision.bypassed)}]" if decision.bypassed else ""))
             if args.dry_run:

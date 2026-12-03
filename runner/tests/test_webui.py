@@ -233,7 +233,7 @@ class HttpTests(unittest.TestCase):
         self.root, self.item = root, item
         self.launches = []
         self.site = webui.Site(root, problems=lambda st, runs: ["**Alert:** test alert"], activity=lambda: None,
-                               launch=lambda kind, target: self.launches.append((kind, target)))
+                               launch=lambda args: self.launches.append(args))
         self.server = webui.Server(self.site, 0)
         self.port = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -343,7 +343,7 @@ class HttpTests(unittest.TestCase):
                 "back": "/proposals/throwaway-test-idea.md"}
         location = self.request("POST", "/run", form)[1]
         self.assertEqual(location, "/proposals/throwaway-test-idea.md?done=started")
-        self.assertEqual(self.launches, [("revise", "throwaway-test-idea.md")])
+        self.assertEqual(self.launches, [["--force", "--only", "revise", "--target", "throwaway-test-idea.md"]])
         self.assertTrue(self.request("POST", "/run", form)[1].endswith("err=busy"))       # one at a time
         self.assertNotIn("Revise it now", self.request("GET", "/proposals/throwaway-test-idea.md")[3])
         self.site.launched = 0
@@ -362,15 +362,61 @@ class HttpTests(unittest.TestCase):
         page = self.request("GET", "/")[3]
         self.assertIn("Write this proposal now", page)                    # "First idea" is next
         self.request("POST", "/run", {"t": self.site.token, "kind": "propose", "target": "First idea"})
-        self.assertEqual(self.launches, [("propose", "First idea")])
+        self.assertEqual(self.launches, [webui.one_run("propose", "First idea")])
 
     def test_do_it_now_build_step(self):
         self.set_status("APPROVED")
         (self.item / "PROGRESS.md").write_text(PROGRESS.replace("State: BLOCKED", "State: ACTIVE"), encoding="utf-8")
         page = self.request("GET", "/work/throwaway-test-idea")[3]
-        self.assertIn("Do step 02 now", page)
+        self.assertIn("Do just step 02", page)
+        self.assertIn("Build the rest", page)
         self.request("POST", "/run", {"t": self.site.token, "kind": "execute", "target": "throwaway-test-idea"})
-        self.assertEqual(self.launches, [("execute", "throwaway-test-idea")])
+        self.assertEqual(self.launches, [webui.one_run("execute", "throwaway-test-idea")])
+
+    def keep_going_file(self):
+        path = self.root / "state" / "keep_going.json"
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+    def test_build_the_whole_project_and_stop(self):
+        self.set_status("APPROVED")
+        (self.item / "PROGRESS.md").write_text(PROGRESS.replace("State: BLOCKED", "State: ACTIVE"), encoding="utf-8")
+        form = {"t": self.site.token, "slug": "throwaway-test-idea", "on": "1", "back": "/work/throwaway-test-idea"}
+        self.assertEqual(self.request("POST", "/keep-going", form)[1], "/work/throwaway-test-idea?done=building")
+        self.assertEqual(self.launches, [[]])                               # a plain scheduler pass
+        self.assertIn("throwaway-test-idea", self.keep_going_file())
+        page = self.request("GET", "/work/throwaway-test-idea")[3]
+        self.assertIn("Stop after the current step", page)
+        self.assertNotIn("Do just step", page)
+        self.assertIn("building the whole project", self.request("GET", "/work")[3])
+        self.request("POST", "/keep-going", {**form, "on": "0"})
+        self.assertEqual(self.keep_going_file(), {})
+        self.assertIn("Build the rest", self.request("GET", "/work/throwaway-test-idea")[3])
+
+    def test_only_approved_proposals_can_be_built_whole(self):
+        form = {"t": self.site.token, "slug": "throwaway-test-idea", "on": "1"}
+        self.assertEqual(self.request("POST", "/keep-going", form)[1], "/?err=notapproved")
+        self.assertEqual(self.request("POST", "/keep-going", {**form, "slug": "../x"})[1], "/?err=notapproved")
+        self.assertEqual((self.launches, self.keep_going_file()), ([], {}))
+
+    def test_approve_then_plan_or_build_whole(self):
+        import shutil
+        shutil.rmtree(self.item)                                            # not started yet
+        page = self.request("GET", "/proposals/throwaway-test-idea.md")[3]
+        form = {"t": self.site.token, "h": self.form_hash(page), "action": "APPROVED", "note": "",
+                "then": "plan"}
+        location = self.request("POST", "/proposals/throwaway-test-idea.md", form)[1]
+        self.assertTrue(location.endswith("done=APPROVED_plan"))
+        self.assertEqual(self.launches, [webui.one_run("execute", "throwaway-test-idea")])
+        self.site.launched = 0
+        page = self.request("GET", "/proposals/throwaway-test-idea.md")[3]
+        self.assertIn("Plan only", page)
+        self.assertIn("Build the whole project", page)
+        self.set_status("PROPOSED")
+        page = self.request("GET", "/proposals/throwaway-test-idea.md")[3]
+        form = {**form, "h": self.form_hash(page), "then": "all"}
+        self.assertTrue(self.request("POST", "/proposals/throwaway-test-idea.md", form)[1].endswith("done=APPROVED_all"))
+        self.assertEqual(self.launches[-1], [])
+        self.assertIn("throwaway-test-idea", self.keep_going_file())
 
     def test_pause_and_resume(self):
         status, location, _, _ = self.request("POST", "/pause", {"t": self.site.token, "on": "1", "back": "/ideas"})
