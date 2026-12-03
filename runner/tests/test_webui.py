@@ -246,6 +246,7 @@ class HttpTests(unittest.TestCase):
         (item / "item.json").write_text(json.dumps({"slug": "throwaway-test-idea", "proposal": self.proposal.name,
                                                     "kind": "app"}), encoding="utf-8")
         (item / "PROGRESS.md").write_text(PROGRESS, encoding="utf-8")
+        (item / "PLAN.md").write_text("# Plan: Throwaway\n\n## Step 02: b\n", encoding="utf-8")
         self.root, self.item = root, item
         self.launches = []
         self.site = webui.Site(root, problems=lambda st, runs: ["**Alert:** test alert"], activity=lambda: None,
@@ -388,6 +389,10 @@ class HttpTests(unittest.TestCase):
         self.assertIn("Build the rest", page)
         self.request("POST", "/run", {"t": self.site.token, "kind": "execute", "target": "throwaway-test-idea"})
         self.assertEqual(self.launches, [webui.one_run("execute", "throwaway-test-idea")])
+        self.assertIn("/PLAN.md", page)                                     # the design is linked
+        (self.item / "PLAN.md").unlink()                                    # planned the old way:
+        self.site.launched = 0
+        self.assertIn("Detail the plan now", self.request("GET", "/work/throwaway-test-idea")[3])
 
     def keep_going_file(self):
         path = self.root / "state" / "keep_going.json"

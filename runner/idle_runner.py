@@ -219,7 +219,8 @@ def cost_key(record: dict) -> str:
     kind = record.get("kind", "")
     if kind == "execute":
         title = record.get("title", "")
-        return "plan" if title.endswith("plan the steps") else "report" if title.endswith("final report") else "step"
+        return ("plan" if title.endswith("plan the steps") else "detail" if title.endswith("detail the plan")
+                else "report" if title.endswith("final report") else "step")
     return {"audit_propose": "propose"}.get(kind, kind)
 
 
@@ -396,12 +397,16 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
                          "files only)" if repo else " (a new app)"),
         "rules": (PROMPTS / "rules_exec.md").read_text(encoding="utf-8").strip(),
     }
+    plan_format = (PROMPTS / "plan_format.md").read_text(encoding="utf-8").strip()
     if phase == "plan":
         prompt = render_prompt(
-            "execute_plan.md", **values,
+            "execute_plan.md", **values, plan_format=plan_format,
             read_workdir=f" and look through `{work.name}\\` to see the existing code" if repo else "",
             base_line=f"Base: {item['project']} @ {item['base_commit'][:10]}\n" if repo else "")
         label = "plan"
+    elif phase == "detail":
+        prompt = render_prompt("execute_detail.md", **values, plan_format=plan_format)
+        label = "detail"
     elif phase == "step":
         if str(step) not in item["step_bases"]:
             item["step_bases"][str(step)] = lab.head(work)
@@ -419,11 +424,15 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         prompt = render_prompt("execute_report.md", **values, take=take)
         label = "report"
 
+    # Plan carefully once ([models]/[effort] "plan", xhigh), then follow the plan ("execute", medium):
+    # the user's choice of 2026-12-03.
+    role = "plan" if phase in ("plan", "detail") else "execute"
     spec = claude_run.RunSpec(
         kind="execute", prompt=prompt, cwd=item_dir, tools=PROPOSAL_TOOLS,
-        model=opts.model or cfg["models"]["execute"], effort=opts.effort or cfg["effort"].get("execute"),
+        model=opts.model or cfg["models"].get(role, cfg["models"]["execute"]),
+        effort=opts.effort or cfg["effort"].get(role),
         writable=[str(item_dir / "*")],
-        wrap_up_writable=[str(progress_file), str(item_dir / "steps" / "*")],
+        wrap_up_writable=[str(progress_file), str(item_dir / "PLAN.md"), str(item_dir / "steps" / "*")],
         protected=[str(item_dir / "PROPOSAL.md"), str(item_dir / "item.json"),
                    str(item_dir / "patches" / "*"), str(work / ".git" / "*")],
         wrap_up_message=("Quota wrap-up: stop working now. Write exactly where you stopped and what is "
@@ -437,6 +446,8 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     progress = parse_progress(progress_file.read_text(encoding="utf-8")) if progress_file.exists() else None
     if phase == "plan":
         ok = bool(progress and progress.steps and progress.state == "ACTIVE")
+    elif phase == "detail":
+        ok = bool(progress and progress.steps and (item_dir / "PLAN.md").exists())
     elif phase == "step":
         ok = bool(progress and (progress.state == "BLOCKED"
                                 or any(s.n == step and s.done for s in progress.steps)))

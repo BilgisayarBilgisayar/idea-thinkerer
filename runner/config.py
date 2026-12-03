@@ -20,9 +20,9 @@ DEFAULTS = {
         "max_alternatives_per_step": 2, "max_attempts": 2, "run_on_battery": True,
         "keep_logs_days": 30,
     },
-    "models": {"proposal": "opus", "execute": "opus", "audit": "sonnet", "probe": "haiku"},
-    "effort": {"proposal": "high", "execute": "high", "audit": "medium"},
-    "costs": {"propose": 4, "revise": 3, "suggest": 4, "plan": 3, "step": 10, "report": 3,
+    "models": {"proposal": "opus", "plan": "opus", "execute": "opus", "audit": "sonnet", "probe": "haiku"},
+    "effort": {"proposal": "high", "plan": "xhigh", "execute": "medium", "audit": "medium"},
+    "costs": {"propose": 4, "revise": 3, "suggest": 4, "plan": 8, "detail": 8, "step": 10, "report": 3,
               "audit": 3, "audit_setup": 10},
 }
 

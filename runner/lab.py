@@ -4,6 +4,7 @@ All of this is the runner's own deterministic code; Claude never runs git. Layou
   lab\\<slug>\\PROPOSAL.md   frozen copy of the approved proposal
   lab\\<slug>\\item.json     runner metadata (kind, project, base commit, step bases, last run)
   lab\\<slug>\\PROGRESS.md   steps and state, written by Claude
+  lab\\<slug>\\PLAN.md       the design each step follows, written by the plan (or detail) run
   lab\\<slug>\\repo\\ or app\\  the work, its own git repo with a baseline commit
   lab\\<slug>\\steps\\, patches\\, alt-1\\, alt-2\\, REPORT.md
 """
@@ -140,7 +141,8 @@ def load_items(lab: Path = LAB) -> dict[str, Item]:
         last = item.get("last_run") or {}
         interrupted = last.get("stop", "") if last and not last.get("ok") and not \
             str(last.get("stop", "")).startswith("finished") else ""
-        items[item_dir.name] = Item(item_dir.name, progress, interrupted)
+        needs_detail = progress is not None and not (item_dir / "PLAN.md").exists()
+        items[item_dir.name] = Item(item_dir.name, progress, interrupted, needs_detail)
     return items
 
 

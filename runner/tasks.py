@@ -122,6 +122,7 @@ class Item:
     slug: str
     progress: Progress | None      # None until the plan run has written PROGRESS.md
     interrupted: str = ""          # why the last run on it stopped early, if it did
+    needs_detail: bool = False     # planned before PLAN.md existed: a "detail" run writes it first
 
 
 # "- [x] 01 text", also tolerating a date or note before the number: "- [x] (2026-12-02) 01 text"
@@ -173,6 +174,8 @@ def plan_execute(proposals: list[Proposal], items: dict[str, Item], seen: dict, 
             phase, cost, step, label = "plan", costs["plan"], 0, "plan the steps"
         elif progress.state == "BLOCKED":
             continue
+        elif item.needs_detail and any(not s.done for s in progress.steps):
+            phase, cost, step, label = "detail", costs["detail"], 0, "detail the plan"
         else:
             nxt = next((s for s in progress.steps if not s.done), None)
             if nxt:

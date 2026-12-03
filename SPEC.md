@@ -225,6 +225,14 @@ New app in lab\<slug>\app\, or a copy of <project> in lab\<slug>\repo\ delivered
 
 ### 5.3 Executing approved items
 
+**Plan carefully once, then follow the plan (your decision of 2026-12-03).** The first run on an
+approved item writes `PROGRESS.md` (the steps) and `PLAN.md`. `PLAN.md` holds the conventions, the
+shared design and, for each step, its files, interfaces, behaviour, tests and a size of at most
+about 600 lines. That run uses `[models] plan` / `[effort] plan` (Opus, xhigh). Each step then
+follows its section of `PLAN.md` with `[effort] execute` (medium). An item planned before
+`PLAN.md` existed gets one "detail" run first, at the plan settings. That run writes `PLAN.md` for
+the remaining steps, and may split them into smaller steps.
+
 **Pace of building (your decision of 2026-12-03).** By default an approved item gets steps only in
 idle runs. From the web UI you can instead:
 - **Plan only**: one run that writes `PROGRESS.md`, then wait for your choice

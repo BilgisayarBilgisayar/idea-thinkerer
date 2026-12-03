@@ -3,10 +3,17 @@
 Today is {{date}}. You are in `lab\{{slug}}\`, the sandbox for this approved proposal. The work is
 in `{{workdir}}\`{{workdir_note}}.
 
-First read `PROGRESS.md` (especially "Notes for the next run"), `PROPOSAL.md`, the reports in
-`steps\`, and the files in `{{workdir}}\` that this step touches.
+First read `PROGRESS.md` (especially "Notes for the next run"), and in `PLAN.md` the
+"Conventions" and "Shared design" sections and the section for this step (`## Step {{step}}`).
+Then read the files in `{{workdir}}\` that this step touches. Read `PROPOSAL.md` and the reports in
+`steps\` only for what `PLAN.md` leaves open (`PLAN.md` may be missing on older items; then read
+them all).
 {{interrupted}}
 Do **step {{step}} only**: "{{step_text}}"
+
+- **Follow `PLAN.md`.** Its files, interfaces, behaviour and tests are already decided, so build
+  them as written instead of redesigning. If something in it can't work, do the closest thing that
+  does, and say what you changed and why in the step report and in "Notes for the next run".
 
 - **Keep it small.** This runs on the user's quota, and every line you write, every thinking
   token and every extra turn costs it. Aim for about 300 to 600 new lines in total, including

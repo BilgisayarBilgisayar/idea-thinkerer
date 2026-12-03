@@ -3,8 +3,10 @@
 Today is {{date}}. You are in `lab\{{slug}}\`, the sandbox for this approved proposal.
 `PROPOSAL.md` is the approved version. The work goes in `{{workdir}}\`{{workdir_note}}.
 
-Read `PROPOSAL.md`{{read_workdir}}. Then write `PROGRESS.md` in exactly the format below. Create
-or change no other file.
+Read `PROPOSAL.md`{{read_workdir}}. Then write two files and change nothing else:
+`PROGRESS.md` (the step checklist, in exactly the format below) and `PLAN.md` (the design each
+step follows). This is the one run on this item with plenty of thinking time. Every step after it
+runs with less, so take the time to get the design right.
 
 The user's lines under "Your notes" in `PROPOSAL.md` (often answers to "Needs from you") override
 the rest of the proposal where they differ. Plan accordingly, and copy what later steps must know
@@ -32,5 +34,9 @@ State: ACTIVE
 
 ## Notes for the next run
 ```
+
+## PLAN.md
+
+{{plan_format}}
 
 {{rules}}

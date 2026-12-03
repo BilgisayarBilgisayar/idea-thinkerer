@@ -58,7 +58,7 @@ class PlanExecuteTests(unittest.TestCase):
 
     def test_new_approved_item_gets_a_plan_run(self):
         t = plan_execute([prop("a.md", "APPROVED")], {}, {}, {}, self.cfg)
-        self.assertEqual((t.data["phase"], t.data["slug"], t.cost), ("plan", "a", 3))
+        self.assertEqual((t.data["phase"], t.data["slug"], t.cost), ("plan", "a", self.cfg["costs"]["plan"]))
 
     def test_next_unticked_step_with_its_own_cost(self):
         items = {"a": Item("a", parse_progress(PROGRESS))}
@@ -90,6 +90,29 @@ class PlanExecuteTests(unittest.TestCase):
         t = plan_execute([prop("a.md", "APPROVED")], items, {}, {}, self.cfg)
         self.assertEqual(t.data["interrupted"], "killed: test")
         self.assertIsNone(plan_execute([prop("a.md", "APPROVED")], items, {}, {"execute:a:step:2": 2}, self.cfg))
+
+    def test_items_planned_without_a_design_get_one_first(self):
+        """The user's choice of 2026-12-03: plan in detail once (PLAN.md, Opus xhigh), then follow it."""
+        progress = parse_progress("State: ACTIVE\n- [x] 01 a\n- [ ] 02 b\n")
+        t = plan_execute([prop("a.md", "APPROVED")], {"a": Item("a", progress, needs_detail=True)}, {}, {}, self.cfg)
+        self.assertEqual(t.data["phase"], "detail")
+        self.assertTrue(t.title.endswith(": detail the plan"))
+        t = plan_execute([prop("a.md", "APPROVED")], {"a": Item("a", progress)}, {}, {}, self.cfg)
+        self.assertEqual((t.data["phase"], t.data["step"]), ("step", 2))
+        done = parse_progress("State: ACTIVE\n- [x] 01 a\n")
+        t = plan_execute([prop("a.md", "APPROVED")], {"a": Item("a", done, needs_detail=True)}, {}, {}, self.cfg)
+        self.assertEqual(t.data["phase"], "report")                          # nothing left to design
+
+    def test_plan_and_detail_runs_use_the_plan_settings(self):
+        import idle_runner
+        self.assertEqual((self.cfg["models"]["plan"], self.cfg["effort"]["plan"]), ("opus", "xhigh"))
+        self.assertEqual(self.cfg["effort"]["execute"], "medium")
+        self.assertEqual(idle_runner.cost_key({"kind": "execute", "title": "X: detail the plan"}), "detail")
+        for name in ("execute_plan.md", "execute_detail.md"):
+            text = idle_runner.render_prompt(name, date="d", slug="s", workdir="app", workdir_note="",
+                                             rules="r", plan_format="FORMAT", read_workdir="", base_line="")
+            self.assertIn("FORMAT", text)
+            self.assertIn("PLAN.md", text)
 
     def test_whole_project_items_come_first_and_say_so(self):
         active = Item("a", parse_progress("State: ACTIVE\n- [ ] 01 x\n"))

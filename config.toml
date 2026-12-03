@@ -28,20 +28,23 @@ keep_logs_days = 30                # logs\<date>\ folders older than this are de
 
 [models]
 proposal = "opus"
-execute = "opus"
+plan = "opus"                      # planning approved work in detail (PLAN.md): think hard once...
+execute = "opus"                   # ...then follow the plan, step by step
 audit = "sonnet"
 probe = "haiku"
 
-[effort]
+[effort]                           # low, medium, high, xhigh, max
 proposal = "high"
-execute = "high"
+plan = "xhigh"                     # your choice of 2026-12-03: plan very carefully...
+execute = "medium"                 # ...and follow the plan with less thinking per step
 audit = "medium"
 
 [costs]                            # starting estimates in % of a 5-hour window; Phase 4 calibrates them
 propose = 4
 revise = 3
 suggest = 4
-plan = 3                           # first run on approved work: split the plan into steps
+plan = 8                           # first run on approved work: steps (PROGRESS.md) and their design (PLAN.md)
+detail = 8                         # PLAN.md for an item planned before PLAN.md existed
 step = 10                          # a step without its own "(about N% of a window)" estimate
 report = 3                         # last run on approved work: REPORT.md
 audit = 3                          # refreshing a project's stale audits
