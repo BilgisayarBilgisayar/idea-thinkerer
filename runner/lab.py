@@ -19,6 +19,7 @@ import tarfile
 import time
 from pathlib import Path
 
+import council
 from common import LAB, NOWIN, read_json, write_json, write_text
 from tasks import Item, parse_progress
 
@@ -132,6 +133,7 @@ def load_items(lab: Path = LAB) -> dict[str, Item]:
     items = {}
     if not lab.exists():
         return items
+    reviews = council.wanted(lab)
     for item_dir in sorted(p for p in lab.iterdir() if p.is_dir()):
         item = load_item(item_dir)
         if item is None:
@@ -142,7 +144,9 @@ def load_items(lab: Path = LAB) -> dict[str, Item]:
         interrupted = last.get("stop", "") if last and not last.get("ok") and not \
             str(last.get("stop", "")).startswith("finished") else ""
         needs_detail = progress is not None and not (item_dir / "PLAN.md").exists()
-        items[item_dir.name] = Item(item_dir.name, progress, interrupted, needs_detail)
+        review = council.phase(item, item_dir.name in reviews, (item_dir / "PLAN.md").exists(),
+                               bool(progress and any(not s.done for s in progress.steps)))
+        items[item_dir.name] = Item(item_dir.name, progress, interrupted, needs_detail, review)
     return items
 
 

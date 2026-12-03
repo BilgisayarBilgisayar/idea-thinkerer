@@ -123,6 +123,8 @@ class Item:
     progress: Progress | None      # None until the plan run has written PROGRESS.md
     interrupted: str = ""          # why the last run on it stopped early, if it did
     needs_detail: bool = False     # planned before PLAN.md existed: a "detail" run writes it first
+    council: str = ""              # Gemini review of the plan (council.phase): "", "ask", "ask_accept",
+                                   # "revise" or "wait" (the privacy gate wants your OK)
 
 
 # "- [x] 01 text", also tolerating a date or note before the number: "- [x] (2026-12-02) 01 text"
@@ -176,6 +178,13 @@ def plan_execute(proposals: list[Proposal], items: dict[str, Item], seen: dict, 
             continue
         elif item.needs_detail and any(not s.done for s in progress.steps):
             phase, cost, step, label = "detail", costs["detail"], 0, "detail the plan"
+        elif item.council == "wait":
+            continue                               # the privacy gate wants your OK first
+        elif item.council in ("ask", "ask_accept"):
+            # Gemini's review uses Google's quota, not Claude's
+            phase, cost, step, label = "council", 0, 0, "Gemini reviews the plan"
+        elif item.council == "revise":
+            phase, cost, step, label = "council_revise", costs["council_revise"], 0, "revise the plan from Gemini's review"
         else:
             nxt = next((s for s in progress.steps if not s.done), None)
             if nxt:
@@ -188,7 +197,8 @@ def plan_execute(proposals: list[Proposal], items: dict[str, Item], seen: dict, 
         return Task("execute", f"{p.title}: {label}", cost,
                     {"slug": slug, "proposal": p.name, "phase": phase, "step": step,
                      "step_text": step_text, "interrupted": item.interrupted if item else "",
-                     "keep_going": slug in keep_going})
+                     "keep_going": slug in keep_going,
+                     "accept_warnings": bool(item and item.council == "ask_accept")})
     return None
 
 

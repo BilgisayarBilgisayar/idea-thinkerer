@@ -22,8 +22,8 @@ DEFAULTS = {
     },
     "models": {"proposal": "opus", "plan": "opus", "execute": "opus", "audit": "sonnet", "probe": "haiku"},
     "effort": {"proposal": "high", "plan": "xhigh", "execute": "medium", "audit": "medium"},
-    "costs": {"propose": 4, "revise": 3, "suggest": 4, "plan": 8, "detail": 8, "step": 10, "report": 3,
-              "audit": 3, "audit_setup": 10},
+    "costs": {"propose": 4, "revise": 3, "suggest": 4, "plan": 8, "detail": 8, "council_revise": 6, "step": 10,
+              "report": 3, "audit": 3, "audit_setup": 10},
 }
 
 

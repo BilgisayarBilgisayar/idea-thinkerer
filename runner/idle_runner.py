@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import audits                                                          # noqa: E402
 import claude_run                                                      # noqa: E402
+import council                                                         # noqa: E402
 import lab                                                             # noqa: E402
 import status                                                          # noqa: E402
 from common import (IDEAS, LAB, LOGS, PROPOSALS, ROOT, RUNNER, STATE, find_claude, local,  # noqa: E402
@@ -220,6 +221,7 @@ def cost_key(record: dict) -> str:
     if kind == "execute":
         title = record.get("title", "")
         return ("plan" if title.endswith("plan the steps") else "detail" if title.endswith("detail the plan")
+                else "council_revise" if title.endswith("revise the plan from Gemini's review")
                 else "report" if title.endswith("final report") else "step")
     return {"audit_propose": "propose"}.get(kind, kind)
 
@@ -390,6 +392,8 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     item = lab.load_item(item_dir)
     work, repo = lab.workdir(item_dir, item), item["kind"] == "repo"
     project = projects.get(item["project"]) if repo else None
+    if phase == "council":
+        return run_council_review(task, item_dir, item, st, key, cfg, project)
     progress_file = item_dir / "PROGRESS.md"
     values = {
         "date": time.strftime("%Y-%m-%d"), "slug": slug, "workdir": work.name,
@@ -407,6 +411,9 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     elif phase == "detail":
         prompt = render_prompt("execute_detail.md", **values, plan_format=plan_format)
         label = "detail"
+    elif phase == "council_revise":
+        prompt = render_prompt("execute_council.md", **values, plan_format=plan_format)
+        label = "council"
     elif phase == "step":
         if str(step) not in item["step_bases"]:
             item["step_bases"][str(step)] = lab.head(work)
@@ -426,15 +433,17 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
 
     # Plan carefully once ([models]/[effort] "plan", xhigh), then follow the plan ("execute", medium):
     # the user's choice of 2026-12-03.
-    role = "plan" if phase in ("plan", "detail") else "execute"
+    role = "plan" if phase in ("plan", "detail", "council_revise") else "execute"
     spec = claude_run.RunSpec(
         kind="execute", prompt=prompt, cwd=item_dir, tools=PROPOSAL_TOOLS,
         model=opts.model or cfg["models"].get(role, cfg["models"]["execute"]),
         effort=opts.effort or cfg["effort"].get(role),
         writable=[str(item_dir / "*")],
-        wrap_up_writable=[str(progress_file), str(item_dir / "PLAN.md"), str(item_dir / "steps" / "*")],
+        wrap_up_writable=[str(progress_file), str(item_dir / "PLAN.md"), str(item_dir / council.SYNTHESIS),
+                          str(item_dir / "steps" / "*")],
         protected=[str(item_dir / "PROPOSAL.md"), str(item_dir / "item.json"),
-                   str(item_dir / "patches" / "*"), str(work / ".git" / "*")],
+                   str(item_dir / "patches" / "*"), str(work / ".git" / "*"),
+                   str(item_dir / council.REVIEW), str(item_dir / ".council" / "*")],
         wrap_up_message=("Quota wrap-up: stop working now. Write exactly where you stopped and what is "
                          "half-done under '## Notes for the next run' in PROGRESS.md, then stop."),
         deny=lab.project_deny_rules(project) if project else [])
@@ -448,6 +457,12 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         ok = bool(progress and progress.steps and progress.state == "ACTIVE")
     elif phase == "detail":
         ok = bool(progress and progress.steps and (item_dir / "PLAN.md").exists())
+    elif phase == "council_revise":
+        synthesis = item_dir / council.SYNTHESIS
+        ok = bool(progress and progress.steps and synthesis.exists()
+                  and synthesis.stat().st_mtime >= res.started - 1)
+        if ok:
+            council.record(item_dir, item, state="done", note="plan revised from Gemini's review")
     elif phase == "step":
         ok = bool(progress and (progress.state == "BLOCKED"
                                 or any(s.n == step and s.done for s in progress.steps)))
@@ -487,6 +502,27 @@ def project_note(named: list[str], projects: dict) -> str:
         "it before proposing (you can read it but not change it), so the plan builds on what exists. "
         "Approved work runs on a copy of it and comes back as a patch, so say that under \"Where it "
         "lives\".\n" for n in named)
+
+
+def run_council_review(task: Task, item_dir: Path, item: dict, st: dict, key: str, cfg: dict,
+                       project: dict | None) -> dict:
+    """The "council" phase: Gemini reviews PLAN.md through the council script (no Claude quota)."""
+    started = time.time()
+    left = cfg["runs"]["max_attempts"] - st["attempts"].get(key, 0)
+    ok, note = council.run_review(item_dir, item, bool(task.data.get("accept_warnings")),
+                                  (project or {}).get("privacy", ""), left)
+    state = (item.get("council") or {}).get("state")
+    if state == "failed":
+        st["attempts"][key] = st["attempts"].get(key, 0) + 1
+    else:
+        st["attempts"].pop(key, None)
+    run_id = time.strftime("%Y%m%d-%H%M%S", time.localtime(started)) + "-council"
+    item["last_run"] = {"id": run_id, "phase": "council", "step": 0, "stop": f"finished: {state}", "ok": ok,
+                        "at": time.time()}
+    lab.save_item(item_dir, item)
+    return {"id": run_id, "kind": "execute", "title": task.title, "file": f"lab/{task.data['slug']}", "ok": ok,
+            "note": note, "stop": f"finished: {state}", "started": started, "ended": time.time(),
+            "usage_before": None, "usage_after": None, "model": "gemini (council)"}
 
 
 def run_proposal_task(task: Task, cfg: dict, st: dict, reading, opts) -> dict:

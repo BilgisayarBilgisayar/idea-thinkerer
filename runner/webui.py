@@ -47,6 +47,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import audits                                                          # noqa: E402
 import claude_run                                                      # noqa: E402
+import council                                                         # noqa: E402
 import idle_runner                                                     # noqa: E402
 import lab                                                             # noqa: E402
 from common import (NOWIN, ROOT, RUNNER, local, minutes, python_exe, read_json, write_json,  # noqa: E402
@@ -598,6 +599,11 @@ NOTICES = {
                 "question for you, or you press Stop.",
     "queued": "Building the whole project. It starts as soon as the run that's working now has finished.",
     "stopped": "Stopped. A step that's already running finishes; no new step starts until you continue.",
+    "council_on": "Gemini review on: Gemini reviews the plan, then Claude revises it, before the next step.",
+    "council_off": "Gemini review off.",
+    "council_accept": "OK: the plan goes to Gemini at the next run, with the flagged items as they are.",
+    "council_retry": "The review will be tried again at the next run.",
+    "council_skip": "Review skipped: building goes on with the plan as it is.",
     "windows_on": "On: whole-project builds may now start a new 5-hour window when none is active.",
     "windows_off": "Off: whole-project builds now wait for a 5-hour window you started.",
     "APPROVED_plan": "Approved, and planning has started. When the steps are ready (Work tab), choose to build "
@@ -614,6 +620,7 @@ ERRORS = {
     "gone": "That task isn't next any more (it may have just run, or something else comes first). Nothing "
             "was started.",
     "notapproved": "Only an approved proposal can be built. Nothing was started.",
+    "strict": "This works on a strict-privacy project, so its plan is never sent to Gemini.",
 }
 STALE = ("This page was opened before the UI restarted, so nothing was saved. "
          "Your text is kept below: send it again.")
@@ -736,6 +743,10 @@ def waiting_reason(site: Site, cfg: dict, st: dict, slug: str) -> str:
         progress_file = item_dir / "PROGRESS.md" if item_dir else None
         if progress_file and progress_file.exists() and parse_progress(read_doc(progress_file)[0]).state == "BLOCKED":
             return "Waiting for your answer to its question (below)."
+        review = ((lab.load_item(item_dir) or {}).get("council") or {}).get("state") if item_dir else None
+        if review in ("warn", "blocked") and slug in council.wanted(site.lab):
+            return ("Waiting for you: the privacy check flagged something before sending the plan to Gemini "
+                    "(see “Gemini review of the plan” below).")
         failed = [k for k, n in st["attempts"].items()
                   if k.startswith(f"execute:{slug}:") and n >= cfg["runs"]["max_attempts"]]
         if failed:
@@ -764,6 +775,78 @@ def waiting_reason(site: Site, cfg: dict, st: dict, slug: str) -> str:
     elif when:
         text += f" It should continue at about {when}."
     return text
+
+
+COUNCIL_NOTE = ("Sends the plan, the step list and the proposal's description (not your notes, files or data) "
+                "to Google under your Google account, through the council's privacy check. Gemini's part uses "
+                "Google's quota; Claude's revision afterwards costs about 6% of a 5-hour window.")
+
+
+def privacy_of(site: Site, name: str) -> str:
+    """The privacy setting of the registered project a proposal works on ("" for a new app)."""
+    path = valid_proposal(site, name)
+    if path is None:
+        return ""
+    projects = load_projects(site.projects_file)
+    lives = lab.where_it_lives(read_doc(path)[0], projects)
+    return str(projects.get(lives, {}).get("privacy", "")) if lives else ""
+
+
+def council_card(site: Site, st: dict, name: str, here: str) -> str:
+    """Gemini review of an approved item's plan: its state, and what you can do about it."""
+    slug = name[:-3]
+    if privacy_of(site, name) == "strict":
+        return card("Gemini review of the plan", '<p class="muted">Not available: this works on a strict-privacy '
+                                                 "project, so its plan is never sent anywhere.</p>")
+    item_dir = valid_item(site, slug)
+    item = (lab.load_item(item_dir) or {}) if item_dir else {}
+    c = item.get("council") or {}
+    state, on = c.get("state"), slug in council.wanted(site.lab)
+
+    def button(action: str, label: str, style: str = "") -> str:
+        return (f'<form method="post" action="/council" class="do">{hidden(site, slug=slug, action=action, back=here)}'
+                f'<button class="btn {style}">{esc(label)}</button></form>')
+
+    def files() -> str:
+        links = [f'<a href="/file/lab/{quote(slug)}/{f}">{label}</a>' for f, label in
+                 ((council.REVIEW, "Gemini's review"), (council.SYNTHESIS, "what changed (COUNCIL.md)"))
+                 if item_dir and (item_dir / f).exists()]
+        return f'<p class="small">{" · ".join(links)}</p>' if links else ""
+
+    def findings() -> str:
+        rows = "".join(f"<li>line {esc(f.get('line', '?'))}: <b>{esc(f.get('category', ''))}</b>: "
+                       f"<code>{esc(str(f.get('excerpt', ''))[:120])}</code> ({esc(f.get('reason', ''))})</li>"
+                       for f in c.get("findings", []))
+        return f"<ul>{rows}</ul>" if rows else ""
+
+    if not on and state not in ("done",):
+        body = (f"<p><b>Off.</b> {esc(COUNCIL_NOTE)}</p>" + button("on", "Have Gemini review the plan", "main"))
+    elif state == "warn":
+        body = ("<p><b>Waiting for you.</b> Before sending, the privacy check flagged these. Nothing was sent. "
+                "If every item is harmless, send it anyway; otherwise skip the review or edit PLAN.md "
+                "and try again.</p>" + findings()
+                + '<div class="build">' + button("accept", "Send anyway: I checked these", "warn")
+                + button("retry", "Try again (after editing)") + button("skip", "Skip the review") + "</div>")
+    elif state == "blocked":
+        body = ("<p><b>Waiting for you.</b> The privacy check blocked sending, because of these. Nothing was "
+                "sent. Edit PLAN.md to remove or generalise them, then try again, or skip the review.</p>"
+                + findings() + '<div class="build">' + button("retry", "Try again (after editing)")
+                + button("skip", "Skip the review") + "</div>")
+    elif state == "reviewed":
+        body = "<p><b>Gemini's review is in.</b> A Claude run revises the plan from it next.</p>" + files()
+    elif state == "done":
+        body = ("<p><b>Done.</b> Gemini reviewed the plan and Claude revised it.</p>" + files()
+                + button("on" if not on else "retry", "Review the plan again"))
+    elif state == "skipped":
+        body = (f"<p><b>Skipped.</b> {esc(c.get('note', ''))}</p>" + files()
+                + '<div class="build">' + button("retry", "Try again") + button("off", "Turn off") + "</div>")
+    else:
+        waiting = "as soon as the plan is written" if not (item_dir and (item_dir / "PLAN.md").exists()) \
+            else "before the next step"
+        failed = f" The last try failed: {esc(c.get('note', ''))[:300]}" if state == "failed" else ""
+        body = (f"<p><b>On.</b> Gemini reviews the plan {waiting}, then Claude revises it.{failed}</p>"
+                f'<p class="muted small">{esc(COUNCIL_NOTE)}</p>' + button("off", "Turn off"))
+    return card("Gemini review of the plan", body)
 
 
 def windows_switch(site: Site, here: str) -> str:
@@ -802,8 +885,8 @@ def build_controls(site: Site, st: dict, name: str, here: str) -> str:
     if not busy(site, st):
         task = task_for(next_tasks(site, site.config(), st), "execute", slug=slug)
         if task:
-            label = {"plan": "Plan only", "detail": "Detail the plan now",
-                     "report": "Write the final report now"}.get(
+            label = {"plan": "Plan only", "detail": "Detail the plan now", "council": "Ask Gemini now",
+                     "council_revise": "Revise the plan now", "report": "Write the final report now"}.get(
                 task.data["phase"], f"Do just step {task.data['step']:02d}")
             out.append(run_button(site, task, here, label))
     return '<div class="build">' + "".join(out) + f'</div><p class="muted small">{esc(WHOLE_NOTE)}</p>'
@@ -883,6 +966,8 @@ input.narrow{width:90px}
 .btn.main{background:var(--accent);border-color:var(--accent);color:#fff}
 form.pause{margin:0}
 form.do{margin:8px 0 4px}
+label.check{font-weight:400;display:flex;gap:8px;align-items:center;margin:12px 0 2px}
+label.check input{width:auto;margin:0}
 .build{display:flex;gap:4px 14px;flex-wrap:wrap;align-items:center}
 ul.list>li{margin:0 0 12px}
 .pill{font:inherit;font-size:13px;font-weight:600;border-radius:999px;padding:4px 12px;cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--muted);white-space:nowrap}
@@ -955,6 +1040,10 @@ def needs_card(site: Site, cfg: dict, st: dict, proposals: list, work: list[dict
                                   f"{inline(w['question'][:300] or 'see the item')}"))
         elif w["state"] == "DONE":
             needs.append(("ok", f"{link} is finished. Read its report and try it out."))
+        review = ((lab.load_item(site.lab / w["slug"]) or {}).get("council") or {}).get("state")
+        if review in ("warn", "blocked") and w["slug"] in council.wanted(site.lab):
+            needs.append(("warn", f"The Gemini review of {link}'s plan is waiting for your OK: the privacy "
+                                  "check flagged something before sending."))
     max_attempts = cfg["runs"]["max_attempts"]
     for key, n in st["attempts"].items():
         if n >= max_attempts:
@@ -1179,6 +1268,10 @@ def page_proposal(site: Site, name: str, error: str = "", note: str = "", priori
                '<option value="plan">Plan it now, then let me choose</option>'
                '<option value="all">Build the whole project now, step after step</option></select>'
                if p.kind != "audit setup" else "")
+            + ('<label class="check"><input type="checkbox" name="council" value="1"'
+               + (" checked" if slug in council.wanted(site.lab) else "")
+               + f'> Have Gemini review the plan before building</label><p class="muted small">{esc(COUNCIL_NOTE)}</p>'
+               if p.kind != "audit setup" and privacy_of(site, name) != "strict" else "")
             + '<div class="buttons">'
             '<button class="btn ok" name="action" value="APPROVED">Approve</button>'
             '<button class="btn warn" name="action" value="REVISE">Ask for changes</button>'
@@ -1190,6 +1283,8 @@ def page_proposal(site: Site, name: str, error: str = "", note: str = "", priori
         out.append(card("Your decision", form))
     else:
         out.append(card("", f"<p>{explain}</p>{do_now}<details><summary>Change your decision</summary>{form}</details>"))
+        if p.status == "APPROVED" and p.kind != "audit setup":
+            out.append(council_card(site, st, name, f"/proposals/{name}"))
     out.append(card("", f'<div class="md">{md(body, "ideas/proposals")}</div>'))
     out.append(f'<p class="muted small">File: <code>{esc(str(path))}</code>. You can also edit it by hand.</p>')
     return View(title or name, "".join(out), "proposals", status)
@@ -1302,6 +1397,8 @@ def page_work_item(site: Site, slug: str, error: str = "", answer: str = "", sta
         controls = build_controls(site, st, prop.name, f"/work/{slug}")
         if controls:
             out.append(card("", controls))
+        if not (progress and progress.state == "DONE"):
+            out.append(council_card(site, st, prop.name, f"/work/{slug}"))
     if progress and progress.state == "BLOCKED":
         out.append(card("Question for you",
                         f'<div class="md">{md(progress.question or "(see PROGRESS.md below)", base)}</div>'
@@ -1318,6 +1415,9 @@ def page_work_item(site: Site, slug: str, error: str = "", answer: str = "", sta
     links = [f'<li><a href="/file/{quote(base)}/PROPOSAL.md">The approved proposal</a> (frozen copy)</li>']
     if (item_dir / "PLAN.md").exists():
         links.append(f'<li><a href="/file/{quote(base)}/PLAN.md">The design</a> (PLAN.md: what each step builds)</li>')
+    for f, label in ((council.REVIEW, "Gemini's review of the plan"), (council.SYNTHESIS, "What changed after it")):
+        if (item_dir / f).exists():
+            links.append(f'<li><a href="/file/{quote(base)}/{f}">{label}</a></li>')
     for sub, label in (("steps", "Step reports"), ("patches", "Patches for your project"),
                        ("app", "The app's files"), ("repo", "The project copy's files"),
                        ("alt-1", "Alternative attempt 1"), ("alt-2", "Alternative attempt 2")):
@@ -1432,6 +1532,45 @@ def start_whole(site: Site, slug: str) -> bool | None:
         site.launch([])
         site.launched = time.time()
         return True
+
+
+def council_action(site: Site, form: dict, fresh: bool) -> str:
+    """A button on the "Gemini review of the plan" card. Returns the query for the page it goes back to."""
+    if not fresh:
+        return "err=stale"
+    slug, action = form.get("slug", ""), form.get("action", "")
+    name = f"{slug}.md"
+    path = valid_proposal(site, name)
+    if path is None or parse_proposal(name, read_doc(path)[0]).status != "APPROVED":
+        return "err=notapproved"
+    if action in ("on", "retry") and privacy_of(site, name) == "strict":
+        return "err=strict"
+    with EDIT_LOCK:
+        st = site.state()
+        if busy(site, st):
+            return "err=busy"                    # a run may be writing item.json right now
+        item_dir = valid_item(site, slug)
+        item = (lab.load_item(item_dir) or {}) if item_dir else {}
+        state = (item.get("council") or {}).get("state")
+        if action == "on":
+            council.set_wanted(site.lab, slug, True)
+            if item_dir and state in ("done", "skipped", "failed"):
+                council.record(item_dir, item, state=None, note="")
+        elif action == "off":
+            council.set_wanted(site.lab, slug, False)
+        elif action == "accept" and item_dir and state == "warn":
+            council.record(item_dir, item, state="accepted", note="you checked the flagged items")
+        elif action == "retry" and item_dir:
+            council.set_wanted(site.lab, slug, True)
+            council.record(item_dir, item, state=None, note="")
+        elif action == "skip" and item_dir:
+            council.record(item_dir, item, state="skipped", note="you skipped the review")
+        else:
+            return "err=gone"
+        if slug in keep_going(site) and action in ("accept", "retry", "skip", "on"):
+            site.launch([])                       # a whole-project build goes on right away
+            site.launched = time.time()
+    return f"done=council_{action}"
 
 
 def start_plan(site: Site, name: str) -> bool:
@@ -1554,6 +1693,8 @@ class Handler(BaseHTTPRequestHandler):
             with EDIT_LOCK:
                 write_json(site.state_dir / "settings.json", {**settings(site), "start_windows": on})
             return self.redirect(f"{target}?done=windows_{'on' if on else 'off'}")
+        if path == "/council":
+            return self.redirect(f"{target}?{council_action(site, form, fresh)}")
         if path == "/keep-going":
             if not fresh:
                 return self.redirect(f"{target}?err=stale")
@@ -1622,6 +1763,10 @@ class Handler(BaseHTTPRequestHandler):
             except EditError as e:
                 return again(str(e), 400)
         notice = action
+        if action == "APPROVED":
+            with EDIT_LOCK:
+                council.set_wanted(site.lab, name[:-3],
+                                   form.get("council") == "1" and privacy_of(site, name) != "strict")
         then = form.get("then", "wait")
         if action == "APPROVED" and then == "all":
             notice = "APPROVED_" + ("all" if start_whole(site, name[:-3]) else "queued")

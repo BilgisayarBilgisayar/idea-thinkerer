@@ -10,6 +10,9 @@ agreed design and wins over everything else. `STATUS.md` (generated) shows the l
   PROGRESS.md and the PAUSE file. Its "Do it now" buttons start `idle_runner.py --force --only
   <kind> --target <name>` for the next revision, proposal or build step. "Build the whole project"
   writes `state\keep_going.json`, whose items run outside the spend zone (SPEC.md 5.3).
+- **Gemini review:** `runner\council.py` is the only code that sends anything off the PC (an item's
+  plan, to Gemini, opt-in per item, through `~/.council/scripts/ask_gemini.py` and its privacy
+  gate). Never add `--accept-warnings` to unattended runs. Tests use a fake script.
 - **Manual runs:** use `python runner\idle_runner.py --dry-run` first. Test with throwaway items
   (`Origin: test`) and `--projects <test file>`; never test on the user's real ideas or projects.
 - **Don't read** `ideas\about-me.md` or anything under `state\` or `logs\` unless the task needs it.

@@ -233,6 +233,18 @@ follows its section of `PLAN.md` with `[effort] execute` (medium). An item plann
 `PLAN.md` existed gets one "detail" run first, at the plan settings. That run writes `PLAN.md` for
 the remaining steps, and may split them into smaller steps.
 
+**Gemini review of the plan (your decision of 2026-12-03), opt-in per item.** The checkbox is on
+the approve form and the item's page. Once `PLAN.md` exists, the runner itself (`runner\council.py`,
+not a Claude run) sends a brief to Gemini through the council skill's script, read-only. The brief
+holds `PLAN.md`, the step list, and the proposal's "What it is" and "Definition of done", but not
+your notes or the reasons from your profile. The script's privacy gate checks every brief. Unattended
+runs never accept its warnings: a WARN or BLOCK waits for you in the UI, which offers "send anyway"
+(WARN only), "try again" and "skip". A Claude run at the plan settings then revises `PLAN.md` from
+`GEMINI-REVIEW.md` and writes `COUNCIL.md` (points taken and not taken, with Gemini quoted). Steps
+wait until the review is done or skipped. If Gemini fails twice, the item is built without the
+review. Projects with `privacy = "strict"` are never offered it and never sent. Gemini's part uses
+Google's quota, and the revision costs `[costs] council_revise`.
+
 **Pace of building (your decision of 2026-12-03).** By default an approved item gets steps only in
 idle runs. From the web UI you can instead:
 - **Plan only**: one run that writes `PROGRESS.md`, then wait for your choice
@@ -339,7 +351,9 @@ What each flag does here:
 - `--restricted` ignores your user and project settings, keeps the file tools inside the run's
   folders, removes shell tools unless they're named, and refuses bypass mode.
 - `--strict-mcp-config`, with no MCP config given, means no connectors (Gmail, Drive, Docs and so
-  on), so nothing leaves the PC through them.
+  on), so nothing leaves the PC through them. Claude runs never send anything elsewhere. The one
+  exception is the runner itself: it sends an item's plan to Gemini when you tick "Have Gemini
+  review the plan" (5.3).
 - `--permission-prompts none` automatically denies anything that isn't allowed.
 - `--no-session-persistence` keeps idle runs out of your `/resume` list. The runner keeps the full
   log instead.

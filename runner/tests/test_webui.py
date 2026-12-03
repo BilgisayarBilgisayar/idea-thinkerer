@@ -445,6 +445,41 @@ class HttpTests(unittest.TestCase):
         (self.root / "PAUSE").write_text("x", encoding="utf-8")
         self.assertIn("Waiting: you paused idle runs", self.request("GET", "/work/throwaway-test-idea")[3])
 
+    def test_gemini_review_checkbox_and_card(self):
+        page = self.request("GET", "/proposals/throwaway-test-idea.md")[3]
+        self.assertIn('name="council"', page)
+        form = {"t": self.site.token, "h": self.form_hash(page), "action": "APPROVED", "note": "", "council": "1"}
+        self.assertEqual(self.request("POST", "/proposals/throwaway-test-idea.md", form)[0], 303)
+        wanted = self.root / "state" / "council.json"
+        self.assertIn("throwaway-test-idea", json.loads(wanted.read_text(encoding="utf-8")))
+        self.assertIn("<b>On.</b> Gemini reviews the plan", self.request("GET", "/work/throwaway-test-idea")[3])
+        item = json.loads((self.item / "item.json").read_text(encoding="utf-8"))
+        item["council"] = {"state": "warn", "findings": [{"line": 2, "category": "place", "excerpt": "Ankara",
+                                                          "reason": "may name a real site"}]}
+        (self.item / "item.json").write_text(json.dumps(item), encoding="utf-8")
+        page = self.request("GET", "/work/throwaway-test-idea")[3]
+        self.assertIn("Send anyway: I checked these", page)
+        self.assertIn("Ankara", page)
+        self.assertIn("waiting for your OK", self.request("GET", "/")[3])
+        go = {"t": self.site.token, "slug": "throwaway-test-idea", "back": "/work/throwaway-test-idea"}
+        location = self.request("POST", "/council", {**go, "action": "accept"})[1]
+        self.assertEqual(location, "/work/throwaway-test-idea?done=council_accept")
+        item = json.loads((self.item / "item.json").read_text(encoding="utf-8"))
+        self.assertEqual(item["council"]["state"], "accepted")
+        self.request("POST", "/council", {**go, "action": "off"})
+        self.assertEqual(json.loads(wanted.read_text(encoding="utf-8")), {})
+
+    def test_no_gemini_review_for_strict_projects(self):
+        (self.root / "projects.toml").write_text("[projects.secret]\npath = 'C:/nowhere'\nprivacy = 'strict'\n",
+                                                 encoding="utf-8")
+        raw = self.proposal.read_bytes().decode("utf-8")
+        self.proposal.write_bytes((raw + "\r\n## Where it lives\r\nA copy of `secret`.\r\n").encode("utf-8"))
+        self.assertNotIn('name="council"', self.request("GET", "/proposals/throwaway-test-idea.md")[3])
+        self.set_status("APPROVED")
+        form = {"t": self.site.token, "slug": "throwaway-test-idea", "action": "on"}
+        self.assertEqual(self.request("POST", "/council", form)[1], "/?err=strict")
+        self.assertIn("never sent anywhere", self.request("GET", "/work/throwaway-test-idea")[3])
+
     def test_start_windows_switch(self):
         path = self.root / "state" / "settings.json"
         self.assertIn("Turn on", self.request("GET", "/work")[3])
