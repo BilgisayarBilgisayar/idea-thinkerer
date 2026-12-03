@@ -159,18 +159,21 @@ If a separate model-specific weekly limit shows up in the readings, the same rul
 ## 5. What it works on
 
 ### 5.1 Priority
-Each run takes the first task in this list that fits the remaining headroom:
+Each run takes the first task in this list that fits the remaining headroom. Your own input comes
+first (your decision of 2026-12-03): proposals cost a few percent while a build takes many runs,
+so a new idea of yours isn't stuck behind a build.
 
-1. **The next step of the active approved item.** Only one approved item is active at a time
+1. **Revising proposals** that you marked `REVISE`.
+2. **Developing your next inbox idea into a proposal** (the "Your ideas" section, top to bottom).
+3. **The next step of the active approved item.** Only one approved item is active at a time
    (`max_active_items = 1`), so items get finished rather than just started. This answers the
    "half-polished utilities" point in your profile. When the active item is done, the next
    `APPROVED` one becomes active, ordered by `Priority:` and then by approval date.
-2. **Revising proposals** that you marked `REVISE`.
-3. **Developing the next inbox idea into a proposal.** Your ideas come first, then Gemini's,
-   top to bottom. This pauses while 5 proposals are waiting for your review
-   (`max_open_proposals = 5`), so you don't get flooded.
-4. **Refreshing a stale audit.**
-5. **One of Claude's own suggestions,** only when every inbox idea already has a proposal. At
+4. **Developing the next of Gemini's suggestions into a proposal**, once your ideas all have one.
+   Proposals of either kind pause while 5 are waiting for your review (`max_open_proposals = 5`),
+   so you don't get flooded.
+5. **Refreshing a stale audit.**
+6. **One of Claude's own suggestions,** only when every inbox idea already has a proposal. At
    most one per week, under the same 5-proposal limit.
 
 After a run the runner checks the gates again and can start another task in the same spend zone.

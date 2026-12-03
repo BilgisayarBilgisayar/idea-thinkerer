@@ -32,11 +32,13 @@ approved, instead of losing it. Rules:
     "Claude's suggestion", and Gemini's are marked as Gemini's.
   - `ideas\about-me.md`: what Claude knows about the user, editable by the user.
   - `lab\<project>\`: one sandbox per project, plus one per brand-new app.
-- **What idle runs do,** in priority order:
-  1. Execute APPROVED items. Big roadmaps are split into steps, each run does the next step and
+- **What idle runs do,** in priority order (changed 2026-12-03; SPEC.md 5.1 has the details):
+  1. Revise proposals the user asked to change, and develop the user's own inbox ideas into
+     proposals.
+  2. Execute APPROVED items. Big roadmaps are split into steps, each run does the next step and
      saves its progress.
-  2. Develop inbox ideas into proposals.
-  3. Refresh stale audits.
+  3. Develop Gemini's inbox ideas into proposals.
+  4. Refresh stale audits.
 - **Sandbox, with no permission prompts inside it:**
   - Claude may create, edit and delete freely inside `lab\`.
   - The shell is limited to an allowlist of commands. Headless runs automatically deny everything

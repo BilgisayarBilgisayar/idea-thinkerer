@@ -218,13 +218,17 @@ def plan_tasks(inbox: list[tuple[str, str]], proposals: list[Proposal], inbox_ma
                attempts: dict, last_suggestion: float | None, cfg: dict, now: float,
                items: dict[str, Item] | None = None, seen: dict | None = None,
                projects: list | None = None) -> list[Task]:
-    """Candidate tasks in priority order: execute, revise, propose, audits, suggest."""
+    """Candidate tasks in priority order (the user's decision of 2026-12-03: their own input first):
+
+    1. revise: proposals you asked to change
+    2. propose, when the next inbox line is one of *your* ideas
+    3. execute: the next run on approved work
+    4. propose, when the next inbox line is Gemini's
+    5. audits, then 6. suggest
+    Proposals are cheap (a few %) and builds are long, so your new ideas aren't stuck behind a build.
+    """
     runs, costs = cfg["runs"], cfg["costs"]
     tasks: list[Task] = []
-
-    work = plan_execute(proposals, items or {}, seen or {}, attempts, cfg)
-    if work:
-        tasks.append(work)
 
     for p in proposals:
         if p.status == "REVISE" and attempts.get(f"revise:{p.name}", 0) < runs["max_attempts"]:
@@ -232,15 +236,20 @@ def plan_tasks(inbox: list[tuple[str, str]], proposals: list[Proposal], inbox_ma
 
     open_count = sum(1 for p in proposals if p.status == "PROPOSED")
     pending = [(o, line) for o, line in inbox if line not in inbox_map]
+    propose = None
     if open_count < runs["max_open_proposals"]:
         taken = {p.name for p in proposals}
         for origin, line in pending:
             if attempts.get(f"propose:{line}", 0) >= runs["max_attempts"]:
                 continue
             slug = unique_slug(slugify(line), taken)
-            tasks.append(Task("propose", line, costs["propose"],
-                              {"line": line, "origin": origin, "file": f"{slug}.md"}))
+            propose = Task("propose", line, costs["propose"],
+                           {"line": line, "origin": origin, "file": f"{slug}.md"})
             break                                  # one idea at a time, in inbox order
+
+    work = plan_execute(proposals, items or {}, seen or {}, attempts, cfg)
+    yours_first = propose is not None and propose.data["origin"] == SECTIONS["your ideas"]
+    tasks += [t for t in ((propose, work) if yours_first else (work, propose)) if t]
     tasks += plan_audits(projects or [], proposals, attempts, cfg, open_count)
     if open_count < runs["max_open_proposals"]:
         per_week = runs["claude_suggestions_per_week"]

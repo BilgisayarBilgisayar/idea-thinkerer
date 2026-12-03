@@ -91,9 +91,16 @@ class PlanExecuteTests(unittest.TestCase):
         self.assertEqual(t.data["interrupted"], "killed: test")
         self.assertIsNone(plan_execute([prop("a.md", "APPROVED")], items, {}, {"execute:a:step:2": 2}, self.cfg))
 
-    def test_execution_comes_first(self):
-        tasks = plan_tasks([("your idea", "x")], [prop("a.md", "APPROVED")], {}, {}, None, self.cfg, 0)
+    def test_your_ideas_and_revisions_come_before_execution(self):
+        """The user's decision of 2026-12-03: their own input first, then building, then Gemini's."""
+        approved, revise = prop("a.md", "APPROVED"), prop("r.md", "REVISE")
+        tasks = plan_tasks([("your idea", "x")], [approved, revise], {}, {}, None, self.cfg, 0)
+        self.assertEqual([t.kind for t in tasks], ["revise", "propose", "execute"])
+        tasks = plan_tasks([("Gemini's suggestion", "y")], [approved], {}, {}, None, self.cfg, 0)
         self.assertEqual([t.kind for t in tasks], ["execute", "propose"])
+        tasks = plan_tasks([("your idea", "x"), ("Gemini's suggestion", "y")], [approved], {"x": {}}, {},
+                           None, self.cfg, 0)
+        self.assertEqual([(t.kind, t.data.get("line")) for t in tasks], [("execute", None), ("propose", "y")])
 
     def test_only_approved_proposals_run(self):
         self.assertIsNone(plan_execute([prop("a.md", "PROPOSED"), prop("b.md", "REJECTED")], {}, {}, {}, self.cfg))
