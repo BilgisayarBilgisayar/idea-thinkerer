@@ -28,13 +28,14 @@ import status                                                          # noqa: E
 from common import (IDEAS, LAB, LOGS, PROPOSALS, ROOT, RUNNER, STATE, find_claude, local,  # noqa: E402
                     read_json, write_json, write_text)
 from config import load_config, load_projects                          # noqa: E402
-from decide import Decision, Snapshot, Task, decide_all                # noqa: E402
+from decide import WEEK, Decision, Snapshot, Task, decide_all          # noqa: E402
 from tasks import (detect_decisions, load_inbox, load_proposals, load_state,  # noqa: E402
                    parse_progress, parse_proposal, plan_tasks, slugify, unique_slug)
 from usage import load_reading, merge, save_reading                    # noqa: E402
 
 LOCK = STATE / "lock.json"
 KEEP_GOING = STATE / "keep_going.json"     # {slug: {"since": epoch}}: "build the whole project" items
+SETTINGS = STATE / "settings.json"         # the web UI's switches: {"start_windows": bool}
 LEARNED = IDEAS / "learned.md"
 PROMPTS = RUNNER / "prompts"
 PROPOSAL_TOOLS = ["Read", "Glob", "Grep", "Write", "Edit"]
@@ -102,6 +103,37 @@ def keep_going_slugs(proposals: list, items: dict, path: Path = KEEP_GOING) -> s
     if keep != wanted:
         write_json(path, keep)
     return set(keep)
+
+
+def may_start_windows(path: Path = SETTINGS) -> bool:
+    """Your switch: may whole-project builds start a 5-hour window? Off unless you turned it on."""
+    settings = read_json(path, {})
+    return bool(isinstance(settings, dict) and settings.get("start_windows"))
+
+
+def is_own_window(reading, own: list, now: float) -> bool:
+    """Is the active 5-hour window one that idle runs started themselves?"""
+    five = reading.five_hour if reading else None
+    return bool(five and five.resets_at > now and any(abs(five.resets_at - r) < 600 for r in own))
+
+
+def remember_own_window(meta: dict, reading, now: float) -> None:
+    """After a probe that started a window: note its reset time, so the 30% cap applies to it."""
+    five = reading.five_hour if reading else None
+    if five and five.resets_at > now:
+        meta["own_windows"] = ([r for r in meta.get("own_windows", []) if r > now - WEEK]
+                               + [five.resets_at])[-50:]
+
+
+def run_config(cfg: dict, own: bool) -> dict:
+    """In a window idle runs started, runs wrap up at own_window_cap (hard stop the same distance
+    above it as usual), instead of wrap_up_at."""
+    if not own:
+        return cfg
+    q = dict(cfg["quota"])
+    q["hard_stop_at"] = q["own_window_cap"] + (q["hard_stop_at"] - q["wrap_up_at"])
+    q["wrap_up_at"] = q["own_window_cap"]
+    return {**cfg, "quota": q}
 
 
 def log_decision(d: Decision) -> None:
@@ -612,8 +644,10 @@ def trigger(args) -> int:
                 tasks = [t for t in tasks if t.kind == args.only]
             if args.target:
                 tasks = [t for t in tasks if args.target in task_targets(t)]
+            own = is_own_window(reading, st["meta"].get("own_windows", []), time.time())
             decision = decide_all(Snapshot(time.time(), reading, claude_run.last_activity(), tasks, paused,
-                                           locked, probed, args.force), cfg)
+                                           locked, probed, args.force, may_start_window=may_start_windows(),
+                                           own_window=own), cfg)
             say(f"{decision.action.upper()}: " + "; ".join(decision.reasons)
                 + (f"  [bypassed: {', '.join(decision.bypassed)}]" if decision.bypassed else ""))
             if args.dry_run:
@@ -632,11 +666,14 @@ def trigger(args) -> int:
                     break
                 reading = merge(reading, new)
                 save_reading(reading)
+                if decision.starts_window:
+                    remember_own_window(st["meta"], reading, time.time())
+                    save_state(st)
                 continue
             if decision.action == "run":
                 say(f"Running {decision.task.kind}: {decision.task.title[:80]} ...")
                 try:
-                    record = execute(decision.task, cfg, st, reading, args)
+                    record = execute(decision.task, run_config(cfg, own and not args.force), st, reading, args)
                 except Exception as e:                    # noqa: BLE001  (record it; never lose a trigger)
                     record = crash_record(decision.task, e)
                     key = task_key(decision.task)

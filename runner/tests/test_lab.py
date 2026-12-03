@@ -112,6 +112,26 @@ class PlanExecuteTests(unittest.TestCase):
             self.assertEqual(idle_runner.keep_going_slugs(proposals, items, path), {"a"})
             self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"a": {}})
 
+    def test_own_window_bookkeeping(self):
+        import idle_runner
+        from usage import Reading, Window
+        now = 1_800_000_000.0
+        r = Reading(Window(2, now + 4 * 3600), None, now)
+        meta = {"own_windows": [now - 30 * 24 * 3600]}                    # a month old: dropped
+        self.assertFalse(idle_runner.is_own_window(r, meta["own_windows"], now))
+        idle_runner.remember_own_window(meta, r, now)
+        self.assertEqual(meta["own_windows"], [now + 4 * 3600])
+        self.assertTrue(idle_runner.is_own_window(r, meta["own_windows"], now))
+        self.assertFalse(idle_runner.is_own_window(r, meta["own_windows"], now + 5 * 3600))   # ended
+        q = idle_runner.run_config(self.cfg, True)["quota"]
+        self.assertEqual((q["wrap_up_at"], q["hard_stop_at"]), (30, 33))
+        self.assertIs(idle_runner.run_config(self.cfg, False), self.cfg)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "settings.json"
+            self.assertFalse(idle_runner.may_start_windows(path))           # off unless switched on
+            path.write_text('{"start_windows": true}', encoding="utf-8")
+            self.assertTrue(idle_runner.may_start_windows(path))
+
     def test_your_ideas_and_revisions_come_before_execution(self):
         """The user's decision of 2026-12-03: their own input first, then building, then Gemini's."""
         approved, revise = prop("a.md", "APPROVED"), prop("r.md", "REVISE")

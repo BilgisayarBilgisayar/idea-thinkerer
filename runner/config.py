@@ -12,6 +12,7 @@ DEFAULTS = {
         "spend_zone_minutes": 60, "min_minutes_left": 12, "wrap_up_minutes_before_reset": 10,
         "kill_minutes_before_reset": 3, "wrap_up_at": 85, "hard_stop_at": 88,
         "weekly_ceiling": 90, "user_idle_minutes": 20, "probe_max_age_minutes": 15,
+        "own_window_cap": 30,      # % of a 5-hour window idle runs may use in a window they started
     },
     "runs": {
         "max_run_minutes": 45, "wrap_up_grace_minutes": 5, "max_runs_per_trigger": 3,

@@ -392,6 +392,18 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.keep_going_file(), {})
         self.assertIn("Build the rest", self.request("GET", "/work/throwaway-test-idea")[3])
 
+    def test_start_windows_switch(self):
+        path = self.root / "state" / "settings.json"
+        self.assertIn("Turn on", self.request("GET", "/work")[3])
+        form = {"t": self.site.token, "key": "start_windows", "on": "1", "back": "/work"}
+        self.assertEqual(self.request("POST", "/settings", form)[1], "/work?done=windows_on")
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"start_windows": True})
+        self.assertIn("Turn off", self.request("GET", "/")[3])
+        self.request("POST", "/settings", {**form, "on": "0"})
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"start_windows": False})
+        self.assertEqual(self.request("POST", "/settings", {**form, "key": "other"})[0], 404)
+        self.assertEqual(self.request("POST", "/settings", {**form, "t": "old"})[1], "/work?err=stale")
+
     def test_only_approved_proposals_can_be_built_whole(self):
         form = {"t": self.site.token, "slug": "throwaway-test-idea", "on": "1"}
         self.assertEqual(self.request("POST", "/keep-going", form)[1], "/?err=notapproved")

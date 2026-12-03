@@ -26,6 +26,10 @@ class Decision:
     reasons: list[str]
     task: Task | None = None
     bypassed: list[str] = field(default_factory=list)
+    starts_window: bool = False      # this probe starts a new 5-hour window (whole-project builds only)
+
+
+WINDOW = 5 * 3600
 
 
 @dataclass
@@ -40,14 +44,17 @@ class Snapshot:
     force: bool = False              # manual run: skip the spend-zone, idle and pace gates
     keep_going: bool = False         # "build the whole project" tasks only: skip the spend-zone and
                                      # idle gates, but keep the weekly pace and every limit
+    may_start_window: bool = False   # your switch: whole-project builds may start a 5-hour window
+    own_window: bool = False         # the active window was started by idle runs: cap at own_window_cap
 
 
 def decide_all(s: Snapshot, cfg: dict) -> Decision:
     """decide(), and if that skips, a second chance for "build the whole project" tasks alone.
 
     You asked for those to continue step after step until they're finished, blocked or stopped, so
-    they don't wait for the last hour before the reset or for you to be away. They still never start
-    a 5-hour window, stop at the wrap-up point and stay under the weekly pace line."""
+    they don't wait for the last hour before the reset or for you to be away. They stop at the
+    wrap-up point and stay under the weekly pace line. They start a 5-hour window only when your
+    switch allows it, and in a window idle runs started they stop at own_window_cap (30%)."""
     first = decide(s, cfg)
     if first.action != "skip" or s.force:
         return first
@@ -74,19 +81,36 @@ def decide(s: Snapshot, cfg: dict) -> Decision:
     if s.locked:
         return skip("another idle run is in progress")
 
-    # 1. Is a 5-hour window active? Idle runs never start one (decision D2).
+    # 1. Is a 5-hour window active? Idle runs don't start one (decision D2), except whole-project
+    #    builds when your switch allows it (your decision of 2026-12-03).
     five = s.reading.five_hour if s.reading else None
     if five and five.resets_at > s.now:
         reset = five.resets_at
     else:
         last_reset = five.resets_at if five else None
-        if s.heartbeat and (last_reset is None or s.heartbeat > last_reset):
+        # Activity after the last known reset means your window is active, unless that activity is
+        # more than 5 hours old: its window has ended too, and a probe would start a new one.
+        if s.heartbeat and (last_reset is None or s.heartbeat > last_reset) and s.now - s.heartbeat < WINDOW:
             if s.probed:
                 return skip("a probe gave no 5-hour reading")
             if not relaxed and s.now - s.heartbeat < q["user_idle_minutes"] * 60:
                 return skip(f"you used Claude Code {minutes(s.now - s.heartbeat)} ago")
             return Decision("probe", ["you used Claude Code after the last known reset, so a "
                                       "window is active; probing for its reset time"], bypassed=bypassed)
+        if s.keep_going and s.may_start_window:
+            if s.probed:
+                return skip("a probe gave no 5-hour reading")
+            seven = s.reading.seven_day if s.reading else None
+            if seven and seven.resets_at > s.now:          # weekly usage only grows: an old reading that
+                pace = q["weekly_ceiling"] * min(1.0, max(0.0, 1 - (seven.resets_at - s.now) / WEEK))
+                if seven.util >= min(pace, q["weekly_ceiling"]):     # is already too high is enough
+                    return skip(f"7-day usage is {seven.util:g}%, above the pace line ({pace:.0f}%), so no "
+                                "new window is started")
+            return Decision("probe", [f"no 5-hour window is active; starting one for a whole-project build "
+                                      f"(idle runs stop at {q['own_window_cap']}% of it)"],
+                            bypassed=bypassed + ["starts a window (your switch is on)"], starts_window=True)
+        if s.keep_going:
+            return skip("no active 5-hour window, and starting one is switched off")
         return skip("no active 5-hour window (idle runs never start one)")
 
     # 2. Time gates.
@@ -106,8 +130,13 @@ def decide(s: Snapshot, cfg: dict) -> Decision:
         bypassed.append(why + "you are active")
 
     # 4. Usage. Within a window usage only grows, so an old reading that is already too high is enough.
-    if five.util >= q["wrap_up_at"]:
-        return skip(f"5-hour usage is {five.util:g}%, at or above the wrap-up point ({q['wrap_up_at']}%)")
+    #    In a window idle runs started themselves, they stop at own_window_cap to leave the rest to you
+    #    (a "Do it now" click is you asking, so it keeps the usual wrap-up point).
+    limit, limit_name = q["wrap_up_at"], "wrap-up point"
+    if s.own_window and not s.force:
+        limit, limit_name = q["own_window_cap"], "cap for a window idle runs started"
+    if five.util >= limit:
+        return skip(f"5-hour usage is {five.util:g}%, at or above the {limit_name} ({limit}%)")
     if five.status == "rejected":
         return skip("the 5-hour limit is reached")
     if s.reading.at < s.now - q["probe_max_age_minutes"] * 60 and not s.probed:
@@ -127,8 +156,8 @@ def decide(s: Snapshot, cfg: dict) -> Decision:
                         "point in the week)")
         bypassed.append("weekly pace")
 
-    # 5. Pick the first task that fits before the wrap-up point.
-    headroom = q["wrap_up_at"] - five.util
+    # 5. Pick the first task that fits before the wrap-up point (or the cap).
+    headroom = limit - five.util
     if not s.tasks:
         return skip("nothing to do")
     for task in s.tasks:

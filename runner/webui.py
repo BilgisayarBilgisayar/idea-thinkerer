@@ -13,7 +13,8 @@ Everything it changes is a small edit you could also make by hand:
 Its "Do it now" buttons start `idle_runner.py --force --only <kind> --target <name>`, exactly as you
 could from a terminal, and only for a revision, proposal or build step the scheduler would pick next.
 "Build the whole project" adds the item to state\\keep_going.json (SPEC.md 5.3) and starts an
-ordinary scheduler pass; Stop removes it.
+ordinary scheduler pass; Stop removes it. The switch "Whole-project builds may start a new 5-hour
+window" is state\\settings.json {"start_windows": ...}.
 It stops by itself after 3 hours without a page view; the shortcut starts it again.
 """
 from __future__ import annotations
@@ -597,6 +598,8 @@ NOTICES = {
                 "question for you, or you press Stop.",
     "queued": "Building the whole project. It starts as soon as the run that's working now has finished.",
     "stopped": "Stopped. A step that's already running finishes; no new step starts until you continue.",
+    "windows_on": "On: whole-project builds may now start a new 5-hour window when none is active.",
+    "windows_off": "Off: whole-project builds now wait for a 5-hour window you started.",
     "APPROVED_plan": "Approved, and planning has started. When the steps are ready (Work tab), choose to build "
                      "the whole project or one step at a time.",
     "APPROVED_all": "Approved, and building the whole project has started.",
@@ -690,9 +693,29 @@ def task_for(tasks: list, kind: str, **data: str):
 
 
 WHOLE_NOTE = ("“Build the whole project” goes on step after step, at any time of day and even while you use "
-              "Claude, until it's finished, it has a question for you, or you press Stop. It still stops at "
-              "85% of each 5-hour window, stays under the weekly pace line, and never starts a 5-hour window "
-              "itself, so after a reset it continues the next time you use Claude.")
+              "Claude, until it's finished, it has a question for you, or you press Stop. It stops at 85% of a "
+              "5-hour window you started (30% of one it started itself) and stays under the weekly pace line. "
+              "Whether it may start a new window when none is active is the switch on the Work tab.")
+
+
+def settings(site: Site) -> dict:
+    """The UI's switches (idle_runner.SETTINGS): {"start_windows": bool}."""
+    data = read_json(site.state_dir / "settings.json", {})
+    return data if isinstance(data, dict) else {}
+
+
+def windows_switch(site: Site, here: str) -> str:
+    """Your switch: may whole-project builds start a new 5-hour window when none is active?"""
+    on, cap = bool(settings(site).get("start_windows")), site.config()["quota"]["own_window_cap"]
+    text = (f"<b>On.</b> When no 5-hour window is active (at night, for example), a whole-project build starts "
+            f"one and uses at most {cap}% of it, leaving the rest for you. Turn it off on days you'll use Claude "
+            "a lot." if on else
+            "<b>Off.</b> Whole-project builds wait for a 5-hour window you started. Turn it on to let them "
+            f"start one themselves (at night, for example), using at most {cap}% of it.")
+    return card("Whole-project builds may start a new 5-hour window",
+                f"<p>{text}</p>"
+                f'<form method="post" action="/settings" class="do">{hidden(site, key="start_windows", on="0" if on else "1", back=here)}'
+                f'<button class="btn {"bad" if on else "ok"}">{"Turn off" if on else "Turn on"}</button></form>')
 
 
 def build_controls(site: Site, st: dict, name: str, here: str) -> str:
@@ -883,7 +906,7 @@ def needs_card(site: Site, cfg: dict, st: dict, proposals: list, work: list[dict
     return card("Needs you", f'<ul class="needs">{items}</ul>')
 
 
-def usage_card(cfg: dict, reading, activity: float | None, now: float) -> str:
+def usage_card(cfg: dict, reading, activity: float | None, now: float, own: bool = False) -> str:
     q = cfg["quota"]
     out = []
     five = reading.five_hour if reading else None
@@ -891,9 +914,13 @@ def usage_card(cfg: dict, reading, activity: float | None, now: float) -> str:
         start = five.resets_at - q["spend_zone_minutes"] * 60
         end = five.resets_at - q["min_minutes_left"] * 60
         out.append(f'<div class="metric"><span>5-hour window</span><b>{five.util:g}%</b></div>')
-        out.append(meter(five.util, [(q["wrap_up_at"], f"runs wrap up at {q['wrap_up_at']}%"),
-                                     (q["hard_stop_at"], f"hard stop at {q['hard_stop_at']}%")]))
+        marks = [(q["own_window_cap"], f"idle runs stop at {q['own_window_cap']}% here")] if own else \
+            [(q["wrap_up_at"], f"runs wrap up at {q['wrap_up_at']}%"), (q["hard_stop_at"], f"hard stop at {q['hard_stop_at']}%")]
+        out.append(meter(five.util, marks))
         out.append(f'<p class="muted small">Resets at {hm(five.resets_at)}, in {minutes(five.resets_at - now)}.</p>')
+        if own:
+            out.append(f"<p>A whole-project build started this window, so idle runs stop at {q['own_window_cap']}% "
+                       "of it. The rest is yours.</p>")
         if now < end:
             when = (f"Idle runs may start between <b>{hm(start)}</b> and <b>{hm(end)}</b>" if now < start
                     else f"Idle runs may start <b>now</b>, until {hm(end)}")
@@ -967,7 +994,9 @@ def runs_table(runs: list[dict], n: int = 8) -> str:
 def how_card(cfg: dict) -> str:
     q, r = cfg["quota"], cfg["runs"]
     return (f'<details class="card"><summary>How idle runs decide</summary><ul>'
-            "<li>They only use a 5-hour window you already started. They never start one.</li>"
+            "<li>They only use a 5-hour window you already started. The one exception is a whole-project build "
+            f"while your switch is on: it may start a window, and idle runs then stop at {q['own_window_cap']}% "
+            "of it.</li>"
             f"<li>They start in the last {q['spend_zone_minutes']} minutes before the window resets, but not in "
             f"the last {q['min_minutes_left']}.</li>"
             f"<li>Only after you've been away from Claude Code for {q['user_idle_minutes']} minutes. When you "
@@ -998,7 +1027,9 @@ def page_home(site: Site) -> View:
                     "“Paused: resume” at the top.</div>")
     body.append(needs_card(site, cfg, st, proposals, work))
     body.append(do_now_card(site, cfg, st, "/"))
-    body.append('<div class="grid">' + usage_card(cfg, st["reading"], site.activity(), now)
+    body.append(windows_switch(site, "/"))
+    own = idle_runner.is_own_window(st["reading"], st["meta"].get("own_windows", []), now)
+    body.append('<div class="grid">' + usage_card(cfg, st["reading"], site.activity(), now, own)
                 + scheduler_card(site, st) + "</div>")
     body.append(card("Recent runs", runs_table(st["runs"])))
     body.append(how_card(cfg))
@@ -1167,7 +1198,8 @@ def page_work(site: Site) -> View:
         rows.append(f'<li><a class="title" href="/work/{quote(w["slug"])}">{esc(w["title"])}</a> {badge(w["state"])}{flag}'
                     f'<br><span class="muted small">{w["done"]} of {w["total"]} steps · {esc(w["where"])}</span>'
                     f"{progress}</li>")
-    return View("Work", "<h1>Work</h1>" + card("", f'<ul class="list">{"".join(rows)}</ul>'), "work")
+    return View("Work", "<h1>Work</h1>" + card("", f'<ul class="list">{"".join(rows)}</ul>')
+                + windows_switch(site, "/work"), "work")
 
 
 def page_work_item(site: Site, slug: str, error: str = "", answer: str = "", status: int = 200) -> View | None:
@@ -1443,6 +1475,15 @@ class Handler(BaseHTTPRequestHandler):
         target = quote(back.split("?")[0])
         if path == "/run":
             return self.redirect(f"{target}?{self.start_run(site, form, fresh)}")
+        if path == "/settings":
+            if not fresh:
+                return self.redirect(f"{target}?err=stale")
+            if form.get("key") != "start_windows":
+                return self.send_view(site, None, path)
+            on = form.get("on") == "1"
+            with EDIT_LOCK:
+                write_json(site.state_dir / "settings.json", {**settings(site), "start_windows": on})
+            return self.redirect(f"{target}?done=windows_{'on' if on else 'off'}")
         if path == "/keep-going":
             if not fresh:
                 return self.redirect(f"{target}?err=stale")

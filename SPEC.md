@@ -232,8 +232,14 @@ idle runs. From the web UI you can instead:
 - **Build the whole project**: the item goes into `state\keep_going.json`. Its steps then run at any
   time of day and even while you use Claude, step after step, until it's `DONE`, `BLOCKED` (it goes
   on after you answer), or you press Stop. Every other limit still applies: the wrap-up point, the
-  weekly pace line and ceiling, no run across a reset, and no new 5-hour window (D2). Such an item
-  comes before the one-active-item rule. Its runs don't wrap up when you become active.
+  weekly pace line and ceiling, and no run across a reset. Such an item comes before the
+  one-active-item rule. Its runs don't wrap up when you become active.
+- **New windows for whole-project builds** (D2 revised, see section 11): with the switch "Whole-project
+  builds may start a new 5-hour window" on (`state\settings.json`), such a build may start a window
+  when none is active, for example at night. Idle runs then stop at `own_window_cap` (30%) of that
+  window, so the rest is yours. The window is recorded in `meta.json` (`own_windows`). Nothing else
+  ever starts a window, and no window is started while weekly usage is above the pace line. Turn the
+  switch off on days you'll use Claude a lot.
 
 ```
 lab\<slug>\
@@ -465,6 +471,10 @@ Both were made on 2026-12-01.
   overnight, when the week is under pace. That would use weekly quota you'd otherwise lose, but if
   you sat down during that window you'd find most of it already used. Decide again after the first
   week of logs.
+  **Revised on 2026-12-03 by you:** whole-project builds may start a window when your UI switch is on,
+  and use at most 30% of it, which leaves most of it for you (section 5.3). Everything else still
+  never starts one. A bug found at the same time is fixed: activity after the last known reset but
+  more than 5 hours old no longer leads to a probe, which would have started a window.
 
 ## Appendix A: `config.toml` defaults
 

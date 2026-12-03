@@ -57,6 +57,43 @@ class DecideTests(unittest.TestCase):
         expired = reading(five_left=-10 * MIN)                                # you used Claude since: probe
         self.assertEqual(decide_all(snap(r=expired, heartbeat=NOW - MIN, tasks=[step]), self.cfg).action, "probe")
 
+    def test_whole_project_may_start_a_window_only_with_the_switch(self):
+        """The user's decision of 2026-12-03: whole-project builds may start a window (e.g. at night)
+        when their switch is on; nothing else ever does."""
+        step = Task("execute", "FEA: step 03", 10, {"keep_going": True})
+        night = reading(five_left=-3 * 3600)                                  # last window ended at 23:00
+        asleep = NOW - 6 * 3600                                               # before that reset
+        d = decide_all(snap(r=night, heartbeat=asleep, tasks=[step], may_start_window=True), self.cfg)
+        self.assertEqual(d.action, "probe")
+        self.assertTrue(d.starts_window)
+        d = decide_all(snap(r=night, heartbeat=asleep, tasks=[step]), self.cfg)
+        self.assertEqual(d.action, "skip")
+        self.assertIn("switched off", " ".join(d.reasons))
+        d = decide_all(snap(r=night, heartbeat=asleep, tasks=[Task("propose", "i", 4)], may_start_window=True),
+                       self.cfg)
+        self.assertEqual(d.action, "skip")                                    # only whole-project builds
+        d = decide_all(snap(r=night, heartbeat=asleep, tasks=[step], may_start_window=True, probed=True), self.cfg)
+        self.assertEqual(d.action, "skip")
+        over = reading(five_left=-3 * 3600, seven=60, week_left=3 * 24 * 3600)   # pace line ~51%
+        d = decide_all(snap(r=over, heartbeat=asleep, tasks=[step], may_start_window=True), self.cfg)
+        self.assertEqual(d.action, "skip")
+        self.assertIn("no new window", " ".join(d.reasons))
+
+    def test_own_window_cap(self):
+        step = Task("execute", "s", 10, {"keep_going": True})
+        self.check(snap(r=reading(five=10, five_left=3 * 3600), tasks=[step], keep_going=True, own_window=True), "run")
+        self.check(snap(r=reading(five=25, five_left=3 * 3600), tasks=[step], keep_going=True, own_window=True),
+                   "skip", "headroom 5%")
+        self.check(snap(r=reading(five=30), tasks=[step], own_window=True), "skip", "cap for a window idle runs")
+        self.check(snap(r=reading(five=30), tasks=[step], own_window=True, force=True), "run")   # you clicked
+
+    def test_old_activity_does_not_start_a_window_through_a_probe(self):
+        """Activity after the last known reset but over 5 hours ago: that window has ended too, so a
+        probe would start a new one (D2). Found on 2026-12-03."""
+        expired = reading(five_left=-8 * 3600)
+        self.check(snap(r=expired, heartbeat=NOW - 6 * 3600), "skip", "never start")
+        self.check(snap(r=expired, heartbeat=NOW - 4 * 3600), "probe")
+
     def test_happy_path_runs_first_task(self):
         d = self.check(snap(), "run")
         self.assertEqual(d.task.title, "idea")

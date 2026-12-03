@@ -11,6 +11,8 @@ hard_stop_at = 88                  # 5-hour used %: the run is killed; the ceili
 weekly_ceiling = 90                # the pace line is weekly_ceiling * fraction of the week passed
 user_idle_minutes = 20
 probe_max_age_minutes = 15
+own_window_cap = 30                  # in a 5-hour window idle runs started themselves (whole-project
+                                     # builds, when the UI switch allows it), stop at this %
 
 [runs]
 max_run_minutes = 45
