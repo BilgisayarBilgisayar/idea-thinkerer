@@ -690,6 +690,7 @@ def trigger(args) -> int:
             save_state(st)
         probed, runs_done = False, 0
         while True:
+            paused = (ROOT / "PAUSE").exists()       # re-read: the UI's pause button acts between runs too
             items = lab.load_items()
             keep_going = keep_going_slugs(proposals, items) if not args.dry_run else \
                 {s for s in read_json(KEEP_GOING, {}) if isinstance(s, str)}

@@ -8,10 +8,11 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from common import LOGS, NOWIN, RUNNER, STATE, child_env, find_claude, minutes, python_exe, write_json
+from common import LOGS, NOWIN, ROOT, RUNNER, STATE, child_env, find_claude, minutes, python_exe, write_json
 from usage import Reading, merge, parse_event, save_reading
 
 GATE_FILE = STATE / "gate.json"
+PAUSE = ROOT / "PAUSE"                  # written by the UI's pause button; a running step wraps up at once
 SETTINGS_FILE = STATE / "run-settings.json"
 HEARTBEAT = STATE / "heartbeat"
 # Flags confirmed in Phase 0 (phase0\FINDINGS.md): no user/project settings or skills, file tools
@@ -215,6 +216,8 @@ def run(spec: RunSpec, cfg: dict, before: Reading | None, watch_user: bool = Tru
                 why = f"the run reached {r['max_run_minutes']} minutes"
             elif watch_user and (last_activity() or 0) > started:
                 why = "you started using Claude Code"
+            elif PAUSE.exists():                       # the UI's pause button: act now, not at the next check
+                why = "you paused idle runs"
             elif test_wrap_after is not None and now - started >= test_wrap_after:
                 why = f"test: forced wrap-up after {test_wrap_after:g} s"
             if why:

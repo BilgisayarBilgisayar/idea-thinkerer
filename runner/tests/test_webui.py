@@ -523,8 +523,12 @@ class HttpTests(unittest.TestCase):
         self.assertEqual((status, location), (303, "/ideas?done=paused"))
         self.assertTrue((self.root / "PAUSE").exists())
         self.assertIn("Paused: resume", self.request("GET", "/")[3])
-        self.request("POST", "/pause", {"t": self.site.token, "on": "0", "back": "//evil.example"})
+        self.assertEqual(self.launches, [])                                # pausing starts nothing
+        location = self.request("POST", "/pause", {"t": self.site.token, "on": "0", "back": "//evil.example"})[1]
         self.assertFalse((self.root / "PAUSE").exists())
+        self.assertEqual(location, "/?done=resumed_now")                   # resuming acts at once:
+        self.assertEqual(self.launches, [[]])                               # a scheduler pass started
+        self.site.launched = 0
         self.assertEqual(self.request("POST", "/pause", {"t": "x", "on": "1"})[1], "/?err=stale")
         self.assertFalse((self.root / "PAUSE").exists())
 

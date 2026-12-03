@@ -592,7 +592,10 @@ NOTICES = {
     "idea": "Added to your ideas. An idle run turns it into a proposal.",
     "answer": "Answer saved, and the item is active again. The next idle run continues from it.",
     "paused": "Paused. No idle runs start until you resume.",
-    "resumed": "Resumed. Idle runs start again when the time is right.",
+    "paused_running": "Paused. The step that was running is wrapping up now (it saves where it stopped); "
+                      "nothing new starts until you resume.",
+    "resumed": "Resumed. A run is already working; the scheduler goes on from there.",
+    "resumed_now": "Resumed. The scheduler is checking right now and starts whatever is due.",
     "started": "Started. It usually takes 2 to 10 minutes; Home shows the result under Recent runs, and the "
                "page refreshes by itself.",
     "building": "Building the whole project. Steps follow one after another until it's finished, it has a "
@@ -1710,12 +1713,20 @@ class Handler(BaseHTTPRequestHandler):
             if not fresh:
                 return self.redirect(f"{target}?err=stale")
             on = form.get("on") == "1"
-            if on:
-                write_text(site.pause, f"Paused from the web UI on {time.strftime('%Y-%m-%d %H:%M')}. "
-                                       "Delete this file, or press resume in the UI, to resume.\n")
-            else:
-                site.pause.unlink(missing_ok=True)
-            return self.redirect(f"{target}?done={'paused' if on else 'resumed'}")
+            with EDIT_LOCK:
+                if on:
+                    # A running step sees this within seconds and wraps up (claude_run.PAUSE).
+                    write_text(site.pause, f"Paused from the web UI on {time.strftime('%Y-%m-%d %H:%M')}. "
+                                           "Delete this file, or press resume in the UI, to resume.\n")
+                    notice = "paused_running" if run_in_progress(site.state()) else "paused"
+                else:
+                    site.pause.unlink(missing_ok=True)
+                    notice = "resumed"
+                    if not busy(site, site.state()):  # start a pass now instead of at the next check
+                        site.launch([])
+                        site.launched = time.time()
+                        notice = "resumed_now"
+            return self.redirect(f"{target}?done={notice}")
         m = re.fullmatch(r"/proposals/([^/]+)", path)
         if m:
             return self.post_proposal(site, m.group(1), form, fresh, path)
