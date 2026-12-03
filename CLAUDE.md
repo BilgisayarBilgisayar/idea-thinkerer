@@ -7,7 +7,8 @@ agreed design and wins over everything else. `STATUS.md` (generated) shows the l
   only; never install packages.
 - **UI:** `runner\webui.py` serves a local page on http://127.0.0.1:8710 (desktop shortcut "Idea
   thinkerer"). It only edits proposal Status/Priority/notes, inbox lines, a blocked item's
-  PROGRESS.md and the PAUSE file; it never starts runs.
+  PROGRESS.md and the PAUSE file. Its "Do it now" buttons start `idle_runner.py --force --only
+  <kind> --target <name>` for the next revision, proposal or build step.
 - **Manual runs:** use `python runner\idle_runner.py --dry-run` first. Test with throwaway items
   (`Origin: test`) and `--projects <test file>`; never test on the user's real ideas or projects.
 - **Don't read** `ideas\about-me.md` or anything under `state\` or `logs\` unless the task needs it.

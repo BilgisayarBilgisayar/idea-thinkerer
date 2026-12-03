@@ -151,6 +151,11 @@ def task_key(task: Task) -> str:
     return f"{task.kind}:{d.get('project', '')}"
 
 
+def task_targets(task: Task) -> set[str]:
+    """What --target can name to pick this task: its proposal file, lab item or inbox line."""
+    return {str(v) for k, v in task.data.items() if k in ("proposal", "slug", "line") and v}
+
+
 def crash_record(task: Task, error: BaseException) -> dict:
     """A run record for a run that raised instead of finishing. The traceback goes to logs\\."""
     now = time.time()
@@ -585,6 +590,8 @@ def trigger(args) -> int:
                                items=lab.load_items(), seen=st["seen"], projects=check_projects(args))
             if args.only:
                 tasks = [t for t in tasks if t.kind == args.only]
+            if args.target:
+                tasks = [t for t in tasks if args.target in task_targets(t)]
             decision = decide(Snapshot(time.time(), reading, claude_run.last_activity(), tasks, paused,
                                        locked, probed, args.force), cfg)
             say(f"{decision.action.upper()}: " + "; ".join(decision.reasons)
@@ -655,12 +662,16 @@ def main() -> int:
                              "audit_propose, audit_setup, audit)")
     manual.add_argument("--projects", metavar="FILE",
                         help="a projects file to use instead of projects.toml (keeps tests off real projects)")
+    manual.add_argument("--target", metavar="NAME",
+                        help="only the task for this proposal file, lab item or inbox line (the web UI's "
+                             "\"Do it now\" buttons)")
     parser.add_argument("--calibrate", action="store_true",
                         help="compare the cost estimates in config.toml with what runs actually used")
     args = parser.parse_args()
     if (args.model or args.effort or args.test_wrap_up_after or args.test_kill_after or args.only
-            or args.projects) and not (args.force or args.dry_run):
-        parser.error("--model, --effort, --only, --projects and the --test options need --force or --dry-run")
+            or args.projects or args.target) and not (args.force or args.dry_run):
+        parser.error("--model, --effort, --only, --projects, --target and the --test options need --force "
+                     "or --dry-run")
     if args.calibrate:
         return calibrate(load_config())
     try:

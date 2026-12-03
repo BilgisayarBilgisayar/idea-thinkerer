@@ -178,6 +178,16 @@ class NextChanceTests(unittest.TestCase):
         self.assertIn("next 5-hour window", webui.next_chance(DEFAULTS, None, now))
 
 
+class TargetTests(unittest.TestCase):
+    def test_task_targets(self):
+        import idle_runner
+        from decide import Task
+        task = Task("execute", "x", 10, {"slug": "a", "proposal": "a.md", "phase": "step", "step": 2})
+        self.assertEqual(idle_runner.task_targets(task), {"a", "a.md"})
+        self.assertEqual(idle_runner.task_targets(Task("propose", "l", 4, {"line": "Mine: x", "file": "m.md"})),
+                         {"Mine: x"})
+
+
 class FileAccessTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -215,13 +225,15 @@ class HttpTests(unittest.TestCase):
         (root / "ideas" / "inbox.md").write_text(INBOX, encoding="utf-8")
         self.proposal = root / "ideas" / "proposals" / "throwaway-test-idea.md"
         self.proposal.write_bytes(PROPOSAL.replace("\n", "\r\n").encode("utf-8"))      # CRLF, like Windows tools
-        item = root / "lab" / "throwaway"
+        item = root / "lab" / "throwaway-test-idea"
         item.mkdir(parents=True)
-        (item / "item.json").write_text(json.dumps({"slug": "throwaway", "proposal": self.proposal.name,
+        (item / "item.json").write_text(json.dumps({"slug": "throwaway-test-idea", "proposal": self.proposal.name,
                                                     "kind": "app"}), encoding="utf-8")
         (item / "PROGRESS.md").write_text(PROGRESS, encoding="utf-8")
         self.root, self.item = root, item
-        self.site = webui.Site(root, problems=lambda st, runs: ["**Alert:** test alert"], activity=lambda: None)
+        self.launches = []
+        self.site = webui.Site(root, problems=lambda st, runs: ["**Alert:** test alert"], activity=lambda: None,
+                               launch=lambda kind, target: self.launches.append((kind, target)))
         self.server = webui.Server(self.site, 0)
         self.port = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -267,7 +279,7 @@ class HttpTests(unittest.TestCase):
         self.assertIn("Throwaway test idea", page)
         self.assertIn("<strong>Alert:</strong> test alert", page)
         self.assertIn("needs your answer", page)
-        for path in ("/proposals", "/ideas", "/work", "/work/throwaway", "/profile", "/projects",
+        for path in ("/proposals", "/ideas", "/work", "/work/throwaway-test-idea", "/profile", "/projects",
                      "/file/ideas", "/file/ideas/inbox.md"):
             self.assertEqual(self.request("GET", path)[0], 200, path)
         page = self.request("GET", "/proposals/throwaway-test-idea.md")[3]
@@ -314,10 +326,51 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.request("POST", "/ideas", {"t": self.site.token, "idea": "Added: one"})[0], 400)
 
     def test_answer(self):
-        page = self.request("GET", "/work/throwaway")[3]
+        page = self.request("GET", "/work/throwaway-test-idea")[3]
         form = {"t": self.site.token, "h": self.form_hash(page), "answer": "SI units"}
-        self.assertEqual(self.request("POST", "/work/throwaway", form)[0], 303)
+        self.assertEqual(self.request("POST", "/work/throwaway-test-idea", form)[0], 303)
         self.assertEqual(parse_progress((self.item / "PROGRESS.md").read_text(encoding="utf-8")).state, "ACTIVE")
+
+    def set_status(self, status):
+        raw = self.proposal.read_bytes().decode("utf-8")
+        self.proposal.write_bytes(re.sub(r"Status: \w+", f"Status: {status}", raw).encode("utf-8"))
+
+    def test_do_it_now_revision(self):
+        self.set_status("REVISE")
+        page = self.request("GET", "/proposals/throwaway-test-idea.md")[3]
+        self.assertIn("Revise it now", page)
+        form = {"t": self.site.token, "kind": "revise", "target": "throwaway-test-idea.md",
+                "back": "/proposals/throwaway-test-idea.md"}
+        location = self.request("POST", "/run", form)[1]
+        self.assertEqual(location, "/proposals/throwaway-test-idea.md?done=started")
+        self.assertEqual(self.launches, [("revise", "throwaway-test-idea.md")])
+        self.assertTrue(self.request("POST", "/run", form)[1].endswith("err=busy"))       # one at a time
+        self.assertNotIn("Revise it now", self.request("GET", "/proposals/throwaway-test-idea.md")[3])
+        self.site.launched = 0
+        self.assertTrue(self.request("POST", "/run", {**form, "t": "old"})[1].endswith("err=stale"))
+        self.assertEqual(len(self.launches), 1)
+
+    def test_do_it_now_only_starts_the_next_task(self):
+        """Nothing outside the planner's own next tasks can be started, whatever the form says."""
+        for kind, target in (("revise", "throwaway-test-idea.md"),      # not REVISE
+                             ("audit", "x"), ("execute", "throwaway-test-idea"),    # not offered / item blocked
+                             ("propose", "Gemini idea"),                  # your idea comes first
+                             ("propose", "--model=x")):
+            location = self.request("POST", "/run", {"t": self.site.token, "kind": kind, "target": target})[1]
+            self.assertEqual(location, "/?err=gone", (kind, target))
+        self.assertEqual(self.launches, [])
+        page = self.request("GET", "/")[3]
+        self.assertIn("Write this proposal now", page)                    # "First idea" is next
+        self.request("POST", "/run", {"t": self.site.token, "kind": "propose", "target": "First idea"})
+        self.assertEqual(self.launches, [("propose", "First idea")])
+
+    def test_do_it_now_build_step(self):
+        self.set_status("APPROVED")
+        (self.item / "PROGRESS.md").write_text(PROGRESS.replace("State: BLOCKED", "State: ACTIVE"), encoding="utf-8")
+        page = self.request("GET", "/work/throwaway-test-idea")[3]
+        self.assertIn("Do step 02 now", page)
+        self.request("POST", "/run", {"t": self.site.token, "kind": "execute", "target": "throwaway-test-idea"})
+        self.assertEqual(self.launches, [("execute", "throwaway-test-idea")])
 
     def test_pause_and_resume(self):
         status, location, _, _ = self.request("POST", "/pause", {"t": self.site.token, "on": "1", "back": "/ideas"})

@@ -4,12 +4,14 @@
   python runner\\webui.py --no-browser
   python runner\\webui.py shortcut     put an "Idea thinkerer" shortcut on your desktop
 
-It listens on 127.0.0.1 only, so nothing outside this PC can reach it. It never starts a run and
-never calls Claude. Everything it changes is a small edit you could also make by hand:
+It listens on 127.0.0.1 only, so nothing outside this PC can reach it. It never calls Claude itself.
+Everything it changes is a small edit you could also make by hand:
 - a proposal's `Status:` and `Priority:` lines, plus a dated line under "Your notes"
 - a new line under "Your ideas" in ideas\\inbox.md
 - a blocked lab item's PROGRESS.md (your answer, then `State: ACTIVE`)
 - the PAUSE file
+Its "Do it now" buttons start `idle_runner.py --force --only <kind> --target <name>`, exactly as you
+could from a terminal, and only for a revision, proposal or build step the scheduler would pick next.
 It stops by itself after 3 hours without a page view; the shortcut starts it again.
 """
 from __future__ import annotations
@@ -25,6 +27,7 @@ import re
 import secrets
 import socket
 import socketserver
+import subprocess
 import sys
 import threading
 import time
@@ -43,10 +46,11 @@ import audits                                                          # noqa: E
 import claude_run                                                      # noqa: E402
 import idle_runner                                                     # noqa: E402
 import lab                                                             # noqa: E402
-from common import ROOT, RUNNER, local, minutes, python_exe, read_json, write_text  # noqa: E402
+from common import NOWIN, ROOT, RUNNER, local, minutes, python_exe, read_json, write_text  # noqa: E402
 from config import load_config, load_projects                          # noqa: E402
 from decide import WEEK                                                # noqa: E402
-from tasks import load_inbox, load_proposals, parse_inbox, parse_progress, parse_proposal  # noqa: E402
+from tasks import (load_inbox, load_proposals, parse_inbox, parse_progress, parse_proposal,  # noqa: E402
+                   plan_tasks)
 from usage import from_dict                                            # noqa: E402
 
 PORT = 8710
@@ -419,18 +423,34 @@ def answer_question(text: str, answer: str, day: str) -> str:
 
 # ---------- where the data comes from ----------
 
+def launch_run(kind: str, target: str) -> None:
+    """Start one manual run (idle_runner.py --force) in the background, detached and windowless.
+
+    Like `--force` from a terminal it skips the spend-zone, idle and weekly-pace gates, but still
+    keeps the 5-hour window under the wrap-up point and the week under its ceiling."""
+    exe = Path(python_exe()).with_name("pythonw.exe")
+    exe = exe if exe.exists() else Path(python_exe())
+    subprocess.Popen([str(exe), str(RUNNER / "idle_runner.py"), "--force", "--only", kind, "--target", target],
+                     cwd=str(ROOT), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, close_fds=True,
+                     creationflags=0x00000008 | 0x00000200 | NOWIN)   # DETACHED, NEW_PROCESS_GROUP
+
+
 @dataclass
 class Site:
     """The project folder the UI shows. Tests point it at a temporary copy."""
     root: Path = ROOT
     problems: Callable | None = None      # (st, runs) -> list of Markdown lines for "Needs you"
     activity: Callable | None = None      # () -> your last Claude Code activity (epoch) or None
+    launch: Callable | None = None        # (kind, target) -> None: starts a "Do it now" run
     token: str = field(default_factory=lambda: secrets.token_urlsafe(24))
+    launched: float = 0.0                 # when the last "Do it now" run was started
 
     def __post_init__(self):
         self.root = Path(self.root)
         self.problems = self.problems or idle_runner.status_problems
         self.activity = self.activity or claude_run.last_activity
+        self.launch = self.launch or launch_run
 
     ideas = property(lambda self: self.root / "ideas")
     proposals = property(lambda self: self.root / "ideas" / "proposals")
@@ -448,6 +468,7 @@ class Site:
         s = self.state_dir
         return {"meta": read_json(s / "meta.json", {}), "attempts": read_json(s / "attempts.json", {}),
                 "inbox_map": read_json(s / "inbox.json", {}), "runs": read_json(s / "runs.json", []),
+                "seen": read_json(s / "proposals.json", {}),
                 "last_decision": read_json(s / "last_decision.json", None),
                 "reading": from_dict(read_json(s / "usage.json", None)),
                 "lock": read_json(s / "lock.json", None)}
@@ -462,6 +483,31 @@ def run_in_progress(st: dict) -> dict | None:
     except (TypeError, ValueError):
         pass
     return None
+
+
+def busy(site: Site, st: dict) -> bool:
+    """A run is working, or a "Do it now" run was started moments ago and hasn't locked yet."""
+    return bool(run_in_progress(st)) or time.time() - site.launched < 20
+
+
+RUNNABLE = ("revise", "propose", "execute")       # what "Do it now" may start
+DO_LABELS = {"revise": "Revise it now", "propose": "Write this proposal now", "execute": "Do it now"}
+KIND_NAMES = {"revise": "Revision", "propose": "Next proposal", "execute": "Next build step"}
+
+
+def next_tasks(site: Site, cfg: dict, st: dict) -> list:
+    """The tasks the scheduler would pick next, in its own order (tasks.plan_tasks), limited to the
+    kinds "Do it now" offers. Audits are left to idle runs."""
+    tasks = plan_tasks(load_inbox(site.inbox), load_proposals(site.proposals), st["inbox_map"], st["attempts"],
+                       st["meta"].get("last_suggestion"), cfg, time.time(), items=lab.load_items(site.lab),
+                       seen=st["seen"], projects=[])
+    return [t for t in tasks if t.kind in RUNNABLE]
+
+
+def target_of(task) -> str:
+    """The --target that names this task: its lab item, proposal file or inbox line."""
+    key = {"execute": "slug", "revise": "proposal", "propose": "line"}[task.kind]
+    return str(task.data.get(key, ""))
 
 
 def recent_checks(logs: Path, n: int = 8) -> list[str]:
@@ -521,10 +567,17 @@ NOTICES = {
     "answer": "Answer saved, and the item is active again. The next idle run continues from it.",
     "paused": "Paused. No idle runs start until you resume.",
     "resumed": "Resumed. Idle runs start again when the time is right.",
+    "started": "Started. It usually takes 2 to 10 minutes; Home shows the result under Recent runs, and the "
+               "page refreshes by itself.",
+}
+ERRORS = {
+    "stale": "That page was opened before the UI restarted, so nothing changed. Try again.",
+    "busy": "A run is already working. Nothing new was started; try again when it has finished.",
+    "gone": "That task isn't next any more (it may have just run, or something else comes first). Nothing "
+            "was started.",
 }
 STALE = ("This page was opened before the UI restarted, so nothing was saved. "
          "Your text is kept below: send it again.")
-STALE_SHORT = "That page was opened before the UI restarted, so nothing changed. Try again."
 
 
 @dataclass
@@ -564,6 +617,34 @@ def meter(value: float, marks=()) -> str:
 def hidden(site: Site, **values: str) -> str:
     values = {"t": site.token, **values}
     return "".join(f'<input type="hidden" name="{esc(k)}" value="{esc(v)}">' for k, v in values.items())
+
+
+def run_button(site: Site, task, here: str, label: str = "") -> str:
+    """A "Do it now" button for one task the scheduler would pick next."""
+    return (f'<form method="post" action="/run" class="do">{hidden(site, kind=task.kind, target=target_of(task), back=here)}'
+            f'<button class="btn main">{esc(label or DO_LABELS[task.kind])}</button> '
+            f'<span class="muted small">about {task.cost:g}% of your 5-hour window</span></form>')
+
+
+DO_NOTE = ("“Do it now” runs the task straight away instead of waiting for the last hour before the reset. "
+           "It uses your current 5-hour window (or starts one), even while you're using Claude, but still "
+           "stops at the usual limits.")
+
+
+def do_now_card(site: Site, cfg: dict, st: dict, here: str) -> str:
+    if busy(site, st):
+        return card("Do it now", '<p>A run is working right now. This page refreshes by itself; the buttons come '
+                                 "back when it has finished.</p>")
+    tasks = next_tasks(site, cfg, st)
+    if not tasks:
+        return ""
+    rows = "".join(f'<li><b>{KIND_NAMES[t.kind]}:</b> {inline(t.title[:160])}{run_button(site, t, here)}</li>'
+                   for t in tasks)
+    return card("Do it now", f'<ul class="list">{rows}</ul><p class="muted small">{esc(DO_NOTE)}</p>')
+
+
+def task_for(tasks: list, kind: str, **data: str):
+    return next((t for t in tasks if t.kind == kind and all(t.data.get(k) == v for k, v in data.items())), None)
 
 
 CSS = """
@@ -639,6 +720,8 @@ input.narrow{width:90px}
 .btn.bad{background:var(--bad-soft);border-color:var(--bad);color:var(--bad)}
 .btn.main{background:var(--accent);border-color:var(--accent);color:#fff}
 form.pause{margin:0}
+form.do{margin:8px 0 4px}
+ul.list>li{margin:0 0 12px}
 .pill{font:inherit;font-size:13px;font-weight:600;border-radius:999px;padding:4px 12px;cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--muted);white-space:nowrap}
 .pill.paused{background:var(--warn-soft);color:var(--warn);border-color:var(--warn)}
 .crumbs{margin:0;color:var(--muted);font-size:14px}
@@ -838,11 +921,12 @@ def page_home(site: Site) -> View:
         body.append('<div class="banner warn"><b>Paused.</b> No idle runs start until you press '
                     "“Paused: resume” at the top.</div>")
     body.append(needs_card(site, cfg, st, proposals, work))
+    body.append(do_now_card(site, cfg, st, "/"))
     body.append('<div class="grid">' + usage_card(cfg, st["reading"], site.activity(), now)
                 + scheduler_card(site, st) + "</div>")
     body.append(card("Recent runs", runs_table(st["runs"])))
     body.append(how_card(cfg))
-    return View("Home", "".join(body), "home", refresh=120)
+    return View("Home", "".join(body), "home", refresh=15 if busy(site, st) else 120)
 
 
 GROUPS = [("Waiting for your review", ("PROPOSED",)), ("Being revised", ("REVISE",)),
@@ -890,15 +974,24 @@ def page_proposal(site: Site, name: str, error: str = "", note: str = "", priori
            f'<dl class="fields">{meta}</dl>' if meta else "",
            f'<blockquote>From the inbox: {inline(p.inbox_line)}</blockquote>' if p.inbox_line else "",
            error_box(error)]
-    if run_in_progress(st):
-        out.append('<div class="banner info">An idle run is working right now. If it is revising this '
-                   "proposal, wait for it to finish before deciding.</div>")
+    working = busy(site, st)
+    if working:
+        out.append('<div class="banner info">A run is working right now. If it is working on this proposal, '
+                   "wait for it to finish, then reload this page.</div>")
     explain = {
         "APPROVED": "Approved. Idle runs build it step by step in a sandbox folder, one approved item at a time.",
         "REVISE": "Waiting for an idle run to rewrite it from your notes. Then it comes back for review.",
         "REJECTED": "Rejected. Future proposals learn from your reason.",
     }.get(p.status, "")
     item = valid_item(site, slug)
+    do_now = ""
+    if p.status in ("APPROVED", "REVISE") and not working:
+        nxt = next_tasks(site, site.config(), st)
+        task = task_for(nxt, "revise", proposal=name) or task_for(nxt, "execute", proposal=name)
+        if task:
+            label = "" if task.kind == "revise" else (
+                "Start building now" if task.data["phase"] == "plan" else f"Do it now: {task.title.split(': ')[-1]}")
+            do_now = run_button(site, task, f"/proposals/{name}", label)
     if p.status in ("APPROVED", "REVISE") and not item:
         explain += " " + esc(next_chance(site.config(), st["reading"], time.time()))
     if item:
@@ -922,7 +1015,7 @@ def page_proposal(site: Site, name: str, error: str = "", note: str = "", priori
     if p.status == "PROPOSED" or error or note:
         out.append(card("Your decision", form))
     else:
-        out.append(card("", f"<p>{explain}</p><details><summary>Change your decision</summary>{form}</details>"))
+        out.append(card("", f"<p>{explain}</p>{do_now}<details><summary>Change your decision</summary>{form}</details>"))
     out.append(card("", f'<div class="md">{md(body, "ideas/proposals")}</div>'))
     out.append(f'<p class="muted small">File: <code>{esc(str(path))}</code>. You can also edit it by hand.</p>')
     return View(title or name, "".join(out), "proposals", status)
@@ -950,6 +1043,12 @@ def page_ideas(site: Site, error: str = "", idea: str = "", project: str = "", s
     if waiting >= cap:
         out.append(f'<div class="banner warn">New proposals are on hold: {waiting} are waiting for your review '
                    f"(the limit is {cap}). Review some to make room.</div>")
+    elif not busy(site, st):
+        task = task_for(next_tasks(site, cfg, st), "propose")
+        if task:
+            out.append(card("Next proposal", f"<p>{inline(task.title[:300])}</p>{run_button(site, task, '/ideas')}"
+                                             f'<p class="muted small">{esc(next_chance(cfg, st["reading"], time.time()))} '
+                                             f"{esc(DO_NOTE)}</p>"))
     next_seen = False
     sections: dict[str, list[str]] = {}
     for origin, line in inbox:
@@ -1015,6 +1114,17 @@ def page_work_item(site: Site, slug: str, error: str = "", answer: str = "", sta
         out.append(meter(100 * done / len(steps)) + f'<p class="muted small">{done} of {len(steps)} steps done.</p>')
     elif progress is None:
         out.append("<p>Not planned yet. The first idle run on it writes the step plan.</p>")
+    st = site.state()
+    working = busy(site, st)
+    if working:
+        out.append('<div class="banner info">A run is working right now; this page refreshes by itself.</div>')
+    else:
+        task = task_for(next_tasks(site, site.config(), st), "execute", slug=slug)
+        if task:
+            label = {"plan": "Plan the steps now", "report": "Write the final report now"}.get(
+                task.data["phase"], f"Do step {task.data['step']:02d} now")
+            out.append(card("", f"<p><b>Next:</b> {esc(task.title)}</p>{run_button(site, task, f'/work/{slug}', label)}"
+                                f'<p class="muted small">{esc(DO_NOTE)}</p>'))
     if progress and progress.state == "BLOCKED":
         out.append(card("Question for you",
                         f'<div class="md">{md(progress.question or "(see PROGRESS.md below)", base)}</div>'
@@ -1036,7 +1146,8 @@ def page_work_item(site: Site, slug: str, error: str = "", answer: str = "", sta
             links.append(f'<li><a href="/file/{quote(base)}/{sub}">{label}</a></li>')
     out.append(card("Files", f'<ul>{"".join(links)}</ul><p class="muted small">Folder: '
                              f"<code>{esc(str(item_dir))}</code></p>"))
-    return View(title, "".join(out), "work", status)
+    blocked = bool(progress and progress.state == "BLOCKED")
+    return View(title, "".join(out), "work", status, refresh=20 if working and not blocked else 0)
 
 
 def page_projects(site: Site) -> View:
@@ -1190,7 +1301,7 @@ class Handler(BaseHTTPRequestHandler):
         if view is None:
             view = View("Not found", "<h1>Not found</h1>" + card("", '<p>Nothing here. <a href="/">Home</a></p>'),
                         status=404)
-        error = STALE_SHORT if query.get("err") == "stale" else ""
+        error = ERRORS.get(query.get("err", ""), "")
         page = render(site, view, here, notice=query.get("done", ""), error=error)
         self.send_bytes(view.status, page.encode("utf-8"), "text/html; charset=utf-8")
 
@@ -1219,10 +1330,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def post(self, site: Site, path: str, form: dict) -> None:
         fresh = secrets.compare_digest(form.get("t", ""), site.token)
+        back = form.get("back", "/")
+        back = back if back.startswith("/") and not back.startswith("//") else "/"
+        target = quote(back.split("?")[0])
+        if path == "/run":
+            return self.redirect(f"{target}?{self.start_run(site, form, fresh)}")
         if path == "/pause":
-            back = form.get("back", "/")
-            back = back if back.startswith("/") and not back.startswith("//") else "/"
-            target = quote(back.split("?")[0])
             if not fresh:
                 return self.redirect(f"{target}?err=stale")
             on = form.get("on") == "1"
@@ -1241,6 +1354,22 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/ideas":
             return self.post_idea(site, form, fresh, path)
         return self.send_view(site, None, path)
+
+    def start_run(self, site: Site, form: dict, fresh: bool) -> str:
+        """A "Do it now" click. Only a task the scheduler would pick next can be started, and only one
+        at a time. Returns the query string for the page it goes back to."""
+        if not fresh:
+            return "err=stale"
+        with EDIT_LOCK:
+            st = site.state()
+            if busy(site, st):
+                return "err=busy"
+            kind, target = form.get("kind", ""), form.get("target", "")
+            if not any(t.kind == kind and target_of(t) == target for t in next_tasks(site, site.config(), st)):
+                return "err=gone"
+            site.launch(kind, target)
+            site.launched = time.time()
+        return "done=started"
 
     def post_proposal(self, site: Site, name: str, form: dict, fresh: bool, here: str) -> None:
         file = valid_proposal(site, name)
