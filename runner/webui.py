@@ -514,7 +514,8 @@ LABELS = {"PROPOSED": "waiting for you", "APPROVED": "approved", "REVISE": "bein
 NOTICES = {
     "APPROVED": "Approved. Idle runs start building it when there's room before a reset.",
     "REJECTED": "Rejected. Future proposals learn from your reason.",
-    "REVISE": "Sent back for changes. An idle run rewrites it from your notes, then it comes back to you.",
+    "REVISE": "Sent back for changes. An idle run rewrites it from your notes (see below for when), then it "
+              "comes back to you.",
     "PROPOSED": "Moved back to waiting for your review.",
     "idea": "Added to your ideas. An idle run turns it into a proposal.",
     "answer": "Answer saved, and the item is active again. The next idle run continues from it.",
@@ -675,6 +676,25 @@ def render(site: Site, view: View, here: str = "/", notice: str = "", error: str
 
 
 # ---------- pages ----------
+
+def next_chance(cfg: dict, reading, now: float) -> str:
+    """When idle runs can next start, in one sentence (they never start a window themselves)."""
+    q = cfg["quota"]
+    five = reading.five_hour if reading else None
+    away = f"once you've been away from Claude Code for {q['user_idle_minutes']} minutes and the laptop is awake"
+    if five and five.resets_at > now:
+        start = five.resets_at - q["spend_zone_minutes"] * 60
+        end = five.resets_at - q["min_minutes_left"] * 60
+        if now < start:
+            return (f"The next chance is between {hm(start)} and {hm(end)}, the last hour before your 5-hour "
+                    f"window resets at {hm(five.resets_at)}, {away}.")
+        if now < end:
+            return f"Idle runs can start now, until {hm(end)}, {away}."
+        return (f"This window is too close to its reset at {hm(five.resets_at)}; the next chance is in the last "
+                "hour of your next 5-hour window.")
+    return ("The next chance is in the last hour of your next 5-hour window, which starts when you next use "
+            "Claude.")
+
 
 def needs_card(site: Site, cfg: dict, st: dict, proposals: list, work: list[dict]) -> str:
     needs: list[tuple[str, str]] = [("bad", inline(p)) for p in site.problems(st, st["runs"])]
@@ -874,11 +894,13 @@ def page_proposal(site: Site, name: str, error: str = "", note: str = "", priori
         out.append('<div class="banner info">An idle run is working right now. If it is revising this '
                    "proposal, wait for it to finish before deciding.</div>")
     explain = {
-        "APPROVED": "Approved. Idle runs build it step by step in a sandbox folder; approved work goes first.",
+        "APPROVED": "Approved. Idle runs build it step by step in a sandbox folder, one approved item at a time.",
         "REVISE": "Waiting for an idle run to rewrite it from your notes. Then it comes back for review.",
         "REJECTED": "Rejected. Future proposals learn from your reason.",
     }.get(p.status, "")
     item = valid_item(site, slug)
+    if p.status in ("APPROVED", "REVISE") and not item:
+        explain += " " + esc(next_chance(site.config(), st["reading"], time.time()))
     if item:
         explain += f' <a href="/work/{quote(slug)}">See its progress →</a>'
     form = (f'<form method="post" action="/proposals/{quote(name)}">{hidden(site, h=text_hash(text))}'

@@ -162,6 +162,22 @@ class EditTests(unittest.TestCase):
             webui.answer_question(out, "again", "2026-12-03")             # no longer blocked
 
 
+class NextChanceTests(unittest.TestCase):
+    """The user waited 20 minutes for a revision on 2026-12-03, not knowing runs also wait for the
+    last hour before the reset; pages now say when the next chance is."""
+
+    def test_sentences(self):
+        from config import DEFAULTS
+        from usage import Reading, Window
+        now = 1_000_000.0
+        reading = lambda reset: Reading(Window(40, now + reset), None, now)    # noqa: E731
+        self.assertIn("The next chance is between", webui.next_chance(DEFAULTS, reading(3 * 3600), now))
+        self.assertIn("can start now", webui.next_chance(DEFAULTS, reading(30 * 60), now))
+        self.assertIn("too close", webui.next_chance(DEFAULTS, reading(5 * 60), now))
+        self.assertIn("next 5-hour window", webui.next_chance(DEFAULTS, reading(-60), now))
+        self.assertIn("next 5-hour window", webui.next_chance(DEFAULTS, None, now))
+
+
 class FileAccessTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
