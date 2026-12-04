@@ -39,6 +39,7 @@ class RunSpec:
     shell_allow: list[str] = field(default_factory=list)    # whole-command regexes the gate accepts
     add_dirs: list[Path] = field(default_factory=list)
     plugin_dir: Path | None = None
+    meta: dict = field(default_factory=dict)   # the task (title, lab item, phase), kept in CURRENT
 
 
 @dataclass
@@ -126,6 +127,13 @@ def is_runaway(stop: str) -> bool:
     return stop.startswith("killed: " + RUNAWAY)
 
 
+def fresh(window, now: float):
+    """A usage reading's window, or None if that window has already reset: a reading taken before the
+    PC slept through a reset says nothing about the new window, so it mustn't stop a run. The next
+    request brings a fresh one."""
+    return window if window and window.resets_at > now else None
+
+
 def _kill_tree(pid: int) -> None:
     subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True, creationflags=NOWIN)
 
@@ -160,9 +168,10 @@ def run(spec: RunSpec, cfg: dict, before: Reading | None, watch_user: bool = Tru
 
     proc = subprocess.Popen(cmd, cwd=spec.cwd, env=child_env(), stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NOWIN)
-    write_json(CURRENT, {"run_id": run_id, "log": str(log_path), "started": started, "cwd": str(spec.cwd),
+    write_json(CURRENT, {"run_id": run_id, "kind": spec.kind, "log": str(log_path), "started": started,
+                         "cwd": str(spec.cwd),
                          "model": spec.model, "effort": spec.effort, "pid": proc.pid,
-                         "max_thinking_tokens": r["max_thinking_tokens"]})
+                         "max_thinking_tokens": r["max_thinking_tokens"], **spec.meta})
     proc.stdin.write(spec.prompt.encode("utf-8"))          # the prompt goes in on stdin
     proc.stdin.close()
 
@@ -213,8 +222,8 @@ def run(spec: RunSpec, cfg: dict, before: Reading | None, watch_user: bool = Tru
         now = time.time()
         with lock:
             reading, thinking = shared["reading"], shared["thinking"]
-        five = reading.five_hour if reading else None
-        seven = reading.seven_day if reading else None
+        five = fresh(reading.five_hour if reading else None, now)
+        seven = fresh(reading.seven_day if reading else None, now)
 
         kill = None
         if thinking >= r["max_thinking_tokens"]:

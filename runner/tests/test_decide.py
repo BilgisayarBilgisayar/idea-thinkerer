@@ -159,6 +159,31 @@ class DecideTests(unittest.TestCase):
     def test_weekly_ceiling_even_when_forced(self):
         self.check(snap(r=reading(seven=90, week_left=60), force=True), "skip", "ceiling")
 
+    def test_the_whole_week_lifts_the_pace_line_but_keeps_a_ceiling(self):
+        """The user's request of 2026-12-05: near the weekly reset, use what's left of the week."""
+        from config import apply_settings
+        week = apply_settings(self.cfg, {"whole_week_until": NOW + 3 * 24 * 3600}, NOW)
+        self.assertEqual((week["quota"]["weekly_pace"], week["quota"]["weekly_ceiling"]), (False, 98))
+        d = decide(snap(r=reading(seven=80)), week)                          # far above the 51% pace line
+        self.assertEqual(d.action, "run", d.reasons)
+        self.assertIn("weekly ceiling (the whole week is on) 98%", d.reasons[0])
+        d = decide(snap(r=reading(seven=98)), week)
+        self.assertEqual(d.action, "skip")
+        self.assertIn("ceiling (98%)", d.reasons[0])
+        # a whole-project build may start a window above the pace line too, but not at the ceiling
+        step = Task("execute", "X: step 03", 10, {"keep_going": True})
+        ended = reading(five_left=-6 * 3600, seven=80)
+        self.assertEqual(decide_all(snap(r=ended, tasks=[step], may_start_window=True), week).action, "probe")
+        self.assertEqual(decide_all(snap(r=ended, tasks=[step], may_start_window=True), self.cfg).action, "skip")
+        ended = reading(five_left=-6 * 3600, seven=98)
+        self.assertEqual(decide_all(snap(r=ended, tasks=[step], may_start_window=True), week).action, "skip")
+        # it ends at the weekly reset it was turned on in
+        after = apply_settings(self.cfg, {"whole_week_until": NOW - 1, "own_window_cap": 80}, NOW)
+        self.assertEqual((after["quota"]["weekly_pace"], after["quota"]["weekly_ceiling"],
+                          after["quota"]["own_window_cap"]), (True, 90, 80))
+        self.assertEqual(week["quota"]["own_window_cap"], 97)                  # and it means max windows too
+        self.assertEqual(self.cfg["quota"]["weekly_ceiling"], 90)               # the defaults are untouched
+
     def test_missing_seven_day(self):
         r = reading()
         r.seven_day = None

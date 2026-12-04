@@ -12,6 +12,18 @@ from usage import Reading
 WEEK = 7 * 24 * 3600
 
 
+def pace_line(q: dict, resets_at: float, now: float) -> float:
+    """Where weekly usage may be by now: weekly_ceiling times the part of the week gone by, so the week
+    isn't spent early. With weekly_pace off ("use the whole week") it is the ceiling itself."""
+    if not q.get("weekly_pace", True):
+        return q["weekly_ceiling"]
+    return q["weekly_ceiling"] * min(1.0, max(0.0, 1 - (resets_at - now) / WEEK))
+
+
+def pace_name(q: dict) -> str:
+    return "pace line" if q.get("weekly_pace", True) else "weekly ceiling (the whole week is on)"
+
+
 @dataclass
 class Task:
     kind: str            # "revise", "propose", "suggest" (Phase 2/3 add "execute", "audit")
@@ -102,9 +114,9 @@ def decide(s: Snapshot, cfg: dict) -> Decision:
                 return skip("a probe gave no 5-hour reading")
             seven = s.reading.seven_day if s.reading else None
             if seven and seven.resets_at > s.now:          # weekly usage only grows: an old reading that
-                pace = q["weekly_ceiling"] * min(1.0, max(0.0, 1 - (seven.resets_at - s.now) / WEEK))
-                if seven.util >= min(pace, q["weekly_ceiling"]):     # is already too high is enough
-                    return skip(f"7-day usage is {seven.util:g}%, above the pace line ({pace:.0f}%), so no "
+                pace = pace_line(q, seven.resets_at, s.now)  # is already too high is enough
+                if seven.util >= pace:
+                    return skip(f"7-day usage is {seven.util:g}%, above the {pace_name(q)} ({pace:.0f}%), so no "
                                 "new window is started")
             return Decision("probe", [f"no 5-hour window is active; starting one for a whole-project build "
                                       f"(idle runs stop at {q['own_window_cap']}% of it)"],
@@ -148,8 +160,7 @@ def decide(s: Snapshot, cfg: dict) -> Decision:
         return skip("no 7-day reading, so weekly pacing can't be checked")
     if seven.util >= q["weekly_ceiling"]:
         return skip(f"7-day usage is {seven.util:g}%, at or above the ceiling ({q['weekly_ceiling']}%)")
-    fraction = min(1.0, max(0.0, 1 - (seven.resets_at - s.now) / WEEK))
-    pace = q["weekly_ceiling"] * fraction
+    pace = pace_line(q, seven.resets_at, s.now)          # the ceiling itself while "the whole week" is on
     if seven.util >= pace:
         if not s.force:
             return skip(f"7-day usage is {seven.util:g}%, above the pace line ({pace:.0f}% at this "
@@ -163,7 +174,7 @@ def decide(s: Snapshot, cfg: dict) -> Decision:
     for task in s.tasks:
         if task.cost <= headroom:
             reasons = [f"5-hour usage {five.util:g}% (resets in {minutes(left)}), 7-day "
-                       f"{seven.util:g}% (pace line {pace:.0f}%), headroom {headroom:g}%",
+                       f"{seven.util:g}% ({pace_name(q)} {pace:.0f}%), headroom {headroom:g}%",
                        f"{task.kind}: {task.title} (about {task.cost:g}%)"]
             return Decision("run", reasons, task, bypassed)
     cheapest = min(t.cost for t in s.tasks)

@@ -37,8 +37,9 @@ approved, instead of losing it. Rules:
      proposals.
   2. Execute APPROVED items. Big roadmaps are split into steps, each run does the next step and
      saves its progress. Since 2026-12-04 this happens in three phases: Opus outlines the whole
-     project with checkpoint steps, Opus briefs each step just before it runs, and Sonnet writes
-     the code from the brief (SPEC.md 5.3).
+     project with checkpoint steps, Opus briefs the steps just before they run, and Sonnet writes
+     the code from the brief (SPEC.md 5.3). Since 2026-12-05 the outline also groups the steps:
+     easy steps in the same area share one brief, and a hard or central step gets its own.
   3. Develop Gemini's inbox ideas into proposals.
   4. Refresh stale audits.
 - **Sandbox, with no permission prompts inside it:**
@@ -58,7 +59,8 @@ approved, instead of losing it. Rules:
 - **Learning about the user:** use `about-me.md`, the memory notes, inbox ideas and the user's
   approvals and rejections (with reasons). Avoid MATLAB in new ideas.
 - **Trigger:** a Windows scheduled task about every 15 minutes, so it only runs while the PC is on
-  and awake.
+  and awake. Since 2026-12-05 a second task also checks about a minute after logon, unlock and wake
+  from sleep, which the user sees as interruptions as big as turning the PC on.
 
 ## Technical findings so far
 - Claude Code's statusline input reports `rate_limits.five_hour` and `rate_limits.seven_day`, each

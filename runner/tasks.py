@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from common import IDEAS, PROPOSALS, STATE, read_json
@@ -125,7 +125,13 @@ class Item:
     needs_outline: bool = False    # planned before PLAN.md existed: an "outline" run writes it first
     council: str = ""              # Gemini review of the plan (council.phase): "", "ask", "ask_accept",
                                    # "revise" or "wait" (the privacy gate wants your OK)
-    briefs: frozenset = frozenset()   # step numbers that have their steps\NN-brief.md
+    briefs: dict = field(default_factory=dict)   # step -> the brief file covering it (lab.briefs_written)
+    groups: tuple = ()             # (first, last) step ranges that share one brief (PLAN.md "Brief groups")
+    needs_groups: bool = False     # PLAN.md has no "Brief groups" yet: a "group" run adds them first
+
+    def group_of(self, n: int) -> tuple[int, int]:
+        """The steps that share a brief with step n: its group from PLAN.md, or just n."""
+        return next(((a, b) for a, b in self.groups if a <= n <= b), (n, n))
 
 
 # "- [x] 01 text", also tolerating a date or note before the number: "- [x] (2026-12-02) 01 text"
@@ -146,13 +152,40 @@ def parse_progress(text: str) -> Progress:
     return Progress(state, steps, q.group(1).strip() if q else "")
 
 
+GROUPS_HEADING = "## Brief groups"
+GROUP_RE = re.compile(r"^\s*[-*]\s*\**\s*Steps?\s+(\d+)(?:\s*(?:-|–|—|to)\s*(\d+))?", re.IGNORECASE)
+
+
+def parse_groups(plan_text: str) -> tuple[tuple[int, int], ...] | None:
+    """PLAN.md's "## Brief groups": lines like "- Steps 03–05: why" or "- Step 06: why".
+    None if the section is missing. Overlapping or backwards ranges are dropped."""
+    m = re.search(r"^## Brief groups\s*\n(.*?)(?=^## |\Z)", plan_text, re.MULTILINE | re.DOTALL)
+    if not m:
+        return None
+    groups: list[tuple[int, int]] = []
+    for line in m.group(1).splitlines():
+        g = GROUP_RE.match(line)
+        if not g:
+            continue
+        a = int(g.group(1))
+        b = int(g.group(2)) if g.group(2) else a
+        if b >= a and all(b < x or a > y for x, y in groups):
+            groups.append((a, b))
+    return tuple(sorted(groups))
+
+
+def brief_cost(costs: dict, size: int) -> float:
+    return costs["brief"] + costs["brief_per_extra_step"] * (size - 1)
+
+
 def plan_execute(proposals: list[Proposal], items: dict[str, Item], seen: dict, attempts: dict,
                  cfg: dict, keep_going=()) -> Task | None:
     """The next run for approved work: plan the steps, brief the next step, do it, or write the report.
 
-    Three phases (the user's choice of 2026-12-04): the plan run sees the whole project and writes a
-    short outline of every step; before each step a brief run details just that step; then the step
-    run writes the code from the brief.
+    Three phases (the user's choice of 2026-12-04): the plan run sees the whole project, writes a
+    short outline of every step and groups the steps; before each group a brief run details just
+    those steps (one brief for a group of easy steps, its own brief for a hard one: the user's
+    choice of 2026-12-05); then each step run writes the code from its brief.
 
     Only max_active_items items are worked on at a time; a blocked item keeps its slot until you
     answer its question, so items get finished rather than just started. Items you asked to build
@@ -176,7 +209,7 @@ def plan_execute(proposals: list[Proposal], items: dict[str, Item], seen: dict, 
         slug = p.name[:-3]
         item = items.get(slug)
         progress = item.progress if item else None
-        step_text = ""
+        step_text, extra = "", {}
         if progress is None:
             phase, cost, step, label = "plan", costs["plan"], 0, "plan the steps"
         elif progress.state == "BLOCKED":
@@ -192,11 +225,20 @@ def plan_execute(proposals: list[Proposal], items: dict[str, Item], seen: dict, 
             phase, cost, step, label = "council_revise", costs["council_revise"], 0, "revise the plan from Gemini's review"
         else:
             nxt = next((s for s in progress.steps if not s.done), None)
-            if nxt and nxt.n not in item.briefs:
-                phase, cost, step, step_text = "brief", costs["brief"], nxt.n, nxt.text
-                label = f"brief for step {nxt.n:02d}"
+            unticked = sum(not s.done for s in progress.steps)
+            # if grouping keeps failing, every step simply gets its own brief
+            group_failed = attempts.get(f"execute:{slug}:group:0", 0) >= runs["max_attempts"]
+            if nxt and nxt.n not in item.briefs and item.needs_groups and unticked >= 2 and not group_failed:
+                phase, cost, step, label = "group", costs["group"], 0, "group the steps for their briefs"
+            elif nxt and nxt.n not in item.briefs:
+                first, (_, last) = nxt.n, item.group_of(nxt.n)   # steps of the group already done need no brief
+                last = max((s.n for s in progress.steps if first <= s.n <= last and not s.done), default=first)
+                phase, cost, step, step_text = "brief", brief_cost(costs, last - first + 1), first, nxt.text
+                label = f"brief for step {first:02d}" if last == first else f"brief for steps {first:02d}-{last:02d}"
+                extra["last"] = last
             elif nxt:
                 phase, cost, step, step_text = "step", nxt.cost or costs["step"], nxt.n, nxt.text
+                extra["brief"] = item.briefs[nxt.n]
                 label = f"step {nxt.n:02d}"
             else:
                 phase, cost, step, label = "report", costs["report"], 0, "final report"
@@ -206,7 +248,7 @@ def plan_execute(proposals: list[Proposal], items: dict[str, Item], seen: dict, 
                     {"slug": slug, "proposal": p.name, "phase": phase, "step": step,
                      "step_text": step_text, "interrupted": item.interrupted if item else "",
                      "keep_going": slug in keep_going,
-                     "accept_warnings": bool(item and item.council == "ask_accept")})
+                     "accept_warnings": bool(item and item.council == "ask_accept"), **extra})
     return None
 
 

@@ -17,7 +17,8 @@ project, so get its shape right and leave each step's details to its brief.
    Number them on from the last ticked step, keep the format
    `- [ ] NN <step>: <files it produces> (about N% of a window)`, and keep `State:` as it is. If
    you renumber, update the step numbers under "Needs from you" to match.
-4. Write `PLAN.md`. Change no other file, and don't change the code.
+4. Write `PLAN.md`, ending with its `## Brief groups` section. Change no other file, and don't
+   change the code.
 5. Reply with one sentence.
 
 ## PLAN.md

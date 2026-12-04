@@ -86,6 +86,22 @@ when `run_on_battery = true`, which is the default. Without that, Windows' defau
 queued and never starts it while the laptop is unplugged. Most triggers check the gates and exit in
 about a second without calling Claude.
 
+A second task, "Claude idle scheduler (wake)", runs `idle_runner.py --soon wake` about a minute
+after you log on, unlock the PC or wake it from sleep (Power-Troubleshooter event 1). Your request
+of 2026-12-05: these interrupt as much as turning the PC on, so the scheduler checks afresh instead
+of waiting for the next 15-minute mark. `schedule.py install` installs and `uninstall` removes both.
+
+**Sleep, shutdown and power loss.** A run frozen by sleep goes on when the PC wakes. Its 45-minute
+limit is wall-clock time, so a long sleep usually ends it with a wrap-up, and a usage reading from
+a window that reset while the PC slept no longer stops it (`claude_run.fresh`). A run killed by a
+shutdown or a flat battery leaves `state\current_run.json` behind. The next pass finds it with its
+process gone and records the run as "stopped unexpectedly" (`idle_runner.recover_lost_run`):
+- the item gets a note and an interrupted last run, so the next run checks the files first
+- a brief that was half-written becomes its draft
+- it doesn't count as a failed try
+
+Files already written stay. Only the run's unsaved work is lost.
+
 ### 4.2 Reading usage
 The runner uses three sources:
 
@@ -153,6 +169,9 @@ just before it. An idle run may start only if weekly usage is below `90 × f` pe
   whatever time is left in it. Idle work never gets ahead of the calendar.
 - **Heavy weeks:** if your own usage is above the line, idle runs pause. That's correct, because
   then the weekly limit is the tighter one, and an unused 5-hour window costs you nothing.
+- **Every mode keeps it,** turbo and max included, except "Max + the whole week" (5.3), which you
+  turn on for the last days before the weekly reset. Until that reset it lifts the pace line and
+  raises the ceiling to 98%.
 
 If a separate model-specific weekly limit shows up in the readings, the same rule applies to it.
 
@@ -230,15 +249,30 @@ New app in lab\<slug>\app\, or a copy of <project> in lab\<slug>\repo\ delivered
    (the steps) and `PLAN.md`: the conventions, the shared design, and a short section per step
    (goal, files, what it uses, done-when), but no per-step details. It adds checkpoint steps, about
    every 4 to 6 steps and before the handover, which write tests that use the earlier steps
-   together. It runs on `[models] plan` / `[effort] plan` (Opus, xhigh) and may write only those
-   two files.
-2. **Brief.** Just before each step, a run on `[models] brief` / `[effort] brief` (Opus, high) reads
-   the outline and the code written so far and writes `steps\NN-brief.md`. This is about 60 to 150
-   lines of decisions (names, signatures, data shapes, behaviour, edge cases, tests), not code. It
-   may write only that file and `PROGRESS.md` (to block with a question). A brief cut short is
-   deleted, so a step never follows a half-written one.
-3. **Code.** The step run follows its brief on `[models] execute` (Sonnet, high effort). A step that
-   failed once is retried on `[models] execute_retry` (Opus).
+   together. It ends with `## Brief groups` (below). It runs on `[models] plan` / `[effort] plan`
+   (Opus, xhigh) and may write only those two files.
+2. **Brief.** Just before each group of steps, a run on `[models] brief` / `[effort] brief` (Opus,
+   high) writes the brief: `steps\NN-brief.md` for one step, `steps\NN-MM-brief.md` for a group. It
+   reads the code those steps use. It doesn't read `PLAN.md` and `PROGRESS.md`: the prompt carries
+   what it needs from them (`lab.brief_context`: conventions, shared design, its steps' outlines, all
+   steps at a glance, notes for the next run). A brief is decisions, not code: names, signatures,
+   data shapes, behaviour, edge cases and tests, about 60 to 150 lines for one step, or the shared
+   part once plus 40 to 80 lines per step for a group. It may write only that file and
+   `PROGRESS.md` (to block with a question). A brief cut short after writing becomes
+   `NN-brief.draft.md`, which the next brief run finishes. Anything else half-written is deleted, so
+   a step never follows it.
+3. **Code.** Each step run follows its brief (for a group, the shared part and its own `## Step NN`
+   section) on `[models] execute` (Sonnet, high effort). A step that failed once is retried on
+   `[models] execute_retry` (Opus).
+
+**Brief groups (your decision of 2026-12-05).** A brief costs about as much as a step, mostly for
+reading the project, so the outline groups the steps: easy steps in the same area (the same module,
+data or repeated pattern) share a brief, 1 to 4 consecutive steps per group, and a hard, central or
+risky step or a checkpoint gets its own. The groups are the `## Brief groups` lines in `PLAN.md`
+("- Steps 03–05: why", "- Step 06: why"). An outline written before groups existed gets one "group"
+run first (Opus, high, `[costs] group`), which only adds that section. If grouping fails twice,
+every step gets its own brief. A group's brief is estimated at `[costs] brief` plus
+`brief_per_extra_step` per extra step.
 
 A run cut short by quota isn't a failure. An item planned before `PLAN.md` existed gets one
 "outline" run first, at the plan settings, which outlines the remaining steps and may split them
@@ -284,12 +318,19 @@ idle runs. From the web UI you can instead:
   only affects windows a build started. In your own windows, the wrap-up point (85%) holds, and the
   weekly pace line holds in both. Raising it starts a pass at once, in case a build was waiting at
   the old cap.
+- **Max + the whole week (your request of 2026-12-05),** for the days before the weekly reset: max,
+  and also no weekly pace line, with a weekly ceiling of 98% instead of 90%. It's stored as
+  `whole_week_until`, the 7-day reset time when you turned it on, so it switches itself off at that
+  reset and the cap goes back to your earlier choice. Picking 30, 80 or 100 turns it off sooner. It
+  can't be turned on before a weekly reading exists. Turning it on starts a pass at once.
 
 **Seeing what runs are doing (2026-12-04).**
-- Each pass records its start in `state\checks.json`. "scheduled" holds only the 15-minute task's
-  passes; passes the UI or a chained pass starts carry `--soon`. The UI uses it to show when the
-  last check was and when the next is due. During a run the next check is due at the next
-  15-minute mark, because the task skips triggers while its own pass runs.
+- Each pass records its start in `state\checks.json`, with what started it in "last_by". "scheduled"
+  holds only the 15-minute task's passes. Other passes carry `--soon <why>`: `ui`, `chain`, or `wake`
+  (logon, unlock, wake from sleep). The UI uses it to show when the last check was, when the next
+  is due, and any wake check since. During a run the next check is due at the next 15-minute mark,
+  because the task skips triggers while its own pass runs. After sleep, a wake check shows that the
+  PC slept rather than that the task is off.
 - While a Claude run works, `claude_run` keeps `state\current_run.json`, which names the run, its
   log, model and folder. The UI's "What it's doing now" card reads the live log and shows:
   - the current action, or how long the run has been thinking silently and roughly how many tokens
@@ -303,8 +344,10 @@ idle runs. From the web UI you can instead:
 lab\<slug>\
   PROPOSAL.md        frozen copy of the approved proposal
   PROGRESS.md        step checklist, state, notes for the next run
+  PLAN.md            the outline: conventions, shared design, each step, brief groups
   REPORT.md          written when the item is finished
   repo\  or  app\    the work itself
+  steps\NN-brief.md, NN-MM-brief.md   a brief for one step or a group (NN-brief.draft.md: cut short)
   steps\NN-report.md what each step changed, how it was checked, what comes next
   patches\NN.patch, all.patch   (repo items only)
   alt-1\, alt-2\     alternatives, each with a WHY.md

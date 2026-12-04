@@ -15,7 +15,8 @@ could from a terminal, and only for a revision, proposal or build step the sched
 "Build the whole project" adds the item to state\\keep_going.json (SPEC.md 5.3) and starts an
 ordinary scheduler pass; Stop removes it. The switch "Whole-project builds may start a new 5-hour
 window" is state\\settings.json {"start_windows": ...}, and how much of such a window they may use
-is {"own_window_cap": 30 | 80 | 100}. "What it's doing now" reads the live log of the run in
+is {"own_window_cap": 30 | 80 | 100}; "Max + the whole week" adds {"whole_week_until": <weekly reset>}
+(no weekly pace line until then). "What it's doing now" reads the live log of the run in
 progress (state\\current_run.json), showing tool names and file paths only.
 It stops by itself after 3 hours without a page view; the shortcut starts it again.
 """
@@ -55,8 +56,9 @@ import idle_runner                                                     # noqa: E
 import lab                                                             # noqa: E402
 from common import (NOWIN, ROOT, RUNNER, local, minutes, python_exe, read_json, write_json,  # noqa: E402
                     write_text)
-from config import CAP_CHOICES, apply_settings, load_config, load_projects  # noqa: E402
-from decide import WEEK, Snapshot, decide_all                          # noqa: E402
+from config import (CAP_CHOICES, apply_settings, load_config, load_projects,  # noqa: E402
+                    whole_week_until)
+from decide import WEEK, Snapshot, decide_all, pace_line               # noqa: E402
 from tasks import (load_inbox, load_proposals, parse_inbox, parse_progress, parse_proposal,  # noqa: E402
                    plan_tasks)
 from usage import from_dict                                            # noqa: E402
@@ -450,7 +452,7 @@ def one_run(kind: str, target: str) -> list[str]:
     return ["--force", "--only", kind, "--target", target]
 
 
-PASS = ["--soon"]      # a scheduler pass started now, not by the 15-minute task (recorded as such)
+PASS = ["--soon", "ui"]   # a scheduler pass started now, not by the 15-minute task (recorded as such)
 
 
 @dataclass
@@ -626,6 +628,11 @@ NOTICES = {
                   "right now, so a build that was waiting at the old limit goes on.",
     "cap_100_now": "Max: idle runs now use all of a window a build started, and the scheduler is checking right "
                    "now, so a build that was waiting at the old limit goes on.",
+    "week_on": "Max + the whole week: until the weekly reset, idle runs may use all of a window a build "
+               "started and the rest of the week up to 98%, without the pace line. Then it switches itself off.",
+    "week_on_now": "Max + the whole week: until the weekly reset, idle runs may use all of a window a build "
+                   "started and the rest of the week up to 98%. The scheduler is checking right now, so a build "
+                   "that was waiting at the pace line goes on.",
     "APPROVED_plan": "Approved, and planning has started. When the steps are ready (Work tab), choose to build "
                      "the whole project or one step at a time.",
     "APPROVED_all": "Approved, and building the whole project has started.",
@@ -637,6 +644,8 @@ NOTICES = {
 ERRORS = {
     "stale": "That page was opened before the UI restarted, so nothing changed. Try again.",
     "busy": "A run is already working. Nothing new was started; try again when it has finished.",
+    "no_week": "There's no weekly reading yet, so the weekly reset isn't known and “the whole week” wasn't "
+               "turned on. Try again after the next check.",
     "gone": "That task isn't next any more (it may have just run, or something else comes first). Nothing "
             "was started.",
     "notapproved": "Only an approved proposal can be built. Nothing was started.",
@@ -724,12 +733,15 @@ def whole_note(cfg: dict) -> str:
     return ("“Build the whole project” goes on step after step, at any time of day and even while you use "
             f"Claude, until it's finished, it has a question for you, or you press Stop. It stops at "
             f"{q['wrap_up_at']}% of a 5-hour window you started ({q['own_window_cap']}% of one it started itself) "
-            "and stays under the weekly pace line. Whether it may start a new window when none is active, and "
-            "how much of it it may use, are the switches on the Work tab.")
+            + ("and stays under the weekly pace line. " if q.get("weekly_pace", True) else
+               f"and under {q['weekly_ceiling']}% of the week (“the whole week” is on). ")
+            + "Whether it may start a new window when none is active, and how much of it it may use, are the "
+            "switches on the Work tab.")
 
 
 def settings(site: Site) -> dict:
-    """The UI's switches (idle_runner.SETTINGS): {"start_windows": bool, "own_window_cap": 30|80|100}."""
+    """The UI's switches (idle_runner.SETTINGS): {"start_windows": bool, "own_window_cap": 30|80|100,
+    "whole_week_until": epoch}."""
     data = read_json(site.state_dir / "settings.json", {})
     return data if isinstance(data, dict) else {}
 
@@ -744,15 +756,21 @@ def next_check(site: Site, now: float, running: bool = False) -> tuple[float | N
     run the next check is the next grid point. Otherwise a check more than 3 minutes late means the
     PC was asleep or the task is off, and None is returned for the next one."""
     checks = read_json(site.state_dir / "checks.json", {})
-    last = checks.get("scheduled") if isinstance(checks, dict) else None
+    checks = checks if isinstance(checks, dict) else {}
+    last = checks.get("scheduled")
     if not isinstance(last, (int, float)):
         return None, None
     step = idle_runner.CHECK_MINUTES * 60
+    next_grid = last + step * max(1, -(-(now - last) // step))
     if running:
-        return last, last + step * max(1, -(-(now - last) // step))
+        return last, next_grid
     due = last + step
     if now - due > 3 * 60:
-        return last, None
+        # A wake check since then (logon, unlock, wake from sleep) means the PC was asleep or off, not
+        # that the task is off: the 15-minute checks go on from the next point of their grid.
+        woke = checks.get("last_by") == "wake" and isinstance(checks.get("last"), (int, float)) \
+            and checks["last"] > due
+        return last, next_grid if woke else None
     return last, due
 
 
@@ -762,6 +780,11 @@ def checks_text(site: Site, now: float, running: bool = False) -> str:
     if last is None:
         return "no scheduled check is recorded yet"
     text = f"the last check was at {hm(last)} ({ago(now - last)})"
+    checks = read_json(site.state_dir / "checks.json", {})
+    woke = checks.get("last") if isinstance(checks, dict) and checks.get("last_by") == "wake" else None
+    if isinstance(woke, (int, float)) and woke > last:
+        text += (f", and an extra check ran at {hm(woke)} ({ago(now - woke)}) when you logged on, unlocked "
+                 "or woke the PC")
     if due is None:
         return text + ("; the next one is overdue: the PC may have been asleep, or the scheduled task is "
                        "off (Home, “How idle runs decide”)")
@@ -781,9 +804,10 @@ def resume_estimate(cfg: dict, reading, now: float, cost: float, own: bool) -> f
         if five.util + cost > limit or five.resets_at - now < q["min_minutes_left"] * 60:
             times.append(five.resets_at)
     if seven and seven.resets_at > now:
-        pace = q["weekly_ceiling"] * min(1.0, max(0.0, 1 - (seven.resets_at - now) / WEEK))
-        if seven.util >= pace:
-            times.append(seven.resets_at - WEEK * (1 - min(seven.util, q["weekly_ceiling"]) / q["weekly_ceiling"]))
+        if seven.util >= q["weekly_ceiling"]:
+            times.append(seven.resets_at)
+        elif seven.util >= pace_line(q, seven.resets_at, now):
+            times.append(seven.resets_at - WEEK * (1 - seven.util / q["weekly_ceiling"]))
     return max(times) if times else None
 
 
@@ -926,26 +950,36 @@ def windows_switch(site: Site, here: str) -> str:
     much of such a window may they use (normal 30%, turbo 80%, max 100%)?"""
     q = site.config()["quota"]
     on, cap = bool(settings(site).get("start_windows")), q["own_window_cap"]
-    choice = own_cap_choice(site)
+    choice, week = own_cap_choice(site), whole_week_until(settings(site))
     text = (f"<b>On.</b> When no 5-hour window is active (at night, for example), a whole-project build starts "
             f"one and uses at most {cap}% of it. Turn it off on days you'll use Claude a lot." if on else
             "<b>Off.</b> Whole-project builds wait for a 5-hour window you started. Turn it on to let them "
             f"start one themselves (at night, for example), using at most {cap}% of it.")
-    buttons = "".join(
-        f'<form method="post" action="/settings" class="do">{hidden(site, key="own_window_cap", value=str(n), back=here)}'
-        f'<button class="btn {"main" if n == choice else ""}"{" disabled" if n == choice else ""}>'
-        f'{esc(label)}{" ✓" if n == choice else ""}</button></form>'
-        for n, (label, _) in CAP_LABELS.items())
+
+    def button(label: str, active: bool, **fields: str) -> str:
+        return (f'<form method="post" action="/settings" class="do">{hidden(site, **fields, back=here)}'
+                f'<button class="btn {"main" if active else ""}"{" disabled" if active else ""}>'
+                f'{esc(label)}{" ✓" if active else ""}</button></form>')
+
+    buttons = "".join(button(label, n == choice and week is None, key="own_window_cap", value=str(n))
+                      for n, (label, _) in CAP_LABELS.items())
+    buttons += button("Max + the whole week", week is not None, key="whole_week", on="1")
+    now_text = (f"Max + the whole week, until the weekly reset ({local(week, '%a %H:%M')}): all of a window it "
+                f"started, no weekly pace line, and weekly usage up to {q['weekly_ceiling']}%. Then it switches "
+                f"itself off and goes back to {CAP_LABELS[choice][0]}." if week is not None else
+                f"{CAP_LABELS[choice][0]}, which {CAP_LABELS[choice][1]}.")
     return card("Whole-project builds may start a new 5-hour window",
                 f"<p>{text}</p>"
                 f'<form method="post" action="/settings" class="do">{hidden(site, key="start_windows", on="0" if on else "1", back=here)}'
                 f'<button class="btn {"bad" if on else "ok"}">{"Turn off" if on else "Turn on"}</button></form>'
-                f"<p><b>How much of a window it started may it use?</b> Now: {esc(CAP_LABELS[choice][0])}, which "
-                f"{esc(CAP_LABELS[choice][1])}.</p>"
+                f"<p><b>How much of a window it started may it use?</b> Now: {esc(now_text)}</p>"
                 f'<div class="build">{buttons}</div>'
                 '<p class="muted small">Only for windows a whole-project build started itself; in a window you '
-                f"started, idle runs still stop at {q['wrap_up_at']}%. The weekly pace line applies either way, so a faster "
-                "window can't spend the week faster than the pace line allows.</p>")
+                f"started, idle runs still stop at {q['wrap_up_at']}%. With the first three, the weekly pace line "
+                "applies too, so a faster window can't spend the week faster than the pace line allows. “Max + the "
+                "whole week” is for the days before the weekly reset: it lifts the pace line until that reset, "
+                "so idle runs may use what's left of the week (up to 98%). To use it, also turn on the switch "
+                "above and build a project whole.</p>")
 
 
 def build_controls(site: Site, st: dict, name: str, here: str) -> str:
@@ -970,10 +1004,13 @@ def build_controls(site: Site, st: dict, name: str, here: str) -> str:
     if not busy(site, st):
         task = task_for(next_tasks(site, site.config(), st), "execute", slug=slug)
         if task:
+            first, last = task.data["step"], task.data.get("last") or task.data["step"]
+            steps = f"step {first:02d}" if last == first else f"steps {first:02d}–{last:02d}"
             label = {"plan": "Plan only", "outline": "Outline the plan now", "council": "Ask Gemini now",
                      "council_revise": "Revise the plan now", "report": "Write the final report now",
-                     "brief": f"Write step {task.data['step']:02d}'s brief now"}.get(
-                task.data["phase"], f"Do just step {task.data['step']:02d}")
+                     "group": "Group the steps for their briefs now",
+                     "brief": f"Write the brief for {steps} now"}.get(
+                task.data["phase"], f"Do just step {first:02d}")
             out.append(run_button(site, task, here, label))
     return '<div class="build">' + "".join(out) + f'</div><p class="muted small">{esc(whole_note(site.config()))}</p>'
 
@@ -1176,8 +1213,16 @@ def usage_card(cfg: dict, reading, activity: float | None, now: float, own: bool
         else:
             out.append("<p>A window starts the next time you use Claude. Idle runs never start one.</p>")
     seven = reading.seven_day if reading else None
-    if seven and seven.resets_at > now:
-        pace = q["weekly_ceiling"] * min(1.0, max(0.0, 1 - (seven.resets_at - now) / WEEK))
+    if seven and seven.resets_at > now and not q.get("weekly_pace", True):
+        out.append(f'<div class="metric"><span>7-day window</span><b>{seven.util:g}%</b></div>')
+        out.append(meter(seven.util, [(q["weekly_ceiling"], f"idle runs stop at {q['weekly_ceiling']}%")]))
+        out.append(f'<p class="muted small">Resets {local(seven.resets_at, "%a %H:%M")}.</p>'
+                   f"<p><b>The whole week is on:</b> no pace line until the reset; idle runs may use the week up to "
+                   f"{q['weekly_ceiling']}%.</p>")
+        if seven.util >= q["weekly_ceiling"]:
+            out.append('<p class="banner warn">Weekly usage is at the ceiling, so idle runs wait for the reset.</p>')
+    elif seven and seven.resets_at > now:
+        pace = pace_line(q, seven.resets_at, now)
         out.append(f'<div class="metric"><span>7-day window</span><b>{seven.util:g}%</b></div>')
         out.append(meter(seven.util, [(pace, f"pace line now {pace:.0f}%"),
                                       (q["weekly_ceiling"], f"ceiling {q['weekly_ceiling']}%")]))
@@ -1303,13 +1348,18 @@ def how_card(cfg: dict) -> str:
             f"<li>Only after you've been away from Claude Code for {q['user_idle_minutes']} minutes. When you "
             "come back, the running task wraps up.</li>"
             f"<li>They wrap up at {q['wrap_up_at']}% of the window (hard stop at {q['hard_stop_at']}%) and keep "
-            f"weekly usage under the pace line (up to {q['weekly_ceiling']}% by the end of the week).</li>"
-            "<li>Order: revisions you asked for and proposals for your own ideas first, then building approved "
+            + (f"weekly usage under the pace line (up to {q['weekly_ceiling']}% by the end of the week).</li>"
+               if q.get("weekly_pace", True) else
+               f"weekly usage under {q['weekly_ceiling']}% (“Max + the whole week” is on until the weekly reset, so "
+               "there's no pace line).</li>")
+            + "<li>Order: revisions you asked for and proposals for your own ideas first, then building approved "
             "work, then proposals for Gemini's ideas, then audit refreshes, then one idea of Claude's own per "
             "week.</li>"
             f"<li>At most {r['max_open_proposals']} proposals wait for you at once; new ones pause until you "
             "review some.</li>"
-            "<li>The PC has to be on and awake. The scheduler checks every 15 minutes and never wakes it.</li>"
+            "<li>The PC has to be on and awake. The scheduler checks every 15 minutes and never wakes it. "
+            "It also checks about a minute after you log on, unlock the PC or wake it from sleep, as if the PC "
+            "had just been turned on.</li>"
             "</ul></details>")
 
 
@@ -1854,10 +1904,23 @@ class Handler(BaseHTTPRequestHandler):
                 if cap not in CAP_CHOICES:
                     return self.send_view(site, None, path)
                 with EDIT_LOCK:
-                    raised = cap > own_cap_choice(site)
-                    write_json(site.state_dir / "settings.json", {**settings(site), "own_window_cap": cap})
+                    current = settings(site)
+                    raised = cap > own_cap_choice(site) and whole_week_until(current) is None
+                    current.pop("whole_week_until", None)          # picking a cap ends "the whole week"
+                    write_json(site.state_dir / "settings.json", {**current, "own_window_cap": cap})
                 started = raised and kick(site)        # a build waiting at the old cap can go on now
                 return self.redirect(f"{target}?done=cap_{cap}{'_now' if started else ''}")
+            if form.get("key") == "whole_week":
+                # Lasts until the weekly reset it was turned on in, so it can't be forgotten into next week.
+                reading = site.state()["reading"]
+                seven = reading.seven_day if reading else None
+                if not (seven and seven.resets_at > time.time()):
+                    return self.redirect(f"{target}?err=no_week")
+                with EDIT_LOCK:
+                    write_json(site.state_dir / "settings.json",
+                               {**settings(site), "whole_week_until": seven.resets_at})
+                started = kick(site)                   # a build waiting at the pace line can go on now
+                return self.redirect(f"{target}?done=week_on{'_now' if started else ''}")
             if form.get("key") != "start_windows":
                 return self.send_view(site, None, path)
             on = form.get("on") == "1"

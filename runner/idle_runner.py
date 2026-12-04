@@ -32,13 +32,14 @@ from common import (IDEAS, LAB, LOGS, NOWIN, PROPOSALS, ROOT, RUNNER, STATE, fin
 from config import apply_settings, load_config, load_projects          # noqa: E402
 from decide import WEEK, Decision, Snapshot, Task, decide_all          # noqa: E402
 from tasks import (detect_decisions, load_inbox, load_proposals, load_state,  # noqa: E402
-                   parse_progress, parse_proposal, plan_tasks, slugify, unique_slug)
+                   parse_groups, parse_progress, parse_proposal, plan_tasks, slugify, unique_slug)
 from usage import load_reading, merge, save_reading                    # noqa: E402
 
 LOCK = STATE / "lock.json"                 # {"pid", "started"}, plus "task" and "task_started" during a run
 KEEP_GOING = STATE / "keep_going.json"     # {slug: {"since": epoch}}: "build the whole project" items
 SETTINGS = STATE / "settings.json"         # the web UI's switches: {"start_windows": bool,
-                                           # "own_window_cap": 30 | 80 | 100}
+                                           # "own_window_cap": 30 | 80 | 100,
+                                           # "whole_week_until": epoch of a weekly reset}
 CHECKS = STATE / "checks.json"             # {"last": epoch, "scheduled": epoch}: when passes started
 CHECK_MINUTES = 15                         # the scheduled task's interval (schedule.py)
 LEARNED = IDEAS / "learned.md"
@@ -93,14 +94,56 @@ def note_task(title: str) -> None:
         write_json(LOCK, {**info, "task": title, "task_started": time.time()})
 
 
-def record_check(soon: bool, now: float | None = None, path: Path = CHECKS) -> None:
-    """When this pass started. "scheduled" is only the 15-minute scheduled task's passes (no --soon),
-    so the web UI can say when the last check was and when the next one is due."""
+LOST = "killed: the run stopped unexpectedly (the PC shut down or lost power, or the runner crashed)"
+
+
+def recover_lost_run(now: float | None = None, current: Path | None = None, lab_dir: Path = LAB,
+                     runs_file: Path | None = None) -> dict | None:
+    """A run whose runner vanished mid-run (power loss, shutdown, crash) leaves claude_run.CURRENT
+    behind; a run that ends normally removes it. Record such a run: its lab item gets a note and an
+    "interrupted" last run, so the next run checks the files first, and a brief it was writing
+    becomes a draft instead of instructions a step would follow. Not counted as a failed try."""
+    current = current or claude_run.CURRENT
+    runs_file = runs_file or STATE / "runs.json"
+    cur = read_json(current, None)
+    if not isinstance(cur, dict):
+        return None
+    if pid_alive(int(cur.get("pid") or 0)):
+        return None                                        # still running after all: leave it alone
+    current.unlink(missing_ok=True)
+    now = time.time() if now is None else now
+    slug, phase = cur.get("slug"), cur.get("phase") or "a run"
+    item_dir = lab_dir / slug if slug else None
+    if item_dir and (item_dir / "item.json").exists():
+        item = lab.load_item(item_dir) or {}
+        if phase == "brief" and cur.get("brief"):
+            brief = item_dir / "steps" / cur["brief"]
+            lab.settle_brief(brief, lab.draft_path(brief), False, brief.exists() and brief.stat().st_size > 0)
+        lab.append_note(item_dir / "PROGRESS.md", f"{local(now)}: run {cur.get('run_id')} stopped unexpectedly "
+                                                  f"during {phase} (the PC shut down or lost power, or the runner "
+                                                  "crashed). Check the files before continuing.")
+        item["last_run"] = {"id": cur.get("run_id"), "phase": phase, "step": cur.get("step", 0), "stop": LOST,
+                            "ok": False, "at": now}
+        lab.save_item(item_dir, item)
+    log = Path(str(cur.get("log", "")))
+    ended = log.stat().st_mtime if cur.get("log") and log.exists() else cur.get("started")
+    record = {"id": cur.get("run_id", ""), "kind": cur.get("kind", ""), "title": cur.get("title", ""),
+              "file": f"lab/{slug}" if slug else "", "ok": False, "note": "stopped unexpectedly", "stop": LOST,
+              "started": cur.get("started"), "ended": ended, "usage_before": None, "usage_after": None,
+              "log": cur.get("log"), "model": cur.get("model")}
+    write_json(runs_file, (read_json(runs_file, []) + [record])[-100:])
+    return record
+
+
+def record_check(by: str | None, now: float | None = None, path: Path = CHECKS) -> None:
+    """When this pass started, and what started it: None for the 15-minute scheduled task, otherwise
+    --soon's reason ("ui", "chain", "wake": you logged on, unlocked or woke the PC) or "manual".
+    "scheduled" is only the 15-minute task's passes, so the web UI can say when the next one is due."""
     now = time.time() if now is None else now
     data = read_json(path, {})
     data = data if isinstance(data, dict) else {}
-    data["last"] = now
-    if not soon:
+    data["last"], data["last_by"] = now, by or "scheduled"
+    if not by:
         data["scheduled"] = now
     write_json(path, data)
 
@@ -245,7 +288,8 @@ def cost_key(record: dict) -> str:
         title = record.get("title", "")
         return ("plan" if title.endswith("plan the steps")
                 else "outline" if title.endswith(("outline the plan", "detail the plan"))   # the old name
-                else "brief" if re.search(r"brief for step \d+$", title)
+                else "brief" if re.search(r"brief for steps? \d+(-\d+)?$", title)
+                else "group" if title.endswith("group the steps for their briefs")
                 else "council_revise" if title.endswith("revise the plan from Gemini's review")
                 else "report" if title.endswith("final report") else "step")
     return {"audit_propose": "propose"}.get(kind, kind)
@@ -426,7 +470,9 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
                          "files only)" if repo else " (a new app)"),
         "rules": (PROMPTS / "rules_exec.md").read_text(encoding="utf-8").strip(),
     }
-    plan_format = (PROMPTS / "plan_format.md").read_text(encoding="utf-8").strip()
+    groups_format = (PROMPTS / "brief_groups.md").read_text(encoding="utf-8").strip()
+    plan_format = (PROMPTS / "plan_format.md").read_text(encoding="utf-8").strip() + "\n\n" + groups_format
+    brief = draft = None
     if phase == "plan":
         prompt = render_prompt(
             "execute_plan.md", **values, plan_format=plan_format,
@@ -439,9 +485,15 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     elif phase == "council_revise":
         prompt = render_prompt("execute_council.md", **values, plan_format=plan_format)
         label = "council"
+    elif phase == "group":
+        prompt = render_prompt("execute_group.md", **values, groups_format=groups_format)
+        label = "groups"
     elif phase == "brief":
-        prompt = render_prompt("execute_brief.md", **values, step=f"{step:02d}", step_text=d["step_text"])
-        label = f"brief {step:02d}"
+        last = int(d.get("last") or step)
+        brief = lab.brief_path(item_dir, step, last)
+        draft = lab.draft_path(brief)
+        prompt = render_prompt("execute_brief.md", **values, **brief_values(item_dir, step, last, draft))
+        label = f"brief {step:02d}" + (f"-{last:02d}" if last > step else "")
     elif phase == "step":
         if str(step) not in item["step_bases"]:
             item["step_bases"][str(step)] = lab.head(work)
@@ -450,6 +502,7 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
                        f"({d['interrupted']}).** Check the files and the notes in PROGRESS.md, then "
                        "finish or redo the step.\n" if d.get("interrupted") else "")
         prompt = render_prompt("execute_step.md", **values, step=f"{step:02d}", step_text=d["step_text"],
+                               brief=d.get("brief") or lab.brief_path(item_dir, step).name,
                                max_alt=str(cfg["runs"]["max_alternatives_per_step"]), interrupted=interrupted)
         label = f"step {step:02d}"
     else:
@@ -460,12 +513,12 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         label = "report"
 
     # Three phases (the user's choice of 2026-12-04): outline the whole project ([models]/[effort]
-    # "plan": Opus, xhigh), brief each step just before it ("brief": Opus), write the code ("execute":
-    # Sonnet). Planning runs may write only their own files, never the code.
-    role = ("plan" if phase in ("plan", "outline", "council_revise") else "brief" if phase == "brief"
+    # "plan": Opus, xhigh), brief each group of steps just before it ("brief": Opus), write the code
+    # ("execute": Sonnet). Planning runs may write only their own files, never the code.
+    role = ("plan" if phase in ("plan", "outline", "council_revise") else "brief" if phase in ("brief", "group")
             else "execute")
-    brief = lab.brief_path(item_dir, step) if phase == "brief" else None
     writable = ([str(progress_file), str(item_dir / "PLAN.md")] if phase in ("plan", "outline") else
+                [str(item_dir / "PLAN.md")] if phase == "group" else
                 [str(brief), str(progress_file)] if brief else [str(item_dir / "*")])
     spec = claude_run.RunSpec(
         kind="execute", prompt=prompt, cwd=item_dir, tools=PROPOSAL_TOOLS,
@@ -479,7 +532,9 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
                    str(item_dir / council.REVIEW), str(item_dir / ".council" / "*")],
         wrap_up_message=("Quota wrap-up: stop working now. Write exactly where you stopped and what is "
                          "half-done under '## Notes for the next run' in PROGRESS.md, then stop."),
-        deny=lab.project_deny_rules(project) if project else [])
+        deny=lab.project_deny_rules(project) if project else [],
+        meta={"title": task.title, "slug": slug, "phase": phase, "step": step,
+              "brief": brief.name if brief else ""})
     # A "build the whole project" step doesn't wrap up when you start using Claude: you asked it to go on.
     res = claude_run.run(spec, cfg, reading, watch_user=not (opts.force or d.get("keep_going")),
                          test_wrap_after=opts.test_wrap_up_after, test_kill_after=opts.test_kill_after)
@@ -491,11 +546,13 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         ok = bool(progress and progress.steps and progress.state == "ACTIVE")
     elif phase == "outline":
         ok = bool(progress and progress.steps and (item_dir / "PLAN.md").exists())
+    elif phase == "group":
+        plan_file = item_dir / "PLAN.md"
+        ok = plan_file.exists() and parse_groups(plan_file.read_text(encoding="utf-8")) is not None
     elif phase == "brief":
         written = brief.exists() and brief.stat().st_size > 0 and brief.stat().st_mtime >= res.started - 1
         ok = bool(progress and (progress.state == "BLOCKED" or (written and not stopped_early)))
-        if not ok and brief.exists():
-            brief.unlink()            # the step run would follow a half-written brief
+        lab.settle_brief(brief, draft, ok, written)
     elif phase == "council_revise":
         synthesis = item_dir / council.SYNTHESIS
         ok = bool(progress and progress.steps and synthesis.exists()
@@ -527,6 +584,25 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
             "exit_code": res.exit_code, "reply": res.reply[:500], "log": res.log, "patches": patches,
             "model": spec.model,
             "state": progress.state if progress else None, "stderr": res.stderr[-500:]}
+
+
+def brief_values(item_dir: Path, first: int, last: int, draft: Path) -> dict:
+    """The parts of execute_brief.md that depend on the steps it briefs (one step or a group)."""
+    progress_file = item_dir / "PROGRESS.md"
+    steps = parse_progress(progress_file.read_text(encoding="utf-8")).steps if progress_file.exists() else []
+    mine = [s for s in steps if first <= s.n <= last]
+    previous = max((s.n for s in steps if s.n < first and (item_dir / "steps" / f"{s.n:02d}-report.md").exists()),
+                   default=None)
+    return {
+        "steps_label": f"step {first:02d}" if last == first else f"steps {first:02d} to {last:02d}",
+        "brief_file": f"steps\\{lab.brief_path(item_dir, first, last).name}",
+        "step_lines": "\n".join(f"- {s.n:02d} {s.text}" for s in mine) or f"- {first:02d}",
+        "previous_report": f"`steps\\{previous:02d}-report.md` (the step before) " if previous else "",
+        "draft_note": (f"\n**An earlier run started this brief and was cut short.** Its draft is "
+                       f"`steps\\{draft.name}`: read it first and finish it rather than starting again.\n"
+                       if draft.exists() else ""),
+        "context": lab.brief_context(item_dir, first, last),
+    }
 
 
 def projects_named(text: str, projects: dict) -> list[str]:
@@ -712,11 +788,12 @@ def trigger(args) -> int:
     if args.dry_run:
         locked = lock_holder() is not None
     else:
-        record_check(args.soon or args.force)
+        record_check(args.soon or ("manual" if args.force else None))
         if not acquire_lock():
             log_decision(Decision("skip", ["another idle run is in progress"]))
             return 0
         locked = False
+        recover_lost_run()
         if not LEARNED.exists():
             write_text(LEARNED, LEARNED_HEADER)
         prune_logs(cfg["runs"]["keep_logs_days"])
@@ -819,7 +896,8 @@ def spawn_pass() -> None:
     flags = 0x00000008 | 0x00000200 | NOWIN                    # DETACHED, NEW_PROCESS_GROUP, NO_WINDOW
     for extra in (0x01000000, 0):                              # CREATE_BREAKAWAY_FROM_JOB, if the job allows
         try:
-            subprocess.Popen([str(exe), str(RUNNER / "idle_runner.py"), "--soon"], cwd=str(ROOT), close_fds=True,
+            subprocess.Popen([str(exe), str(RUNNER / "idle_runner.py"), "--soon", "chain"], cwd=str(ROOT),
+                             close_fds=True,
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              creationflags=flags | extra)
             return
@@ -835,9 +913,10 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true", help="print the decision; change nothing")
     parser.add_argument("--force", action="store_true", help="manual run of one task")
     parser.add_argument("--status", action="store_true", help="only regenerate STATUS.md")
-    parser.add_argument("--soon", action="store_true",
-                        help="a pass started at once (by the web UI or a chained pass), not by the "
-                             "15-minute scheduled task; only changes how the check is recorded")
+    parser.add_argument("--soon", nargs="?", const="now", metavar="WHY",
+                        help="a pass started at once, not by the 15-minute scheduled task: WHY is ui (the "
+                             "web UI), chain (a chained pass) or wake (logon, unlock or wake from sleep: "
+                             "schedule.py's second task). Only changes how the check is recorded")
     manual = parser.add_argument_group("manual runs and testing (with --force)")
     manual.add_argument("--model", help="model for this run instead of config.toml's")
     manual.add_argument("--effort", help="effort for this run instead of config.toml's")

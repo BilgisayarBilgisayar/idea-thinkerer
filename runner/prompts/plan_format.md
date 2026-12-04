@@ -1,10 +1,11 @@
 `PLAN.md` is the outline of the whole build. It is phase 1 of three:
 
 1. **The outline (this file):** the whole project at a glance. It fixes what must be the same
-   everywhere and what each step is for, and leaves each step's details out.
-2. **A brief per step:** just before a step runs, another run reads this outline and the code
-   written so far, and writes that step's detailed instructions (`steps\NN-brief.md`).
-3. **The step:** a run writes the code from the brief.
+   everywhere and what each step is for, groups the steps for their briefs, and leaves each
+   step's details out.
+2. **A brief per group of steps:** just before a group runs, another run reads this outline and
+   the code written so far, and writes detailed instructions for those steps.
+3. **The steps:** a run per step writes the code from the brief.
 
 So decide here only what spans steps: the conventions, the shared design, and how the steps fit
 together. Don't write function signatures, test lists or edge cases for single steps; the brief
@@ -29,7 +30,7 @@ each other, file formats, and the main flow of the app. Only what more than one 
 ```
 
 Keep each step section to about 4 to 8 lines. Write one `## Step NN` section for every step that
-isn't ticked, numbered as in `PROGRESS.md`.
+isn't ticked, numbered as in `PROGRESS.md`, then the `## Brief groups` section described below.
 
 **Checkpoints.** Where several steps must work together, add a checkpoint step, for example
 `- [ ] 07 Checkpoint: end-to-end tests for import, matching and picks`. A checkpoint writes tests

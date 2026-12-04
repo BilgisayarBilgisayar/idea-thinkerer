@@ -81,7 +81,8 @@ class PromptTests(unittest.TestCase):
         known = {"date", "line", "origin", "path", "decisions", "learn_clause", "rules", "template", "slug",
                  "workdir", "workdir_note", "step", "step_text", "max_alt", "interrupted", "read_workdir",
                  "base_line", "take", "project", "file", "layout", "scopes", "proposal", "config_rule",
-                 "project_note", "plan_format"}
+                 "project_note", "plan_format", "groups_format", "steps_label", "step_lines", "previous_report",
+                 "draft_note", "brief_file", "context", "brief"}
         for f in idle_runner.PROMPTS.glob("*.md"):
             used = set(re.findall(r"\{\{(\w+)\}\}", f.read_text(encoding="utf-8")))
             self.assertLessEqual(used, known, f.name)

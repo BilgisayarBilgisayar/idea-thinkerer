@@ -4,7 +4,7 @@ from __future__ import annotations
 import time
 
 from common import ROOT, local, minutes, write_text
-from decide import WEEK, Decision
+from decide import Decision, pace_line, pace_name
 from tasks import Proposal
 from usage import Reading
 
@@ -55,9 +55,8 @@ def render(cfg: dict, reading: Reading | None, decision: Decision | None, runs: 
                     if five.resets_at > now else f"window ended {local(five.resets_at, '%H:%M')}")
             out.append(f"- 5-hour window: **{five.util:g}%** used ({when})")
         if seven:
-            fraction = min(1.0, max(0.0, 1 - (seven.resets_at - now) / WEEK))
             out.append(f"- 7-day window: **{seven.util:g}%** used (resets {local(seven.resets_at, '%a %H:%M')}; "
-                       f"pace line now {q['weekly_ceiling'] * fraction:.0f}%)")
+                       f"{pace_name(q)} now {pace_line(q, seven.resets_at, now):.0f}%)")
         out.append(f"- Reading taken {local(reading.at, '%H:%M')} ({reading.source}).")
 
     out += ["", "## Last decision", ""]

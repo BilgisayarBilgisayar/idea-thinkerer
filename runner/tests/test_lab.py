@@ -1,5 +1,6 @@
 """Phase 2: PROGRESS.md parsing, choosing approved work, protected paths, lab setup and patches."""
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -13,7 +14,7 @@ sys.path.insert(0, str(HERE.parent / "hooks"))
 import lab                                                     # noqa: E402
 from config import DEFAULTS                                    # noqa: E402
 from gate import check                                         # noqa: E402
-from tasks import Item, Proposal, parse_progress, plan_execute, plan_tasks  # noqa: E402
+from tasks import Item, Proposal, parse_groups, parse_progress, plan_execute, plan_tasks  # noqa: E402
 
 PROGRESS = """# Progress: Test item
 State: ACTIVE
@@ -61,7 +62,7 @@ class PlanExecuteTests(unittest.TestCase):
         self.assertEqual((t.data["phase"], t.data["slug"], t.cost), ("plan", "a", self.cfg["costs"]["plan"]))
 
     def test_next_unticked_step_with_its_own_cost(self):
-        items = {"a": Item("a", parse_progress(PROGRESS), briefs=frozenset({2}))}
+        items = {"a": Item("a", parse_progress(PROGRESS), briefs={2: "02-brief.md"})}
         t = plan_execute([prop("a.md", "APPROVED")], items, {}, {}, self.cfg)
         self.assertEqual((t.data["phase"], t.data["step"], t.cost), ("step", 2, 7.0))
 
@@ -86,7 +87,7 @@ class PlanExecuteTests(unittest.TestCase):
         self.assertEqual(plan_execute(proposals[::2], {}, seen, {}, self.cfg).data["slug"], "c")
 
     def test_failed_attempts_and_interruption(self):
-        items = {"a": Item("a", parse_progress(PROGRESS), interrupted="killed: test", briefs=frozenset({2}))}
+        items = {"a": Item("a", parse_progress(PROGRESS), interrupted="killed: test", briefs={2: "02-brief.md"})}
         t = plan_execute([prop("a.md", "APPROVED")], items, {}, {}, self.cfg)
         self.assertEqual(t.data["interrupted"], "killed: test")
         self.assertIsNone(plan_execute([prop("a.md", "APPROVED")], items, {}, {"execute:a:step:2": 2}, self.cfg))
@@ -109,7 +110,7 @@ class PlanExecuteTests(unittest.TestCase):
         self.assertEqual((t.data["phase"], t.data["step"], t.data["step_text"], t.cost),
                          ("brief", 2, "b (about 7% of a window)", self.cfg["costs"]["brief"]))
         self.assertTrue(t.title.endswith(": brief for step 02"))
-        t = plan_execute([prop("a.md", "APPROVED")], {"a": Item("a", progress, briefs=frozenset({2}))},
+        t = plan_execute([prop("a.md", "APPROVED")], {"a": Item("a", progress, briefs={2: "02-brief.md"})},
                          {}, {}, self.cfg)
         self.assertEqual((t.data["phase"], t.data["step"], t.cost), ("step", 2, 7.0))
         # a brief that failed twice is not retried
@@ -121,11 +122,17 @@ class PlanExecuteTests(unittest.TestCase):
             item_dir = Path(tmp)
             (item_dir / "steps").mkdir()
             self.assertEqual(lab.brief_path(item_dir, 3), item_dir / "steps" / "03-brief.md")
+            self.assertEqual(lab.brief_path(item_dir, 3, 3).name, "03-brief.md")
+            self.assertEqual(lab.brief_path(item_dir, 5, 7).name, "05-07-brief.md")
+            self.assertEqual(lab.draft_path(lab.brief_path(item_dir, 5, 7)).name, "05-07-brief.draft.md")
             lab.brief_path(item_dir, 3).write_text("# Brief\n", encoding="utf-8")
             lab.brief_path(item_dir, 4).write_text("", encoding="utf-8")       # empty: not a brief
+            lab.brief_path(item_dir, 5, 7).write_text("# Brief\n", encoding="utf-8")
+            lab.draft_path(lab.brief_path(item_dir, 8)).write_text("half", encoding="utf-8")  # a draft isn't one
             (item_dir / "steps" / "02-report.md").write_text("r", encoding="utf-8")
-            self.assertEqual(lab.briefs_written(item_dir), frozenset({3}))
-            self.assertEqual(lab.briefs_written(item_dir / "missing"), frozenset())
+            self.assertEqual(lab.briefs_written(item_dir), {3: "03-brief.md", 5: "05-07-brief.md",
+                                                            6: "05-07-brief.md", 7: "05-07-brief.md"})
+            self.assertEqual(lab.briefs_written(item_dir / "missing"), {})
 
     def test_turbo_settings_and_the_limits_of_a_run(self):
         """The user's request of 2026-12-04: 30, 80 or 100% of a window a whole-project build started."""
@@ -145,9 +152,15 @@ class PlanExecuteTests(unittest.TestCase):
         import idle_runner
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "checks.json"
-            idle_runner.record_check(False, 1000.0, path)
-            idle_runner.record_check(True, 1300.0, path)                       # a UI or chained pass
-            self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"last": 1300.0, "scheduled": 1000.0})
+            idle_runner.record_check(None, 1000.0, path)
+            idle_runner.record_check("ui", 1300.0, path)                       # a UI or chained pass
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8")),
+                             {"last": 1300.0, "last_by": "ui", "scheduled": 1000.0})
+            idle_runner.record_check("wake", 1400.0, path)                     # logon, unlock, wake from sleep
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["last_by"], "wake")
+            idle_runner.record_check(None, 1900.0, path)
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8")),
+                             {"last": 1900.0, "last_by": "scheduled", "scheduled": 1900.0})
 
     def test_the_live_log_summary(self):
         import activity
@@ -186,6 +199,48 @@ class PlanExecuteTests(unittest.TestCase):
         self.assertFalse(claude_run.is_runaway("killed: 5-hour usage reached 88%"))
         self.assertFalse(claude_run.is_runaway("wrap-up: you paused idle runs"))
 
+    def test_a_reading_from_a_window_that_has_reset_is_ignored(self):
+        """A lid closed through a reset: the last reading (say 95% of the old window) mustn't stop the
+        run when the PC wakes up in a new window."""
+        import claude_run
+        from types import SimpleNamespace
+        window = SimpleNamespace(util=95.0, resets_at=1000.0)
+        self.assertIs(claude_run.fresh(window, 999.0), window)
+        self.assertIsNone(claude_run.fresh(window, 1000.0))
+        self.assertIsNone(claude_run.fresh(None, 0.0))
+
+    def test_a_run_lost_to_a_power_cut_is_recorded_at_the_next_check(self):
+        """The user's question of 2026-12-05: battery dies mid-run. Files already written stay; the run
+        is marked interrupted (not a failed try), and a half-written brief becomes a draft."""
+        import idle_runner
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            item_dir = root / "lab" / "a"
+            (item_dir / "steps").mkdir(parents=True)
+            (item_dir / "item.json").write_text("{}", encoding="utf-8")
+            (item_dir / "PROGRESS.md").write_text(PROGRESS, encoding="utf-8")
+            brief = lab.brief_path(item_dir, 2, 3)
+            brief.write_text("half a brief", encoding="utf-8")
+            current, runs = root / "current_run.json", root / "runs.json"
+            self.assertIsNone(idle_runner.recover_lost_run(5000.0, current, root / "lab", runs))   # nothing ran
+            current.write_text(json.dumps({"run_id": "r1", "kind": "execute", "pid": 0, "started": 4000.0,
+                                           "title": "A: brief for steps 02-03", "slug": "a", "phase": "brief",
+                                           "step": 2, "brief": brief.name}), encoding="utf-8")
+            record = idle_runner.recover_lost_run(5000.0, current, root / "lab", runs)
+            self.assertFalse(current.exists())
+            self.assertEqual((record["ok"], record["stop"], record["ended"]), (False, idle_runner.LOST, 4000.0))
+            self.assertEqual(json.loads(runs.read_text(encoding="utf-8"))[-1]["id"], "r1")
+            self.assertEqual((brief.exists(), lab.draft_path(brief).read_text(encoding="utf-8")),
+                             (False, "half a brief"))
+            item = lab.load_item(item_dir)
+            self.assertEqual((item["last_run"]["stop"], item["last_run"]["ok"]), (idle_runner.LOST, False))
+            self.assertIn("stopped unexpectedly", (item_dir / "PROGRESS.md").read_text(encoding="utf-8"))
+            self.assertEqual(lab.load_items(root / "lab")["a"].interrupted, idle_runner.LOST)
+            # a run whose process is still alive is left alone
+            current.write_text(json.dumps({"run_id": "r2", "pid": os.getpid()}), encoding="utf-8")
+            self.assertIsNone(idle_runner.recover_lost_run(5000.0, current, root / "lab", runs))
+            self.assertTrue(current.exists())
+
     def test_a_whole_project_build_chains_passes_only_while_it_goes_well(self):
         import idle_runner
         self.assertTrue(idle_runner.chain_needed(3, 3, True, True, False, False))
@@ -219,14 +274,21 @@ class PlanExecuteTests(unittest.TestCase):
             self.assertIn("FORMAT", text)
             self.assertIn("PLAN.md", text)
             self.assertNotIn("{{", text)
-        text = idle_runner.render_prompt("execute_brief.md", date="d", slug="s", workdir="app",
-                                         workdir_note="", rules="r", step="03", step_text="do c")
+        with tempfile.TemporaryDirectory() as tmp:
+            item_dir = Path(tmp)
+            (item_dir / "PROGRESS.md").write_text("State: ACTIVE\n- [ ] 03 do c\n", encoding="utf-8")
+            values = idle_runner.brief_values(item_dir, 3, 3, lab.draft_path(lab.brief_path(item_dir, 3)))
+            text = idle_runner.render_prompt("execute_brief.md", date="d", slug="s", workdir="app",
+                                             workdir_note="", rules="r", **values)
         self.assertIn("steps\\03-brief.md", text)
-        self.assertIn('"do c"', text)
+        self.assertIn("- 03 do c", text)
         self.assertNotIn("{{", text)
-        self.assertIn("checkpoint", (idle_runner.PROMPTS / "plan_format.md").read_text(encoding="utf-8").lower())
+        plan_format = (idle_runner.PROMPTS / "plan_format.md").read_text(encoding="utf-8")
+        self.assertIn("checkpoint", plan_format.lower())
+        self.assertIn("## Brief groups", plan_format)
+        self.assertIn("## Brief groups", (idle_runner.PROMPTS / "brief_groups.md").read_text(encoding="utf-8"))
         step = (idle_runner.PROMPTS / "execute_step.md").read_text(encoding="utf-8")
-        self.assertIn("steps\\{{step}}-brief.md", step)
+        self.assertIn("steps\\{{brief}}", step)
 
     def test_whole_project_items_come_first_and_say_so(self):
         active = Item("a", parse_progress("State: ACTIVE\n- [ ] 01 x\n"))
@@ -361,6 +423,149 @@ class LabTests(unittest.TestCase):
         items = lab.load_items(self.lab)
         self.assertEqual(items["n"].interrupted, "killed: test")
         self.assertEqual(items["n"].progress.steps[1].n, 2)
+
+
+class BriefGroupTests(unittest.TestCase):
+    """The user's choice of 2026-12-05: the plan groups the steps, and each group shares one brief
+    (easy steps together, a hard or central step alone) instead of a fixed brief per step."""
+    cfg = DEFAULTS
+    progress = parse_progress("State: ACTIVE\n- [x] 01 a\n- [ ] 02 b\n- [ ] 03 c\n- [ ] 04 d\n- [ ] 05 e\n")
+
+    def task(self, attempts=None, progress=None, **item):
+        return plan_execute([prop("a.md", "APPROVED")], {"a": Item("a", progress or self.progress, **item)},
+                            {}, attempts or {}, self.cfg)
+
+    def test_parse_groups(self):
+        plan = ("# Plan\n\n## Step 05: x\n- Goal: y\n\n## Brief groups\n"
+                "- Steps 02–04: same module\n- **Step 05**: the core algorithm\n* steps 6-7: pages\n"
+                "- Steps 07 to 08: overlaps the one before, dropped\n- Steps 10–09: backwards, dropped\n"
+                "Some prose.\n\n## After\n- Step 11: not in the section\n")
+        self.assertEqual(parse_groups(plan), ((2, 4), (5, 5), (6, 7)))
+        self.assertEqual(parse_groups("## Brief groups\n"), ())
+        self.assertIsNone(parse_groups("# Plan\n## Step 02: x\n"))
+
+    def test_group_of(self):
+        item = Item("a", self.progress, groups=((2, 4), (5, 5)))
+        self.assertEqual([item.group_of(n) for n in (2, 3, 5, 9)], [(2, 4), (2, 4), (5, 5), (9, 9)])
+
+    def test_a_plan_without_groups_gets_grouped_first(self):
+        t = self.task(needs_groups=True)
+        self.assertEqual((t.data["phase"], t.data["step"], t.cost), ("group", 0, self.cfg["costs"]["group"]))
+        self.assertTrue(t.title.endswith(": group the steps for their briefs"))
+        # grouping that keeps failing: every step gets its own brief instead of the item stalling
+        t = self.task({"execute:a:group:0": self.cfg["runs"]["max_attempts"]}, needs_groups=True)
+        self.assertEqual((t.data["phase"], t.data["step"], t.data["last"]), ("brief", 2, 2))
+        # one step left: nothing to group
+        last_one = parse_progress("State: ACTIVE\n- [x] 01 a\n- [ ] 02 b\n")
+        self.assertEqual(self.task(progress=last_one, needs_groups=True).data["phase"], "brief")
+        # the next step already has a brief: build it, group later
+        self.assertEqual(self.task(needs_groups=True, briefs={2: "02-brief.md"}).data["phase"], "step")
+
+    def test_a_group_gets_one_brief_and_its_steps_follow_it(self):
+        c = self.cfg["costs"]
+        t = self.task(groups=((2, 4), (5, 5)))
+        self.assertEqual((t.data["phase"], t.data["step"], t.data["last"]), ("brief", 2, 4))
+        self.assertEqual(t.cost, c["brief"] + 2 * c["brief_per_extra_step"])
+        self.assertTrue(t.title.endswith(": brief for steps 02-04"))
+        briefs = {n: "02-04-brief.md" for n in (2, 3, 4)}
+        t = self.task(groups=((2, 4), (5, 5)), briefs=briefs)
+        self.assertEqual((t.data["phase"], t.data["step"], t.data["brief"]), ("step", 2, "02-04-brief.md"))
+        # steps 02-04 done: step 05 gets a brief of its own
+        later = parse_progress("State: ACTIVE\n- [x] 02 b\n- [x] 03 c\n- [x] 04 d\n- [ ] 05 e\n")
+        t = self.task(progress=later, groups=((2, 4), (5, 5)), briefs=briefs)
+        self.assertEqual((t.data["phase"], t.data["step"], t.data["last"], t.cost), ("brief", 5, 5, c["brief"]))
+        self.assertTrue(t.title.endswith(": brief for step 05"))
+
+    def test_a_group_is_cut_to_the_steps_that_exist_and_arent_done(self):
+        # the group says 02-09 but only 02-05 exist; step 02 was briefed alone by an older plan
+        t = self.task(groups=((2, 9),), briefs={2: "02-brief.md"},
+                      progress=parse_progress("State: ACTIVE\n- [x] 02 b\n- [ ] 03 c\n- [ ] 04 d\n- [ ] 05 e\n"))
+        self.assertEqual((t.data["phase"], t.data["step"], t.data["last"]), ("brief", 3, 5))
+
+    def test_load_items_reads_groups_and_briefs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for slug, plan in (("old", "# Plan\n## Step 02: b\n"), ("new", "# Plan\n## Brief groups\n- Steps 02-03: x\n"),
+                               ("bare", None)):
+                (root / slug / "steps").mkdir(parents=True)
+                (root / slug / "item.json").write_text("{}", encoding="utf-8")
+                (root / slug / "PROGRESS.md").write_text("State: ACTIVE\n- [ ] 02 b\n- [ ] 03 c\n", encoding="utf-8")
+                if plan:
+                    (root / slug / "PLAN.md").write_text(plan, encoding="utf-8")
+            lab.brief_path(root / "new", 2, 3).write_text("# Brief\n", encoding="utf-8")
+            items = lab.load_items(root)
+            self.assertEqual((items["old"].needs_groups, items["old"].groups), (True, ()))
+            self.assertEqual((items["new"].needs_groups, items["new"].groups), (False, ((2, 3),)))
+            self.assertEqual(items["new"].briefs, {2: "02-03-brief.md", 3: "02-03-brief.md"})
+            self.assertEqual((items["bare"].needs_groups, items["bare"].needs_outline), (False, True))
+
+    def test_settle_brief(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            brief = Path(tmp) / "03-04-brief.md"
+            draft = lab.draft_path(brief)
+            # cut short after writing: the half brief becomes the draft the next run finishes
+            brief.write_text("half", encoding="utf-8")
+            lab.settle_brief(brief, draft, ok=False, written=True)
+            self.assertEqual((brief.exists(), draft.read_text(encoding="utf-8")), (False, "half"))
+            # finished: the draft goes
+            brief.write_text("whole", encoding="utf-8")
+            lab.settle_brief(brief, draft, ok=True, written=True)
+            self.assertEqual((brief.exists(), draft.exists()), (True, False))
+            # failed without writing this run: a leftover file is removed, so no step follows it
+            lab.settle_brief(brief, draft, ok=False, written=False)
+            self.assertEqual((brief.exists(), draft.exists()), (False, False))
+            lab.settle_brief(brief, draft, ok=False, written=False)            # nothing there: no error
+
+    def test_brief_context_is_only_what_the_brief_needs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            item_dir = Path(tmp)
+            (item_dir / "PLAN.md").write_text(
+                "# Plan\n\n## Conventions\nconv\n\n## Shared design\nshared\n\n## Step 02: b\nb-outline\n\n"
+                "## Step 03: c\nc-outline\n\n## Step 04: d\nd-outline\n\n## Brief groups\n- Steps 02-03: x\n",
+                encoding="utf-8")
+            (item_dir / "PROGRESS.md").write_text(
+                "State: ACTIVE\n## Steps\n- [x] 01 Setup: app/main.py (about 3% of a window) done 2026-12-04\n"
+                "- [ ] 02 Store: app/store.py (about 5% of a window)\n- [ ] 03 c\n- [ ] 04 d\n\n"
+                "## Notes for the next run\n- use sqlite\n", encoding="utf-8")
+            text = lab.brief_context(item_dir, 2, 3)
+            for part in ("### From PLAN.md: Conventions\n\nconv", "shared", "b-outline", "c-outline",
+                         "- [x] 01 Setup\n- [ ] 02 Store\n", "### From PROGRESS.md: Notes for the next run\n\n- use sqlite"):
+                self.assertIn(part, text)
+            for part in ("d-outline", "Brief groups", "app/store.py"):
+                self.assertNotIn(part, text)
+            self.assertIn("missing", lab.brief_context(item_dir / "nowhere", 2, 2))
+            self.assertEqual(lab.step_title("x" * 100, 10), "x" * 9 + "…")
+
+    def test_brief_prompt_for_a_group(self):
+        import idle_runner
+        with tempfile.TemporaryDirectory() as tmp:
+            item_dir = Path(tmp)
+            (item_dir / "steps").mkdir()
+            (item_dir / "PROGRESS.md").write_text("State: ACTIVE\n- [x] 01 a\n- [ ] 02 b\n- [ ] 03 c\n- [ ] 04 d\n",
+                                                 encoding="utf-8")
+            (item_dir / "steps" / "01-report.md").write_text("r", encoding="utf-8")
+            draft = lab.draft_path(lab.brief_path(item_dir, 2, 3))
+            values = idle_runner.brief_values(item_dir, 2, 3, draft)
+            self.assertEqual((values["steps_label"], values["brief_file"], values["step_lines"], values["draft_note"]),
+                             ("steps 02 to 03", "steps\\02-03-brief.md", "- 02 b\n- 03 c", ""))
+            self.assertIn("01-report.md", values["previous_report"])
+            draft.write_text("half", encoding="utf-8")
+            self.assertIn("02-03-brief.draft.md", idle_runner.brief_values(item_dir, 2, 3, draft)["draft_note"])
+            text = idle_runner.render_prompt("execute_brief.md", date="d", slug="a", workdir="app", workdir_note="",
+                                             **values)
+            self.assertNotIn("{{", text)
+            self.assertIn("**steps 02 to 03**", text)
+            step = idle_runner.render_prompt("execute_step.md", date="d", slug="a", workdir="app", workdir_note="",
+                                             step="03", step_text="c", brief="02-03-brief.md", max_alt="2",
+                                             interrupted="")
+            self.assertIn("`steps\\02-03-brief.md`", step)
+            self.assertIn("`## Step 03` section", step)
+
+    def test_cost_keys(self):
+        import idle_runner
+        for title, key in (("X: brief for step 05", "brief"), ("X: brief for steps 02-04", "brief"),
+                           ("X: group the steps for their briefs", "group"), ("X: step 05", "step")):
+            self.assertEqual(idle_runner.cost_key({"kind": "execute", "title": title}), key, title)
 
 
 if __name__ == "__main__":

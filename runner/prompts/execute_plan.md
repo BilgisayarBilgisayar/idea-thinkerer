@@ -6,7 +6,8 @@ Today is {{date}}. You are in `lab\{{slug}}\`, the sandbox for this approved pro
 Read `PROPOSAL.md`{{read_workdir}}. Then write two files and change nothing else:
 `PROGRESS.md` (the step checklist, in exactly the format below) and `PLAN.md` (the outline of
 every step). This is the one run that sees the whole project, so get its shape right: the steps,
-their order, what they share, and where checkpoints go. Leave each step's details to its brief.
+their order, what they share, where checkpoints go, and which steps share a brief. Leave each
+step's details to its brief.
 
 The user's lines under "Your notes" in `PROPOSAL.md` (often answers to "Needs from you") override
 the rest of the proposal where they differ. Plan accordingly, and copy what later steps must know

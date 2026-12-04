@@ -385,7 +385,7 @@ class HttpTests(unittest.TestCase):
         self.set_status("APPROVED")
         (self.item / "PROGRESS.md").write_text(PROGRESS.replace("State: BLOCKED", "State: ACTIVE"), encoding="utf-8")
         page = self.request("GET", "/work/throwaway-test-idea")[3]
-        self.assertIn("Write step 02&#x27;s brief now", page)               # the brief comes first
+        self.assertIn("Write the brief for step 02 now", page)               # the brief comes first
         self.assertIn("Build the rest", page)
         (self.item / "steps").mkdir(exist_ok=True)
         (self.item / "steps" / "02-brief.md").write_text("# Brief: step 02\n", encoding="utf-8")
@@ -539,6 +539,34 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.request("POST", "/settings", {**form, "value": "30"})[1], "/work?done=cap_30")
         self.assertEqual(self.launches, [webui.PASS])                          # lowered: nothing to start
 
+    def test_max_and_the_whole_week(self):
+        """The user's request of 2026-12-05: next to max, an option to use the whole weekly limit, for the
+        days before the weekly reset. It lasts until that reset."""
+        import time as _time
+        path = self.root / "state" / "settings.json"
+        form = {"t": self.site.token, "key": "whole_week", "on": "1", "back": "/work"}
+        self.assertEqual(self.request("POST", "/settings", form)[1], "/work?err=no_week")   # reset unknown
+        self.assertFalse(path.exists())
+        resets = _time.time() + 2 * 24 * 3600
+        (self.root / "state").mkdir(exist_ok=True)
+        (self.root / "state" / "usage.json").write_text(json.dumps({
+            "five_hour": None, "seven_day": {"util": 60, "resets_at": resets, "status": "allowed"},
+            "at": _time.time(), "source": "test"}), encoding="utf-8")
+        path.write_text(json.dumps({"own_window_cap": 80}), encoding="utf-8")
+        self.assertEqual(self.request("POST", "/settings", form)[1], "/work?done=week_on")
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8")),
+                         {"own_window_cap": 80, "whole_week_until": resets})
+        q = self.site.config()["quota"]
+        self.assertEqual((q["own_window_cap"], q["weekly_pace"], q["weekly_ceiling"]), (97, False, 98))
+        page = self.request("GET", "/work")[3]
+        self.assertIn("Max + the whole week ✓", page)
+        self.assertIn("goes back to Turbo: 80%", page)
+        self.assertIn("The whole week is on:", self.request("GET", "/")[3])
+        # picking a window size ends it
+        self.request("POST", "/settings", {**form, "key": "own_window_cap", "value": "100"})
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"own_window_cap": 100})
+        self.assertEqual(self.site.config()["quota"]["weekly_pace"], True)
+
     def test_last_and_next_check_times(self):
         """The user's request of 2026-12-04: say when the 15-minute check last ran and when it runs next."""
         import time as _time
@@ -551,6 +579,14 @@ class HttpTests(unittest.TestCase):
         self.assertIn("Every 15 minutes:", self.request("GET", "/")[3])
         checks.write_text(json.dumps({"scheduled": now - 40 * 60}), encoding="utf-8")
         self.assertIn("the next one is overdue", self.request("GET", "/work/throwaway-test-idea")[3])
+        # the PC slept; unlocking it ran a wake check, so the 15-minute grid is simply going on
+        checks.write_text(json.dumps({"scheduled": now - 40 * 60, "last": now - 2 * 60, "last_by": "wake"}),
+                          encoding="utf-8")
+        page = self.request("GET", "/work/throwaway-test-idea")[3]
+        self.assertIn(f"an extra check ran at {webui.hm(now - 2 * 60)} (2 min ago) when you logged on, unlocked "
+                      "or woke the PC", page)
+        self.assertIn(f"the next is due at about {webui.hm(now + 5 * 60)} (in 5 min)", page)
+        self.assertNotIn("overdue", page)
         # while a run works, the scheduled task skips its triggers: the next check is the next grid point
         last, due = webui.next_check(self.site, _time.time(), running=True)
         self.assertAlmostEqual(due - last, 45 * 60, delta=1)

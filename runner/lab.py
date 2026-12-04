@@ -5,7 +5,8 @@ All of this is the runner's own deterministic code; Claude never runs git. Layou
   lab\\<slug>\\item.json     runner metadata (kind, project, base commit, step bases, last run)
   lab\\<slug>\\PROGRESS.md   steps and state, written by Claude
   lab\\<slug>\\PLAN.md       the outline of every step, written by the plan (or outline) run
-  lab\\<slug>\\steps\\NN-brief.md   one step's instructions, written by its brief run; NN-report.md
+  lab\\<slug>\\steps\\NN-brief.md or NN-MM-brief.md   instructions for one step or a group of steps,
+                                   written by a brief run; NN-report.md after each step
   lab\\<slug>\\repo\\ or app\\  the work, its own git repo with a baseline commit
   lab\\<slug>\\patches\\, alt-1\\, alt-2\\, REPORT.md
 """
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -22,7 +24,7 @@ from pathlib import Path
 
 import council
 from common import LAB, NOWIN, read_json, write_json, write_text
-from tasks import Item, parse_progress
+from tasks import Item, parse_groups, parse_progress
 
 # A neutral identity for the lab copies' own commits; never the user's.
 GIT_CFG = ["-c", "user.name=idle-runner", "-c", "user.email=idle-runner@localhost",
@@ -144,26 +146,91 @@ def load_items(lab: Path = LAB) -> dict[str, Item]:
         last = item.get("last_run") or {}
         interrupted = last.get("stop", "") if last and not last.get("ok") and not \
             str(last.get("stop", "")).startswith("finished") else ""
-        needs_outline = progress is not None and not (item_dir / "PLAN.md").exists()
-        review = council.phase(item, item_dir.name in reviews, (item_dir / "PLAN.md").exists(),
+        plan_file = item_dir / "PLAN.md"
+        needs_outline = progress is not None and not plan_file.exists()
+        groups = parse_groups(plan_file.read_text(encoding="utf-8")) if plan_file.exists() else None
+        review = council.phase(item, item_dir.name in reviews, plan_file.exists(),
                                bool(progress and any(not s.done for s in progress.steps)))
         items[item_dir.name] = Item(item_dir.name, progress, interrupted, needs_outline, review,
-                                    briefs_written(item_dir))
+                                    briefs_written(item_dir), groups or (),
+                                    needs_groups=plan_file.exists() and groups is None)
     return items
 
 
-def brief_path(item_dir: Path, step: int) -> Path:
-    """steps\\NN-brief.md: the brief run's instructions for step NN, which the step run follows."""
-    return item_dir / "steps" / f"{step:02d}-brief.md"
+BRIEF_RE = re.compile(r"^(\d+)(?:-(\d+))?-brief\.md$")
 
 
-def briefs_written(item_dir: Path) -> frozenset:
-    found = set()
-    for path in (item_dir / "steps").glob("*-brief.md"):
-        number = path.name.split("-", 1)[0]
-        if number.isdigit() and path.stat().st_size > 0:
-            found.add(int(number))
-    return frozenset(found)
+def brief_path(item_dir: Path, first: int, last: int | None = None) -> Path:
+    """steps\\NN-brief.md (one step) or steps\\NN-MM-brief.md (a group of steps sharing one brief):
+    the brief run's instructions, which the step runs follow."""
+    name = f"{first:02d}-brief.md" if last in (None, first) else f"{first:02d}-{last:02d}-brief.md"
+    return item_dir / "steps" / name
+
+
+def draft_path(brief: Path) -> Path:
+    """Where a brief cut short by quota waits for the next brief run to finish it."""
+    return brief.with_name(brief.name[:-len(".md")] + ".draft.md")
+
+
+def settle_brief(brief: Path, draft: Path, ok: bool, written: bool) -> None:
+    """After a brief run: a finished brief replaces its draft. A brief cut short by quota becomes the
+    draft the next brief run finishes, so its work isn't lost (2026-12-04: one was deleted at the 80%
+    cap). Anything else half-written is removed, since step runs would follow it."""
+    if ok:
+        draft.unlink(missing_ok=True)
+    elif brief.exists():
+        if written:
+            os.replace(brief, draft)
+        else:
+            brief.unlink()
+
+
+def md_sections(text: str) -> list[tuple[str, str]]:
+    """(heading, body) of each "## " section of a Markdown file, in order."""
+    parts = re.split(r"^## +(.*?)\s*$", text, flags=re.MULTILINE)
+    return [(parts[i], parts[i + 1].strip()) for i in range(1, len(parts) - 1, 2)]
+
+
+def step_title(text: str, width: int = 90) -> str:
+    """A step line's name, without its file list and cost: "Metadata cache and TMDB"."""
+    head = re.sub(r"\s*\(about [^)]*\)\s*$", "", text).split(":", 1)[0].strip()
+    return head if len(head) <= width else head[:width - 1] + "…"
+
+
+def brief_context(item_dir: Path, first: int, last: int) -> str:
+    """What a brief run needs from PLAN.md and PROGRESS.md, so it doesn't read them whole (40k and
+    20k characters for the movie build): the conventions, the shared design, the outline of its own
+    steps, all steps at a glance, and the notes for the next run."""
+    out = []
+    plan_file, progress_file = item_dir / "PLAN.md", item_dir / "PROGRESS.md"
+    plan = plan_file.read_text(encoding="utf-8") if plan_file.exists() else ""
+    progress_text = progress_file.read_text(encoding="utf-8") if progress_file.exists() else ""
+    for heading, body in md_sections(plan):
+        m = re.match(r"Step (\d+)", heading)
+        if heading.lower().startswith(("conventions", "shared design")) or (m and first <= int(m.group(1)) <= last):
+            out.append(f"### From PLAN.md: {heading}\n\n{body}")
+    steps = parse_progress(progress_text).steps if progress_text else []
+    if steps:
+        out.append("### All steps at a glance (from PROGRESS.md)\n\n" + "\n".join(
+            f"- [{'x' if s.done else ' '}] {s.n:02d} {step_title(s.text)}" for s in steps))
+    for heading, body in md_sections(progress_text):
+        if heading.lower().startswith("notes for the next run") and body:
+            out.append(f"### From PROGRESS.md: Notes for the next run\n\n{body}")
+    return "\n\n".join(out) if out else "(PLAN.md and PROGRESS.md are missing; read the files in this folder.)"
+
+
+def briefs_written(item_dir: Path) -> dict[int, str]:
+    """{step: name of the brief file covering it}, from the non-empty briefs in steps\\."""
+    found: dict[int, str] = {}
+    steps = item_dir / "steps"
+    for path in sorted(steps.glob("*-brief.md")) if steps.exists() else []:
+        m = BRIEF_RE.match(path.name)
+        if m and path.stat().st_size > 0:
+            first = int(m.group(1))
+            last = int(m.group(2)) if m.group(2) else first
+            for n in range(first, max(first, last) + 1):
+                found[n] = path.name
+    return found
 
 
 def remove_item(slug: str, lab: Path = LAB) -> None:

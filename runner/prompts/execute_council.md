@@ -15,7 +15,8 @@ after it follow the plan with less, so settle every point here.
 3. Update `PLAN.md` where Gemini is right, keeping its format (below): an outline, with each
    step's details left to its brief. You may also rewrite the
    unticked step lines in `PROGRESS.md`: at most about 600 new lines per step, numbered on from the
-   last ticked step, in the same format. Don't change ticked steps or `State:`.
+   last ticked step, in the same format. Don't change ticked steps or `State:`. If you change the
+   steps, update `## Brief groups` in `PLAN.md` to match.
 4. Write `COUNCIL.md` in this format:
 
 ```markdown
