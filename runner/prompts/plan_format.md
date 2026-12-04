@@ -1,27 +1,43 @@
-`PLAN.md` is the design that later runs follow. They run with much less thinking time, so they
-build what this file says instead of re-deciding it. Decide everything that matters here, and be
-concrete enough that two different people would write nearly the same code from it.
+`PLAN.md` is the outline of the whole build. It is phase 1 of three:
+
+1. **The outline (this file):** the whole project at a glance. It fixes what must be the same
+   everywhere and what each step is for, and leaves each step's details out.
+2. **A brief per step:** just before a step runs, another run reads this outline and the code
+   written so far, and writes that step's detailed instructions (`steps\NN-brief.md`).
+3. **The step:** a run writes the code from the brief.
+
+So decide here only what spans steps: the conventions, the shared design, and how the steps fit
+together. Don't write function signatures, test lists or edge cases for single steps; the brief
+decides those, with the real code in front of it.
 
 ```markdown
 # Plan: <proposal title>
 
 ## Conventions
 Package and folder layout, naming, error handling, configuration, logging, how tests are written
-and run, and any library choices with their reasons. Every step follows this section.
+and run, and library choices with a one-line reason each. Every step follows this section.
 
 ## Shared design
-Data model (tables or classes with their fields and types), the main interfaces between modules,
-file formats, and the flow of the app, in as much detail as the steps need.
+The data model (main tables or classes and their key fields), the modules and how they talk to
+each other, file formats, and the main flow of the app. Only what more than one step relies on.
 
 ## Step NN: <the step's text from PROGRESS.md>
-- **Goal:** what works after this step that didn't before.
-- **Files:** each file to create or change, and what it holds.
-- **Interfaces:** every public function and class with its signature, a one-line description,
-  and the errors it raises; constants and data shapes it introduces.
-- **Behaviour:** rules and edge cases to handle, decided here.
-- **Tests:** test names and what each asserts.
-- **Not in this step:** things to leave for later steps.
-- **Size:** estimated new lines (at most about 600, tests included).
+- **Goal:** what works after this step that didn't before (one or two sentences).
+- **Files:** the files it creates or changes.
+- **Uses:** what it relies on from earlier steps.
+- **Done when:** how a reader can tell the step is finished.
 ```
 
-Write one `## Step NN` section for every step that isn't ticked, numbered as in `PROGRESS.md`.
+Keep each step section to about 4 to 8 lines. Write one `## Step NN` section for every step that
+isn't ticked, numbered as in `PROGRESS.md`.
+
+**Checkpoints.** Where several steps must work together, add a checkpoint step, for example
+`- [ ] 07 Checkpoint: end-to-end tests for import, matching and picks`. A checkpoint writes tests
+that use the pieces of the steps before it together (fakes instead of the network) and fixes the
+small mismatches it finds. Place one after each group of steps that forms a working piece, usually
+every 4 to 6 steps, and one before the final handover. Not after every step. Under "Needs from
+you", ask the user to run the tests after each checkpoint, since idle runs can't run anything.
+
+**Write as you go.** Write `PROGRESS.md` first, then `PLAN.md` section by section, saving after
+each one. Don't compose the whole plan in your head before writing anything: a run that thinks
+for a very long time without writing is stopped, and its thinking is lost.

@@ -143,7 +143,7 @@ class CouncilTests(unittest.TestCase):
 
 
 class PlanExecuteTests(unittest.TestCase):
-    """The review sits between planning and building: plan, (detail), council, revise, steps."""
+    """The review sits between planning and building: plan, (outline), council, revise, briefs and steps."""
     cfg = DEFAULTS
     progress = parse_progress(PROGRESS)
 
@@ -157,10 +157,10 @@ class PlanExecuteTests(unittest.TestCase):
         t = self.task("revise")
         self.assertEqual((t.data["phase"], t.cost), ("council_revise", self.cfg["costs"]["council_revise"]))
         self.assertIsNone(self.task("wait"))                                   # waiting for you
-        self.assertEqual(self.task("").data["phase"], "step")
-        t = plan_execute([prop("x.md")], {"x": Item("x", self.progress, needs_detail=True, council="ask")},
+        self.assertEqual(self.task("").data["phase"], "brief")
+        t = plan_execute([prop("x.md")], {"x": Item("x", self.progress, needs_outline=True, council="ask")},
                          {}, {}, self.cfg)
-        self.assertEqual(t.data["phase"], "detail")                            # the design comes first
+        self.assertEqual(t.data["phase"], "outline")                           # the outline comes first
 
 
 if __name__ == "__main__":

@@ -19,12 +19,13 @@ DEFAULTS = {
         "max_active_items": 1, "max_open_proposals": 5, "claude_suggestions_per_week": 1,
         "max_alternatives_per_step": 2, "max_attempts": 2, "run_on_battery": True,
         "keep_logs_days": 30,
+        "max_thinking_tokens": 60000,   # one silent think longer than this stops the run (a runaway)
     },
-    "models": {"proposal": "opus", "plan": "opus", "execute": "sonnet", "execute_retry": "opus",
-               "audit": "sonnet", "probe": "haiku"},
-    "effort": {"proposal": "high", "plan": "xhigh", "execute": "high", "audit": "medium"},
-    "costs": {"propose": 4, "revise": 3, "suggest": 4, "plan": 8, "detail": 8, "council_revise": 6, "step": 10,
-              "report": 3, "audit": 3, "audit_setup": 10},
+    "models": {"proposal": "opus", "plan": "opus", "brief": "opus", "execute": "sonnet",
+               "execute_retry": "opus", "audit": "sonnet", "probe": "haiku"},
+    "effort": {"proposal": "high", "plan": "xhigh", "brief": "high", "execute": "high", "audit": "medium"},
+    "costs": {"propose": 4, "revise": 3, "suggest": 4, "plan": 6, "outline": 5, "brief": 4,
+              "council_revise": 6, "step": 10, "report": 3, "audit": 3, "audit_setup": 10},
 }
 
 

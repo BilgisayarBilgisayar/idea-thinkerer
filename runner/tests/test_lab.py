@@ -61,7 +61,7 @@ class PlanExecuteTests(unittest.TestCase):
         self.assertEqual((t.data["phase"], t.data["slug"], t.cost), ("plan", "a", self.cfg["costs"]["plan"]))
 
     def test_next_unticked_step_with_its_own_cost(self):
-        items = {"a": Item("a", parse_progress(PROGRESS))}
+        items = {"a": Item("a", parse_progress(PROGRESS), briefs=frozenset({2}))}
         t = plan_execute([prop("a.md", "APPROVED")], items, {}, {}, self.cfg)
         self.assertEqual((t.data["phase"], t.data["step"], t.cost), ("step", 2, 7.0))
 
@@ -86,22 +86,62 @@ class PlanExecuteTests(unittest.TestCase):
         self.assertEqual(plan_execute(proposals[::2], {}, seen, {}, self.cfg).data["slug"], "c")
 
     def test_failed_attempts_and_interruption(self):
-        items = {"a": Item("a", parse_progress(PROGRESS), interrupted="killed: test")}
+        items = {"a": Item("a", parse_progress(PROGRESS), interrupted="killed: test", briefs=frozenset({2}))}
         t = plan_execute([prop("a.md", "APPROVED")], items, {}, {}, self.cfg)
         self.assertEqual(t.data["interrupted"], "killed: test")
         self.assertIsNone(plan_execute([prop("a.md", "APPROVED")], items, {}, {"execute:a:step:2": 2}, self.cfg))
 
-    def test_items_planned_without_a_design_get_one_first(self):
-        """The user's choice of 2026-12-03: plan in detail once (PLAN.md, Opus xhigh), then follow it."""
+    def test_items_planned_without_an_outline_get_one_first(self):
         progress = parse_progress("State: ACTIVE\n- [x] 01 a\n- [ ] 02 b\n")
-        t = plan_execute([prop("a.md", "APPROVED")], {"a": Item("a", progress, needs_detail=True)}, {}, {}, self.cfg)
-        self.assertEqual(t.data["phase"], "detail")
-        self.assertTrue(t.title.endswith(": detail the plan"))
+        t = plan_execute([prop("a.md", "APPROVED")], {"a": Item("a", progress, needs_outline=True)}, {}, {}, self.cfg)
+        self.assertEqual((t.data["phase"], t.cost), ("outline", self.cfg["costs"]["outline"]))
+        self.assertTrue(t.title.endswith(": outline the plan"))
         t = plan_execute([prop("a.md", "APPROVED")], {"a": Item("a", progress)}, {}, {}, self.cfg)
-        self.assertEqual((t.data["phase"], t.data["step"]), ("step", 2))
+        self.assertEqual((t.data["phase"], t.data["step"]), ("brief", 2))
         done = parse_progress("State: ACTIVE\n- [x] 01 a\n")
-        t = plan_execute([prop("a.md", "APPROVED")], {"a": Item("a", done, needs_detail=True)}, {}, {}, self.cfg)
-        self.assertEqual(t.data["phase"], "report")                          # nothing left to design
+        t = plan_execute([prop("a.md", "APPROVED")], {"a": Item("a", done, needs_outline=True)}, {}, {}, self.cfg)
+        self.assertEqual(t.data["phase"], "report")                          # nothing left to outline
+
+    def test_each_step_is_briefed_before_it_runs(self):
+        """The user's choice of 2026-12-04: outline the whole project, brief each step, then code it."""
+        progress = parse_progress("State: ACTIVE\n- [x] 01 a\n- [ ] 02 b (about 7% of a window)\n- [ ] 03 c\n")
+        t = plan_execute([prop("a.md", "APPROVED")], {"a": Item("a", progress)}, {}, {}, self.cfg)
+        self.assertEqual((t.data["phase"], t.data["step"], t.data["step_text"], t.cost),
+                         ("brief", 2, "b (about 7% of a window)", self.cfg["costs"]["brief"]))
+        self.assertTrue(t.title.endswith(": brief for step 02"))
+        t = plan_execute([prop("a.md", "APPROVED")], {"a": Item("a", progress, briefs=frozenset({2}))},
+                         {}, {}, self.cfg)
+        self.assertEqual((t.data["phase"], t.data["step"], t.cost), ("step", 2, 7.0))
+        # a brief that failed twice is not retried
+        self.assertIsNone(plan_execute([prop("a.md", "APPROVED")], {"a": Item("a", progress)}, {},
+                                       {"execute:a:brief:2": 2}, self.cfg))
+
+    def test_briefs_on_disk_are_found(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            item_dir = Path(tmp)
+            (item_dir / "steps").mkdir()
+            self.assertEqual(lab.brief_path(item_dir, 3), item_dir / "steps" / "03-brief.md")
+            lab.brief_path(item_dir, 3).write_text("# Brief\n", encoding="utf-8")
+            lab.brief_path(item_dir, 4).write_text("", encoding="utf-8")       # empty: not a brief
+            (item_dir / "steps" / "02-report.md").write_text("r", encoding="utf-8")
+            self.assertEqual(lab.briefs_written(item_dir), frozenset({3}))
+            self.assertEqual(lab.briefs_written(item_dir / "missing"), frozenset())
+
+    def test_a_long_silent_think_is_a_runaway(self):
+        """2026-12-04: one Opus think ran to ~128k tokens without writing anything; the usage readings,
+        which only come when a request starts, never showed it."""
+        import claude_run
+        t = 0
+        for msg in ({"type": "system", "subtype": "thinking_tokens", "estimated_tokens": 5000},
+                    {"type": "rate_limit_event"},
+                    {"type": "system", "subtype": "thinking_tokens", "estimated_tokens": 61000}):
+            t = claude_run.thinking_after(t, msg)
+        self.assertEqual(t, 61000)
+        self.assertGreaterEqual(t, self.cfg["runs"]["max_thinking_tokens"])
+        self.assertEqual(claude_run.thinking_after(t, {"type": "assistant", "message": {}}), 0)
+        self.assertTrue(claude_run.is_runaway("killed: runaway: thought about 61,000 tokens"))
+        self.assertFalse(claude_run.is_runaway("killed: 5-hour usage reached 88%"))
+        self.assertFalse(claude_run.is_runaway("wrap-up: you paused idle runs"))
 
     def test_a_whole_project_build_chains_passes_only_while_it_goes_well(self):
         import idle_runner
@@ -120,17 +160,30 @@ class PlanExecuteTests(unittest.TestCase):
         self.assertEqual(idle_runner.execute_model(self.cfg, "execute", 1), "opus")
         self.assertEqual(idle_runner.execute_model(self.cfg, "plan", 0), "opus")
         self.assertEqual(idle_runner.execute_model(self.cfg, "plan", 1), "opus")
+        self.assertEqual(idle_runner.execute_model(self.cfg, "brief", 1), "opus")
         self.assertEqual(self.cfg["effort"]["execute"], "high")
 
-    def test_plan_and_detail_runs_use_the_plan_settings(self):
+    def test_plan_outline_and_brief_runs_use_their_settings(self):
         import idle_runner
         self.assertEqual((self.cfg["models"]["plan"], self.cfg["effort"]["plan"]), ("opus", "xhigh"))
-        self.assertEqual(idle_runner.cost_key({"kind": "execute", "title": "X: detail the plan"}), "detail")
-        for name in ("execute_plan.md", "execute_detail.md"):
+        self.assertEqual((self.cfg["models"]["brief"], self.cfg["effort"]["brief"]), ("opus", "high"))
+        for title, key in (("X: outline the plan", "outline"), ("X: detail the plan", "outline"),
+                           ("X: brief for step 03", "brief"), ("X: step 03", "step")):
+            self.assertEqual(idle_runner.cost_key({"kind": "execute", "title": title}), key)
+        for name in ("execute_plan.md", "execute_outline.md"):
             text = idle_runner.render_prompt(name, date="d", slug="s", workdir="app", workdir_note="",
                                              rules="r", plan_format="FORMAT", read_workdir="", base_line="")
             self.assertIn("FORMAT", text)
             self.assertIn("PLAN.md", text)
+            self.assertNotIn("{{", text)
+        text = idle_runner.render_prompt("execute_brief.md", date="d", slug="s", workdir="app",
+                                         workdir_note="", rules="r", step="03", step_text="do c")
+        self.assertIn("steps\\03-brief.md", text)
+        self.assertIn('"do c"', text)
+        self.assertNotIn("{{", text)
+        self.assertIn("checkpoint", (idle_runner.PROMPTS / "plan_format.md").read_text(encoding="utf-8").lower())
+        step = (idle_runner.PROMPTS / "execute_step.md").read_text(encoding="utf-8")
+        self.assertIn("steps\\{{step}}-brief.md", step)
 
     def test_whole_project_items_come_first_and_say_so(self):
         active = Item("a", parse_progress("State: ACTIVE\n- [ ] 01 x\n"))

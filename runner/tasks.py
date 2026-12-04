@@ -122,9 +122,10 @@ class Item:
     slug: str
     progress: Progress | None      # None until the plan run has written PROGRESS.md
     interrupted: str = ""          # why the last run on it stopped early, if it did
-    needs_detail: bool = False     # planned before PLAN.md existed: a "detail" run writes it first
+    needs_outline: bool = False    # planned before PLAN.md existed: an "outline" run writes it first
     council: str = ""              # Gemini review of the plan (council.phase): "", "ask", "ask_accept",
                                    # "revise" or "wait" (the privacy gate wants your OK)
+    briefs: frozenset = frozenset()   # step numbers that have their steps\NN-brief.md
 
 
 # "- [x] 01 text", also tolerating a date or note before the number: "- [x] (2026-12-02) 01 text"
@@ -147,7 +148,11 @@ def parse_progress(text: str) -> Progress:
 
 def plan_execute(proposals: list[Proposal], items: dict[str, Item], seen: dict, attempts: dict,
                  cfg: dict, keep_going=()) -> Task | None:
-    """The next run for approved work: plan the steps, do the next step, or write the report.
+    """The next run for approved work: plan the steps, brief the next step, do it, or write the report.
+
+    Three phases (the user's choice of 2026-12-04): the plan run sees the whole project and writes a
+    short outline of every step; before each step a brief run details just that step; then the step
+    run writes the code from the brief.
 
     Only max_active_items items are worked on at a time; a blocked item keeps its slot until you
     answer its question, so items get finished rather than just started. Items you asked to build
@@ -176,8 +181,8 @@ def plan_execute(proposals: list[Proposal], items: dict[str, Item], seen: dict, 
             phase, cost, step, label = "plan", costs["plan"], 0, "plan the steps"
         elif progress.state == "BLOCKED":
             continue
-        elif item.needs_detail and any(not s.done for s in progress.steps):
-            phase, cost, step, label = "detail", costs["detail"], 0, "detail the plan"
+        elif item.needs_outline and any(not s.done for s in progress.steps):
+            phase, cost, step, label = "outline", costs["outline"], 0, "outline the plan"
         elif item.council == "wait":
             continue                               # the privacy gate wants your OK first
         elif item.council in ("ask", "ask_accept"):
@@ -187,7 +192,10 @@ def plan_execute(proposals: list[Proposal], items: dict[str, Item], seen: dict, 
             phase, cost, step, label = "council_revise", costs["council_revise"], 0, "revise the plan from Gemini's review"
         else:
             nxt = next((s for s in progress.steps if not s.done), None)
-            if nxt:
+            if nxt and nxt.n not in item.briefs:
+                phase, cost, step, step_text = "brief", costs["brief"], nxt.n, nxt.text
+                label = f"brief for step {nxt.n:02d}"
+            elif nxt:
                 phase, cost, step, step_text = "step", nxt.cost or costs["step"], nxt.n, nxt.text
                 label = f"step {nxt.n:02d}"
             else:

@@ -4,9 +4,10 @@ All of this is the runner's own deterministic code; Claude never runs git. Layou
   lab\\<slug>\\PROPOSAL.md   frozen copy of the approved proposal
   lab\\<slug>\\item.json     runner metadata (kind, project, base commit, step bases, last run)
   lab\\<slug>\\PROGRESS.md   steps and state, written by Claude
-  lab\\<slug>\\PLAN.md       the design each step follows, written by the plan (or detail) run
+  lab\\<slug>\\PLAN.md       the outline of every step, written by the plan (or outline) run
+  lab\\<slug>\\steps\\NN-brief.md   one step's instructions, written by its brief run; NN-report.md
   lab\\<slug>\\repo\\ or app\\  the work, its own git repo with a baseline commit
-  lab\\<slug>\\steps\\, patches\\, alt-1\\, alt-2\\, REPORT.md
+  lab\\<slug>\\patches\\, alt-1\\, alt-2\\, REPORT.md
 """
 from __future__ import annotations
 
@@ -143,11 +144,26 @@ def load_items(lab: Path = LAB) -> dict[str, Item]:
         last = item.get("last_run") or {}
         interrupted = last.get("stop", "") if last and not last.get("ok") and not \
             str(last.get("stop", "")).startswith("finished") else ""
-        needs_detail = progress is not None and not (item_dir / "PLAN.md").exists()
+        needs_outline = progress is not None and not (item_dir / "PLAN.md").exists()
         review = council.phase(item, item_dir.name in reviews, (item_dir / "PLAN.md").exists(),
                                bool(progress and any(not s.done for s in progress.steps)))
-        items[item_dir.name] = Item(item_dir.name, progress, interrupted, needs_detail, review)
+        items[item_dir.name] = Item(item_dir.name, progress, interrupted, needs_outline, review,
+                                    briefs_written(item_dir))
     return items
+
+
+def brief_path(item_dir: Path, step: int) -> Path:
+    """steps\\NN-brief.md: the brief run's instructions for step NN, which the step run follows."""
+    return item_dir / "steps" / f"{step:02d}-brief.md"
+
+
+def briefs_written(item_dir: Path) -> frozenset:
+    found = set()
+    for path in (item_dir / "steps").glob("*-brief.md"):
+        number = path.name.split("-", 1)[0]
+        if number.isdigit() and path.stat().st_size > 0:
+            found.add(int(number))
+    return frozenset(found)
 
 
 def remove_item(slug: str, lab: Path = LAB) -> None:

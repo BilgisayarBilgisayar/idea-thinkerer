@@ -891,8 +891,9 @@ def build_controls(site: Site, st: dict, name: str, here: str) -> str:
     if not busy(site, st):
         task = task_for(next_tasks(site, site.config(), st), "execute", slug=slug)
         if task:
-            label = {"plan": "Plan only", "detail": "Detail the plan now", "council": "Ask Gemini now",
-                     "council_revise": "Revise the plan now", "report": "Write the final report now"}.get(
+            label = {"plan": "Plan only", "outline": "Outline the plan now", "council": "Ask Gemini now",
+                     "council_revise": "Revise the plan now", "report": "Write the final report now",
+                     "brief": f"Write step {task.data['step']:02d}'s brief now"}.get(
                 task.data["phase"], f"Do just step {task.data['step']:02d}")
             out.append(run_button(site, task, here, label))
     return '<div class="build">' + "".join(out) + f'</div><p class="muted small">{esc(WHOLE_NOTE)}</p>'
@@ -1420,11 +1421,11 @@ def page_work_item(site: Site, slug: str, error: str = "", answer: str = "", sta
         out.append(card("Progress", f'<div class="md">{md(split_head(text)[2], base)}</div>'))
     links = [f'<li><a href="/file/{quote(base)}/PROPOSAL.md">The approved proposal</a> (frozen copy)</li>']
     if (item_dir / "PLAN.md").exists():
-        links.append(f'<li><a href="/file/{quote(base)}/PLAN.md">The design</a> (PLAN.md: what each step builds)</li>')
+        links.append(f'<li><a href="/file/{quote(base)}/PLAN.md">The outline</a> (PLAN.md: what each step builds)</li>')
     for f, label in ((council.REVIEW, "Gemini's review of the plan"), (council.SYNTHESIS, "What changed after it")):
         if (item_dir / f).exists():
             links.append(f'<li><a href="/file/{quote(base)}/{f}">{label}</a></li>')
-    for sub, label in (("steps", "Step reports"), ("patches", "Patches for your project"),
+    for sub, label in (("steps", "Step briefs and reports"), ("patches", "Patches for your project"),
                        ("app", "The app's files"), ("repo", "The project copy's files"),
                        ("alt-1", "Alternative attempt 1"), ("alt-2", "Alternative attempt 2")):
         if (item_dir / sub).exists():

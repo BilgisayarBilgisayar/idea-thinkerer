@@ -107,6 +107,24 @@ def last_activity() -> float | None:
     return max(times) if times else None
 
 
+RUNAWAY = "runaway:"     # in RunResult.stop after "killed: "; such a stop counts as a failed try
+
+
+def thinking_after(tokens: int, msg: dict) -> int:
+    """Tokens of the current silent think after one stream event. The CLI reports a running estimate
+    ("thinking_tokens" events, starting again with each request); any message from the model, such as
+    a tool call or text, ends the silence."""
+    if msg.get("type") == "system" and msg.get("subtype") == "thinking_tokens":
+        return int(msg.get("estimated_tokens") or 0)
+    if msg.get("type") == "assistant":
+        return 0
+    return tokens
+
+
+def is_runaway(stop: str) -> bool:
+    return stop.startswith("killed: " + RUNAWAY)
+
+
 def _kill_tree(pid: int) -> None:
     subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True, creationflags=NOWIN)
 
@@ -144,7 +162,9 @@ def run(spec: RunSpec, cfg: dict, before: Reading | None, watch_user: bool = Tru
     proc.stdin.write(spec.prompt.encode("utf-8"))          # the prompt goes in on stdin
     proc.stdin.close()
 
-    shared = {"reading": before, "result": None, "sandbox": None, "stderr": b""}
+    # thinking: tokens of the current silent think (the CLI's running estimate). Usage readings only
+    # arrive when a request starts, so this is the only sign of a run thinking on and on.
+    shared = {"reading": before, "result": None, "sandbox": None, "stderr": b"", "thinking": 0}
     lock = threading.Lock()
 
     def read_stdout() -> None:
@@ -172,6 +192,8 @@ def run(spec: RunSpec, cfg: dict, before: Reading | None, watch_user: bool = Tru
                     shared["sandbox"] = msg.get("sandbox_enabled")
                 elif msg.get("type") == "result":
                     shared["result"] = msg
+                with lock:
+                    shared["thinking"] = thinking_after(shared["thinking"], msg)
 
     def read_stderr() -> None:
         shared["stderr"] = proc.stderr.read()
@@ -186,12 +208,14 @@ def run(spec: RunSpec, cfg: dict, before: Reading | None, watch_user: bool = Tru
         time.sleep(2)
         now = time.time()
         with lock:
-            reading = shared["reading"]
+            reading, thinking = shared["reading"], shared["thinking"]
         five = reading.five_hour if reading else None
         seven = reading.seven_day if reading else None
 
         kill = None
-        if five and five.resets_at - now <= q["kill_minutes_before_reset"] * 60:
+        if thinking >= r["max_thinking_tokens"]:
+            kill = f"{RUNAWAY} thought about {thinking:,} tokens in one go without doing anything"
+        elif five and five.resets_at - now <= q["kill_minutes_before_reset"] * 60:
             kill = f"the 5-hour window resets in {minutes(max(0, five.resets_at - now))}"
         elif five and five.util >= q["hard_stop_at"]:
             kill = f"5-hour usage reached {five.util:g}%"

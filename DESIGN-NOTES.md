@@ -36,7 +36,9 @@ approved, instead of losing it. Rules:
   1. Revise proposals the user asked to change, and develop the user's own inbox ideas into
      proposals.
   2. Execute APPROVED items. Big roadmaps are split into steps, each run does the next step and
-     saves its progress.
+     saves its progress. Since 2026-12-04 this happens in three phases: Opus outlines the whole
+     project with checkpoint steps, Opus briefs each step just before it runs, and Sonnet writes
+     the code from the brief (SPEC.md 5.3).
   3. Develop Gemini's inbox ideas into proposals.
   4. Refresh stale audits.
 - **Sandbox, with no permission prompts inside it:**

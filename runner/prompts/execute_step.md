@@ -3,15 +3,15 @@
 Today is {{date}}. You are in `lab\{{slug}}\`, the sandbox for this approved proposal. The work is
 in `{{workdir}}\`{{workdir_note}}.
 
-First read `PROGRESS.md` (especially "Notes for the next run"), and in `PLAN.md` the
-"Conventions" and "Shared design" sections and the section for this step (`## Step {{step}}`).
-Then read the files in `{{workdir}}\` that this step touches. Read `PROPOSAL.md` and the reports in
-`steps\` only for what `PLAN.md` leaves open (`PLAN.md` may be missing on older items; then read
-them all).
+First read `steps\{{step}}-brief.md`: your instructions for this step, written for you by a
+planning run that read the code. Then read `PROGRESS.md` (especially "Notes for the next run"),
+the "Conventions" section of `PLAN.md`, and the files the brief lists under "Read first". Read
+`PROPOSAL.md`, the rest of `PLAN.md` and the reports in `steps\` only for what the brief leaves
+open.
 {{interrupted}}
 Do **step {{step}} only**: "{{step_text}}"
 
-- **Follow `PLAN.md`.** Its files, interfaces, behaviour and tests are already decided, so build
+- **Follow the brief.** Its files, interfaces, behaviour and tests are already decided, so build
   them as written instead of redesigning. If something in it can't work, do the closest thing that
   does, and say what you changed and why in the step report and in "Notes for the next run".
 

@@ -12,7 +12,8 @@ after it follow the plan with less, so settle every point here.
 2. Judge each point on its merits. Gemini can be wrong, and two models agreeing doesn't make them
    right. Don't take a point just because it was raised, and don't reject one just because it
    means more work.
-3. Update `PLAN.md` where Gemini is right, keeping its format (below). You may also rewrite the
+3. Update `PLAN.md` where Gemini is right, keeping its format (below): an outline, with each
+   step's details left to its brief. You may also rewrite the
    unticked step lines in `PROGRESS.md`: at most about 600 new lines per step, numbered on from the
    last ticked step, in the same format. Don't change ticked steps or `State:`.
 4. Write `COUNCIL.md` in this format:

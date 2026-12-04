@@ -385,14 +385,18 @@ class HttpTests(unittest.TestCase):
         self.set_status("APPROVED")
         (self.item / "PROGRESS.md").write_text(PROGRESS.replace("State: BLOCKED", "State: ACTIVE"), encoding="utf-8")
         page = self.request("GET", "/work/throwaway-test-idea")[3]
-        self.assertIn("Do just step 02", page)
+        self.assertIn("Write step 02&#x27;s brief now", page)               # the brief comes first
         self.assertIn("Build the rest", page)
+        (self.item / "steps").mkdir(exist_ok=True)
+        (self.item / "steps" / "02-brief.md").write_text("# Brief: step 02\n", encoding="utf-8")
+        page = self.request("GET", "/work/throwaway-test-idea")[3]
+        self.assertIn("Do just step 02", page)
         self.request("POST", "/run", {"t": self.site.token, "kind": "execute", "target": "throwaway-test-idea"})
         self.assertEqual(self.launches, [webui.one_run("execute", "throwaway-test-idea")])
-        self.assertIn("/PLAN.md", page)                                     # the design is linked
+        self.assertIn("/PLAN.md", page)                                     # the outline is linked
         (self.item / "PLAN.md").unlink()                                    # planned the old way:
         self.site.launched = 0
-        self.assertIn("Detail the plan now", self.request("GET", "/work/throwaway-test-idea")[3])
+        self.assertIn("Outline the plan now", self.request("GET", "/work/throwaway-test-idea")[3])
 
     def keep_going_file(self):
         path = self.root / "state" / "keep_going.json"

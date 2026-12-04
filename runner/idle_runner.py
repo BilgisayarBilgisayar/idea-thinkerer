@@ -221,7 +221,9 @@ def cost_key(record: dict) -> str:
     kind = record.get("kind", "")
     if kind == "execute":
         title = record.get("title", "")
-        return ("plan" if title.endswith("plan the steps") else "detail" if title.endswith("detail the plan")
+        return ("plan" if title.endswith("plan the steps")
+                else "outline" if title.endswith(("outline the plan", "detail the plan"))   # the old name
+                else "brief" if re.search(r"brief for step \d+$", title)
                 else "council_revise" if title.endswith("revise the plan from Gemini's review")
                 else "report" if title.endswith("final report") else "step")
     return {"audit_propose": "propose"}.get(kind, kind)
@@ -409,12 +411,15 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
             read_workdir=f" and look through `{work.name}\\` to see the existing code" if repo else "",
             base_line=f"Base: {item['project']} @ {item['base_commit'][:10]}\n" if repo else "")
         label = "plan"
-    elif phase == "detail":
-        prompt = render_prompt("execute_detail.md", **values, plan_format=plan_format)
-        label = "detail"
+    elif phase == "outline":
+        prompt = render_prompt("execute_outline.md", **values, plan_format=plan_format)
+        label = "outline"
     elif phase == "council_revise":
         prompt = render_prompt("execute_council.md", **values, plan_format=plan_format)
         label = "council"
+    elif phase == "brief":
+        prompt = render_prompt("execute_brief.md", **values, step=f"{step:02d}", step_text=d["step_text"])
+        label = f"brief {step:02d}"
     elif phase == "step":
         if str(step) not in item["step_bases"]:
             item["step_bases"][str(step)] = lab.head(work)
@@ -432,14 +437,19 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         prompt = render_prompt("execute_report.md", **values, take=take)
         label = "report"
 
-    # Plan carefully once ([models]/[effort] "plan", xhigh), then follow the plan ("execute", medium):
-    # the user's choice of 2026-12-03.
-    role = "plan" if phase in ("plan", "detail", "council_revise") else "execute"
+    # Three phases (the user's choice of 2026-12-04): outline the whole project ([models]/[effort]
+    # "plan": Opus, xhigh), brief each step just before it ("brief": Opus), write the code ("execute":
+    # Sonnet). Planning runs may write only their own files, never the code.
+    role = ("plan" if phase in ("plan", "outline", "council_revise") else "brief" if phase == "brief"
+            else "execute")
+    brief = lab.brief_path(item_dir, step) if phase == "brief" else None
+    writable = ([str(progress_file), str(item_dir / "PLAN.md")] if phase in ("plan", "outline") else
+                [str(brief), str(progress_file)] if brief else [str(item_dir / "*")])
     spec = claude_run.RunSpec(
         kind="execute", prompt=prompt, cwd=item_dir, tools=PROPOSAL_TOOLS,
         model=opts.model or execute_model(cfg, role, st["attempts"].get(key, 0)),
         effort=opts.effort or cfg["effort"].get(role),
-        writable=[str(item_dir / "*")],
+        writable=writable,
         wrap_up_writable=[str(progress_file), str(item_dir / "PLAN.md"), str(item_dir / council.SYNTHESIS),
                           str(item_dir / "steps" / "*")],
         protected=[str(item_dir / "PROPOSAL.md"), str(item_dir / "item.json"),
@@ -453,11 +463,17 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
                          test_wrap_after=opts.test_wrap_up_after, test_kill_after=opts.test_kill_after)
 
     stopped_early = not res.stop.startswith("finished")
+    runaway = claude_run.is_runaway(res.stop)
     progress = parse_progress(progress_file.read_text(encoding="utf-8")) if progress_file.exists() else None
     if phase == "plan":
         ok = bool(progress and progress.steps and progress.state == "ACTIVE")
-    elif phase == "detail":
+    elif phase == "outline":
         ok = bool(progress and progress.steps and (item_dir / "PLAN.md").exists())
+    elif phase == "brief":
+        written = brief.exists() and brief.stat().st_size > 0 and brief.stat().st_mtime >= res.started - 1
+        ok = bool(progress and (progress.state == "BLOCKED" or (written and not stopped_early)))
+        if not ok and brief.exists():
+            brief.unlink()            # the step run would follow a half-written brief
     elif phase == "council_revise":
         synthesis = item_dir / council.SYNTHESIS
         ok = bool(progress and progress.steps and synthesis.exists()
@@ -477,7 +493,7 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
                                        f"({res.stop}) during {label}. Check the files before continuing.")
     if ok:
         st["attempts"].pop(key, None)
-    elif not stopped_early:                               # a run cut short by quota is not a failure
+    elif not stopped_early or runaway:     # a run cut short by quota is not a failure; a runaway is
         st["attempts"][key] = st["attempts"].get(key, 0) + 1
     item["last_run"] = {"id": res.run_id, "phase": phase, "step": step, "stop": res.stop, "ok": ok,
                         "at": time.time()}
@@ -506,9 +522,10 @@ def project_note(named: list[str], projects: dict) -> str:
 
 
 def execute_model(cfg: dict, role: str, failures: int) -> str:
-    """The model for a run on approved work. Steps run on [models] execute (Sonnet); a step that
-    already failed once is retried on [models] execute_retry (Opus): the user's choice of 2026-12-03.
-    A run cut short by quota isn't a failure, so it continues on the same model."""
+    """The model for a run on approved work, by role: "plan", "brief" or "execute". Steps run on
+    [models] execute (Sonnet); a step that already failed once is retried on [models] execute_retry
+    (Opus): the user's choice of 2026-12-03. A run cut short by quota isn't a failure, so it
+    continues on the same model."""
     models = cfg["models"]
     if role == "execute" and failures >= 1 and models.get("execute_retry"):
         return models["execute_retry"]

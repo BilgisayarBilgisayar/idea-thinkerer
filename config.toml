@@ -25,27 +25,37 @@ max_alternatives_per_step = 2
 max_attempts = 2                   # failed tries per task before it is listed under "Needs you"
 run_on_battery = true              # false: the scheduled task only starts on AC power
 keep_logs_days = 30                # logs\<date>\ folders older than this are deleted
+max_thinking_tokens = 60000        # a run that thinks this long in one go without writing or reading
+                                   # anything is stopped and counts as a failed try (a runaway; 60k
+                                   # Opus thinking tokens is about 7% of a window)
 
+# Approved work runs in three phases (your choice of 2026-12-04):
+#   1. plan:  sees the whole project, writes the step outline (PLAN.md, PROGRESS.md)
+#   2. brief: before each step, details just that step for the coder (steps\NN-brief.md)
+#   3. step:  writes the code from the brief
 [models]
 proposal = "opus"
-plan = "opus"                      # planning approved work in detail (PLAN.md): think hard once...
-execute = "sonnet"                 # ...then follow the plan, step by step (your choice of 2026-12-03)
+plan = "opus"                      # 1. the whole-project outline
+brief = "opus"                     # 2. one step's instructions
+execute = "sonnet"                 # 3. the code
 execute_retry = "opus"             # a step that failed once is retried on this model
 audit = "sonnet"
 probe = "haiku"
 
 [effort]                           # low, medium, high, xhigh, max
 proposal = "high"
-plan = "xhigh"                     # your choice of 2026-12-03: plan very carefully...
-execute = "high"                   # ...and follow the plan on Sonnet at high effort
+plan = "xhigh"                     # your choice of 2026-12-03: plan very carefully
+brief = "high"                     # one step only, so less thinking is needed
+execute = "high"
 audit = "medium"
 
 [costs]                            # starting estimates in % of a 5-hour window; Phase 4 calibrates them
 propose = 4
 revise = 3
 suggest = 4
-plan = 8                           # first run on approved work: steps (PROGRESS.md) and their design (PLAN.md)
-detail = 8                         # PLAN.md for an item planned before PLAN.md existed
+plan = 6                           # first run on approved work: the steps (PROGRESS.md) and their outline (PLAN.md)
+outline = 5                        # PLAN.md for an item planned before PLAN.md existed
+brief = 4                          # steps\NN-brief.md, written before each step
 council_revise = 6                 # revising PLAN.md from Gemini's review (the review itself uses no Claude quota)
 step = 10                          # a step without its own "(about N% of a window)" estimate
 report = 3                         # last run on approved work: REPORT.md

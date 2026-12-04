@@ -225,14 +225,31 @@ New app in lab\<slug>\app\, or a copy of <project> in lab\<slug>\repo\ delivered
 
 ### 5.3 Executing approved items
 
-**Plan carefully once, then follow the plan (your decision of 2026-12-03).** The first run on an
-approved item writes `PROGRESS.md` (the steps) and `PLAN.md`. `PLAN.md` holds the conventions, the
-shared design and, for each step, its files, interfaces, behaviour, tests and a size of at most
-about 600 lines. That run uses `[models] plan` / `[effort] plan` (Opus, xhigh). Each step then
-follows its section of `PLAN.md` on `[models] execute` (Sonnet, high effort). A step that failed
-once is retried on `[models] execute_retry` (Opus). A run cut short by quota isn't a failure. An item planned before
-`PLAN.md` existed gets one "detail" run first, at the plan settings. That run writes `PLAN.md` for
-the remaining steps, and may split them into smaller steps.
+**Three phases: outline, brief, code (your decision of 2026-12-04, refining that of 2026-12-03).**
+1. **Outline.** The first run on an approved item sees the whole project. It writes `PROGRESS.md`
+   (the steps) and `PLAN.md`: the conventions, the shared design, and a short section per step
+   (goal, files, what it uses, done-when), but no per-step details. It adds checkpoint steps, about
+   every 4 to 6 steps and before the handover, which write tests that use the earlier steps
+   together. It runs on `[models] plan` / `[effort] plan` (Opus, xhigh) and may write only those
+   two files.
+2. **Brief.** Just before each step, a run on `[models] brief` / `[effort] brief` (Opus, high) reads
+   the outline and the code written so far and writes `steps\NN-brief.md`. This is about 60 to 150
+   lines of decisions (names, signatures, data shapes, behaviour, edge cases, tests), not code. It
+   may write only that file and `PROGRESS.md` (to block with a question). A brief cut short is
+   deleted, so a step never follows a half-written one.
+3. **Code.** The step run follows its brief on `[models] execute` (Sonnet, high effort). A step that
+   failed once is retried on `[models] execute_retry` (Opus).
+
+A run cut short by quota isn't a failure. An item planned before `PLAN.md` existed gets one
+"outline" run first, at the plan settings, which outlines the remaining steps and may split them
+or add checkpoints. Idle runs have no shell, so nobody runs the tests until you do: "Needs from
+you" asks you to run them after each checkpoint.
+
+**Runaway guard (2026-12-04).** Usage readings arrive only when a request starts, so a run that
+thinks on and on is invisible to the quota checks. The watcher follows the CLI's thinking-token
+estimate. One silent think of `[runs] max_thinking_tokens` (60k, about 7% of a window on Opus)
+stops the run, and that counts as a failed try. On 2026-12-04 an outline run thought for about
+128k tokens without writing anything, which cost about 15% of a window.
 
 **Gemini review of the plan (your decision of 2026-12-03), opt-in per item.** The checkbox is on
 the approve form and the item's page. Once `PLAN.md` exists, the runner itself (`runner\council.py`,
