@@ -14,7 +14,9 @@ Its "Do it now" buttons start `idle_runner.py --force --only <kind> --target <na
 could from a terminal, and only for a revision, proposal or build step the scheduler would pick next.
 "Build the whole project" adds the item to state\\keep_going.json (SPEC.md 5.3) and starts an
 ordinary scheduler pass; Stop removes it. The switch "Whole-project builds may start a new 5-hour
-window" is state\\settings.json {"start_windows": ...}.
+window" is state\\settings.json {"start_windows": ...}, and how much of such a window they may use
+is {"own_window_cap": 30 | 80 | 100}. "What it's doing now" reads the live log of the run in
+progress (state\\current_run.json), showing tool names and file paths only.
 It stops by itself after 3 hours without a page view; the shortcut starts it again.
 """
 from __future__ import annotations
@@ -45,6 +47,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import activity as live                                                # noqa: E402
 import audits                                                          # noqa: E402
 import claude_run                                                      # noqa: E402
 import council                                                         # noqa: E402
@@ -52,7 +55,7 @@ import idle_runner                                                     # noqa: E
 import lab                                                             # noqa: E402
 from common import (NOWIN, ROOT, RUNNER, local, minutes, python_exe, read_json, write_json,  # noqa: E402
                     write_text)
-from config import load_config, load_projects                          # noqa: E402
+from config import CAP_CHOICES, apply_settings, load_config, load_projects  # noqa: E402
 from decide import WEEK, Snapshot, decide_all                          # noqa: E402
 from tasks import (load_inbox, load_proposals, parse_inbox, parse_progress, parse_proposal,  # noqa: E402
                    plan_tasks)
@@ -434,7 +437,7 @@ def launch_run(args: list[str]) -> None:
     ["--force", "--only", kind, "--target", name]: one manual run ("Do it now"). Like `--force` from
     a terminal it skips the spend-zone, idle and weekly-pace gates, but still keeps the 5-hour window
     under the wrap-up point and the week under its ceiling.
-    []: an ordinary scheduler pass, which starts "build the whole project" work right away."""
+    PASS: an ordinary scheduler pass, which starts "build the whole project" work right away."""
     exe = Path(python_exe()).with_name("pythonw.exe")
     exe = exe if exe.exists() else Path(python_exe())
     subprocess.Popen([str(exe), str(RUNNER / "idle_runner.py"), *args],
@@ -445,6 +448,9 @@ def launch_run(args: list[str]) -> None:
 
 def one_run(kind: str, target: str) -> list[str]:
     return ["--force", "--only", kind, "--target", target]
+
+
+PASS = ["--soon"]      # a scheduler pass started now, not by the 15-minute task (recorded as such)
 
 
 @dataclass
@@ -473,7 +479,7 @@ class Site:
     projects_file = property(lambda self: self.root / "projects.toml")
 
     def config(self) -> dict:
-        return load_config(self.root / "config.toml")
+        return apply_settings(load_config(self.root / "config.toml"), settings(self))
 
     def state(self) -> dict:
         s = self.state_dir
@@ -612,6 +618,14 @@ NOTICES = {
     "council_skip": "Review skipped: building goes on with the plan as it is.",
     "windows_on": "On: whole-project builds may now start a new 5-hour window when none is active.",
     "windows_off": "Off: whole-project builds now wait for a 5-hour window you started.",
+    "cap_30": "Normal: in a window a whole-project build started, idle runs stop at 30%.",
+    "cap_80": "Turbo: in a window a whole-project build started, idle runs now go up to 80%.",
+    "cap_100": "Max: in a window a whole-project build started, idle runs now use all of it (they save their "
+               "work at 97%).",
+    "cap_80_now": "Turbo: idle runs now go up to 80% of a window a build started, and the scheduler is checking "
+                  "right now, so a build that was waiting at the old limit goes on.",
+    "cap_100_now": "Max: idle runs now use all of a window a build started, and the scheduler is checking right "
+                   "now, so a build that was waiting at the old limit goes on.",
     "APPROVED_plan": "Approved, and planning has started. When the steps are ready (Work tab), choose to build "
                      "the whole project or one step at a time.",
     "APPROVED_all": "Approved, and building the whole project has started.",
@@ -705,16 +719,54 @@ def task_for(tasks: list, kind: str, **data: str):
     return next((t for t in tasks if t.kind == kind and all(t.data.get(k) == v for k, v in data.items())), None)
 
 
-WHOLE_NOTE = ("“Build the whole project” goes on step after step, at any time of day and even while you use "
-              "Claude, until it's finished, it has a question for you, or you press Stop. It stops at 85% of a "
-              "5-hour window you started (30% of one it started itself) and stays under the weekly pace line. "
-              "Whether it may start a new window when none is active is the switch on the Work tab.")
+def whole_note(cfg: dict) -> str:
+    q = cfg["quota"]
+    return ("“Build the whole project” goes on step after step, at any time of day and even while you use "
+            f"Claude, until it's finished, it has a question for you, or you press Stop. It stops at "
+            f"{q['wrap_up_at']}% of a 5-hour window you started ({q['own_window_cap']}% of one it started itself) "
+            "and stays under the weekly pace line. Whether it may start a new window when none is active, and "
+            "how much of it it may use, are the switches on the Work tab.")
 
 
 def settings(site: Site) -> dict:
-    """The UI's switches (idle_runner.SETTINGS): {"start_windows": bool}."""
+    """The UI's switches (idle_runner.SETTINGS): {"start_windows": bool, "own_window_cap": 30|80|100}."""
     data = read_json(site.state_dir / "settings.json", {})
     return data if isinstance(data, dict) else {}
+
+
+def ago(seconds: float) -> str:
+    return "just now" if seconds < 60 else f"{minutes(seconds)} ago"
+
+
+def next_check(site: Site, now: float, running: bool = False) -> tuple[float | None, float | None]:
+    """(when the 15-minute scheduled task last checked, when its next check is due). The task repeats
+    on a fixed 15-minute grid. While its own pass is still running it skips its triggers, so during a
+    run the next check is the next grid point. Otherwise a check more than 3 minutes late means the
+    PC was asleep or the task is off, and None is returned for the next one."""
+    checks = read_json(site.state_dir / "checks.json", {})
+    last = checks.get("scheduled") if isinstance(checks, dict) else None
+    if not isinstance(last, (int, float)):
+        return None, None
+    step = idle_runner.CHECK_MINUTES * 60
+    if running:
+        return last, last + step * max(1, -(-(now - last) // step))
+    due = last + step
+    if now - due > 3 * 60:
+        return last, None
+    return last, due
+
+
+def checks_text(site: Site, now: float, running: bool = False) -> str:
+    """For example "the last check was at 15:12 (7 min ago); the next is due at about 15:27 (in 8 min)"."""
+    last, due = next_check(site, now, running)
+    if last is None:
+        return "no scheduled check is recorded yet"
+    text = f"the last check was at {hm(last)} ({ago(now - last)})"
+    if due is None:
+        return text + ("; the next one is overdue: the PC may have been asleep, or the scheduled task is "
+                       "off (Home, “How idle runs decide”)")
+    return text + (f"; the next is due at about {hm(due)} (in {minutes(max(0, due - now))})" if due > now
+                   else "; the next is due any moment now")
 
 
 def resume_estimate(cfg: dict, reading, now: float, cost: float, own: bool) -> float | None:
@@ -763,11 +815,14 @@ def waiting_reason(site: Site, cfg: dict, st: dict, slug: str) -> str:
     reading = replace(st["reading"], at=now) if st["reading"] else None    # judge by the latest numbers
     d = decide_all(Snapshot(now, reading, site.activity(), [task], may_start_window=may_start,
                             own_window=own), cfg)
+    checks = checks_text(site, now)
     if d.action == "probe" and d.starts_window:
-        return (f"Ready: the scheduler's next check (every 15 minutes) starts a new 5-hour window for it and "
-                f"stops at {cfg['quota']['own_window_cap']}% of that window.")
+        return (f"Ready: the scheduler's next check starts a new 5-hour window for it and stops at "
+                f"{cfg['quota']['own_window_cap']}% of that window. The scheduler checks every "
+                f"{idle_runner.CHECK_MINUTES} minutes: {checks}.")
     if d.action != "skip":
-        return "Ready: the scheduler's next check (every 15 minutes) starts the next step."
+        return (f"Ready: the scheduler's next check starts the next step. It checks every "
+                f"{idle_runner.CHECK_MINUTES} minutes: {checks}.")
     whole = [r[len("whole project: "):] for r in d.reasons if r.startswith("whole project: ")]
     reason = "; ".join(whole or d.reasons)
     text = f"Waiting: {reason[:1].lower() + reason[1:]}."
@@ -855,18 +910,42 @@ def council_card(site: Site, st: dict, name: str, here: str) -> str:
     return card("Gemini review of the plan", body)
 
 
+CAP_LABELS = {30: ("Normal: 30%", "leaves 70% of that window for you"),
+              80: ("Turbo: 80%", "leaves 20% for you"),
+              100: ("Max: all of it", "runs save their work at 97% and stop by 99%; nothing is left for you "
+                                      "until that window resets")}
+
+
+def own_cap_choice(site: Site) -> int:
+    choice = settings(site).get("own_window_cap")
+    return choice if choice in CAP_CHOICES else 30
+
+
 def windows_switch(site: Site, here: str) -> str:
-    """Your switch: may whole-project builds start a new 5-hour window when none is active?"""
-    on, cap = bool(settings(site).get("start_windows")), site.config()["quota"]["own_window_cap"]
+    """Your switches: may whole-project builds start a new 5-hour window when none is active, and how
+    much of such a window may they use (normal 30%, turbo 80%, max 100%)?"""
+    q = site.config()["quota"]
+    on, cap = bool(settings(site).get("start_windows")), q["own_window_cap"]
+    choice = own_cap_choice(site)
     text = (f"<b>On.</b> When no 5-hour window is active (at night, for example), a whole-project build starts "
-            f"one and uses at most {cap}% of it, leaving the rest for you. Turn it off on days you'll use Claude "
-            "a lot." if on else
+            f"one and uses at most {cap}% of it. Turn it off on days you'll use Claude a lot." if on else
             "<b>Off.</b> Whole-project builds wait for a 5-hour window you started. Turn it on to let them "
             f"start one themselves (at night, for example), using at most {cap}% of it.")
+    buttons = "".join(
+        f'<form method="post" action="/settings" class="do">{hidden(site, key="own_window_cap", value=str(n), back=here)}'
+        f'<button class="btn {"main" if n == choice else ""}"{" disabled" if n == choice else ""}>'
+        f'{esc(label)}{" ✓" if n == choice else ""}</button></form>'
+        for n, (label, _) in CAP_LABELS.items())
     return card("Whole-project builds may start a new 5-hour window",
                 f"<p>{text}</p>"
                 f'<form method="post" action="/settings" class="do">{hidden(site, key="start_windows", on="0" if on else "1", back=here)}'
-                f'<button class="btn {"bad" if on else "ok"}">{"Turn off" if on else "Turn on"}</button></form>')
+                f'<button class="btn {"bad" if on else "ok"}">{"Turn off" if on else "Turn on"}</button></form>'
+                f"<p><b>How much of a window it started may it use?</b> Now: {esc(CAP_LABELS[choice][0])}, which "
+                f"{esc(CAP_LABELS[choice][1])}.</p>"
+                f'<div class="build">{buttons}</div>'
+                '<p class="muted small">Only for windows a whole-project build started itself; in a window you '
+                f"started, idle runs still stop at {q['wrap_up_at']}%. The weekly pace line applies either way, so a faster "
+                "window can't spend the week faster than the pace line allows.</p>")
 
 
 def build_controls(site: Site, st: dict, name: str, here: str) -> str:
@@ -896,7 +975,7 @@ def build_controls(site: Site, st: dict, name: str, here: str) -> str:
                      "brief": f"Write step {task.data['step']:02d}'s brief now"}.get(
                 task.data["phase"], f"Do just step {task.data['step']:02d}")
             out.append(run_button(site, task, here, label))
-    return '<div class="build">' + "".join(out) + f'</div><p class="muted small">{esc(WHOLE_NOTE)}</p>'
+    return '<div class="build">' + "".join(out) + f'</div><p class="muted small">{esc(whole_note(site.config()))}</p>'
 
 
 CSS = """
@@ -1114,8 +1193,70 @@ def usage_card(cfg: dict, reading, activity: float | None, now: float, own: bool
     return card("Quota", "".join(out))
 
 
+QUIET_WARN = 3 * 60        # no event at all for this long: say it may be stuck
+
+
+def activity_card(site: Site, st: dict, here: str) -> str:
+    """While an idle run works: what it is doing now, read from its live log. Answers "is it really
+    working?" without asking Claude. Empty when nothing runs."""
+    run = run_in_progress(st)
+    if not run:
+        return ""
+    now = time.time()
+    task = str(run.get("task") or "")
+    cur = read_json(site.state_dir / "current_run.json", None)
+    again = f'<p><a class="btn" href="{esc(here)}">Check again</a> <span class="muted small">This page also ' \
+            "refreshes by itself while a run works.</span></p>"
+    if not isinstance(cur, dict) or float(cur.get("started", 0)) < float(run.get("started", 0)) - 5:
+        body = ("<p>The scheduler is deciding what to do next, or measuring usage with a tiny probe. "
+                "This takes a few seconds.</p>")
+        return card("What it's doing now", body + again)
+    a = live.summarize(live.read_events(Path(str(cur.get("log", "")))), str(cur.get("cwd", "")))
+    started = float(cur["started"])
+    running_for = now - started
+    quiet = max(0.0, running_for - a.elapsed)
+    limit = int(cur.get("max_thinking_tokens") or site.config()["runs"]["max_thinking_tokens"])
+    effort = f", {cur['effort']} effort" if cur.get("effort") else ""
+    out = [f"<p><b>{esc(task or 'An idle run')}</b><br><span class='muted small'>{esc(str(cur.get('model', '')))}"
+           f"{esc(effort)} · running for {minutes(running_for)} · {a.events} events so far</span></p>"]
+    since_action = running_for - a.last_action_t if a.last_action_t is not None else running_for
+    if a.finished:
+        out.append('<p class="banner ok"><b>Finishing.</b> Claude is done; the runner is saving the results.</p>')
+    elif quiet > QUIET_WARN:
+        out.append(f'<p class="banner warn"><b>No sign of life for {minutes(quiet)}.</b> A working run reports '
+                   "something every few seconds, even while it thinks. If this goes on, “Pause” at the top "
+                   "stops it.</p>")
+    elif a.thinking:
+        warn = (f" It is stopped automatically at {limit:,} tokens without an action."
+                if a.thinking >= limit // 2 else "")
+        out.append(f'<p class="banner {"warn" if warn else "info"}"><b>Thinking:</b> about {a.thinking:,} tokens '
+                   f"in this stretch, {minutes(since_action)} since its last action.{warn}</p>")
+    elif a.actions:
+        _, tool, target = a.actions[-1]
+        out.append(f'<p class="banner info"><b>Now:</b> {esc(tool)} <code>{esc(target)}</code> '
+                   f"({ago(running_for - a.actions[-1][0])}).</p>")
+    else:
+        out.append('<p class="banner info"><b>Starting up.</b></p>')
+    if a.note:
+        out.append(f"<p><b>Its last note</b> ({ago(running_for - (a.note_t or 0))}): “{esc(a.note)}”</p>")
+    if a.actions:
+        rows = "".join(f"<li>{local(started + t, '%H:%M:%S')} <b>{esc(tool)}</b> <code>{esc(target)}</code></li>"
+                       for t, tool, target in reversed(a.actions))
+        out.append(f'<p class="muted small">Recent actions, newest first:</p><ul class="log">{rows}</ul>')
+    if a.written:
+        out.append("<p><b>Files written so far:</b> " + ", ".join(f"<code>{esc(f)}</code>" for f in a.written)
+                   + "</p>")
+    if a.usage is not None:
+        out.append(f'<p class="muted small">5-hour usage at its last reading: {a.usage:g}% '
+                   f"({local(started + (a.usage_t or 0), '%H:%M')}). Readings arrive only when Claude sends a new "
+                   "request, so a long think doesn't move this number.</p>")
+    return card("What it's doing now", "".join(out) + again)
+
+
 def scheduler_card(site: Site, st: dict) -> str:
-    out = []
+    now = time.time()
+    text = checks_text(site, now, bool(run_in_progress(st)))
+    out = [f"<p><b>Every {idle_runner.CHECK_MINUTES} minutes:</b> {esc(text[:1].upper() + text[1:])}.</p>"]
     d = st["last_decision"]
     if d:
         out.append(f"<p><b>Last check, {hm(d.get('at'))}:</b> {esc(d.get('action', ''))}: "
@@ -1177,11 +1318,7 @@ def page_home(site: Site) -> View:
     proposals = load_proposals(site.proposals)
     work = idle_runner.work_items(proposals, site.lab)
     body = []
-    run = run_in_progress(st)
-    if run:
-        task = (st["last_decision"] or {}).get("task")
-        body.append(f'<div class="banner info"><b>An idle run is working right now</b> (since '
-                    f'{hm(run.get("started"))}){": " + esc(task) if task else ""}.</div>')
+    body.append(activity_card(site, st, "/"))
     if site.pause.exists():
         body.append('<div class="banner warn"><b>Paused.</b> No idle runs start until you press '
                     "“Paused: resume” at the top.</div>")
@@ -1368,8 +1505,9 @@ def page_work(site: Site) -> View:
         rows.append(f'<li><a class="title" href="/work/{quote(w["slug"])}">{esc(w["title"])}</a> {badge(w["state"])}{flag}'
                     f'<br><span class="muted small">{w["done"]} of {w["total"]} steps · {esc(w["where"])}</span>'
                     f"{progress}</li>")
-    return View("Work", "<h1>Work</h1>" + card("", f'<ul class="list">{"".join(rows)}</ul>')
-                + windows_switch(site, "/work"), "work")
+    return View("Work", "<h1>Work</h1>" + activity_card(site, st, "/work")
+                + card("", f'<ul class="list">{"".join(rows)}</ul>') + windows_switch(site, "/work"), "work",
+                refresh=15 if busy(site, st) else 0)
 
 
 def page_work_item(site: Site, slug: str, error: str = "", answer: str = "", status: int = 200) -> View | None:
@@ -1399,7 +1537,8 @@ def page_work_item(site: Site, slug: str, error: str = "", answer: str = "", sta
     st = site.state()
     working = busy(site, st)
     if working:
-        out.append('<div class="banner info">A run is working right now; this page refreshes by itself.</div>')
+        out.append(activity_card(site, st, f"/work/{slug}")
+                   or '<div class="banner info">A run is working right now; this page refreshes by itself.</div>')
     if prop and prop.status == "APPROVED":
         controls = build_controls(site, st, prop.name, f"/work/{slug}")
         if controls:
@@ -1536,7 +1675,7 @@ def start_whole(site: Site, slug: str) -> bool | None:
         set_keep_going(site, slug, True)
         if busy(site, site.state()):
             return False
-        site.launch([])
+        site.launch(PASS)
         site.launched = time.time()
         return True
 
@@ -1549,7 +1688,7 @@ def kick(site: Site, slug: str | None = None) -> bool:
         if not builds or (slug is not None and slug not in builds) or site.pause.exists() \
                 or busy(site, site.state()):
             return False
-        site.launch([])
+        site.launch(PASS)
         site.launched = time.time()
         return True
 
@@ -1588,7 +1727,7 @@ def council_action(site: Site, form: dict, fresh: bool) -> str:
         else:
             return "err=gone"
         if slug in keep_going(site) and action in ("accept", "retry", "skip", "on"):
-            site.launch([])                       # a whole-project build goes on right away
+            site.launch(PASS)                       # a whole-project build goes on right away
             site.launched = time.time()
     return f"done=council_{action}"
 
@@ -1707,6 +1846,18 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/settings":
             if not fresh:
                 return self.redirect(f"{target}?err=stale")
+            if form.get("key") == "own_window_cap":
+                try:
+                    cap = int(form.get("value", ""))
+                except ValueError:
+                    cap = 0
+                if cap not in CAP_CHOICES:
+                    return self.send_view(site, None, path)
+                with EDIT_LOCK:
+                    raised = cap > own_cap_choice(site)
+                    write_json(site.state_dir / "settings.json", {**settings(site), "own_window_cap": cap})
+                started = raised and kick(site)        # a build waiting at the old cap can go on now
+                return self.redirect(f"{target}?done=cap_{cap}{'_now' if started else ''}")
             if form.get("key") != "start_windows":
                 return self.send_view(site, None, path)
             on = form.get("on") == "1"
@@ -1741,7 +1892,7 @@ class Handler(BaseHTTPRequestHandler):
                     site.pause.unlink(missing_ok=True)
                     notice = "resumed"
                     if not busy(site, site.state()):  # start a pass now instead of at the next check
-                        site.launch([])
+                        site.launch(PASS)
                         site.launched = time.time()
                         notice = "resumed_now"
             return self.redirect(f"{target}?done={notice}")

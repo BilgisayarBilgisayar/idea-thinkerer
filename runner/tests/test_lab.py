@@ -127,6 +127,49 @@ class PlanExecuteTests(unittest.TestCase):
             self.assertEqual(lab.briefs_written(item_dir), frozenset({3}))
             self.assertEqual(lab.briefs_written(item_dir / "missing"), frozenset())
 
+    def test_turbo_settings_and_the_limits_of_a_run(self):
+        """The user's request of 2026-12-04: 30, 80 or 100% of a window a whole-project build started."""
+        import idle_runner
+        from config import apply_settings
+        self.assertEqual(apply_settings(self.cfg, {})["quota"]["own_window_cap"], 30)
+        self.assertEqual(apply_settings(self.cfg, {"own_window_cap": 55})["quota"]["own_window_cap"], 30)
+        self.assertEqual(apply_settings(self.cfg, None)["quota"]["own_window_cap"], 30)
+        for choice, wrap, hard in ((30, 30, 33), (80, 80, 83), (100, 97, 99)):
+            cfg = apply_settings(self.cfg, {"own_window_cap": choice})
+            q = idle_runner.run_config(cfg, True)["quota"]
+            self.assertEqual((q["wrap_up_at"], q["hard_stop_at"]), (wrap, hard), choice)
+            self.assertEqual(idle_runner.run_config(cfg, False)["quota"]["wrap_up_at"], 85)   # your windows
+        self.assertEqual(self.cfg["quota"]["own_window_cap"], 30)              # the defaults are untouched
+
+    def test_checks_are_recorded_and_only_the_15_minute_ones_count_as_scheduled(self):
+        import idle_runner
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "checks.json"
+            idle_runner.record_check(False, 1000.0, path)
+            idle_runner.record_check(True, 1300.0, path)                       # a UI or chained pass
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"last": 1300.0, "scheduled": 1000.0})
+
+    def test_the_live_log_summary(self):
+        import activity
+        events = [{"t": 1, "msg": {"type": "assistant", "message": {"content": [
+                      {"type": "tool_use", "name": "Edit", "input": {"file_path": "C:/x/item/PLAN.md"}}]}}},
+                  {"t": 2, "msg": {"type": "assistant", "message": {"content": [
+                      {"type": "tool_use", "name": "Grep", "input": {"pattern": "def ", "path": "C:\\x\\item\\app"}}]}}},
+                  {"t": 3, "msg": {"type": "assistant", "message": {"content": [
+                      {"type": "tool_use", "name": "Edit", "input": {"file_path": "C:\\x\\item\\PLAN.md"}}]}}},
+                  {"t": 9, "msg": {"type": "system", "subtype": "thinking_tokens", "estimated_tokens": 700}},
+                  {"t": 10, "msg": {"type": "result"}}]
+        a = activity.summarize(events, "C:\\x\\item")
+        self.assertEqual([x[1:] for x in a.actions], [("Edit", "PLAN.md"), ("Grep", "def  in app"),
+                                                      ("Edit", "PLAN.md")])
+        self.assertEqual((a.written, a.thinking, a.elapsed, a.finished, a.last_action_t),
+                         (["PLAN.md"], 700, 10.0, True, 3.0))
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "run.jsonl"
+            log.write_text(json.dumps(events[0]) + "\n{not json\n", encoding="utf-8")
+            self.assertEqual(len(activity.read_events(log)), 1)
+            self.assertEqual(activity.read_events(Path(tmp) / "missing.jsonl"), [])
+
     def test_a_long_silent_think_is_a_runaway(self):
         """2026-12-04: one Opus think ran to ~128k tokens without writing anything; the usage readings,
         which only come when a request starts, never showed it."""

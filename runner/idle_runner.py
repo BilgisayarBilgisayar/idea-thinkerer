@@ -29,15 +29,18 @@ import lab                                                             # noqa: E
 import status                                                          # noqa: E402
 from common import (IDEAS, LAB, LOGS, NOWIN, PROPOSALS, ROOT, RUNNER, STATE, find_claude,  # noqa: E402
                     local, python_exe, read_json, write_json, write_text)
-from config import load_config, load_projects                          # noqa: E402
+from config import apply_settings, load_config, load_projects          # noqa: E402
 from decide import WEEK, Decision, Snapshot, Task, decide_all          # noqa: E402
 from tasks import (detect_decisions, load_inbox, load_proposals, load_state,  # noqa: E402
                    parse_progress, parse_proposal, plan_tasks, slugify, unique_slug)
 from usage import load_reading, merge, save_reading                    # noqa: E402
 
-LOCK = STATE / "lock.json"
+LOCK = STATE / "lock.json"                 # {"pid", "started"}, plus "task" and "task_started" during a run
 KEEP_GOING = STATE / "keep_going.json"     # {slug: {"since": epoch}}: "build the whole project" items
-SETTINGS = STATE / "settings.json"         # the web UI's switches: {"start_windows": bool}
+SETTINGS = STATE / "settings.json"         # the web UI's switches: {"start_windows": bool,
+                                           # "own_window_cap": 30 | 80 | 100}
+CHECKS = STATE / "checks.json"             # {"last": epoch, "scheduled": epoch}: when passes started
+CHECK_MINUTES = 15                         # the scheduled task's interval (schedule.py)
 LEARNED = IDEAS / "learned.md"
 PROMPTS = RUNNER / "prompts"
 PROPOSAL_TOOLS = ["Read", "Glob", "Grep", "Write", "Edit"]
@@ -81,6 +84,25 @@ def acquire_lock() -> bool:
             json.dump({"pid": os.getpid(), "started": time.time()}, f)
         return True
     return False
+
+
+def note_task(title: str) -> None:
+    """Put the task now running into the lock, for the web UI's "what is it doing now"."""
+    info = read_json(LOCK, None)
+    if info and info.get("pid") == os.getpid():
+        write_json(LOCK, {**info, "task": title, "task_started": time.time()})
+
+
+def record_check(soon: bool, now: float | None = None, path: Path = CHECKS) -> None:
+    """When this pass started. "scheduled" is only the 15-minute scheduled task's passes (no --soon),
+    so the web UI can say when the last check was and when the next one is due."""
+    now = time.time() if now is None else now
+    data = read_json(path, {})
+    data = data if isinstance(data, dict) else {}
+    data["last"] = now
+    if not soon:
+        data["scheduled"] = now
+    write_json(path, data)
 
 
 # ---------- state ----------
@@ -133,7 +155,7 @@ def run_config(cfg: dict, own: bool) -> dict:
     if not own:
         return cfg
     q = dict(cfg["quota"])
-    q["hard_stop_at"] = q["own_window_cap"] + (q["hard_stop_at"] - q["wrap_up_at"])
+    q["hard_stop_at"] = min(q["own_window_cap"] + (q["hard_stop_at"] - q["wrap_up_at"]), 99)
     q["wrap_up_at"] = q["own_window_cap"]
     return {**cfg, "quota": q}
 
@@ -679,7 +701,7 @@ def say(text: str) -> None:
 
 
 def trigger(args) -> int:
-    cfg = load_config()
+    cfg = apply_settings(load_config(), read_json(SETTINGS, {}))
     paused = (ROOT / "PAUSE").exists()
     st = load_state()
     if args.status:
@@ -690,6 +712,7 @@ def trigger(args) -> int:
     if args.dry_run:
         locked = lock_holder() is not None
     else:
+        record_check(args.soon or args.force)
         if not acquire_lock():
             log_decision(Decision("skip", ["another idle run is in progress"]))
             return 0
@@ -749,6 +772,7 @@ def trigger(args) -> int:
                 continue
             if decision.action == "run":
                 say(f"Running {decision.task.kind}: {decision.task.title[:80]} ...")
+                note_task(decision.task.title)
                 try:
                     record = execute(decision.task, run_config(cfg, own and not args.force), st, reading, args)
                 except Exception as e:                    # noqa: BLE001  (record it; never lose a trigger)
@@ -795,7 +819,7 @@ def spawn_pass() -> None:
     flags = 0x00000008 | 0x00000200 | NOWIN                    # DETACHED, NEW_PROCESS_GROUP, NO_WINDOW
     for extra in (0x01000000, 0):                              # CREATE_BREAKAWAY_FROM_JOB, if the job allows
         try:
-            subprocess.Popen([str(exe), str(RUNNER / "idle_runner.py")], cwd=str(ROOT), close_fds=True,
+            subprocess.Popen([str(exe), str(RUNNER / "idle_runner.py"), "--soon"], cwd=str(ROOT), close_fds=True,
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              creationflags=flags | extra)
             return
@@ -811,6 +835,9 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true", help="print the decision; change nothing")
     parser.add_argument("--force", action="store_true", help="manual run of one task")
     parser.add_argument("--status", action="store_true", help="only regenerate STATUS.md")
+    parser.add_argument("--soon", action="store_true",
+                        help="a pass started at once (by the web UI or a chained pass), not by the "
+                             "15-minute scheduled task; only changes how the check is recorded")
     manual = parser.add_argument_group("manual runs and testing (with --force)")
     manual.add_argument("--model", help="model for this run instead of config.toml's")
     manual.add_argument("--effort", help="effort for this run instead of config.toml's")

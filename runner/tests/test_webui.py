@@ -407,7 +407,7 @@ class HttpTests(unittest.TestCase):
         (self.item / "PROGRESS.md").write_text(PROGRESS.replace("State: BLOCKED", "State: ACTIVE"), encoding="utf-8")
         form = {"t": self.site.token, "slug": "throwaway-test-idea", "on": "1", "back": "/work/throwaway-test-idea"}
         self.assertEqual(self.request("POST", "/keep-going", form)[1], "/work/throwaway-test-idea?done=building")
-        self.assertEqual(self.launches, [[]])                               # a plain scheduler pass
+        self.assertEqual(self.launches, [webui.PASS])                               # a plain scheduler pass
         self.assertIn("throwaway-test-idea", self.keep_going_file())
         page = self.request("GET", "/work/throwaway-test-idea")[3]
         self.assertIn("Stop after the current step", page)
@@ -499,11 +499,11 @@ class HttpTests(unittest.TestCase):
         form["h"] = self.form_hash(page)
         location = self.request("POST", "/work/throwaway-test-idea", form)[1]
         self.assertTrue(location.endswith("done=answer_now"))
-        self.assertEqual(self.launches, [[]])
+        self.assertEqual(self.launches, [webui.PASS])
         self.site.launched = 0
         location = self.request("POST", "/settings", {"t": self.site.token, "key": "start_windows", "on": "1"})[1]
         self.assertEqual(location, "/?done=windows_on_now")
-        self.assertEqual(self.launches, [[], []])
+        self.assertEqual(self.launches, [webui.PASS, webui.PASS])
 
     def test_start_windows_switch(self):
         path = self.root / "state" / "settings.json"
@@ -516,6 +516,95 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"start_windows": False})
         self.assertEqual(self.request("POST", "/settings", {**form, "key": "other"})[0], 404)
         self.assertEqual(self.request("POST", "/settings", {**form, "t": "old"})[1], "/work?err=stale")
+
+    def test_turbo_choice_for_windows_a_build_started(self):
+        """The user's request of 2026-12-04: 30% normal, 80% turbo or all of a window a build started."""
+        path = self.root / "state" / "settings.json"
+        page = self.request("GET", "/work")[3]
+        self.assertIn("Normal: 30% ✓", page)
+        form = {"t": self.site.token, "key": "own_window_cap", "value": "80", "back": "/work"}
+        self.assertEqual(self.request("POST", "/settings", form)[1], "/work?done=cap_80")
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"own_window_cap": 80})
+        self.assertEqual(self.site.config()["quota"]["own_window_cap"], 80)
+        self.assertIn("Turbo: 80% ✓", self.request("GET", "/work")[3])
+        self.request("POST", "/settings", {**form, "value": "100"})
+        self.assertEqual(self.site.config()["quota"]["own_window_cap"], 97)     # ends cleanly before the limit
+        self.assertEqual(self.request("POST", "/settings", {**form, "value": "55"})[0], 404)
+        self.assertEqual(self.launches, [])                                    # no build waiting: no pass
+        self.request("POST", "/settings", {**form, "value": "30"})
+        (self.root / "state" / "keep_going.json").write_text('{"throwaway-test-idea": {}}', encoding="utf-8")
+        self.assertEqual(self.request("POST", "/settings", form)[1], "/work?done=cap_80_now")
+        self.assertEqual(self.launches, [webui.PASS])                          # raised: a waiting build goes on
+        self.site.launched = 0
+        self.assertEqual(self.request("POST", "/settings", {**form, "value": "30"})[1], "/work?done=cap_30")
+        self.assertEqual(self.launches, [webui.PASS])                          # lowered: nothing to start
+
+    def test_last_and_next_check_times(self):
+        """The user's request of 2026-12-04: say when the 15-minute check last ran and when it runs next."""
+        import time as _time
+        now = self.building(five=10, seven=5)
+        checks = self.root / "state" / "checks.json"
+        checks.write_text(json.dumps({"scheduled": now - 7 * 60, "last": now - 60}), encoding="utf-8")
+        page = self.request("GET", "/work/throwaway-test-idea")[3]
+        self.assertIn(f"the last check was at {webui.hm(now - 7 * 60)} (7 min ago)", page)
+        self.assertIn(f"the next is due at about {webui.hm(now + 8 * 60)} (in 8 min)", page)
+        self.assertIn("Every 15 minutes:", self.request("GET", "/")[3])
+        checks.write_text(json.dumps({"scheduled": now - 40 * 60}), encoding="utf-8")
+        self.assertIn("the next one is overdue", self.request("GET", "/work/throwaway-test-idea")[3])
+        # while a run works, the scheduled task skips its triggers: the next check is the next grid point
+        last, due = webui.next_check(self.site, _time.time(), running=True)
+        self.assertAlmostEqual(due - last, 45 * 60, delta=1)
+
+    def test_what_it_is_doing_now(self):
+        """The user's request of 2026-12-04: see whether a run is really working, without asking Claude."""
+        import os
+        import time as _time
+        state = self.root / "state"
+        state.mkdir(exist_ok=True)
+        self.assertNotIn("s doing now</h2>", self.request("GET", "/")[3])
+        started = _time.time() - 300
+        (state / "lock.json").write_text(json.dumps({"pid": os.getpid(), "started": started - 5,
+                                                     "task": "Throwaway: brief for step 02"}), encoding="utf-8")
+        self.assertIn("deciding what to do next", self.request("GET", "/")[3])
+        log = self.root / "logs" / "run.jsonl"
+        log.parent.mkdir()
+        cwd = str(self.item)
+        events = [
+            {"t": 0.5, "msg": {"type": "system", "subtype": "init"}},
+            {"t": 2, "msg": {"type": "rate_limit_event", "rate_limit_info": {
+                "unifiedWindows": {"five_hour": {"utilization": 0.12}}}}},
+            {"t": 3, "msg": {"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "name": "Read", "input": {"file_path": cwd + "\\PLAN.md"}}]}}},
+            {"t": 4, "msg": {"type": "assistant", "message": {"content": [
+                {"type": "text", "text": "Reading the plan before writing the brief."}]}}},
+            {"t": 5, "msg": {"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "name": "Write", "input": {"file_path": cwd + "/steps/02-brief.md",
+                                                                "content": "SECRET CONTENT"}}]}}},
+            {"t": 290, "msg": {"type": "system", "subtype": "thinking_tokens", "estimated_tokens": 35000}},
+        ]
+        log.write_text("\n".join(json.dumps(e) for e in events) + "\n{\"t\": 291, \"msg\"", encoding="utf-8")
+        (state / "current_run.json").write_text(json.dumps({
+            "log": str(log), "started": started, "cwd": cwd, "model": "opus", "effort": "high",
+            "max_thinking_tokens": 60000}), encoding="utf-8")
+        page = self.request("GET", "/")[3]
+        self.assertIn("Throwaway: brief for step 02", page)
+        self.assertIn("<b>Thinking:</b> about 35,000 tokens", page)
+        self.assertIn("stopped automatically at 60,000", page)               # past half the limit
+        self.assertIn("Reading the plan before writing the brief.", page)
+        self.assertIn("<code>steps/02-brief.md</code>", page)                 # shortened to the item folder
+        self.assertIn("<code>PLAN.md</code>", page)
+        self.assertIn("5-hour usage at its last reading: 12%", page)
+        self.assertNotIn("SECRET CONTENT", page)                              # never file contents
+        self.assertIn("s doing now</h2>", self.request("GET", "/work/throwaway-test-idea")[3])
+        self.assertIn("s doing now</h2>", self.request("GET", "/work")[3])
+        (state / "current_run.json").write_text(json.dumps({
+            "log": str(log), "started": _time.time() - 900, "cwd": cwd}), encoding="utf-8")
+        self.assertIn("deciding what to do next", self.request("GET", "/")[3])   # left over from an old run
+        (state / "current_run.json").write_text(json.dumps({
+            "log": str(log), "started": started - 400, "cwd": cwd}), encoding="utf-8")
+        (state / "lock.json").write_text(json.dumps({"pid": os.getpid(), "started": started - 405}),
+                                         encoding="utf-8")
+        self.assertIn("No sign of life for", self.request("GET", "/")[3])      # last event long ago
 
     def test_only_approved_proposals_can_be_built_whole(self):
         form = {"t": self.site.token, "slug": "throwaway-test-idea", "on": "1"}
@@ -540,7 +629,7 @@ class HttpTests(unittest.TestCase):
         page = self.request("GET", "/proposals/throwaway-test-idea.md")[3]
         form = {**form, "h": self.form_hash(page), "then": "all"}
         self.assertTrue(self.request("POST", "/proposals/throwaway-test-idea.md", form)[1].endswith("done=APPROVED_all"))
-        self.assertEqual(self.launches[-1], [])
+        self.assertEqual(self.launches[-1], webui.PASS)
         self.assertIn("throwaway-test-idea", self.keep_going_file())
 
     def test_pause_and_resume(self):
@@ -552,7 +641,7 @@ class HttpTests(unittest.TestCase):
         location = self.request("POST", "/pause", {"t": self.site.token, "on": "0", "back": "//evil.example"})[1]
         self.assertFalse((self.root / "PAUSE").exists())
         self.assertEqual(location, "/?done=resumed_now")                   # resuming acts at once:
-        self.assertEqual(self.launches, [[]])                               # a scheduler pass started
+        self.assertEqual(self.launches, [webui.PASS])                               # a scheduler pass started
         self.site.launched = 0
         self.assertEqual(self.request("POST", "/pause", {"t": "x", "on": "1"})[1], "/?err=stale")
         self.assertFalse((self.root / "PAUSE").exists())

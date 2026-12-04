@@ -29,6 +29,21 @@ DEFAULTS = {
 }
 
 
+CAP_CHOICES = (30, 80, 100)     # the UI's choice for windows idle runs started (state\settings.json)
+CAP_TOP = 97                     # "100%": runs still wrap up here, so they end cleanly before the limit
+
+
+def apply_settings(cfg: dict, settings: dict | None) -> dict:
+    """The web UI's switches on top of config.toml: own_window_cap is your choice of 30% (normal),
+    80% (turbo) or 100% (as far as the limit allows) of a 5-hour window idle runs started."""
+    choice = (settings or {}).get("own_window_cap") if isinstance(settings, dict) else None
+    if choice not in CAP_CHOICES:
+        return cfg
+    out = copy.deepcopy(cfg)
+    out["quota"]["own_window_cap"] = min(int(choice), CAP_TOP)
+    return out
+
+
 def _merge(base: dict, extra: dict) -> dict:
     out = copy.deepcopy(base)
     for key, value in extra.items():

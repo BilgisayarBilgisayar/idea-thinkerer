@@ -14,6 +14,7 @@ from usage import Reading, merge, parse_event, save_reading
 GATE_FILE = STATE / "gate.json"
 PAUSE = ROOT / "PAUSE"                  # written by the UI's pause button; a running step wraps up at once
 SETTINGS_FILE = STATE / "run-settings.json"
+CURRENT = STATE / "current_run.json"    # the run in progress and its log, for the web UI; removed at the end
 HEARTBEAT = STATE / "heartbeat"
 # Flags confirmed in Phase 0 (phase0\FINDINGS.md): no user/project settings or skills, file tools
 # confined to the working folder, no connectors, anything not allowed is denied, no /resume clutter.
@@ -159,6 +160,9 @@ def run(spec: RunSpec, cfg: dict, before: Reading | None, watch_user: bool = Tru
 
     proc = subprocess.Popen(cmd, cwd=spec.cwd, env=child_env(), stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NOWIN)
+    write_json(CURRENT, {"run_id": run_id, "log": str(log_path), "started": started, "cwd": str(spec.cwd),
+                         "model": spec.model, "effort": spec.effort, "pid": proc.pid,
+                         "max_thinking_tokens": r["max_thinking_tokens"]})
     proc.stdin.write(spec.prompt.encode("utf-8"))          # the prompt goes in on stdin
     proc.stdin.close()
 
@@ -253,6 +257,7 @@ def run(spec: RunSpec, cfg: dict, before: Reading | None, watch_user: bool = Tru
     for t in readers:
         t.join(timeout=10)
     GATE_FILE.unlink(missing_ok=True)
+    CURRENT.unlink(missing_ok=True)
     result = shared["result"] or {}
     after = shared["reading"]
     # The run's own first report is a truer "before" than the decision's reading, which can be

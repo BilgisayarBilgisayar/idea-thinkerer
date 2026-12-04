@@ -278,6 +278,26 @@ idle runs. From the web UI you can instead:
   window, so the rest is yours. The window is recorded in `meta.json` (`own_windows`). Nothing else
   ever starts a window, and no window is started while weekly usage is above the pace line. Turn the
   switch off on days you'll use Claude a lot.
+- **Turbo (your request of 2026-12-04):** how much of such a window idle runs may use is your choice
+  in the UI (`state\settings.json` `own_window_cap`): 30% (normal), 80% (turbo) or 100% (max). With
+  max, runs wrap up at 97% and are killed at 99%, so they end cleanly before the limit. The choice
+  only affects windows a build started. In your own windows, the wrap-up point (85%) holds, and the
+  weekly pace line holds in both. Raising it starts a pass at once, in case a build was waiting at
+  the old cap.
+
+**Seeing what runs are doing (2026-12-04).**
+- Each pass records its start in `state\checks.json`. "scheduled" holds only the 15-minute task's
+  passes; passes the UI or a chained pass starts carry `--soon`. The UI uses it to show when the
+  last check was and when the next is due. During a run the next check is due at the next
+  15-minute mark, because the task skips triggers while its own pass runs.
+- While a Claude run works, `claude_run` keeps `state\current_run.json`, which names the run, its
+  log, model and folder. The UI's "What it's doing now" card reads the live log and shows:
+  - the current action, or how long the run has been thinking silently and roughly how many tokens
+  - its last short note, its recent tool calls with their file paths, and the files it has written
+  - the run's last usage reading
+  - a warning when nothing has been logged for 3 minutes
+
+  It never shows file contents.
 
 ```
 lab\<slug>\
