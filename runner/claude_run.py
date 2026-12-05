@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 import json
+import re
+import shutil
 import subprocess
 import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from common import LOGS, NOWIN, ROOT, RUNNER, STATE, child_env, find_claude, minutes, python_exe, write_json
+from common import LAB, LOGS, NOWIN, ROOT, RUNNER, STATE, child_env, find_claude, minutes, python_exe, write_json
 from usage import Reading, merge, parse_event, save_reading
 
 GATE_FILE = STATE / "gate.json"
@@ -40,6 +42,11 @@ class RunSpec:
     add_dirs: list[Path] = field(default_factory=list)
     plugin_dir: Path | None = None
     meta: dict = field(default_factory=dict)   # the task (title, lab item, phase), kept in CURRENT
+    # A base conversation (SPEC.md 5.3): persist keeps this run's transcript so later runs can start
+    # as copies of it; resume starts this run as a copy of that saved base (--fork-session), which
+    # leaves the base as it was and saves no transcript of its own.
+    persist: bool = False
+    resume: str | None = None
 
 
 @dataclass
@@ -57,6 +64,7 @@ class RunResult:
     sandbox_enabled: bool | None = None
     cost_usd: float | None = None
     stderr: str = ""
+    session_id: str = ""            # empty if the run never started a conversation
 
 
 def rule_path(path: Path | str) -> str:
@@ -86,15 +94,31 @@ def read_heartbeat() -> float | None:
 TRANSCRIPTS = Path.home() / ".claude" / "projects"
 
 
+def transcript_folder(cwd: Path | str) -> str:
+    """The folder under ~/.claude/projects where Claude Code keeps the transcripts of runs in cwd:
+    every character but letters and digits becomes "-" (C:\\Projects\\_claude\\lab -> C--Projects--claude-lab)."""
+    return re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
+
+
+IDLE_FOLDERS = transcript_folder(LAB) + "-"     # lab\<slug>\: base conversations of idle runs
+
+
+def is_idle_folder(name: str) -> bool:
+    return name.lower().startswith(IDLE_FOLDERS.lower())
+
+
 def newest_transcript(root: Path | None = None) -> float | None:
     """Modification time of the newest Claude Code session transcript.
 
     Claude Code writes these itself on every message, so they show your activity even if the
-    heartbeat hook breaks. Idle runs and probes never write one (--no-session-persistence).
+    heartbeat hook breaks. Idle runs and probes write none (--no-session-persistence), except base
+    conversations, which live in lab\\<slug>\\'s folder and are skipped here.
     Only file times are read, never contents.
     """
     newest = None
     for path in (root or TRANSCRIPTS).glob("*/*.jsonl"):
+        if is_idle_folder(path.parent.name):
+            continue
         try:
             t = path.stat().st_mtime
         except OSError:
@@ -107,6 +131,25 @@ def last_activity() -> float | None:
     """Your last Claude Code activity: the newer of the heartbeat and the session transcripts."""
     times = [t for t in (read_heartbeat(), newest_transcript()) if t]
     return max(times) if times else None
+
+
+SESSION_RE = re.compile(r"^[0-9a-fA-F][0-9a-fA-F-]{7,}$")
+
+
+def saved_transcripts(session_id: str, root: Path | None = None) -> list[Path]:
+    """The saved transcript of an idle run's base conversation (only lab\\<slug>\\ folders are searched)."""
+    if not SESSION_RE.match(session_id or ""):
+        return []
+    root = root or TRANSCRIPTS
+    folders = [p for p in root.iterdir() if p.is_dir() and is_idle_folder(p.name)] if root.exists() else []
+    return [f / f"{session_id}.jsonl" for f in folders if (f / f"{session_id}.jsonl").exists()]
+
+
+def drop_transcript(session_id: str, root: Path | None = None) -> None:
+    """Delete a base conversation that is no longer used, with its folder of extras if it has one."""
+    for path in saved_transcripts(session_id, root):
+        path.unlink(missing_ok=True)
+        shutil.rmtree(path.with_suffix(""), ignore_errors=True)
 
 
 RUNAWAY = "runaway:"     # in RunResult.stop after "killed: "; such a stop counts as a failed try
@@ -134,6 +177,22 @@ def fresh(window, now: float):
     return window if window and window.resets_at > now else None
 
 
+def command(claude: Path | str, spec: RunSpec) -> list[str]:
+    """The claude command line for a run (the prompt goes in on stdin)."""
+    flags = [f for f in BASE_FLAGS if not (spec.persist and f == "--no-session-persistence")]
+    cmd = [str(claude), "-p", *flags, "--permission-mode", "acceptEdits",
+           "--settings", str(SETTINGS_FILE), "--tools", ",".join(spec.tools), "--model", spec.model]
+    if spec.effort:
+        cmd += ["--effort", spec.effort]
+    for d in spec.add_dirs:
+        cmd += ["--add-dir", str(d)]
+    if spec.plugin_dir:
+        cmd += ["--plugin-dir", str(spec.plugin_dir)]
+    if spec.resume:
+        cmd += ["--resume", spec.resume, "--fork-session"]
+    return cmd
+
+
 def _kill_tree(pid: int) -> None:
     subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True, creationflags=NOWIN)
 
@@ -157,14 +216,7 @@ def run(spec: RunSpec, cfg: dict, before: Reading | None, watch_user: bool = Tru
             "wrap_up_message": spec.wrap_up_message}
     write_json(GATE_FILE, gate)
 
-    cmd = [str(claude), "-p", *BASE_FLAGS, "--permission-mode", "acceptEdits",
-           "--settings", str(SETTINGS_FILE), "--tools", ",".join(spec.tools), "--model", spec.model]
-    if spec.effort:
-        cmd += ["--effort", spec.effort]
-    for d in spec.add_dirs:
-        cmd += ["--add-dir", str(d)]
-    if spec.plugin_dir:
-        cmd += ["--plugin-dir", str(spec.plugin_dir)]
+    cmd = command(claude, spec)
 
     proc = subprocess.Popen(cmd, cwd=spec.cwd, env=child_env(), stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NOWIN)
@@ -203,6 +255,7 @@ def run(spec: RunSpec, cfg: dict, before: Reading | None, watch_user: bool = Tru
                             save_reading(shared["reading"])
                 elif msg.get("subtype") == "init":
                     shared["sandbox"] = msg.get("sandbox_enabled")
+                    shared["session"] = msg.get("session_id") or ""
                 elif msg.get("type") == "result":
                     shared["result"] = msg
                 with lock:
@@ -277,7 +330,8 @@ def run(spec: RunSpec, cfg: dict, before: Reading | None, watch_user: bool = Tru
         after.five_hour.util if after and after.five_hour else None,
         str(result.get("result") or ""), result.get("permission_denials") or [], str(log_path),
         shared["sandbox"], result.get("total_cost_usd"),
-        shared["stderr"].decode("utf-8", "replace")[-2000:])
+        shared["stderr"].decode("utf-8", "replace")[-2000:],
+        str(result.get("session_id") or shared.get("session") or ""))
 
 
 def probe(cfg: dict) -> tuple[Reading | None, str]:

@@ -253,6 +253,53 @@ def briefs_written(item_dir: Path) -> dict[int, str]:
     return found
 
 
+def changed_files(work: Path, since: str) -> list[str]:
+    """Files of the lab copy changed since commit `since` (the runner commits after every run), as
+    paths from the item folder: app\\src\\x.py."""
+    out = git(work, "-c", "core.quotepath=false", "diff", "--name-only", since, "HEAD", check=False)
+    names = out.stdout.decode("utf-8", "replace").splitlines() if out.returncode == 0 else []
+    return [f"{work.name}\\" + n.strip().replace("/", "\\") for n in names if n.strip()]
+
+
+def steps_of_brief(item_dir: Path, brief: str) -> list[int]:
+    """The unticked steps that follow the brief file `brief` (NN-MM-brief.md)."""
+    progress_file = item_dir / "PROGRESS.md"
+    steps = parse_progress(progress_file.read_text(encoding="utf-8")).steps if progress_file.exists() else []
+    covered = briefs_written(item_dir)
+    return [s.n for s in steps if not s.done and covered.get(s.n) == brief]
+
+
+def base_usable(base: dict | None, brief: str, model: str, effort: str | None, now: float,
+                idle_minutes: float, brief_changed: float | None = None) -> bool:
+    """Can a step start as a copy of the saved base conversation (item.json "base_session")? Only for
+    the brief it read, with the same model and effort (a cache belongs to one model), and only while
+    its cache lives: a base unused for idle_minutes, or older than its brief, is rebuilt instead."""
+    if not base or base.get("brief") != brief or base.get("model") != model or base.get("effort") != effort:
+        return False
+    if brief_changed is not None and brief_changed > base.get("created", 0):
+        return False
+    return now - base.get("used", 0) < idle_minutes * 60
+
+
+def fork_changes(item_dir: Path, work: Path, base: dict) -> str:
+    """What changed since the base conversation read its files, for the step run that copies it."""
+    since = base.get("created", 0)
+    steps = item_dir / "steps"
+    reports = sorted(p.name for p in steps.glob("*-report.md") if p.stat().st_mtime > since) \
+        if steps.exists() else []
+    files = changed_files(work, base["commit"]) if base.get("commit") else []
+    parts = []
+    if reports:
+        parts.append("Steps were done since then: read their reports first ("
+                     + ", ".join(f"`steps\\{r}`" for r in reports) + ").")
+    if files:
+        shown = files[:40]
+        parts.append("These files changed since then, so read again any of them you need before using "
+                     "or editing it: " + ", ".join(f"`{f}`" for f in shown)
+                     + (f", and {len(files) - len(shown)} more (see the reports)." if len(files) > len(shown) else "."))
+    return " ".join(parts) or "Nothing has changed since then."
+
+
 def remove_item(slug: str, lab: Path = LAB) -> None:
     shutil.rmtree(lab / slug, ignore_errors=True)
 

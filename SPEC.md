@@ -283,6 +283,31 @@ about 14k tokens, on the night of 2026-12-05). A step run that wrote its report 
 but left its box unticked counts as done: the runner ticks it (`lab.tick_finished_step`) instead
 of an Opus retry that only ticks it.
 
+**Shared start for a group (your idea of 2026-12-05).** Every run used to start cold, so each step
+of a group wrote the same brief and files into the cache again. Before the first step of a group
+with at least two steps left, a short "shared start" run (the step's model and effort, Sonnet high)
+reads the brief, the files under its "Read first" and the context from `PLAN.md` and `PROGRESS.md`,
+writes nothing, and replies "ready". Its transcript is kept (no `--no-session-persistence`). Each
+step of the group then starts as a copy of it (`--resume <base> --fork-session`, itself not saved),
+so it reads all of that from the cache. The copies never see each other. The step prompt tells a
+copy which reports were written and which files of the work changed since the shared start
+(`git diff` from the commit it read), so it reads only those again. Measured with the run flags:
+a copy's first request read the whole base from the cache (4,980 tokens) and wrote 356, and a copy
+can edit a file the base read without reading it again.
+- The base is noted in `item.json` (`base_session`: id, brief, model, effort, commit, created,
+  used). A step copies it only for the same brief, model and effort (a cache belongs to one model),
+  while it was used less than `[runs] base_idle_minutes` (55) ago (the cache lives 60 minutes and
+  every copy renews it), and while the brief is older than it. Otherwise a new base is built and the
+  old transcript deleted. After the group's last step the base is deleted.
+- A retry starts fresh (on Opus, which can't use Sonnet's cache). A base cut short by quota or by
+  you ends the pass and the step waits; that isn't a failed try. If a base can't be saved, the step
+  runs fresh, and if a copy can't start, the base is dropped and the next try starts fresh, without
+  counting as a failed try.
+- Base runs are their own entries in the run history ("<item>: shared start for steps 13-17",
+  cost type `base`). Their transcripts live in `~/.claude/projects/C--Projects--claude-lab-<slug>\`,
+  which the activity check ignores, so they never look like you using Claude Code.
+- `[runs] base_conversation = false` turns it off.
+
 A run cut short by quota isn't a failure. An item planned before `PLAN.md` existed gets one
 "outline" run first, at the plan settings, which outlines the remaining steps and may split them
 or add checkpoints. Idle runs have no shell, so nobody runs the tests until you do: "Needs from
@@ -454,7 +479,9 @@ What each flag does here:
   review the plan" (5.3).
 - `--permission-prompts none` automatically denies anything that isn't allowed.
 - `--no-session-persistence` keeps idle runs out of your `/resume` list. The runner keeps the full
-  log instead.
+  log instead. The one exception is a group's shared start (5.3): it is saved so its steps can
+  start as copies of it (`--resume <id> --fork-session`; the copies aren't saved), and it is
+  deleted once its group is done or its cache has expired.
 - The generated `run-settings.json` holds the allow and deny rules below, the wrap-up hook, and
   the deny rules copied fresh from the project's own `.claude\settings.json` on every run.
   Without that copy, `--restricted` would drop Building_Acc's rules against reading `.mat`,
@@ -464,6 +491,7 @@ What each flag does here:
 |---|---|---|---|
 | Proposal, revise, learn | `ideas\` | `proposals\` and `learned.md` only | Read, Glob, Grep, Write, Edit |
 | Execute a step | `lab\<slug>\` | anything inside it | the same, no shell (below) |
+| A group's shared start | `lab\<slug>\` | nothing | the same as a step (the copies need the same tools) |
 | Refresh an audit | the real repo | `.claude_audits\` only (D1) | the same, plus Skill and the skill's fixed commands, each checked by a validator (below) |
 
 **Always denied:** WebFetch, WebSearch, MCP tools, subagents (to keep spending predictable),

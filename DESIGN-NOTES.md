@@ -73,3 +73,10 @@ approved, instead of losing it. Rules:
   Building_Acc. Lab runs need their own deny list.
 - `.claude/TODO.md` in Building_Acc still lists the postponed Qwen model download and the agy
   sign-in. Neither blocks this project.
+- Prompt caching (measured 2026-12-05): each fresh run reads only the static system prompt (about
+  4-5k tokens) from the cache, and `--append-system-prompt-file` text isn't reused across runs.
+  `--resume <id> --fork-session` is: with the run flags, a copy of a saved conversation read all of
+  it from the cache, and could edit a file the saved conversation had read without reading it
+  again. With `--no-session-persistence` the copy itself leaves no transcript. Without
+  `--strict-mcp-config`, connector tools load after the first request and break the cache once.
+  This is the basis of a group's shared start (SPEC.md 5.3).

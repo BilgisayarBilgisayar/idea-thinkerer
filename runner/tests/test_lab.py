@@ -315,8 +315,8 @@ class PlanExecuteTests(unittest.TestCase):
         self.assertIn("checkpoint", plan_format.lower())
         self.assertIn("## Brief groups", plan_format)
         self.assertIn("## Brief groups", (idle_runner.PROMPTS / "brief_groups.md").read_text(encoding="utf-8"))
-        step = (idle_runner.PROMPTS / "execute_step.md").read_text(encoding="utf-8")
-        self.assertIn("steps\\{{brief}}", step)
+        for name in ("step_read.md", "step_read_fork.md", "execute_base.md"):
+            self.assertIn("steps\\{{brief}}", (idle_runner.PROMPTS / name).read_text(encoding="utf-8"))
 
     def test_whole_project_items_come_first_and_say_so(self):
         active = Item("a", parse_progress("State: ACTIVE\n- [ ] 01 x\n"))
@@ -583,11 +583,14 @@ class BriefGroupTests(unittest.TestCase):
                                              **values)
             self.assertNotIn("{{", text)
             self.assertIn("**steps 02 to 03**", text)
-            step = idle_runner.render_prompt("execute_step.md", date="d", slug="a", workdir="app", workdir_note="",
-                                             step="03", step_text="c", brief="02-03-brief.md", max_alt="2",
-                                             interrupted="")
-            self.assertIn("`steps\\02-03-brief.md`", step)
-            self.assertIn("`## Step 03` section", step)
+            for name, extra in (("step_read.md", {}), ("step_read_fork.md", {"changes": "Nothing has changed."})):
+                read_first = idle_runner.render_prompt(name, step="03", brief="02-03-brief.md", **extra)
+                step = idle_runner.render_prompt("execute_step.md", date="d", slug="a", workdir="app",
+                                                 workdir_note="", step="03", step_text="c", brief="02-03-brief.md",
+                                                 max_alt="2", interrupted="", read_first=read_first)
+                self.assertNotIn("{{", step)
+                self.assertIn("`steps\\02-03-brief.md`", step)
+                self.assertIn("`## Step 03` section", step)
 
     def test_a_step_marked_done_but_left_unticked_is_ticked(self):
         """2026-12-05: step 11's run wrote its report and "done <date>" but forgot the box, which cost an
@@ -621,6 +624,149 @@ class BriefGroupTests(unittest.TestCase):
         for title, key in (("X: brief for step 05", "brief"), ("X: brief for steps 02-04", "brief"),
                            ("X: group the steps for their briefs", "group"), ("X: step 05", "step")):
             self.assertEqual(idle_runner.cost_key({"kind": "execute", "title": title}), key, title)
+
+
+class BaseConversationTests(unittest.TestCase):
+    """The user's idea of 2026-12-05: the steps of a brief group start as copies of one short run that
+    read the brief and its files, so each step reads them from the cache instead of writing them again."""
+
+    def setUp(self):
+        import claude_run
+        import idle_runner
+        self.cr, self.ir = claude_run, idle_runner
+        self.tmp = Path(tempfile.mkdtemp(prefix="basetest-"))
+        proposal = self.tmp / "a.md"
+        proposal.write_text("# A\nStatus: APPROVED\n\n## Where it lives\nnew app\n", encoding="utf-8")
+        self.lab_dir = self.tmp / "lab"
+        lab.setup_item("a", proposal, {}, lab=self.lab_dir)
+        self.item_dir = self.lab_dir / "a"
+        (self.item_dir / "steps").mkdir()
+        self.brief = self.item_dir / "steps" / "02-04-brief.md"
+        self.brief.write_text("# Brief: steps 02 to 04\n## Read first\n- app\\x.py\n", encoding="utf-8")
+        os.utime(self.brief, (self.brief.stat().st_mtime - 600,) * 2)  # written by an earlier run
+        (self.item_dir / "app" / "x.py").write_text("x = 1\n", encoding="utf-8")
+        lab.commit(self.item_dir / "app", "x")
+        (self.item_dir / "PROGRESS.md").write_text(
+            "State: ACTIVE\n- [x] 01 a\n- [ ] 02 b\n- [ ] 03 c\n- [ ] 04 d\n- [ ] 05 e\n\n"
+            "## Notes for the next run\n- none\n", encoding="utf-8")
+        (self.item_dir / "PLAN.md").write_text("# Plan\n\n## Conventions\nsnake_case\n", encoding="utf-8")
+        (self.tmp / "projects.toml").write_text("", encoding="utf-8")
+        self.specs, self.saved, self.dropped, self.base_stop = [], set(), [], "finished"
+        self.saved_attrs = (idle_runner.LAB, claude_run.run, claude_run.saved_transcripts,
+                            claude_run.drop_transcript)
+        idle_runner.LAB = self.lab_dir
+        claude_run.run = self.fake_run
+        claude_run.saved_transcripts = lambda sid, root=None: [Path(sid)] if sid in self.saved else []
+        claude_run.drop_transcript = lambda sid, root=None: (self.dropped.append(sid), self.saved.discard(sid))
+
+    def tearDown(self):
+        self.ir.LAB, self.cr.run, self.cr.saved_transcripts, self.cr.drop_transcript = self.saved_attrs
+        subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(self.tmp)], capture_output=True)
+
+    def fake_run(self, spec, cfg, reading, **kw):
+        import time
+        self.specs.append(spec)
+        n = len(self.specs)
+        if spec.persist:                                       # the base: reads, writes nothing
+            sid = f"base-{n}"
+            if self.base_stop == "finished":
+                self.saved.add(sid)
+            return self.cr.RunResult(f"r{n}", self.base_stop, time.time() - 10, time.time(), exit_code=0,
+                                     session_id=sid)
+        step = spec.meta["step"]                               # a step: does its work and ticks its box
+        progress = self.item_dir / "PROGRESS.md"
+        progress.write_text(progress.read_text(encoding="utf-8").replace(f"- [ ] {step:02d}", f"- [x] {step:02d}"),
+                            encoding="utf-8")
+        (self.item_dir / "steps" / f"{step:02d}-report.md").write_text("r", encoding="utf-8")
+        (self.item_dir / "app" / "x.py").write_text(f"x = {step}\n", encoding="utf-8")
+        return self.cr.RunResult(f"r{n}", "finished", time.time(), time.time(), exit_code=0,
+                                 session_id=f"fork-{n}")
+
+    def step(self, n, attempts=None):
+        from types import SimpleNamespace
+        from decide import Task
+        task = Task("execute", f"A: step {n:02d}", 5, {"slug": "a", "proposal": "a.md", "phase": "step",
+                                                        "step": n, "step_text": "x", "interrupted": "",
+                                                        "keep_going": False, "brief": self.brief.name})
+        opts = SimpleNamespace(model=None, effort=None, force=True, test_wrap_up_after=None,
+                               test_kill_after=None, projects=str(self.tmp / "projects.toml"))
+        st = {"attempts": attempts or {}, "meta": {}}
+        return self.ir.run_execute(task, DEFAULTS, st, None, opts), st
+
+    def test_the_steps_of_a_group_copy_one_base(self):
+        record, _ = self.step(2)
+        base, copy = self.specs
+        self.assertTrue(base.persist)
+        self.assertEqual((base.writable, base.model, base.effort), ([], "sonnet", "high"))
+        self.assertIn("steps\\02-04-brief.md", base.prompt)
+        self.assertIn("snake_case", base.prompt)                         # PLAN.md's conventions come along
+        self.assertEqual(copy.resume, "base-1")
+        self.assertIn("copy of the shared start", copy.prompt)
+        self.assertIn("Nothing has changed since then.", copy.prompt)
+        self.assertEqual(record["before"][0]["title"], "A: shared start for steps 02-04")
+        self.assertTrue(record["ok"])
+        self.assertEqual(lab.load_item(self.item_dir)["base_session"]["id"], "base-1")
+
+        self.step(3)                                                     # no new base: a copy again
+        self.assertEqual(len(self.specs), 3)
+        self.assertEqual(self.specs[2].resume, "base-1")
+        self.assertIn("`steps\\02-report.md`", self.specs[2].prompt)     # what changed since the base read
+        self.assertIn("`app\\x.py`", self.specs[2].prompt)
+
+        self.step(4)                                                     # the group's last step
+        self.assertEqual(self.specs[3].resume, "base-1")
+        self.assertEqual(self.dropped, ["base-1"])
+        self.assertNotIn("base_session", lab.load_item(self.item_dir))
+
+    def test_a_retry_starts_fresh(self):
+        record, _ = self.step(2, attempts={"execute:a:step:2": 1})
+        (spec,) = self.specs
+        self.assertIsNone(spec.resume)
+        self.assertEqual(spec.model, "opus")
+        self.assertIn("First read `steps\\02-04-brief.md`", spec.prompt)
+        self.assertEqual(record["before"], [])
+
+    def test_a_base_cut_short_waits_for_the_next_pass(self):
+        self.base_stop = "wrap-up: you started using Claude Code"
+        record, st = self.step(2)
+        self.assertEqual(len(self.specs), 1)                             # the step didn't run
+        self.assertFalse(record["ok"])
+        self.assertEqual(record["title"], "A: shared start for steps 02-04")
+        self.assertEqual(st["attempts"], {})                             # not a failed try
+        self.assertNotIn("base_session", lab.load_item(self.item_dir))
+
+    def test_an_unused_base_is_rebuilt(self):
+        import time
+        self.step(2)
+        item = lab.load_item(self.item_dir)
+        item["base_session"]["used"] = time.time() - 56 * 60             # its cache is gone
+        lab.save_item(self.item_dir, item)
+        self.step(3)
+        self.assertTrue(self.specs[2].persist)
+        self.assertEqual(self.specs[3].resume, "base-3")
+        self.assertIn("base-1", self.dropped)
+
+    def test_one_step_left_needs_no_base(self):
+        text = (self.item_dir / "PROGRESS.md").read_text(encoding="utf-8")
+        (self.item_dir / "PROGRESS.md").write_text(text.replace("- [ ] 02", "- [x] 02").replace("- [ ] 03", "- [x] 03"),
+                                                   encoding="utf-8")
+        self.step(4)
+        (spec,) = self.specs
+        self.assertIsNone(spec.resume)
+
+    def test_base_usable(self):
+        base = {"id": "b", "brief": "02-04-brief.md", "model": "sonnet", "effort": "high", "created": 100,
+                "used": 1000}
+        ok = lambda **kw: lab.base_usable(**{"base": base, "brief": "02-04-brief.md", "model": "sonnet",
+                                             "effort": "high", "now": 1000 + 54 * 60, "idle_minutes": 55,
+                                             "brief_changed": 50, **kw})
+        self.assertTrue(ok())
+        self.assertFalse(ok(now=1000 + 55 * 60))                         # the cache may be gone
+        self.assertFalse(ok(model="opus"))                               # a cache belongs to one model
+        self.assertFalse(ok(effort="xhigh"))
+        self.assertFalse(ok(brief="05-brief.md"))
+        self.assertFalse(ok(brief_changed=200))                          # the brief was rewritten after
+        self.assertFalse(ok(base=None))
 
 
 if __name__ == "__main__":

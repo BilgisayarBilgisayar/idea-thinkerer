@@ -24,6 +24,8 @@ DEFAULTS = {
         "max_alternatives_per_step": 2, "max_attempts": 2, "run_on_battery": True,
         "keep_logs_days": 30,
         "max_thinking_tokens": 60000,   # one silent think longer than this stops the run (a runaway)
+        "base_conversation": True,      # steps of a group start as copies of one run that read their brief
+        "base_idle_minutes": 55,        # build a new base after this long unused (the cache keeps it 60)
     },
     "models": {"proposal": "opus", "plan": "opus", "brief": "opus", "execute": "sonnet",
                "execute_retry": "opus", "audit": "sonnet", "probe": "haiku"},

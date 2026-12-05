@@ -114,7 +114,7 @@ def recover_lost_run(now: float | None = None, current: Path | None = None, lab_
     now = time.time() if now is None else now
     slug, phase = cur.get("slug"), cur.get("phase") or "a run"
     item_dir = lab_dir / slug if slug else None
-    if item_dir and (item_dir / "item.json").exists():
+    if item_dir and (item_dir / "item.json").exists() and phase != "base":     # a base writes nothing
         item = lab.load_item(item_dir) or {}
         if phase == "brief" and cur.get("brief"):
             brief = item_dir / "steps" / cur["brief"]
@@ -289,6 +289,7 @@ def cost_key(record: dict) -> str:
         return ("plan" if title.endswith("plan the steps")
                 else "outline" if title.endswith(("outline the plan", "detail the plan"))   # the old name
                 else "brief" if re.search(r"brief for steps? \d+(-\d+)?$", title)
+                else "base" if re.search(r"shared start for steps? \d+(-\d+)?$", title)
                 else "group" if title.endswith("group the steps for their briefs")
                 else "council_revise" if title.endswith("revise the plan from Gemini's review")
                 else "report" if title.endswith("final report") else "step")
@@ -472,7 +473,20 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     }
     groups_format = (PROMPTS / "brief_groups.md").read_text(encoding="utf-8").strip()
     plan_format = (PROMPTS / "plan_format.md").read_text(encoding="utf-8").strip() + "\n\n" + groups_format
-    brief = draft = None
+    protected = [str(item_dir / "PROPOSAL.md"), str(item_dir / "item.json"),
+                 str(item_dir / "patches" / "*"), str(work / ".git" / "*"),
+                 str(item_dir / council.REVIEW), str(item_dir / ".council" / "*")]
+    deny = lab.project_deny_rules(project) if project else []
+    watch_user = not (opts.force or d.get("keep_going"))
+    # Three phases (the user's choice of 2026-12-04): outline the whole project ([models]/[effort]
+    # "plan": Opus, xhigh), brief each group of steps just before it ("brief": Opus), write the code
+    # ("execute": Sonnet). Planning runs may write only their own files, never the code.
+    role = ("plan" if phase in ("plan", "outline", "council_revise") else "brief" if phase in ("brief", "group")
+            else "execute")
+    tries = st["attempts"].get(key, 0)
+    model = opts.model or execute_model(cfg, role, tries)
+    effort = opts.effort or cfg["effort"].get(role)
+    brief = draft = base = base_record = None
     if phase == "plan":
         prompt = render_prompt(
             "execute_plan.md", **values, plan_format=plan_format,
@@ -501,9 +515,22 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         interrupted = (f"\n**The previous run on this item was stopped before it finished "
                        f"({d['interrupted']}).** Check the files and the notes in PROGRESS.md, then "
                        "finish or redo the step.\n" if d.get("interrupted") else "")
-        prompt = render_prompt("execute_step.md", **values, step=f"{step:02d}", step_text=d["step_text"],
-                               brief=d.get("brief") or lab.brief_path(item_dir, step).name,
-                               max_alt=str(cfg["runs"]["max_alternatives_per_step"]), interrupted=interrupted)
+        brief_name = d.get("brief") or lab.brief_path(item_dir, step).name
+        if tries == 0:                     # a retry starts fresh (on Opus, which can't use Sonnet's cache)
+            base, base_record = step_base(task, item_dir, item, work, brief_name, model, effort, values,
+                                          cfg, reading, opts, protected, deny, watch_user)
+            if base is None and base_record and not base_record["stop"].startswith("finished"):
+                return base_record        # cut short by quota or by you: the step waits for the next pass
+        step_values = {"step": f"{step:02d}", "brief": brief_name}
+        if base:
+            read_first = render_prompt("step_read_fork.md", **step_values,
+                                       changes=lab.fork_changes(item_dir, work, base))
+            values["rules"] = "The rules for every idle run, above, still apply."
+        else:
+            read_first = render_prompt("step_read.md", **step_values)
+        prompt = render_prompt("execute_step.md", **values, **step_values, step_text=d["step_text"],
+                               read_first=read_first, max_alt=str(cfg["runs"]["max_alternatives_per_step"]),
+                               interrupted=interrupted)
         label = f"step {step:02d}"
     else:
         take = (f"apply `patches\\all.patch` in `{item['project_path']}` with `git apply`. It is based on "
@@ -512,38 +539,32 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         prompt = render_prompt("execute_report.md", **values, take=take)
         label = "report"
 
-    # Three phases (the user's choice of 2026-12-04): outline the whole project ([models]/[effort]
-    # "plan": Opus, xhigh), brief each group of steps just before it ("brief": Opus), write the code
-    # ("execute": Sonnet). Planning runs may write only their own files, never the code.
-    role = ("plan" if phase in ("plan", "outline", "council_revise") else "brief" if phase in ("brief", "group")
-            else "execute")
     writable = ([str(progress_file), str(item_dir / "PLAN.md")] if phase in ("plan", "outline") else
                 [str(item_dir / "PLAN.md")] if phase == "group" else
                 [str(brief), str(progress_file)] if brief else [str(item_dir / "*")])
     spec = claude_run.RunSpec(
-        kind="execute", prompt=prompt, cwd=item_dir, tools=PROPOSAL_TOOLS,
-        model=opts.model or execute_model(cfg, role, st["attempts"].get(key, 0)),
-        effort=opts.effort or cfg["effort"].get(role),
+        kind="execute", prompt=prompt, cwd=item_dir, tools=PROPOSAL_TOOLS, model=model, effort=effort,
         writable=writable,
         wrap_up_writable=[str(progress_file), str(item_dir / "PLAN.md"), str(item_dir / council.SYNTHESIS),
                           str(item_dir / "steps" / "*")],
-        protected=[str(item_dir / "PROPOSAL.md"), str(item_dir / "item.json"),
-                   str(item_dir / "patches" / "*"), str(work / ".git" / "*"),
-                   str(item_dir / council.REVIEW), str(item_dir / ".council" / "*")],
+        protected=protected,
         wrap_up_message=("Quota wrap-up: stop working now. Write exactly where you stopped and what is "
                          "half-done under '## Notes for the next run' in PROGRESS.md, then stop."),
-        deny=lab.project_deny_rules(project) if project else [],
+        deny=deny, resume=base["id"] if base else None,
         meta={"title": task.title, "slug": slug, "phase": phase, "step": step,
-              "brief": brief.name if brief else ""})
+              "brief": brief.name if brief else "", "base": base["id"] if base else ""})
     # A "build the whole project" step doesn't wrap up when you start using Claude: you asked it to go on.
-    res = claude_run.run(spec, cfg, reading, watch_user=not (opts.force or d.get("keep_going")),
+    res = claude_run.run(spec, cfg, reading, watch_user=watch_user,
                          test_wrap_after=opts.test_wrap_up_after, test_kill_after=opts.test_kill_after)
 
     stopped_early = not res.stop.startswith("finished")
     runaway = claude_run.is_runaway(res.stop)
+    copy_failed = bool(base) and not res.session_id    # the base couldn't be copied: not the step's fault
     if phase == "step" and lab.tick_finished_step(item_dir, step, res.started - 1):
         lab.append_note(progress_file, f"{time.strftime('%Y-%m-%d %H:%M')}: the runner ticked step {step:02d}'s box, "
                                        "which its run had marked done and reported but left unticked.")
+    if base:
+        settle_base(item_dir, item, base, res, copy_failed)
     progress = parse_progress(progress_file.read_text(encoding="utf-8")) if progress_file.exists() else None
     if phase == "plan":
         ok = bool(progress and progress.steps and progress.state == "ACTIVE")
@@ -570,13 +591,15 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     lab.commit(work, f"{label}{'' if ok else ' (unfinished)'}: {res.run_id}")
     patches = lab.export_patches(item_dir, item, step if phase == "step" else None)
     note = "" if ok else f"{label} not finished"
+    if copy_failed:
+        note = "the step couldn't start as a copy of its base conversation; the next run starts fresh"
     if not ok and stopped_early:
         lab.append_note(progress_file, f"{time.strftime('%Y-%m-%d %H:%M')}: run {res.run_id} was stopped "
                                        f"({res.stop}) during {label}. Check the files before continuing.")
     if ok:
         st["attempts"].pop(key, None)
-    elif not stopped_early or runaway:     # a run cut short by quota is not a failure; a runaway is
-        st["attempts"][key] = st["attempts"].get(key, 0) + 1
+    elif (not stopped_early or runaway) and not copy_failed:   # quota cutting a run short isn't a failure;
+        st["attempts"][key] = st["attempts"].get(key, 0) + 1   # a runaway is
     item["last_run"] = {"id": res.run_id, "phase": phase, "step": step, "stop": res.stop, "ok": ok,
                         "at": time.time()}
     lab.save_item(item_dir, item)
@@ -585,8 +608,78 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
             "usage_before": res.usage_before, "usage_after": res.usage_after, "cost_usd": res.cost_usd,
             "sandbox_enabled": res.sandbox_enabled, "denials": len(res.denials),
             "exit_code": res.exit_code, "reply": res.reply[:500], "log": res.log, "patches": patches,
-            "model": spec.model,
+            "model": spec.model, "base": ("copy" if base else "") if phase == "step" else "",
+            "before": [base_record] if base_record else [],
             "state": progress.state if progress else None, "stderr": res.stderr[-500:]}
+
+
+def step_base(task: Task, item_dir: Path, item: dict, work: Path, brief_name: str, model: str,
+              effort: str | None, values: dict, cfg: dict, reading, opts, protected: list[str],
+              deny: list[str], watch_user: bool) -> tuple[dict | None, dict | None]:
+    """The base conversation a step starts as a copy of (SPEC.md 5.3): the saved one while its cache
+    lives, else a new short run that reads the brief and its "Read first" files and replies "ready".
+    The steps of the group then each fork it, so they read those files from the cache instead of
+    writing them into it again: the user's idea of 2026-12-05. Returns (base or None, the base run's
+    record if one ran). No base for a brief with one step left, or when [runs] base_conversation is off."""
+    runs_cfg = cfg["runs"]
+    brief_file = item_dir / "steps" / brief_name
+    m = lab.BRIEF_RE.match(brief_name)
+    if not runs_cfg.get("base_conversation", True) or not brief_file.exists() or not m:
+        return None, None
+    old = item.get("base_session")
+    if (lab.base_usable(old, brief_name, model, effort, time.time(), runs_cfg["base_idle_minutes"],
+                        brief_file.stat().st_mtime) and claude_run.saved_transcripts(old["id"])):
+        return old, None
+    if old:
+        claude_run.drop_transcript(old.get("id", ""))
+        item.pop("base_session", None)
+        lab.save_item(item_dir, item)
+    if len(lab.steps_of_brief(item_dir, brief_name)) < 2:
+        return None, None
+    first, last = int(m.group(1)), int(m.group(2) or m.group(1))
+    steps_label = f"steps {first:02d} to {last:02d}" if last > first else f"step {first:02d}"
+    title = task.title.rsplit(": ", 1)[0] + f": shared start for steps {first:02d}-{last:02d}"
+    commit = lab.head(work)
+    spec = claude_run.RunSpec(
+        kind="execute", cwd=item_dir, tools=PROPOSAL_TOOLS, model=model, effort=effort,
+        prompt=render_prompt("execute_base.md", **values, brief=brief_name, steps_label=steps_label,
+                             context=lab.brief_context(item_dir, first, last)),
+        writable=[], wrap_up_writable=[], protected=protected, deny=deny, persist=True,
+        wrap_up_message="Quota wrap-up: stop now and reply with just the word stopped.",
+        meta={"title": title, "slug": item_dir.name, "phase": "base", "step": first, "brief": brief_name})
+    res = claude_run.run(spec, cfg, reading, watch_user=watch_user,
+                         test_wrap_after=opts.test_wrap_up_after, test_kill_after=opts.test_kill_after)
+    ok = (res.stop == "finished" and res.exit_code == 0 and bool(res.session_id)
+          and bool(claude_run.saved_transcripts(res.session_id)))
+    base = None
+    if ok:
+        base = {"id": res.session_id, "brief": brief_name, "model": model, "effort": effort, "commit": commit,
+                "created": res.started, "used": res.ended, "steps": []}
+        item["base_session"] = base
+        lab.save_item(item_dir, item)
+    else:
+        claude_run.drop_transcript(res.session_id)
+    note = "" if ok else ("cut short; the step waits for the next pass" if not res.stop.startswith("finished")
+                          else "no base conversation saved; the step runs without one")
+    return base, {"id": res.run_id, "kind": "execute", "title": title, "file": f"lab/{item_dir.name}",
+                  "ok": ok, "note": note, "stop": res.stop, "started": res.started, "ended": res.ended,
+                  "usage_before": res.usage_before, "usage_after": res.usage_after, "cost_usd": res.cost_usd,
+                  "sandbox_enabled": res.sandbox_enabled, "denials": len(res.denials),
+                  "exit_code": res.exit_code, "reply": res.reply[:200], "log": res.log, "model": model,
+                  "stderr": res.stderr[-500:]}
+
+
+def settle_base(item_dir: Path, item: dict, base: dict, res, copy_failed: bool) -> None:
+    """After a step that copied the base: its cache was just used, so the base lives on, unless the
+    copy failed or no step of its brief is left."""
+    if copy_failed or not lab.steps_of_brief(item_dir, base["brief"]):
+        claude_run.drop_transcript(base["id"])
+        item.pop("base_session", None)
+    else:
+        base["used"] = res.ended
+        base["steps"] = base.get("steps", []) + [res.run_id]
+        item["base_session"] = base
+    lab.save_item(item_dir, item)
 
 
 def brief_values(item_dir: Path, first: int, last: int, draft: Path) -> dict:
@@ -860,7 +953,8 @@ def trigger(args) -> int:
                     key = task_key(decision.task)
                     st["attempts"][key] = st["attempts"].get(key, 0) + 1
                 runs = read_json(STATE / "runs.json", [])
-                write_json(STATE / "runs.json", (runs + [record])[-100:])
+                before = record.pop("before", None) or []          # a base conversation built for a step
+                write_json(STATE / "runs.json", (runs + before + [record])[-100:])
                 reading = load_reading() or reading
                 proposals, inbox = load_proposals(), load_inbox()
                 st["seen"], _ = detect_decisions(proposals, st["seen"], time.time())

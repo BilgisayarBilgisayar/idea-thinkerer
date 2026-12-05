@@ -82,7 +82,7 @@ class PromptTests(unittest.TestCase):
                  "workdir", "workdir_note", "step", "step_text", "max_alt", "interrupted", "read_workdir",
                  "base_line", "take", "project", "file", "layout", "scopes", "proposal", "config_rule",
                  "project_note", "plan_format", "groups_format", "steps_label", "step_lines", "previous_report",
-                 "draft_note", "brief_file", "context", "brief"}
+                 "draft_note", "brief_file", "context", "brief", "read_first", "changes"}
         for f in idle_runner.PROMPTS.glob("*.md"):
             used = set(re.findall(r"\{\{(\w+)\}\}", f.read_text(encoding="utf-8")))
             self.assertLessEqual(used, known, f.name)
@@ -103,12 +103,49 @@ class ActivityTests(unittest.TestCase):
         self.assertEqual(claude_run.newest_transcript(root), 2000)
         self.assertIsNone(claude_run.newest_transcript(Path(tempfile.mkdtemp())))
 
+    def test_base_conversations_are_not_your_activity(self):
+        root = Path(tempfile.mkdtemp())
+        lab_folder = claude_run.transcript_folder(claude_run.LAB / "movie-app")
+        self.assertTrue(lab_folder.endswith("-lab-movie-app"), lab_folder)
+        for folder, t in (("C--Users-me", 1000), (lab_folder, 5000)):
+            (root / folder).mkdir()
+            path = root / folder / "0f3a9c2e-1111.jsonl"
+            path.write_text("x")
+            os.utime(path, (t, t))
+        self.assertEqual(claude_run.newest_transcript(root), 1000)   # the idle run's base is skipped
+        self.assertEqual(claude_run.saved_transcripts("0f3a9c2e-1111", root),
+                         [root / lab_folder / "0f3a9c2e-1111.jsonl"])  # only idle folders are searched
+        self.assertEqual(claude_run.saved_transcripts("../x", root), [])
+        claude_run.drop_transcript("0f3a9c2e-1111", root)
+        self.assertFalse((root / lab_folder / "0f3a9c2e-1111.jsonl").exists())
+        self.assertTrue((root / "C--Users-me" / "0f3a9c2e-1111.jsonl").exists())   # yours: never touched
+
+
+class CommandTests(unittest.TestCase):
+    def spec(self, **kw):
+        return claude_run.RunSpec(kind="execute", prompt="p", cwd=Path("."), tools=["Read"], model="sonnet",
+                                  effort="high", writable=[], wrap_up_writable=[], wrap_up_message="", **kw)
+
+    def test_a_base_keeps_its_transcript_and_a_copy_forks_it(self):
+        plain = claude_run.command("claude", self.spec())
+        self.assertIn("--no-session-persistence", plain)
+        self.assertNotIn("--resume", plain)
+        base = claude_run.command("claude", self.spec(persist=True))
+        self.assertNotIn("--no-session-persistence", base)
+        copy = claude_run.command("claude", self.spec(resume="abc-123"))
+        self.assertIn("--no-session-persistence", copy)             # the copy itself is not saved
+        i = copy.index("--resume")
+        self.assertEqual(copy[i:i + 3], ["--resume", "abc-123", "--fork-session"])
+
 
 class CalibrationAndLogsTests(unittest.TestCase):
     def test_cost_keys(self):
         self.assertEqual(idle_runner.cost_key({"kind": "execute", "title": "X: plan the steps"}), "plan")
         self.assertEqual(idle_runner.cost_key({"kind": "execute", "title": "X: step 02"}), "step")
         self.assertEqual(idle_runner.cost_key({"kind": "execute", "title": "X: final report"}), "report")
+        self.assertEqual(idle_runner.cost_key({"kind": "execute", "title": "X: shared start for steps 13-17"}),
+                         "base")
+        self.assertEqual(idle_runner.cost_key({"kind": "execute", "title": "X: brief for steps 13-17"}), "brief")
         self.assertEqual(idle_runner.cost_key({"kind": "audit_propose"}), "propose")
         self.assertEqual(idle_runner.cost_key({"kind": "audit"}), "audit")
         for key in ("plan", "step", "report", "propose", "audit", "audit_setup", "revise", "suggest"):

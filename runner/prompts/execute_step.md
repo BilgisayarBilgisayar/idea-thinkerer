@@ -3,13 +3,7 @@
 Today is {{date}}. You are in `lab\{{slug}}\`, the sandbox for this approved proposal. The work is
 in `{{workdir}}\`{{workdir_note}}.
 
-First read `steps\{{brief}}`: your instructions, written for you by a planning run that read the
-code. If it covers several steps, follow its shared parts and its `## Step {{step}}` section, and
-leave the other steps' sections to their own runs. Then read `PROGRESS.md` (especially "Notes for
-the next run"), the "Conventions" section of `PLAN.md`, and the files the brief lists under "Read
-first". Read `PROPOSAL.md`, the rest of `PLAN.md` and the reports in `steps\` only for what the
-brief leaves open.
-{{interrupted}}
+{{read_first}}{{interrupted}}
 Do **step {{step}} only**: "{{step_text}}"
 
 - **Follow the brief.** Its files, interfaces, behaviour and tests are already decided, so build
