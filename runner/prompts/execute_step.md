@@ -27,8 +27,9 @@ Do **step {{step}} only**: "{{step_text}}"
 - When the step is done:
   1. Write `steps\{{step}}-report.md` covering: what changed (file by file), how you checked it
      without running anything, what is untested, and what the next step needs to know.
-  2. In `PROGRESS.md`, tick the step's box and add the date at the **end** of the line, keeping
-     the number right after the box: `- [x] {{step}} <step text unchanged> done {{date}}`.
+  2. In `PROGRESS.md`, tick the step's box (`- [ ]` becomes `- [x]`) and add the date at the
+     **end** of the line, keeping the number right after the box:
+     `- [x] {{step}} <step text unchanged> done {{date}}`.
      Then update "Notes for the next run".
 - If something unexpected stops the step, you may try up to {{max_alt}} alternative approaches.
   Put each in its own folder (`alt-1\`, `alt-2\`) with a `WHY.md` saying what failed and why this

@@ -24,7 +24,8 @@ little thinking time, so it builds what the brief says instead of re-deciding it
    only where words would be less exact: function signatures, a table schema, a file format, an
    example input and output. No function bodies; the coder writes those.
 4. **Short.** For one step, about 60 to 150 lines. For a group, write what the steps share once,
-   then about 40 to 80 lines per step. Within that, leave the coder no room to go wrong. If the
+   then about 30 to 80 lines per step, fewer for the easiest. Within that, leave the coder no room
+   to go wrong. Write the steps in order, saving after each one. If the
    outline doesn't fit the code that exists, follow the code and say so in the brief. If a step
    can't fit in about 600 new lines, brief its core and say what is left for a later step. If a
    step can't be done without the user (a decision only they can make, or anything outside this

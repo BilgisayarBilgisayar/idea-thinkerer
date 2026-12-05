@@ -541,6 +541,9 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
 
     stopped_early = not res.stop.startswith("finished")
     runaway = claude_run.is_runaway(res.stop)
+    if phase == "step" and lab.tick_finished_step(item_dir, step, res.started - 1):
+        lab.append_note(progress_file, f"{time.strftime('%Y-%m-%d %H:%M')}: the runner ticked step {step:02d}'s box, "
+                                       "which its run had marked done and reported but left unticked.")
     progress = parse_progress(progress_file.read_text(encoding="utf-8")) if progress_file.exists() else None
     if phase == "plan":
         ok = bool(progress and progress.steps and progress.state == "ACTIVE")

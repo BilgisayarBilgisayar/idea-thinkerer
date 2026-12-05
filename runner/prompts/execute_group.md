@@ -4,9 +4,9 @@ Today is {{date}}. You are in `lab\{{slug}}\`, the sandbox for this approved pro
 is in `{{workdir}}\`{{workdir_note}}.
 
 Approved work is built in three phases: an outline of the whole project (`PLAN.md`), then briefs
-that detail the next steps for the coder, then the steps themselves. This item's `PLAN.md` was
-written before steps were grouped for their briefs, so every remaining step would get a brief of
-its own. Decide the groups.
+that detail the next steps for the coder, then the steps themselves. This item's `PLAN.md` has no
+`## Brief groups` section (it was written before groups existed, or its groups are being redone),
+so every remaining step would get a brief of its own. Decide the groups.
 
 1. Read `PLAN.md` and the step list in `PROGRESS.md`. Don't read the code: the step outlines are
    enough to judge which steps are easy and which are hard.

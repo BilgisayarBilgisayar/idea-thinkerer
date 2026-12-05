@@ -265,14 +265,23 @@ New app in lab\<slug>\app\, or a copy of <project> in lab\<slug>\repo\ delivered
    section) on `[models] execute` (Sonnet, high effort). A step that failed once is retried on
    `[models] execute_retry` (Opus).
 
-**Brief groups (your decision of 2026-12-05).** A brief costs about as much as a step, mostly for
-reading the project, so the outline groups the steps: easy steps in the same area (the same module,
-data or repeated pattern) share a brief, 1 to 4 consecutive steps per group, and a hard, central or
-risky step or a checkpoint gets its own. The groups are the `## Brief groups` lines in `PLAN.md`
-("- Steps 03–05: why", "- Step 06: why"). An outline written before groups existed gets one "group"
-run first (Opus, high, `[costs] group`), which only adds that section. If grouping fails twice,
-every step gets its own brief. A group's brief is estimated at `[costs] brief` plus
-`brief_per_extra_step` per extra step.
+**Brief groups (your decisions of 2026-12-05).** A brief costs about as much as a step whether it
+covers one step or ten, mostly for reading the project, so the outline groups the steps. Grouping
+is the default: steps in the same area (the same module, data or repeated pattern) share a brief,
+1 to 10 consecutive steps per group, about 5 on average, and a checkpoint can join the steps it
+checks. Only a step whose design is hard to get right and that much of the rest builds on (the core
+data model or algorithm, tricky concurrency, an untested API) gets a brief of its own. The first
+rule ("hard, central or risky gets its own", at most 4 per group) let Opus brief 22 of the movie
+build's 27 remaining steps alone, so its groups were removed to be redone. The groups are the
+`## Brief groups` lines in `PLAN.md` ("- Steps 03–09: why", "- Step 10: why"). An outline without
+them gets one "group" run first (Opus, high, `[costs] group`), which only adds that section. If
+grouping fails twice, every step gets its own brief. A group's brief is estimated at
+`[costs] brief` plus `brief_per_extra_step` (1%, measured) per extra step.
+
+**Small savings (2026-12-05).** Runs are told to read each file once per run (14 repeated reads,
+about 14k tokens, on the night of 2026-12-05). A step run that wrote its report and "done <date>"
+but left its box unticked counts as done: the runner ticks it (`lab.tick_finished_step`) instead
+of an Opus retry that only ticks it.
 
 A run cut short by quota isn't a failure. An item planned before `PLAN.md` existed gets one
 "outline" run first, at the plan settings, which outlines the remaining steps and may split them
@@ -322,7 +331,15 @@ idle runs. From the web UI you can instead:
   and also no weekly pace line, with a weekly ceiling of 98% instead of 90%. It's stored as
   `whole_week_until`, the 7-day reset time when you turned it on, so it switches itself off at that
   reset and the cap goes back to your earlier choice. Picking 30, 80 or 100 turns it off sooner. It
-  can't be turned on before a weekly reading exists. Turning it on starts a pass at once.
+  can't be turned on before a weekly reading exists.
+- **By day and at night (your request of 2026-12-05):** the four choices exist twice, for the day
+  (`own_window_cap`, `whole_week_until`) and for the night (`night_own_window_cap`,
+  `night_whole_week_until`), for example 30 or 80% by day and max at night. The night is 23:00 to
+  08:00 unless you set other hours in the UI (`night_start`, `night_end`). The choice for the time a
+  pass decides applies (`config.apply_settings`, `quota.period`), so a window running from the night
+  into the day gets the day's choice from then on. "Max + the whole week" at night lifts the pace
+  line only at night. Until you pick a night choice, the night follows the day. A change that raises
+  the limits in effect now starts a pass at once.
 
 **Seeing what runs are doing (2026-12-04).**
 - Each pass records its start in `state\checks.json`, with what started it in "last_by". "scheduled"

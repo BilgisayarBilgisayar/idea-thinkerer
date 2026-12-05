@@ -56,8 +56,8 @@ import idle_runner                                                     # noqa: E
 import lab                                                             # noqa: E402
 from common import (NOWIN, ROOT, RUNNER, local, minutes, python_exe, read_json, write_json,  # noqa: E402
                     write_text)
-from config import (CAP_CHOICES, apply_settings, load_config, load_projects,  # noqa: E402
-                    whole_week_until)
+from config import (CAP_CHOICES, HHMM, WHOLE_WEEK_CEILING, apply_settings,  # noqa: E402
+                    load_config, load_projects, night_hours, period_settings, whole_week_until)
 from decide import WEEK, Snapshot, decide_all, pace_line               # noqa: E402
 from tasks import (load_inbox, load_proposals, parse_inbox, parse_progress, parse_proposal,  # noqa: E402
                    plan_tasks)
@@ -620,19 +620,7 @@ NOTICES = {
     "council_skip": "Review skipped: building goes on with the plan as it is.",
     "windows_on": "On: whole-project builds may now start a new 5-hour window when none is active.",
     "windows_off": "Off: whole-project builds now wait for a 5-hour window you started.",
-    "cap_30": "Normal: in a window a whole-project build started, idle runs stop at 30%.",
-    "cap_80": "Turbo: in a window a whole-project build started, idle runs now go up to 80%.",
-    "cap_100": "Max: in a window a whole-project build started, idle runs now use all of it (they save their "
-               "work at 97%).",
-    "cap_80_now": "Turbo: idle runs now go up to 80% of a window a build started, and the scheduler is checking "
-                  "right now, so a build that was waiting at the old limit goes on.",
-    "cap_100_now": "Max: idle runs now use all of a window a build started, and the scheduler is checking right "
-                   "now, so a build that was waiting at the old limit goes on.",
-    "week_on": "Max + the whole week: until the weekly reset, idle runs may use all of a window a build "
-               "started and the rest of the week up to 98%, without the pace line. Then it switches itself off.",
-    "week_on_now": "Max + the whole week: until the weekly reset, idle runs may use all of a window a build "
-                   "started and the rest of the week up to 98%. The scheduler is checking right now, so a build "
-                   "that was waiting at the pace line goes on.",
+    "night_hours": "Saved: the night choice now applies between the new hours.",
     "APPROVED_plan": "Approved, and planning has started. When the steps are ready (Work tab), choose to build "
                      "the whole project or one step at a time.",
     "APPROVED_all": "Approved, and building the whole project has started.",
@@ -641,7 +629,24 @@ NOTICES = {
     "APPROVED_busy": "Approved. A run is working right now, so planning didn't start; press “Plan only” on "
                      "this page when it has finished.",
 }
+# The window-size choices, for the day ("cap_80") and the night ("night_cap_80"); "_now" when the
+# change started a pass at once.
+CAP_NOTICES = {
+    "cap_30": "normal: in a window a whole-project build started, idle runs stop at 30%.",
+    "cap_80": "turbo: in a window a whole-project build started, idle runs now go up to 80%.",
+    "cap_100": "max: in a window a whole-project build started, idle runs now use all of it (they save their "
+               "work at 97%).",
+    "week_on": "max + the whole week: until the weekly reset, idle runs may use all of a window a build "
+               "started and the rest of the week up to 98%, without the pace line. Then it switches itself off.",
+}
+for _key, _text in CAP_NOTICES.items():
+    for _prefix, _when in (("", "By day"), ("night_", "At night")):
+        NOTICES[_prefix + _key] = f"{_when}, {_text}"
+        NOTICES[_prefix + _key + "_now"] = (f"{_when}, {_text} The scheduler is checking right now, so a build "
+                                            "that was waiting at the old limit goes on.")
+
 ERRORS = {
+    "night_hours": "Those night hours weren't valid (two different times, like 23:00 and 08:00). Nothing changed.",
     "stale": "That page was opened before the UI restarted, so nothing changed. Try again.",
     "busy": "A run is already working. Nothing new was started; try again when it has finished.",
     "no_week": "There's no weekly reading yet, so the weekly reset isn't known and “the whole week” wasn't "
@@ -940,24 +945,25 @@ CAP_LABELS = {30: ("Normal: 30%", "leaves 70% of that window for you"),
                                       "until that window resets")}
 
 
-def own_cap_choice(site: Site) -> int:
-    choice = settings(site).get("own_window_cap")
+def own_cap_choice(site: Site, period: str = "day") -> int:
+    choice = period_settings(settings(site), period).get("own_window_cap")
     return choice if choice in CAP_CHOICES else 30
 
 
-def windows_switch(site: Site, here: str) -> str:
-    """Your switches: may whole-project builds start a new 5-hour window when none is active, and how
-    much of such a window may they use (normal 30%, turbo 80%, max 100%)?"""
-    q = site.config()["quota"]
-    on, cap = bool(settings(site).get("start_windows")), q["own_window_cap"]
-    choice, week = own_cap_choice(site), whole_week_until(settings(site))
-    text = (f"<b>On.</b> When no 5-hour window is active (at night, for example), a whole-project build starts "
-            f"one and uses at most {cap}% of it. Turn it off on days you'll use Claude a lot." if on else
-            "<b>Off.</b> Whole-project builds wait for a 5-hour window you started. Turn it on to let them "
-            f"start one themselves (at night, for example), using at most {cap}% of it.")
+def period_hours(s: dict, period: str) -> str:
+    start, end = night_hours(s)
+    return f"{start}–{end}" if period == "night" else f"{end}–{start}"
+
+
+def cap_row(site: Site, here: str, period: str, current: str) -> str:
+    """The four choices for the day or the night (the user's request of 2026-12-05: 30 or 80% by day,
+    max at night): normal, turbo, max, max + the whole week."""
+    s = settings(site)
+    chosen = period_settings(s, period)
+    choice, week = own_cap_choice(site, period), whole_week_until(chosen)
 
     def button(label: str, active: bool, **fields: str) -> str:
-        return (f'<form method="post" action="/settings" class="do">{hidden(site, **fields, back=here)}'
+        return (f'<form method="post" action="/settings" class="do">{hidden(site, **fields, period=period, back=here)}'
                 f'<button class="btn {"main" if active else ""}"{" disabled" if active else ""}>'
                 f'{esc(label)}{" ✓" if active else ""}</button></form>')
 
@@ -965,21 +971,48 @@ def windows_switch(site: Site, here: str) -> str:
                       for n, (label, _) in CAP_LABELS.items())
     buttons += button("Max + the whole week", week is not None, key="whole_week", on="1")
     now_text = (f"Max + the whole week, until the weekly reset ({local(week, '%a %H:%M')}): all of a window it "
-                f"started, no weekly pace line, and weekly usage up to {q['weekly_ceiling']}%. Then it switches "
+                f"started, no weekly pace line, and weekly usage up to {WHOLE_WEEK_CEILING}%. Then it switches "
                 f"itself off and goes back to {CAP_LABELS[choice][0]}." if week is not None else
                 f"{CAP_LABELS[choice][0]}, which {CAP_LABELS[choice][1]}.")
+    follows = period == "night" and "night_own_window_cap" not in s and "night_whole_week_until" not in s
+    name = "By day" if period == "day" else "At night"
+    return (f"<p><b>{name} ({period_hours(s, period)}){' — now' if period == current else ''}:</b> "
+            f"{esc(now_text)}{' (the same as by day until you pick one for the night)' if follows else ''}</p>"
+            f'<div class="build">{buttons}</div>')
+
+
+def windows_switch(site: Site, here: str) -> str:
+    """Your switches: may whole-project builds start a new 5-hour window when none is active, and how
+    much of such a window may they use by day and at night (normal 30%, turbo 80%, max 100%, max + the
+    whole week)?"""
+    q = site.config()["quota"]
+    s = settings(site)
+    on, cap = bool(s.get("start_windows")), q["own_window_cap"]
+    start, end = night_hours(s)
+    text = (f"<b>On.</b> When no 5-hour window is active (at night, for example), a whole-project build starts "
+            f"one and uses at most {cap}% of it now. Turn it off on days you'll use Claude a lot." if on else
+            "<b>Off.</b> Whole-project builds wait for a 5-hour window you started. Turn it on to let them "
+            f"start one themselves (at night, for example), using at most {cap}% of it now.")
+    hours = (f'<form method="post" action="/settings" class="do">{hidden(site, key="night_hours", back=here)}'
+             f'Night is from <input type="time" name="start" value="{start}" required> to '
+             f'<input type="time" name="end" value="{end}" required> '
+             '<button class="btn">Save the hours</button></form>')
     return card("Whole-project builds may start a new 5-hour window",
                 f"<p>{text}</p>"
                 f'<form method="post" action="/settings" class="do">{hidden(site, key="start_windows", on="0" if on else "1", back=here)}'
                 f'<button class="btn {"bad" if on else "ok"}">{"Turn off" if on else "Turn on"}</button></form>'
-                f"<p><b>How much of a window it started may it use?</b> Now: {esc(now_text)}</p>"
-                f'<div class="build">{buttons}</div>'
-                '<p class="muted small">Only for windows a whole-project build started itself; in a window you '
+                "<p><b>How much of a window it started may it use?</b> One choice for the day and one for the "
+                "night; the one for the time a run starts applies.</p>"
+                + cap_row(site, here, "day", q.get("period", "day"))
+                + cap_row(site, here, "night", q.get("period", "day"))
+                + hours
+                + '<p class="muted small">Only for windows a whole-project build started itself; in a window you '
                 f"started, idle runs still stop at {q['wrap_up_at']}%. With the first three, the weekly pace line "
                 "applies too, so a faster window can't spend the week faster than the pace line allows. “Max + the "
                 "whole week” is for the days before the weekly reset: it lifts the pace line until that reset, "
-                "so idle runs may use what's left of the week (up to 98%). To use it, also turn on the switch "
-                "above and build a project whole.</p>")
+                f"so idle runs may use what's left of the week (up to {WHOLE_WEEK_CEILING}%). To use it, also turn on "
+                "the switch above and build a project whole. A window that runs from the night into the day "
+                "gets the day's choice from then on.</p>")
 
 
 def build_controls(site: Site, st: dict, name: str, here: str) -> str:
@@ -1743,6 +1776,49 @@ def kick(site: Site, slug: str | None = None) -> bool:
         return True
 
 
+def change_limits(site: Site, form: dict) -> str | None:
+    """The window-size choice for the day or the night (form "period"), "Max + the whole week", or the
+    night hours. Returns the query for the page it goes back to, or None for a choice that doesn't
+    exist. A change that raises the limits in effect now starts a pass, for a build waiting on them."""
+    key, night = form.get("key"), form.get("period") == "night"
+    prefix = "night_" if night else ""
+    before = site.config()["quota"]
+    with EDIT_LOCK:
+        s = settings(site)
+        if key == "own_window_cap":
+            try:
+                cap = int(form.get("value", ""))
+            except ValueError:
+                return None
+            if cap not in CAP_CHOICES:
+                return None
+            s.pop(prefix + "whole_week_until", None)               # picking a size ends "the whole week"
+            s[prefix + "own_window_cap"] = cap
+            done = f"{prefix}cap_{cap}"
+        elif key == "whole_week":
+            # Lasts until the weekly reset it was turned on in, so it can't be forgotten into next week.
+            reading = site.state()["reading"]
+            seven = reading.seven_day if reading else None
+            if not (seven and seven.resets_at > time.time()):
+                return "err=no_week"
+            if night and "night_own_window_cap" not in s and "night_whole_week_until" not in s:
+                s["night_own_window_cap"] = own_cap_choice(site, "night")   # what the night goes back to
+            s[prefix + "whole_week_until"] = seven.resets_at
+            done = f"{prefix}week_on"
+        else:
+            start, end = form.get("start", ""), form.get("end", "")
+            if not (HHMM.match(start) and HHMM.match(end)) or start == end:
+                return "err=night_hours"
+            s["night_start"], s["night_end"] = start, end
+            done = "night_hours"
+        write_json(site.state_dir / "settings.json", s)
+    after = site.config()["quota"]
+    raised = after["own_window_cap"] > before["own_window_cap"] or \
+        (before.get("weekly_pace", True) and not after.get("weekly_pace", True))
+    started = raised and kick(site)
+    return f"done={done}{'_now' if started and done != 'night_hours' else ''}"
+
+
 def council_action(site: Site, form: dict, fresh: bool) -> str:
     """A button on the "Gemini review of the plan" card. Returns the query for the page it goes back to."""
     if not fresh:
@@ -1896,31 +1972,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/settings":
             if not fresh:
                 return self.redirect(f"{target}?err=stale")
-            if form.get("key") == "own_window_cap":
-                try:
-                    cap = int(form.get("value", ""))
-                except ValueError:
-                    cap = 0
-                if cap not in CAP_CHOICES:
-                    return self.send_view(site, None, path)
-                with EDIT_LOCK:
-                    current = settings(site)
-                    raised = cap > own_cap_choice(site) and whole_week_until(current) is None
-                    current.pop("whole_week_until", None)          # picking a cap ends "the whole week"
-                    write_json(site.state_dir / "settings.json", {**current, "own_window_cap": cap})
-                started = raised and kick(site)        # a build waiting at the old cap can go on now
-                return self.redirect(f"{target}?done=cap_{cap}{'_now' if started else ''}")
-            if form.get("key") == "whole_week":
-                # Lasts until the weekly reset it was turned on in, so it can't be forgotten into next week.
-                reading = site.state()["reading"]
-                seven = reading.seven_day if reading else None
-                if not (seven and seven.resets_at > time.time()):
-                    return self.redirect(f"{target}?err=no_week")
-                with EDIT_LOCK:
-                    write_json(site.state_dir / "settings.json",
-                               {**settings(site), "whole_week_until": seven.resets_at})
-                started = kick(site)                   # a build waiting at the pace line can go on now
-                return self.redirect(f"{target}?done=week_on{'_now' if started else ''}")
+            if form.get("key") in ("own_window_cap", "whole_week", "night_hours"):
+                query = change_limits(site, form)
+                return self.send_view(site, None, path) if query is None else self.redirect(f"{target}?{query}")
             if form.get("key") != "start_windows":
                 return self.send_view(site, None, path)
             on = form.get("on") == "1"

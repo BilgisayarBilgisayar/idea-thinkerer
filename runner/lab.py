@@ -24,7 +24,7 @@ from pathlib import Path
 
 import council
 from common import LAB, NOWIN, read_json, write_json, write_text
-from tasks import Item, parse_groups, parse_progress
+from tasks import STEP_RE, Item, parse_groups, parse_progress
 
 # A neutral identity for the lab copies' own commits; never the user's.
 GIT_CFG = ["-c", "user.name=idle-runner", "-c", "user.email=idle-runner@localhost",
@@ -121,6 +121,26 @@ def append_note(progress_path: Path, line: str) -> None:
     else:
         text = text.rstrip("\n") + f"\n\n## Notes for the next run\n- {line}\n"
     write_text(progress_path, text)
+
+
+def tick_finished_step(item_dir: Path, step: int, since: float) -> bool:
+    """Tick step NN's box when its run finished the step but left the box empty: the line already
+    ends in "done <date>" and steps\\NN-report.md was written during the run. Then the step counts as
+    done instead of costing an Opus retry (2026-12-05: step 11 of the movie build)."""
+    progress_path, report = item_dir / "PROGRESS.md", item_dir / "steps" / f"{step:02d}-report.md"
+    if not (progress_path.exists() and report.exists() and report.stat().st_mtime >= since):
+        return False
+    lines = progress_path.read_text(encoding="utf-8").splitlines(keepends=True)
+    for i, line in enumerate(lines):
+        m = STEP_RE.match(line)
+        if m and int(m.group(2)) == step and m.group(1) == " " and DONE_RE.search(m.group(3)):
+            lines[i] = line.replace("[ ]", "[x]", 1)
+            write_text(progress_path, "".join(lines))
+            return True
+    return False
+
+
+DONE_RE = re.compile(r"\bdone\s+\(?\d{4}-\d{2}-\d{2}\)?\s*$", re.IGNORECASE)
 
 
 def save_item(item_dir: Path, item: dict) -> None:

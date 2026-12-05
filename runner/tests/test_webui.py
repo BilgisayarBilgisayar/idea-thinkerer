@@ -567,6 +567,34 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"own_window_cap": 100})
         self.assertEqual(self.site.config()["quota"]["weekly_pace"], True)
 
+    def test_separate_choices_for_the_day_and_the_night(self):
+        """The user's request of 2026-12-05: four choices by day and four at night."""
+        path = self.root / "state" / "settings.json"
+        (self.root / "state").mkdir(exist_ok=True)
+        path.write_text(json.dumps({"start_windows": True, "own_window_cap": 100}), encoding="utf-8")
+        page = self.request("GET", "/work")[3]
+        self.assertIn("<b>By day (08:00–23:00)", page)
+        self.assertIn("<b>At night (23:00–08:00)", page)
+        self.assertIn("the same as by day until you pick one for the night", page)
+        form = {"t": self.site.token, "key": "own_window_cap", "value": "30", "back": "/work"}
+        self.assertEqual(self.request("POST", "/settings", form)[1], "/work?done=cap_30")
+        self.assertEqual(self.request("POST", "/settings", {**form, "value": "100", "period": "night"})[1],
+                         "/work?done=night_cap_100")
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8")),
+                         {"start_windows": True, "own_window_cap": 30, "night_own_window_cap": 100})
+        page = self.request("GET", "/work?done=night_cap_100")[3]
+        self.assertIn("At night, max: in a window a whole-project build started", page)
+        self.assertNotIn("the same as by day", page)
+        self.assertEqual(page.count("Max: all of it ✓"), 1)
+        self.assertEqual(page.count("Normal: 30% ✓"), 1)
+        # the night hours
+        hours = {"t": self.site.token, "key": "night_hours", "start": "00:30", "end": "07:00", "back": "/work"}
+        self.assertEqual(self.request("POST", "/settings", hours)[1], "/work?done=night_hours")
+        self.assertIn("<b>At night (00:30–07:00)", self.request("GET", "/work")[3])
+        self.assertEqual(self.request("POST", "/settings", {**hours, "end": "00:30"})[1], "/work?err=night_hours")
+        self.assertEqual(self.request("POST", "/settings", {**hours, "start": "7pm"})[1], "/work?err=night_hours")
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["night_start"], "00:30")
+
     def test_last_and_next_check_times(self):
         """The user's request of 2026-12-04: say when the 15-minute check last ran and when it runs next."""
         import time as _time

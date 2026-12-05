@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import re
 import time
 import tomllib
 from pathlib import Path
@@ -15,6 +16,7 @@ DEFAULTS = {
         "weekly_ceiling": 90, "user_idle_minutes": 20, "probe_max_age_minutes": 15,
         "own_window_cap": 30,      # % of a 5-hour window idle runs may use in a window they started
         "weekly_pace": True,       # keep weekly usage under the pace line (off while "the whole week" is on)
+        "period": "day",           # set by apply_settings: whose choice applies now, the day's or the night's
     },
     "runs": {
         "max_run_minutes": 45, "wrap_up_grace_minutes": 5, "max_runs_per_trigger": 3,
@@ -27,7 +29,7 @@ DEFAULTS = {
                "execute_retry": "opus", "audit": "sonnet", "probe": "haiku"},
     "effort": {"proposal": "high", "plan": "xhigh", "brief": "high", "execute": "high", "audit": "medium"},
     "costs": {"propose": 4, "revise": 3, "suggest": 4, "plan": 8, "outline": 8, "group": 3, "brief": 6,
-              "brief_per_extra_step": 1.5, "council_revise": 6, "step": 5, "report": 3, "audit": 3,
+              "brief_per_extra_step": 1.0, "council_revise": 6, "step": 5, "report": 3, "audit": 3,
               "audit_setup": 10},
 }
 
@@ -37,12 +39,44 @@ CAP_TOP = 97                     # "100%": runs still wrap up here, so they end 
 WHOLE_WEEK_CEILING = 98          # "the whole week": runs stop here, so they end cleanly before the weekly limit
 
 
+NIGHT_HOURS = ("23:00", "08:00")  # when the night choice applies, unless you set other hours in the UI
+HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
 def whole_week_until(settings: dict | None, now: float | None = None) -> float | None:
-    """The weekly reset that "use the whole week" lasts until, or None if it's off or has expired."""
+    """The weekly reset that "use the whole week" lasts until, or None if it's off or has expired.
+    settings: the whole settings (the day's choice) or period_settings() of the day or the night."""
     until = settings.get("whole_week_until") if isinstance(settings, dict) else None
     if not isinstance(until, (int, float)) or isinstance(until, bool):
         return None
     return until if (time.time() if now is None else now) < until else None
+
+
+def night_hours(settings: dict | None) -> tuple[str, str]:
+    s = settings if isinstance(settings, dict) else {}
+    start, end = s.get("night_start"), s.get("night_end")
+    if all(isinstance(x, str) and HHMM.match(x) for x in (start, end)) and start != end:
+        return start, end
+    return NIGHT_HOURS
+
+
+def period_at(settings: dict | None, now: float | None = None) -> str:
+    """"night" between the night hours (local time; they may span midnight), otherwise "day"."""
+    start, end = (int(x[:2]) * 60 + int(x[3:]) for x in night_hours(settings))
+    t = time.localtime(time.time() if now is None else now)
+    m = t.tm_hour * 60 + t.tm_min
+    night = (start <= m or m < end) if start > end else (start <= m < end)
+    return "night" if night else "day"
+
+
+def period_settings(settings: dict | None, period: str) -> dict:
+    """The day's or the night's choice: {"own_window_cap", "whole_week_until"}. The day's is stored as
+    own_window_cap / whole_week_until, the night's with a "night_" prefix. Until you pick something
+    for the night, the night follows the day."""
+    s = settings if isinstance(settings, dict) else {}
+    if period == "night" and ("night_own_window_cap" in s or "night_whole_week_until" in s):
+        return {"own_window_cap": s.get("night_own_window_cap"), "whole_week_until": s.get("night_whole_week_until")}
+    return {"own_window_cap": s.get("own_window_cap"), "whole_week_until": s.get("whole_week_until")}
 
 
 def apply_settings(cfg: dict, settings: dict | None, now: float | None = None) -> dict:
@@ -51,13 +85,17 @@ def apply_settings(cfg: dict, settings: dict | None, now: float | None = None) -
 
     "Use the whole week" (whole_week_until, the user's request of 2026-12-05, for the days before the
     weekly reset) adds to max: no weekly pace line and a 98% weekly ceiling, until the weekly reset it
-    was turned on in. Then it switches itself off and the cap goes back to the choice above."""
+    was turned on in. Then it switches itself off and the cap goes back to the choice above.
+
+    The day and the night have a choice each (the user's request of 2026-12-05: 30 or 80% by day,
+    max at night). The one in effect at `now` applies; quota["period"] says which."""
     settings = settings if isinstance(settings, dict) else {}
-    choice, week = settings.get("own_window_cap"), whole_week_until(settings, now)
-    if choice not in CAP_CHOICES and week is None:
-        return cfg
+    period = period_at(settings, now)
+    chosen = period_settings(settings, period)
+    choice, week = chosen["own_window_cap"], whole_week_until(chosen, now)
     out = copy.deepcopy(cfg)
     q = out["quota"]
+    q["period"] = period
     if choice in CAP_CHOICES:
         q["own_window_cap"] = min(int(choice), CAP_TOP)
     if week is not None:

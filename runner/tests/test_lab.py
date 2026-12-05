@@ -33,6 +33,10 @@ Base: testrepo @ abc123
 """
 
 
+def idle_runner_prompts():
+    return HERE.parent / "prompts"
+
+
 def prop(name, status, priority=None):
     return Proposal(name, name[:-3].title(), status, "your idea", "", priority)
 
@@ -147,6 +151,30 @@ class PlanExecuteTests(unittest.TestCase):
             self.assertEqual((q["wrap_up_at"], q["hard_stop_at"]), (wrap, hard), choice)
             self.assertEqual(idle_runner.run_config(cfg, False)["quota"]["wrap_up_at"], 85)   # your windows
         self.assertEqual(self.cfg["quota"]["own_window_cap"], 30)              # the defaults are untouched
+
+    def test_day_and_night_choices(self):
+        """The user's request of 2026-12-05: 30 or 80% by day, max (or max + the whole week) at night."""
+        import time as _time
+        from config import apply_settings, period_at
+        def at(hour, minute=0):
+            return _time.mktime((2026, 12, 5, hour, minute, 0, 0, 0, -1))
+        self.assertEqual([period_at({}, at(h, m)) for h, m in ((22, 59), (23, 0), (3, 0), (7, 59), (8, 0), (12, 0))],
+                         ["day", "night", "night", "night", "day", "day"])
+        hours = {"night_start": "01:00", "night_end": "06:30"}
+        self.assertEqual([period_at(hours, at(h, m)) for h, m in ((0, 59), (1, 0), (6, 29), (6, 30))],
+                         ["day", "night", "night", "day"])
+        self.assertEqual(period_at({"night_start": "25:00", "night_end": "x"}, at(23)), "night")   # bad: defaults
+        s = {"own_window_cap": 30, "night_own_window_cap": 100}
+        day, night = apply_settings(self.cfg, s, at(12)), apply_settings(self.cfg, s, at(2))
+        self.assertEqual((day["quota"]["own_window_cap"], day["quota"]["period"]), (30, "day"))
+        self.assertEqual((night["quota"]["own_window_cap"], night["quota"]["period"]), (97, "night"))
+        # until a night choice exists, the night follows the day (the settings from before the split)
+        self.assertEqual(apply_settings(self.cfg, {"own_window_cap": 80}, at(2))["quota"]["own_window_cap"], 80)
+        # the whole week at night only: the pace line holds by day
+        s = {"own_window_cap": 30, "night_own_window_cap": 80, "night_whole_week_until": at(12) + 86400}
+        night, day = apply_settings(self.cfg, s, at(2)), apply_settings(self.cfg, s, at(12))
+        self.assertEqual((night["quota"]["weekly_pace"], night["quota"]["own_window_cap"]), (False, 97))
+        self.assertEqual((day["quota"]["weekly_pace"], day["quota"]["own_window_cap"]), (True, 30))
 
     def test_checks_are_recorded_and_only_the_15_minute_ones_count_as_scheduled(self):
         import idle_runner
@@ -560,6 +588,33 @@ class BriefGroupTests(unittest.TestCase):
                                              interrupted="")
             self.assertIn("`steps\\02-03-brief.md`", step)
             self.assertIn("`## Step 03` section", step)
+
+    def test_a_step_marked_done_but_left_unticked_is_ticked(self):
+        """2026-12-05: step 11's run wrote its report and "done <date>" but forgot the box, which cost an
+        Opus retry that only ticked it."""
+        with tempfile.TemporaryDirectory() as tmp:
+            item_dir = Path(tmp)
+            (item_dir / "steps").mkdir()
+            progress = item_dir / "PROGRESS.md"
+            text = ("State: ACTIVE\n- [x] 10 a done 2026-12-05\n- [ ] 11 Ask box: ask.py (about 7% of a window) "
+                    "done 2026-12-05\n- [ ] 12 c\n")
+            progress.write_text(text, encoding="utf-8")
+            self.assertFalse(lab.tick_finished_step(item_dir, 11, 0))            # no report: not finished
+            report = item_dir / "steps" / "11-report.md"
+            report.write_text("r", encoding="utf-8")
+            self.assertFalse(lab.tick_finished_step(item_dir, 11, report.stat().st_mtime + 5))  # an old report
+            self.assertFalse(lab.tick_finished_step(item_dir, 12, 0))            # not marked done
+            self.assertTrue(lab.tick_finished_step(item_dir, 11, 0))
+            steps = parse_progress(progress.read_text(encoding="utf-8")).steps
+            self.assertEqual([(s.n, s.done) for s in steps], [(10, True), (11, True), (12, False)])
+            self.assertIn("- [x] 11 Ask box", progress.read_text(encoding="utf-8"))
+            self.assertFalse(lab.tick_finished_step(item_dir, 11, 0))            # already ticked
+
+    def test_grouping_asks_for_big_groups(self):
+        text = (idle_runner_prompts() / "brief_groups.md").read_text(encoding="utf-8")
+        self.assertIn("1 to 10", text)
+        self.assertIn("Group by default", text)
+        self.assertIn("Read each file once per run", (idle_runner_prompts() / "rules_exec.md").read_text(encoding="utf-8"))
 
     def test_cost_keys(self):
         import idle_runner
