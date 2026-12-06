@@ -673,6 +673,9 @@ class BaseConversationTests(unittest.TestCase):
                 self.saved.add(sid)
             return self.cr.RunResult(f"r{n}", self.base_stop, time.time() - 10, time.time(), exit_code=0,
                                      session_id=sid)
+        if spec.meta.get("phase") == "warm":                   # a keep-warm copy: replies "ok"
+            return self.cr.RunResult(f"r{n}", "finished", time.time(), time.time(), exit_code=0,
+                                     session_id=self.fake_session)
         step = spec.meta["step"]                               # a step: does its work and ticks its box
         progress = self.item_dir / "PROGRESS.md"
         progress.write_text(progress.read_text(encoding="utf-8").replace(f"- [ ] {step:02d}", f"- [x] {step:02d}"),
@@ -753,6 +756,60 @@ class BaseConversationTests(unittest.TestCase):
         self.step(4)
         (spec,) = self.specs
         self.assertIsNone(spec.resume)
+
+    def warm(self, used_ago, five=30.0, resets_in=3600, last_step_ago=None, session="ping-1"):
+        """One keep_bases_warm pass with a saved base last used `used_ago` seconds ago."""
+        import time
+        from types import SimpleNamespace
+        from usage import Reading, Window
+        now = time.time()
+        item = lab.load_item(self.item_dir)
+        item["base_session"] = {"id": "base-9", "brief": self.brief.name, "model": "sonnet", "effort": "high",
+                                "commit": lab.head(self.item_dir / "app"), "created": now - 7200,
+                                "used": now - used_ago, "last_step": now - (last_step_ago or used_ago),
+                                "steps": [], "pings": 0}
+        lab.save_item(self.item_dir, item)
+        self.saved.add("base-9")
+        self.fake_session = session
+        reading = Reading(Window(five, now + resets_in), Window(50.0, now + 86400), now)
+        opts = SimpleNamespace(projects=str(self.tmp / "projects.toml"))
+        return self.ir.keep_bases_warm(DEFAULTS, reading, opts, {"a.md": "A"}, now=now, lab_dir=self.lab_dir)
+
+    def test_a_waiting_base_is_kept_warm_before_its_cache_expires(self):
+        """The user's choice of 2026-12-06: on the night before, the pace line's 2-hour pauses made the app
+        rebuild the shared start 6 times for 11 steps."""
+        records = self.warm(used_ago=45 * 60)
+        (spec,) = self.specs
+        self.assertEqual((spec.resume, spec.writable, spec.model, spec.effort), ("base-9", [], "sonnet", "high"))
+        self.assertEqual(spec.prompt, self.ir.WARM_PROMPT)
+        self.assertEqual(records[0]["title"], "A: keep the shared start for steps 02-04 warm")
+        self.assertEqual(self.ir.cost_key(records[0]), "warm")
+        base = lab.load_item(self.item_dir)["base_session"]
+        self.assertEqual(base["pings"], 1)
+        self.assertGreater(base["used"], base["last_step"])       # renewed, but not counted as a step
+
+    def test_no_ping_when_not_needed_or_not_allowed(self):
+        self.assertEqual(self.warm(used_ago=20 * 60), [])           # the next pass is still in time
+        self.assertEqual(self.warm(used_ago=58 * 60), [])           # too late: the cache is gone
+        self.assertEqual(self.warm(used_ago=45 * 60, resets_in=-60), [])   # no 5-hour window: never open one
+        self.assertEqual(self.warm(used_ago=45 * 60, five=90.0), [])        # at the wrap-up level
+        self.assertEqual(self.warm(used_ago=45 * 60, last_step_ago=5 * 3600), [])   # waiting too long
+        self.assertEqual(self.specs, [])
+
+    def test_a_ping_that_cannot_start_drops_the_base(self):
+        self.warm(used_ago=45 * 60, session="")
+        self.assertNotIn("base_session", lab.load_item(self.item_dir))
+        self.assertIn("base-9", self.dropped)
+
+    def test_a_group_can_ask_for_its_own_brief_effort(self):
+        from tasks import group_effort
+        plan = ("# Plan\n\n## Brief groups\n- Steps 24–25: the threading core.\n"
+                "- Steps 26–32 (effort: medium): one pattern over built code.\n\n## Notes\nx\n")
+        self.assertEqual(parse_groups(plan), ((24, 25), (26, 32)))
+        self.assertEqual(group_effort(plan, 28), "medium")
+        self.assertIsNone(group_effort(plan, 24))
+        self.assertIsNone(group_effort(plan, 40))
+        self.assertIsNone(group_effort("# Plan\n", 26))
 
     def test_base_usable(self):
         base = {"id": "b", "brief": "02-04-brief.md", "model": "sonnet", "effort": "high", "created": 100,

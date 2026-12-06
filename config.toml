@@ -28,6 +28,8 @@ keep_logs_days = 30                # logs\<date>\ folders older than this are de
 base_conversation = true           # the steps of a brief group start as copies of one short run that
                                    # read the brief and its files, so they share its cache
 base_idle_minutes = 55             # a base unused this long is rebuilt (the cache keeps it 60 minutes)
+base_keep_warm_hours = 4           # while its group waits (pace line, your use), a tiny copy renews
+                                   # its cache before it expires, for up to this long after its last step
 max_thinking_tokens = 60000        # a run that thinks this long in one go without writing or reading
                                    # anything is stopped and counts as a failed try (a runaway; 60k
                                    # Opus thinking tokens is about 7% of a window)

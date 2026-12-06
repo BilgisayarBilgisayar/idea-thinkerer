@@ -276,7 +276,10 @@ build's 27 remaining steps alone, so its groups were removed to be redone. The g
 `## Brief groups` lines in `PLAN.md` ("- Steps 03–09: why", "- Step 10: why"). An outline without
 them gets one "group" run first (Opus, high, `[costs] group`), which only adds that section. If
 grouping fails twice, every step gets its own brief. A group's brief is estimated at
-`[costs] brief` plus `brief_per_extra_step` (1%, measured) per extra step.
+`[costs] brief` plus `brief_per_extra_step` (1%, measured) per extra step. A group line may name
+the effort of its brief, "- Steps 26–32 (effort: medium): why"; otherwise `[effort] brief` applies.
+On 2026-12-06 the user chose to try Opus medium on the movie build's easy group 26–32, set by
+hand; if it holds up, the planner may later choose the effort per group.
 
 **Small savings (2026-12-05).** Runs are told to read each file once per run (14 repeated reads,
 about 14k tokens, on the night of 2026-12-05). A step run that wrote its report and "done <date>"
@@ -306,6 +309,15 @@ can edit a file the base read without reading it again.
 - Base runs are their own entries in the run history ("<item>: shared start for steps 13-17",
   cost type `base`). Their transcripts live in `~/.claude/projects/C--Projects--claude-lab-<slug>\`,
   which the activity check ignores, so they never look like you using Claude Code.
+- **Kept warm (2026-12-06).** On its first night the pace line split the work into bursts about 2
+  hours apart, so 6 shared starts were built for 11 steps and the copies' savings (about 28k
+  tokens of cache writes each) only paid for the rebuilds. Now, in the last 15-minute pass before a
+  waiting base would expire, the runner sends a copy that only replies "ok" (`keep_bases_warm`).
+  It reads the whole base from the cache, which renews it for another hour, for a few hundredths
+  of a percent of a 5-hour window instead of about 1.5% for a rebuild. Only inside an active
+  5-hour window (a ping never opens one), below the wrap-up level, not when paused or forced, and
+  for at most `[runs] base_keep_warm_hours` (4) after the group's last step. Pings are in the run
+  history ("keep the shared start for steps 13-18 warm", cost type `warm`) and `decisions.log`.
 - `[runs] base_conversation = false` turns it off.
 
 A run cut short by quota isn't a failure. An item planned before `PLAN.md` existed gets one

@@ -174,6 +174,22 @@ def parse_groups(plan_text: str) -> tuple[tuple[int, int], ...] | None:
     return tuple(sorted(groups))
 
 
+EFFORT_RE = re.compile(r"\(\s*effort\s*:?\s*(low|medium|high|xhigh|max)\s*\)", re.IGNORECASE)
+
+
+def group_effort(plan_text: str, step: int) -> str | None:
+    """The effort for the brief of step's group, if its "## Brief groups" line names one:
+    "- Steps 26–32 (effort: medium): why". None: the [effort] brief setting applies.
+    (The user's test of 2026-12-06: Opus medium for a group of easy steps.)"""
+    m = re.search(r"^## Brief groups\s*\n(.*?)(?=^## |\Z)", plan_text, re.MULTILINE | re.DOTALL)
+    for line in m.group(1).splitlines() if m else []:
+        g = GROUP_RE.match(line)
+        if g and int(g.group(1)) <= step <= int(g.group(2) or g.group(1)):
+            e = EFFORT_RE.search(line)
+            return e.group(1).lower() if e else None
+    return None
+
+
 def brief_cost(costs: dict, size: int) -> float:
     return costs["brief"] + costs["brief_per_extra_step"] * (size - 1)
 

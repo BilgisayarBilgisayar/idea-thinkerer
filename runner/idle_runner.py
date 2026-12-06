@@ -31,7 +31,7 @@ from common import (IDEAS, LAB, LOGS, NOWIN, PROPOSALS, ROOT, RUNNER, STATE, fin
                     local, python_exe, read_json, write_json, write_text)
 from config import apply_settings, load_config, load_projects          # noqa: E402
 from decide import WEEK, Decision, Snapshot, Task, decide_all          # noqa: E402
-from tasks import (detect_decisions, load_inbox, load_proposals, load_state,  # noqa: E402
+from tasks import (detect_decisions, group_effort, load_inbox, load_proposals, load_state,  # noqa: E402
                    parse_groups, parse_progress, parse_proposal, plan_tasks, slugify, unique_slug)
 from usage import load_reading, merge, save_reading                    # noqa: E402
 
@@ -114,7 +114,7 @@ def recover_lost_run(now: float | None = None, current: Path | None = None, lab_
     now = time.time() if now is None else now
     slug, phase = cur.get("slug"), cur.get("phase") or "a run"
     item_dir = lab_dir / slug if slug else None
-    if item_dir and (item_dir / "item.json").exists() and phase != "base":     # a base writes nothing
+    if item_dir and (item_dir / "item.json").exists() and phase not in ("base", "warm"):   # these write nothing
         item = lab.load_item(item_dir) or {}
         if phase == "brief" and cur.get("brief"):
             brief = item_dir / "steps" / cur["brief"]
@@ -290,6 +290,7 @@ def cost_key(record: dict) -> str:
                 else "outline" if title.endswith(("outline the plan", "detail the plan"))   # the old name
                 else "brief" if re.search(r"brief for steps? \d+(-\d+)?$", title)
                 else "base" if re.search(r"shared start for steps? \d+(-\d+)?$", title)
+                else "warm" if re.search(r"shared start for steps? \d+(-\d+)? warm$", title)
                 else "group" if title.endswith("group the steps for their briefs")
                 else "council_revise" if title.endswith("revise the plan from Gemini's review")
                 else "report" if title.endswith("final report") else "step")
@@ -473,9 +474,7 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     }
     groups_format = (PROMPTS / "brief_groups.md").read_text(encoding="utf-8").strip()
     plan_format = (PROMPTS / "plan_format.md").read_text(encoding="utf-8").strip() + "\n\n" + groups_format
-    protected = [str(item_dir / "PROPOSAL.md"), str(item_dir / "item.json"),
-                 str(item_dir / "patches" / "*"), str(work / ".git" / "*"),
-                 str(item_dir / council.REVIEW), str(item_dir / ".council" / "*")]
+    protected = lab_protected(item_dir, work)
     deny = lab.project_deny_rules(project) if project else []
     watch_user = not (opts.force or d.get("keep_going"))
     # Three phases (the user's choice of 2026-12-04): outline the whole project ([models]/[effort]
@@ -508,6 +507,9 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         draft = lab.draft_path(brief)
         prompt = render_prompt("execute_brief.md", **values, **brief_values(item_dir, step, last, draft))
         label = f"brief {step:02d}" + (f"-{last:02d}" if last > step else "")
+        plan_file = item_dir / "PLAN.md"
+        chosen = group_effort(plan_file.read_text(encoding="utf-8"), step) if plan_file.exists() else None
+        effort = opts.effort or chosen or effort
     elif phase == "step":
         if str(step) not in item["step_bases"]:
             item["step_bases"][str(step)] = lab.head(work)
@@ -608,9 +610,89 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
             "usage_before": res.usage_before, "usage_after": res.usage_after, "cost_usd": res.cost_usd,
             "sandbox_enabled": res.sandbox_enabled, "denials": len(res.denials),
             "exit_code": res.exit_code, "reply": res.reply[:500], "log": res.log, "patches": patches,
-            "model": spec.model, "base": ("copy" if base else "") if phase == "step" else "",
+            "model": spec.model, "effort": spec.effort, "base": ("copy" if base else "") if phase == "step" else "",
             "before": [base_record] if base_record else [],
             "state": progress.state if progress else None, "stderr": res.stderr[-500:]}
+
+
+def lab_protected(item_dir: Path, work: Path) -> list[str]:
+    """Files in a lab item that no Claude run may change, whatever else it may write."""
+    return [str(item_dir / "PROPOSAL.md"), str(item_dir / "item.json"),
+            str(item_dir / "patches" / "*"), str(work / ".git" / "*"),
+            str(item_dir / council.REVIEW), str(item_dir / ".council" / "*")]
+
+
+WARM_PROMPT = "Reply with just the word ok. Don't read or write anything."
+
+
+def keep_bases_warm(cfg: dict, reading, opts, titles: dict, now: float | None = None,
+                    lab_dir: Path | None = None) -> list[dict]:
+    """Keep each saved shared start's cache alive while its group waits (the user's choice of
+    2026-12-06; SPEC.md 5.3). On the night of 2026-12-05 the pace line split the work into bursts
+    about 2 hours apart, longer than the cache lives, so 6 shared starts were built for 11 steps and
+    saved nothing. A copy that only replies "ok" reads the whole base from the cache, which renews it
+    for another hour, for a few hundredths of a percent of a 5-hour window instead of the ~1.5% a
+    rebuild costs. It goes out in the pass before the base would expire, only inside an active 5-hour
+    window (a ping must never open one), and only for [runs] base_keep_warm_hours after the group's
+    last step. Returns the run records of the pings sent."""
+    runs_cfg, q = cfg["runs"], cfg["quota"]
+    lab_dir = lab_dir or LAB
+    now = time.time() if now is None else now
+    five = claude_run.fresh(reading.five_hour if reading else None, now)
+    seven = claude_run.fresh(reading.seven_day if reading else None, now)
+    if (not runs_cfg.get("base_conversation", True) or not five or five.resets_at - now < 5 * 60
+            or five.util >= q["wrap_up_at"] or (seven and seven.util >= q["weekly_ceiling"])):
+        return []
+    idle = runs_cfg["base_idle_minutes"] * 60
+    records = []
+    for item_dir in sorted(p for p in lab_dir.iterdir() if p.is_dir()) if lab_dir.exists() else []:
+        item = lab.load_item(item_dir) or {}
+        base = item.get("base_session")
+        if not base:
+            continue
+        age = now - base.get("used", 0)
+        if not idle - 20 * 60 <= age < idle:          # passes are 15 minutes apart: the last one in time
+            continue
+        if now - base.get("last_step", base.get("created", 0)) > runs_cfg["base_keep_warm_hours"] * 3600:
+            continue
+        progress_file = item_dir / "PROGRESS.md"
+        progress = parse_progress(progress_file.read_text(encoding="utf-8")) if progress_file.exists() else None
+        if not progress or progress.state != "ACTIVE" or not lab.steps_of_brief(item_dir, base["brief"]):
+            continue
+        records.append(warm_base(item_dir, item, base, cfg, reading, opts,
+                                 titles.get(item.get("proposal"), item_dir.name)))
+    return records
+
+
+def warm_base(item_dir: Path, item: dict, base: dict, cfg: dict, reading, opts, title: str) -> dict:
+    """One keep-warm copy of a shared start. If it can't start, the base is dropped and rebuilt later."""
+    work = lab.workdir(item_dir, item)
+    project = projects_for(opts).get(item.get("project")) if item.get("kind") == "repo" else None
+    m = lab.BRIEF_RE.match(base["brief"])
+    first, last = (int(m.group(1)), int(m.group(2) or m.group(1))) if m else (0, 0)
+    title = f"{title}: keep the shared start for steps {first:02d}-{last:02d} warm"
+    spec = claude_run.RunSpec(
+        kind="execute", prompt=WARM_PROMPT, cwd=item_dir, tools=PROPOSAL_TOOLS, model=base["model"],
+        effort=base.get("effort"), writable=[], wrap_up_writable=[], protected=lab_protected(item_dir, work),
+        deny=lab.project_deny_rules(project) if project else [], resume=base["id"],
+        wrap_up_message="Stop now.",
+        meta={"title": title, "slug": item_dir.name, "phase": "warm", "step": first, "brief": base["brief"]})
+    res = claude_run.run(spec, cfg, reading, watch_user=False)
+    ok = res.stop == "finished" and bool(res.session_id)
+    if ok:
+        base["used"] = res.ended
+        base["pings"] = base.get("pings", 0) + 1
+        item["base_session"] = base
+    else:
+        claude_run.drop_transcript(base["id"])
+        item.pop("base_session", None)
+    lab.save_item(item_dir, item)
+    return {"id": res.run_id, "kind": "execute", "title": title, "file": f"lab/{item_dir.name}", "ok": ok,
+            "note": "" if ok else "the shared start couldn't be copied; it will be rebuilt",
+            "stop": res.stop, "started": res.started, "ended": res.ended,
+            "usage_before": res.usage_before, "usage_after": res.usage_after, "cost_usd": res.cost_usd,
+            "exit_code": res.exit_code, "reply": res.reply[:100], "log": res.log, "model": spec.model,
+            "stderr": res.stderr[-300:]}
 
 
 def step_base(task: Task, item_dir: Path, item: dict, work: Path, brief_name: str, model: str,
@@ -654,7 +736,7 @@ def step_base(task: Task, item_dir: Path, item: dict, work: Path, brief_name: st
     base = None
     if ok:
         base = {"id": res.session_id, "brief": brief_name, "model": model, "effort": effort, "commit": commit,
-                "created": res.started, "used": res.ended, "steps": []}
+                "created": res.started, "used": res.ended, "last_step": res.ended, "steps": [], "pings": 0}
         item["base_session"] = base
         lab.save_item(item_dir, item)
     else:
@@ -676,7 +758,7 @@ def settle_base(item_dir: Path, item: dict, base: dict, res, copy_failed: bool) 
         claude_run.drop_transcript(base["id"])
         item.pop("base_session", None)
     else:
-        base["used"] = res.ended
+        base["used"] = base["last_step"] = res.ended
         base["steps"] = base.get("steps", []) + [res.run_id]
         item["base_session"] = base
     lab.save_item(item_dir, item)
@@ -967,6 +1049,13 @@ def trigger(args) -> int:
                     break
                 continue
             break
+        if not args.dry_run and not args.force and not (ROOT / "PAUSE").exists():
+            warmed = keep_bases_warm(cfg, load_reading() or reading, args,
+                                     {p.name: p.title for p in proposals})
+            if warmed:
+                write_json(STATE / "runs.json", (read_json(STATE / "runs.json", []) + warmed)[-100:])
+                log_decision(Decision("warm", [f"kept warm: {r['title']}" + ("" if r["ok"] else f" ({r['note']})")
+                                               for r in warmed]))
         if not args.dry_run:
             write_status(cfg, st, decision, problems, paused, args)
     finally:
