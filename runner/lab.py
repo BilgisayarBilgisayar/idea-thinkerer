@@ -7,11 +7,15 @@ All of this is the runner's own deterministic code; Claude never runs git. Layou
   lab\\<slug>\\PLAN.md       the outline of every step, written by the plan (or outline) run
   lab\\<slug>\\steps\\NN-brief.md or NN-MM-brief.md   instructions for one step or a group of steps,
                                    written by a brief run; NN-report.md after each step
+  lab\\<slug>\\GUIDE.md      the guide book: the finished product from the user's side
+  lab\\<slug>\\GUIDE-CHANGE.md, .guide\\   the discussion of the user's edit; the runner's guide records
   lab\\<slug>\\repo\\ or app\\  the work, its own git repo with a baseline commit
   lab\\<slug>\\patches\\, alt-1\\, alt-2\\, REPORT.md
 """
 from __future__ import annotations
 
+import difflib
+import hashlib
 import io
 import json
 import os
@@ -173,7 +177,8 @@ def load_items(lab: Path = LAB) -> dict[str, Item]:
                                bool(progress and any(not s.done for s in progress.steps)))
         items[item_dir.name] = Item(item_dir.name, progress, interrupted, needs_outline, review,
                                     briefs_written(item_dir), groups or (),
-                                    needs_groups=plan_file.exists() and groups is None)
+                                    needs_groups=plan_file.exists() and groups is None,
+                                    guide=guide_state(item_dir) if plan_file.exists() else "")
     return items
 
 
@@ -298,6 +303,112 @@ def fork_changes(item_dir: Path, work: Path, base: dict) -> str:
                      "or editing it: " + ", ".join(f"`{f}`" for f in shown)
                      + (f", and {len(files) - len(shown)} more (see the reports)." if len(files) > len(shown) else "."))
     return " ".join(parts) or "Nothing has changed since then."
+
+
+# ---------- the guide book (the user's request of 2026-12-06; SPEC.md 5.3) ----------
+#
+# GUIDE.md describes the finished product from the user's side: what they will have, where it runs,
+# how they use it. An Opus run writes it after the plan, and nothing is built until the user approves
+# it. The user may edit it at any time; building then pauses, an Opus run checks the edit against the
+# finished steps and the plan and argues for a better way if it sees one (GUIDE-CHANGE.md), and the
+# plan only changes once the user agrees. .guide\ holds the runner's records: state.json, the agreed
+# version (agreed.md), a draft cut short, and past discussions.
+
+GUIDE, GUIDE_CHANGE, GUIDE_DIR = "GUIDE.md", "GUIDE-CHANGE.md", ".guide"
+
+
+def guide_hash(text: str) -> str:
+    """Of the text as the user sees it: line endings and trailing spaces don't count as an edit."""
+    norm = "\n".join(line.rstrip() for line in text.replace("\r\n", "\n").split("\n")).strip()
+    return hashlib.sha256(norm.encode("utf-8")).hexdigest()[:16]
+
+
+def guide_record(item_dir: Path) -> dict:
+    data = read_json(item_dir / GUIDE_DIR / "state.json", {})
+    return data if isinstance(data, dict) else {}
+
+
+def save_guide_record(item_dir: Path, data: dict) -> None:
+    write_json(item_dir / GUIDE_DIR / "state.json", data)
+
+
+def guide_state(item_dir: Path) -> str:
+    """"missing" (to be written), "unapproved" (waits for your OK), "review" (you edited it: Claude
+    answers next), "waiting_you" (Claude answered your edit), "apply" (you agreed: the plan is changed
+    next) or "ok" (approved, unchanged since)."""
+    path = item_dir / GUIDE
+    if not path.exists() or not path.read_text(encoding="utf-8").strip():
+        return "missing"
+    g = guide_record(item_dir)
+    change = (g.get("change") or {}).get("state")
+    if change in ("apply", "waiting_you"):
+        return change
+    if change == "review" or guide_hash(path.read_text(encoding="utf-8")) != g.get("agreed"):
+        return "review"
+    return "ok" if g.get("approved") else "unapproved"
+
+
+def guide_agreed(item_dir: Path, approved: bool) -> None:
+    """GUIDE.md as it stands is agreed: written by a guide run (waits for your OK) or the result of a
+    change you agreed to (approved). Any discussion is archived."""
+    text = (item_dir / GUIDE).read_text(encoding="utf-8")
+    write_text(item_dir / GUIDE_DIR / "agreed.md", text)
+    archive_guide_change(item_dir)
+    g = guide_record(item_dir)
+    g.update(agreed=guide_hash(text), approved=approved, agreed_at=time.time(), change=None)
+    save_guide_record(item_dir, g)
+
+
+def archive_guide_change(item_dir: Path) -> None:
+    change = item_dir / GUIDE_CHANGE
+    if change.exists():
+        dest = item_dir / GUIDE_DIR / f"change-{time.strftime('%Y%m%d-%H%M%S')}.md"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(change, dest)
+
+
+def guide_diff(item_dir: Path) -> str:
+    """Your edit: the agreed guide against GUIDE.md now, as a unified diff."""
+    agreed = item_dir / GUIDE_DIR / "agreed.md"
+    old = agreed.read_text(encoding="utf-8").splitlines() if agreed.exists() else []
+    new = (item_dir / GUIDE).read_text(encoding="utf-8").splitlines()
+    return "\n".join(difflib.unified_diff(old, new, "agreed GUIDE.md", "GUIDE.md now", lineterm="", n=2))
+
+
+def plan_steps(item_dir: Path) -> dict[int, str]:
+    """{step: its line in PROGRESS.md and its section in PLAN.md}, to see which steps a change touched."""
+    out: dict[int, str] = {}
+    progress, plan = item_dir / "PROGRESS.md", item_dir / "PLAN.md"
+    for s in parse_progress(progress.read_text(encoding="utf-8")).steps if progress.exists() else []:
+        out[s.n] = ("x " if s.done else "  ") + s.text
+    for heading, body in md_sections(plan.read_text(encoding="utf-8")) if plan.exists() else []:
+        m = re.match(r"Step (\d+)", heading)
+        if m:
+            out[int(m.group(1))] = out.get(int(m.group(1)), "") + "\n" + heading + "\n" + body
+    return out
+
+
+def drop_stale_briefs(item_dir: Path, before: dict[int, str]) -> list[str]:
+    """After the plan changed to match the guide: move aside every brief that covers a step whose
+    line or outline changed, so a new brief is written for it. Returns the briefs moved."""
+    after = plan_steps(item_dir)
+    changed = {n for n in set(before) | set(after) if before.get(n) != after.get(n)}
+    moved = []
+    for name in sorted(set(briefs_written(item_dir).values())):
+        m = BRIEF_RE.match(name)
+        first, last = int(m.group(1)), int(m.group(2) or m.group(1))
+        if any(first <= n <= last for n in changed):
+            dest = item_dir / GUIDE_DIR / "old-briefs" / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(item_dir / "steps" / name, dest)
+            moved.append(name)
+    return moved
+
+
+def finished_steps_kept(before: dict[int, str], after: dict[int, str]) -> bool:
+    """A plan change may not untick, drop or reword a finished step."""
+    done = {n: t.split("\n", 1)[0] for n, t in before.items() if t.startswith("x ")}
+    return all(after.get(n, "").split("\n", 1)[0] == line for n, line in done.items())
 
 
 def remove_item(slug: str, lab: Path = LAB) -> None:

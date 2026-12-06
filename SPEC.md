@@ -175,6 +175,13 @@ just before it. An idle run may start only if weekly usage is below `90 × f` pe
 
 If a separate model-specific weekly limit shows up in the readings, the same rule applies to it.
 
+**The week at a glance (your request of 2026-12-06).** The home page's "This week" card is a tall
+bar with one row per percent, from just below your usage (or the pace line, whichever is lower) up
+to the ceiling: the used rows, the rows open to idle runs now, and for every other row the time the
+pace line reaches it (`reset − 7 days × (1 − p / ceiling)`). The pace line's row is marked, and the
+side says when runs may go on if you are above it. The part above the ceiling is shown as yours.
+With "the whole week" on, every row up to the ceiling is open.
+
 ## 5. What it works on
 
 ### 5.1 Priority
@@ -343,6 +350,36 @@ wait until the review is done or skipped. If Gemini fails twice, the item is bui
 review. Projects with `privacy = "strict"` are never offered it and never sent. Gemini's part uses
 Google's quota, and the revision costs `[costs] council_revise`.
 
+**The guide book (your request of 2026-12-06).** `GUIDE.md` describes the finished product from
+your side: what you'll have and where it runs (whether there is a phone app, and if not how the
+phone is used), setting it up, everyday use as walkthroughs, every feature with its step numbers,
+what it won't do, your data, what to do when something goes wrong, and the open questions the plan
+leaves. It is the agreement between you and the build (`lab.guide_state`):
+1. **Written** after the plan (and the Gemini review, if any) by a "guide" run (`[models]/[effort]
+   guide`: Opus, high, `[costs] guide`), which reads the proposal, the plan, and the reports of
+   steps already built, and may write only `GUIDE.md`. A guide cut short becomes
+   `.guide\draft.md`, which the next guide run finishes; it is never offered for approval.
+2. **Approved** by you on the item's page. Nothing more is built until then ("Wait for my OK", your
+   choice). An item with every step done gets no guide.
+3. **Edited** by you at any time, on the page's editor. An edit (spacing doesn't count) pauses
+   building. A "guide_review" run (Opus, high) gets the diff against the agreed version, checks
+   each change against the finished steps (their reports, and the code where needed) and the rest
+   of the plan, and argues for a better way if it sees one (your choice: "argue before you accept
+   it"). It writes only `GUIDE-CHANGE.md`: what you changed, what's already built and what
+   reworking it takes, how it would do it with rough costs, concerns, and questions.
+4. **Discussed** on the item's page: reply (the next review run answers it as round N+1), agree, or
+   undo your edit. Editing the guide again while an answer waits counts as a reply.
+5. **Applied** after you agree, by a "guide_apply" run (Opus, high), which updates `PLAN.md`, the
+   unfinished steps in `PROGRESS.md` and `GUIDE.md`. It may add steps that rework finished parts,
+   but never untick, drop or reword a finished step: if it does, the runner restores the three files
+   and the try counts as failed. Briefs whose steps changed move to `.guide\old-briefs\`, so new
+   ones are written. A guide you had approved stays approved; a first guide you edited before
+   approving waits for your OK again, since the run rewords it.
+
+`.guide\` holds `state.json` (the agreed version's hash, approved, the discussion's state and
+round), `agreed.md` and past discussions (`change-<time>.md`). No run may write the guide files
+except the one guide run that owns each, and no run may write `.guide\`.
+
 **Pace of building (your decision of 2026-12-03).** By default an approved item gets steps only in
 idle runs. From the web UI you can instead:
 - **Plan only**: one run that writes `PROGRESS.md`, then wait for your choice
@@ -399,6 +436,9 @@ lab\<slug>\
   PROPOSAL.md        frozen copy of the approved proposal
   PROGRESS.md        step checklist, state, notes for the next run
   PLAN.md            the outline: conventions, shared design, each step, brief groups
+  GUIDE.md           the guide book: the finished product from your side, approved by you
+  GUIDE-CHANGE.md    the discussion of your edit of the guide, while there is one
+  .guide\            the runner's records of the guide (agreed version, state, past discussions)
   REPORT.md          written when the item is finished
   repo\  or  app\    the work itself
   steps\NN-brief.md, NN-MM-brief.md   a brief for one step or a group (NN-brief.draft.md: cut short)

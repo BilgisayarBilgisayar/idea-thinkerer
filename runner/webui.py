@@ -600,6 +600,13 @@ NOTICES = {
     "idea": "Added to your ideas. An idle run turns it into a proposal.",
     "answer": "Answer saved, and the item is active again. The next idle run continues from it.",
     "answer_now": "Answer saved. The build continues right now from where it stopped.",
+    "guide_approved": "Guide book approved. Building continues when the limits allow.",
+    "guide_saved": "Your change is saved and building is paused. The next run checks it against what's built and "
+                   "the plan, and answers you on this page.",
+    "guide_same": "Saved. Nothing differs from the agreed guide book, so nothing changes.",
+    "guide_replied": "Reply sent. The next run answers it on this page.",
+    "guide_agreed": "Agreed. The next run changes the plan to match the guide book, then building continues.",
+    "guide_undone": "Your edit is undone: the guide book is back to the agreed version.",
     "windows_on_now": "On, and the scheduler is checking right now, so a waiting whole-project build can start "
                       "a new 5-hour window if it needs one.",
     "paused": "Paused. No idle runs start until you resume.",
@@ -830,6 +837,11 @@ def waiting_reason(site: Site, cfg: dict, st: dict, slug: str) -> str:
         progress_file = item_dir / "PROGRESS.md" if item_dir else None
         if progress_file and progress_file.exists() and parse_progress(read_doc(progress_file)[0]).state == "BLOCKED":
             return "Waiting for your answer to its question (below)."
+        guide = lab.guide_state(item_dir) if item_dir and (item_dir / "PLAN.md").exists() else ""
+        if guide == "unapproved":
+            return "Waiting for you: read the guide book (below) and approve it, or edit it."
+        if guide == "waiting_you":
+            return "Waiting for you: Claude answered your change to the guide book (below)."
         review = ((lab.load_item(item_dir) or {}).get("council") or {}).get("state") if item_dir else None
         if review in ("warn", "blocked") and slug in council.wanted(site.lab):
             return ("Waiting for you: the privacy check flagged something before sending the plan to Gemini "
@@ -1042,6 +1054,8 @@ def build_controls(site: Site, st: dict, name: str, here: str) -> str:
             label = {"plan": "Plan only", "outline": "Outline the plan now", "council": "Ask Gemini now",
                      "council_revise": "Revise the plan now", "report": "Write the final report now",
                      "group": "Group the steps for their briefs now",
+                     "guide": "Write the guide book now", "guide_review": "Answer my guide change now",
+                     "guide_apply": "Change the plan to match the guide now",
                      "brief": f"Write the brief for {steps} now"}.get(
                 task.data["phase"], f"Do just step {first:02d}")
             out.append(run_button(site, task, here, label))
@@ -1093,6 +1107,17 @@ ul.needs li.bad{border-color:var(--bad)} ul.needs li.warn{border-color:var(--war
 .meter b{display:block;height:100%;border-radius:6px;background:var(--accent)}
 .meter b.warn{background:var(--warn)} .meter b.bad{background:var(--bad)}
 .meter i{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--mark);opacity:.55}
+.week{display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap}
+.wk{flex:0 0 auto;min-width:260px}
+.wk>div{display:flex;align-items:center;height:16px;font-size:12px;line-height:16px;color:var(--muted)}
+.wk>div>b{flex:0 0 72px;align-self:stretch;margin-right:10px;background:var(--code);border-bottom:1px solid var(--card)}
+.wk>div.used>b{background:var(--accent)} .wk>div.open>b{background:var(--ok)} .wk>div.open{color:var(--ok)}
+.wk>div.five span{color:var(--text)}
+.wk>div.kept,.wk>div.rest{height:30px}
+.wk>div.kept>b{background:repeating-linear-gradient(45deg,var(--code) 0 4px,var(--card) 4px 8px)}
+.wk>div.pace>b{box-shadow:inset 0 3px 0 var(--warn)} .wk em{font-style:normal;color:var(--warn);margin-left:4px}
+.wk>div:first-child>b{border-radius:8px 8px 0 0} .wk>div:last-child>b{border-radius:0 0 8px 8px}
+.wkside{flex:1 1 260px;max-width:540px}
 .table{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:14px}
 th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
@@ -1131,6 +1156,7 @@ ul.list>li{margin:0 0 12px}
 .crumbs{margin:0;color:var(--muted);font-size:14px}
 details>summary{cursor:pointer}
 details.card>summary{font-weight:600}
+.discussion{border-left:3px solid var(--accent);padding:2px 0 2px 14px;margin:10px 0;max-height:70vh;overflow:auto}
 .list a.title{font-weight:600}
 .log li{font-family:ui-monospace,Consolas,monospace;font-size:13px;margin:2px 0}
 """
@@ -1196,6 +1222,12 @@ def needs_card(site: Site, cfg: dict, st: dict, proposals: list, work: list[dict
                                   f"{inline(w['question'][:300] or 'see the item')}"))
         elif w["state"] == "DONE":
             needs.append(("ok", f"{link} is finished. Read its report and try it out."))
+        if w.get("guide") == "unapproved":
+            needs.append(("warn", f"Read the guide book for {link} and approve it (or edit it). Nothing more "
+                                  "is built until you do."))
+        elif w.get("guide") == "waiting_you":
+            needs.append(("warn", f"Claude answered your change to {link}'s guide book. Reply, agree or undo; "
+                                  "building waits."))
         review = ((lab.load_item(site.lab / w["slug"]) or {}).get("council") or {}).get("state")
         if review in ("warn", "blocked") and w["slug"] in council.wanted(site.lab):
             needs.append(("warn", f"The Gemini review of {link}'s plan is waiting for your OK: the privacy "
@@ -1269,6 +1301,63 @@ def usage_card(cfg: dict, reading, activity: float | None, now: float, own: bool
     out.append(f'<p class="muted small">Measured {local(reading.at, "%a %H:%M")}; readings update during idle '
                "runs and probes.</p>" if reading else '<p class="muted">No reading yet.</p>')
     return card("Quota", "".join(out))
+
+
+def opens_at(q: dict, resets_at: float, p: float) -> float:
+    """When the pace line reaches p% (it grows evenly to the ceiling at the reset)."""
+    return resets_at - WEEK * (1 - p / q["weekly_ceiling"])
+
+
+def week_card(cfg: dict, reading, now: float) -> str:
+    """The week as a tall bar, one row per percent from just below your usage up to the ceiling:
+    what is used, what idle runs may use now, and when each further percent opens as the pace line
+    rises (the user's request of 2026-12-06)."""
+    q = cfg["quota"]
+    seven = reading.seven_day if reading else None
+    if not seven or seven.resets_at <= now:
+        return card("This week", '<p class="muted">No weekly reading yet. One comes with the next idle run '
+                                 "or probe.</p>")
+    ceiling, used = int(q["weekly_ceiling"]), float(seven.util)
+    whole = not q.get("weekly_pace", True)
+    pace = pace_line(q, seven.resets_at, now)
+    low = max(1, int(min(used, ceiling if whole else pace)) - 3)     # the pace line's row is always shown
+    rows = []
+    if ceiling < 100:
+        rows.append(f'<div class="kept"><b></b><span>{ceiling + 1}–100%: idle runs never use this; it is '
+                    "yours</span></div>")
+    for p in range(ceiling, low - 1, -1):
+        cls = ["five"] if p % 5 == 0 else []
+        if p <= used:
+            cls.append("used")
+            label = (f"<strong>you are here: {used:g}% used</strong>" if p == int(used) else "")
+        elif whole or p <= pace:
+            cls.append("open")
+            label = f"{p}% open now"
+        else:
+            label = f"{p}% opens {local(opens_at(q, seven.resets_at, p), '%a %H:%M')}"
+        if not whole and p - 1 < pace <= p:
+            cls.append("pace")
+            label += f' <em>← pace line now ({pace:.1f}%)</em>'
+        rows.append(f'<div class="{" ".join(cls)}"><b></b><span>{label}</span></div>')
+    rows.append(f'<div class="rest used"><b></b><span>0–{low - 1}%: used</span></div>')
+    if whole:
+        summary = (f"<p><b>The whole week is on:</b> idle runs may use the week up to {ceiling}% now, with no pace "
+                   "line, until the reset.</p>")
+    elif used > pace:
+        resume = opens_at(q, seven.resets_at, used)
+        summary = (f"<p>You're at <b>{used:g}%</b>, above the pace line ({pace:.1f}%). Idle runs wait until the "
+                   f"line reaches {used:g}%, at <b>{local(resume, '%a %H:%M')}</b> (in {minutes(resume - now)}).</p>")
+    else:
+        summary = (f"<p>You're at <b>{used:g}%</b>, under the pace line ({pace:.1f}%), so idle runs may run "
+                   "now when the other conditions allow.</p>")
+    side = (summary + f"<p>The pace line rises about {q['weekly_ceiling'] / 168:.2f} points an hour and reaches "
+            f"{ceiling}% at the reset, <b>{local(seven.resets_at, '%a %H:%M')}</b>, when the week starts again at "
+            "0%. Each row is one percent: dark is used, green is open to idle runs now, grey opens at the time "
+            "shown.</p><p class=\"muted small\">Your own Claude use counts toward the week too. A run that is "
+            "already going may finish a point or two past the line; the check is made before each run starts. "
+            f"Measured {local(reading.at, '%a %H:%M')}.</p>")
+    return card("This week", f'<div class="week"><div class="wk">{"".join(rows)}</div>'
+                             f'<div class="wkside">{side}</div></div>')
 
 
 QUIET_WARN = 3 * 60        # no event at all for this long: say it may be stuck
@@ -1411,6 +1500,7 @@ def page_home(site: Site) -> View:
     own = idle_runner.is_own_window(st["reading"], st["meta"].get("own_windows", []), now)
     body.append('<div class="grid">' + usage_card(cfg, st["reading"], site.activity(), now, own)
                 + scheduler_card(site, st) + "</div>")
+    body.append(week_card(cfg, st["reading"], now))
     body.append(card("Recent runs", runs_table(st["runs"])))
     body.append(how_card(cfg))
     return View("Home", "".join(body), "home", refresh=15 if busy(site, st) else 120)
@@ -1593,6 +1683,136 @@ def page_work(site: Site) -> View:
                 refresh=15 if busy(site, st) else 0)
 
 
+GUIDE_STATES = {
+    "missing": "The guide book is written by the next run on this item, before anything more is built. It "
+               "describes the finished product from your side: what you'll have, where it runs, and how you use it.",
+    "unapproved": "Read the guide book below. <b>Nothing more is built until you approve it.</b> If something isn't "
+                  "what you want, edit it: Claude then checks your change against what's already built and the "
+                  "plan, says if it sees a better way, and the plan only changes once you both agree.",
+    "review": "You changed the guide book, so building is paused. The next run checks your change against the "
+              "finished steps and the plan and answers you here.",
+    "waiting_you": "Claude answered your change (below). Reply to discuss it further, agree to have the plan "
+                   "changed, or undo your edit. Building waits until then.",
+    "apply": "You agreed. The next run changes the plan to match the guide book, then building continues.",
+    "ok": "Approved: this is what gets built. You can edit it at any time; building then pauses until you and "
+          "Claude agree on the change.",
+}
+
+
+def guide_card(site: Site, item_dir: Path, slug: str, reply: str = "") -> str:
+    """The guide book on an item's page: its state, the discussion of your edit, and the actions."""
+    if not (item_dir / "PLAN.md").exists():
+        return ""
+    state = lab.guide_state(item_dir)
+    base, path, change = f"lab/{slug}", item_dir / lab.GUIDE, item_dir / lab.GUIDE_CHANGE
+    text = read_doc(path)[0] if path.exists() else ""
+    action = f"/work/{quote(slug)}/guide"
+    out = [f'<p>{GUIDE_STATES[state]}</p>']
+    if state in ("review", "waiting_you", "apply") and change.exists():
+        out.append(f'<div class="md discussion">{md(read_doc(change)[0], base)}</div>')
+    if state == "waiting_you":
+        ctext = read_doc(change)[0] if change.exists() else ""
+        out.append(f'<form method="post" action="{action}">{hidden(site, h=text_hash(ctext))}'
+                   f'<label for="reply">Your reply (needed to discuss more; optional when you agree)</label>'
+                   f'<textarea id="reply" name="reply" rows="6">{esc(reply)}</textarea><div class="buttons">'
+                   '<button class="btn" name="action" value="reply">Reply: discuss more</button>'
+                   '<button class="btn ok" name="action" value="agree">Agree: change the plan</button>'
+                   '<button class="btn warn" name="action" value="undo">Undo my edit</button></div></form>')
+    if state == "unapproved":
+        out.append(f'<form method="post" action="{action}">{hidden(site, h=text_hash(text))}<div class="buttons">'
+                   '<button class="btn ok" name="action" value="approve">Approve: build it like this</button>'
+                   f'<a class="btn" href="{action}">Edit the guide book</a></div></form>')
+    elif state == "review":
+        out.append(f'<form method="post" action="{action}">{hidden(site)}<div class="buttons">'
+                   f'<a class="btn" href="{action}">Edit the guide book</a>'
+                   '<button class="btn warn" name="action" value="undo">Undo my edit</button></div></form>')
+    elif state in ("ok", "waiting_you"):
+        out.append(f'<div class="buttons"><a class="btn" href="{action}">Edit the guide book</a></div>')
+    if text:
+        opened = " open" if state == "unapproved" else ""
+        out.append(f'<details{opened}><summary>The guide book</summary><div class="md">{md(text, base)}</div></details>')
+    return card("Guide book", "".join(out))
+
+
+def page_guide_edit(site: Site, slug: str, error: str = "", text: str | None = None, status: int = 200) -> View | None:
+    item_dir = valid_item(site, slug)
+    path = item_dir / lab.GUIDE if item_dir else None
+    if path is None or not path.exists():
+        return None
+    current = read_doc(path)[0]
+    body = [f'<p class="crumbs"><a href="/work">Work</a> / <a href="/work/{quote(slug)}">{esc(slug)}</a> /</p>',
+            "<h1>Edit the guide book</h1>", error_box(error),
+            card("", "<p>Change anything: what it should do, how you want to use it, answers to the open "
+                     "questions. Saving pauses building. The next run checks your change against what's "
+                     "already built and the plan, tells you what it means and whether it sees a better way, "
+                     "and nothing in the plan changes until you agree.</p>"
+                     f'<form method="post" action="/work/{quote(slug)}/guide">{hidden(site, h=text_hash(current))}'
+                     f'<textarea name="text" rows="32" spellcheck="true">{esc(current if text is None else text)}'
+                     '</textarea><div class="buttons"><button class="btn ok" name="action" value="save">Save my '
+                     f'changes</button><a class="btn" href="/work/{quote(slug)}">Cancel</a></div></form>')]
+    return View("Edit the guide book", "".join(body), "work", status)
+
+
+def guide_action(site: Site, item_dir: Path, form: dict) -> str:
+    """One guide action from the UI, under EDIT_LOCK. Returns the notice key, or raises EditError."""
+    action, state = form.get("action", ""), lab.guide_state(item_dir)
+    path, change = item_dir / lab.GUIDE, item_dir / lab.GUIDE_CHANGE
+    g = lab.guide_record(item_dir)
+    if action == "save":
+        text, newline = read_doc(path)
+        if form.get("h") != text_hash(text):
+            raise EditError("The guide book changed after you opened it (a run may have updated it). Your text "
+                            "is below; copy what you need and open the editor again.")
+        new = form.get("text", "").replace("\r\n", "\n")
+        if not new.strip():
+            raise EditError("The guide book can't be empty.")
+        write_doc(path, new.rstrip("\n") + "\n", newline)
+        if state == "waiting_you" and lab.guide_hash(new) != lab.guide_hash(text):
+            # Editing again while Claude's answer waits counts as your reply: Claude answers the new edit.
+            change_text, cnl = read_doc(change) if change.exists() else ("", "\n")
+            n = int((g.get("change") or {}).get("round") or 1)
+            write_doc(change, change_text.rstrip("\n") + f"\n\n## Round {n}: your reply ({today()})\n\n"
+                      "(You edited the guide book again instead of replying: the diff now shows all your "
+                      "changes.)\n", cnl)
+            g["change"] = {"state": "review", "round": n + 1, "since": time.time()}
+            lab.save_guide_record(item_dir, g)
+        return "guide_saved" if lab.guide_state(item_dir) in ("review", "waiting_you") else "guide_same"
+    if action == "approve":
+        if state != "unapproved" or form.get("h") != text_hash(read_doc(path)[0]):
+            raise EditError("The guide book changed after you opened this page. Read it again before approving.")
+        g["approved"], g["approved_at"] = True, time.time()
+        lab.save_guide_record(item_dir, g)
+        return "guide_approved"
+    if action in ("reply", "agree", "undo"):
+        if state != "waiting_you" and not (action == "undo" and state == "review"):
+            raise EditError("There is no answer from Claude waiting for you right now.")
+        ctext, newline = read_doc(change) if change.exists() else ("", "\n")
+        if action != "undo" and form.get("h") != text_hash(ctext):
+            raise EditError("The discussion changed after you opened this page. Read it again; your reply is kept.")
+        reply = form.get("reply", "").strip()
+        n = int((g.get("change") or {}).get("round") or 1)
+        if action == "reply":
+            if not reply:
+                raise EditError("Write your reply first.")
+            write_doc(change, ctext.rstrip("\n") + f"\n\n## Round {n}: your reply ({today()})\n\n{reply}\n", newline)
+            g["change"] = {"state": "review", "round": n + 1, "since": time.time()}
+        elif action == "agree":
+            if reply:
+                write_doc(change, ctext.rstrip("\n") + f"\n\n## You agreed ({today()})\n\n{reply}\n", newline)
+            g["change"] = {**(g.get("change") or {}), "state": "apply", "agreed": time.time()}
+        else:
+            agreed = item_dir / lab.GUIDE_DIR / "agreed.md"
+            if agreed.exists():
+                write_doc(path, agreed.read_text(encoding="utf-8"), read_doc(path)[1] if path.exists() else "\n")
+            else:
+                path.unlink(missing_ok=True)
+            lab.archive_guide_change(item_dir)
+            g["change"] = None
+        lab.save_guide_record(item_dir, g)
+        return {"reply": "guide_replied", "agree": "guide_agreed", "undo": "guide_undone"}[action]
+    raise EditError("Unknown action.")
+
+
 def page_work_item(site: Site, slug: str, error: str = "", answer: str = "", status: int = 200) -> View | None:
     item_dir = valid_item(site, slug)
     if item_dir is None:
@@ -1628,6 +1848,7 @@ def page_work_item(site: Site, slug: str, error: str = "", answer: str = "", sta
             out.append(card("", controls))
         if not (progress and progress.state == "DONE"):
             out.append(council_card(site, st, prop.name, f"/work/{slug}"))
+    out.append(guide_card(site, item_dir, slug, answer if status != 200 else ""))
     if progress and progress.state == "BLOCKED":
         out.append(card("Question for you",
                         f'<div class="md">{md(progress.question or "(see PROGRESS.md below)", base)}</div>'
@@ -1899,11 +2120,12 @@ class Handler(BaseHTTPRequestHandler):
             if method == "GET":
                 return self.get(site, path, query)
             origin = self.headers.get("Origin")
+            form = self.read_form()       # read before any refusal: Windows resets a socket closed unread
             if origin and origin not in tuple(f"http://{h}" for h in hosts):
                 return self.send_text(403, f"Refused: this request came from {origin}, not from the Idea "
                                            "thinkerer page. Nothing was changed. Go back, reload the page "
                                            "and try again.")
-            return self.post(site, path, self.read_form())
+            return self.post(site, path, form)
         except Exception:                                  # noqa: BLE001
             log_error(site)
             self.send_view(site, View("Error", error_box("Something went wrong. The details are in "
@@ -1954,6 +2176,9 @@ class Handler(BaseHTTPRequestHandler):
                  "/projects": page_projects, "/profile": page_profile}
         if path in pages:
             return self.send_view(site, pages[path](site), path, query)
+        m = re.fullmatch(r"/work/([^/]+)/guide", path)
+        if m:
+            return self.send_view(site, page_guide_edit(site, m.group(1)), path, query)
         m = re.fullmatch(r"/(proposals|work)/([^/]+)", path)
         if m:
             view = (page_proposal if m.group(1) == "proposals" else page_work_item)(site, m.group(2))
@@ -2016,6 +2241,9 @@ class Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/proposals/([^/]+)", path)
         if m:
             return self.post_proposal(site, m.group(1), form, fresh, path)
+        m = re.fullmatch(r"/work/([^/]+)/guide", path)
+        if m:
+            return self.post_guide(site, m.group(1), form, fresh, path)
         m = re.fullmatch(r"/work/([^/]+)", path)
         if m:
             return self.post_answer(site, m.group(1), form, fresh, path)
@@ -2092,6 +2320,27 @@ class Handler(BaseHTTPRequestHandler):
             except EditError as e:
                 return again(str(e), 400)
         self.redirect(f"/work/{quote(slug)}?done=" + ("answer_now" if kick(site, slug) else "answer"))
+
+    def post_guide(self, site: Site, slug: str, form: dict, fresh: bool, here: str) -> None:
+        item_dir = valid_item(site, slug)
+        if item_dir is None or not (item_dir / lab.GUIDE).exists():
+            return self.send_view(site, None, here)
+
+        def again(error: str, status: int) -> None:
+            if form.get("action") == "save":
+                return self.send_view(site, page_guide_edit(site, slug, error, form.get("text", ""), status), here)
+            self.send_view(site, page_work_item(site, slug, error, form.get("reply", ""), status), here)
+
+        if not fresh:
+            return again(STALE, 403)
+        with EDIT_LOCK:
+            try:
+                notice = guide_action(site, item_dir, form)
+            except EditError as e:
+                return again(str(e), 409)
+        if notice in ("guide_saved", "guide_approved", "guide_replied", "guide_agreed", "guide_undone"):
+            kick(site, slug)
+        self.redirect(f"/work/{quote(slug)}?done={notice}")
 
     def post_idea(self, site: Site, form: dict, fresh: bool, here: str) -> None:
         idea, project = form.get("idea", ""), form.get("project", "")

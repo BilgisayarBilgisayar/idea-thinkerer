@@ -28,12 +28,13 @@ DEFAULTS = {
         "base_idle_minutes": 55,        # build a new base after this long unused (the cache keeps it 60)
         "base_keep_warm_hours": 4,      # keep a waiting base's cache alive this long after its last step
     },
-    "models": {"proposal": "opus", "plan": "opus", "brief": "opus", "execute": "sonnet",
+    "models": {"proposal": "opus", "plan": "opus", "brief": "opus", "guide": "opus", "execute": "sonnet",
                "execute_retry": "opus", "audit": "sonnet", "probe": "haiku"},
-    "effort": {"proposal": "high", "plan": "xhigh", "brief": "high", "execute": "high", "audit": "medium"},
+    "effort": {"proposal": "high", "plan": "xhigh", "brief": "high", "guide": "high", "execute": "high",
+               "audit": "medium"},
     "costs": {"propose": 4, "revise": 3, "suggest": 4, "plan": 8, "outline": 8, "group": 3, "brief": 6,
-              "brief_per_extra_step": 1.0, "council_revise": 6, "step": 5, "report": 3, "audit": 3,
-              "audit_setup": 10},
+              "brief_per_extra_step": 1.0, "council_revise": 6, "guide": 6, "guide_review": 6,
+              "guide_apply": 6, "step": 5, "report": 3, "audit": 3, "audit_setup": 10},
 }
 
 

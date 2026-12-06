@@ -194,6 +194,49 @@ class ResumeEstimateTests(unittest.TestCase):
         self.assertIsNone(webui.resume_estimate(DEFAULTS, Reading(Window(10, now + 3600), None, now), now, 10, False))
 
 
+class WeekCardTests(unittest.TestCase):
+    """The user's request of 2026-12-06: a tall bar of the week, saying when each percent opens."""
+    now, day = 1_800_000_000.0, 24 * 3600
+
+    def card(self, used, cfg=None):
+        from config import DEFAULTS
+        from usage import Reading, Window
+        reading = Reading(Window(10, self.now + 3600), Window(used, self.now + 3 * self.day), self.now)
+        return webui.week_card(cfg or DEFAULTS, reading, self.now)
+
+    def test_above_the_pace_line(self):
+        from config import DEFAULTS
+        page = self.card(57)                                  # pace: 90% x 4/7 = 51.4%
+        resets = self.now + 3 * self.day
+        resume = webui.opens_at(DEFAULTS["quota"], resets, 57)
+        self.assertAlmostEqual(resume, resets - webui.WEEK * (1 - 57 / 90))
+        self.assertIn("you are here: 57% used", page)
+        self.assertIn(f"58% opens {webui.local(webui.opens_at(DEFAULTS['quota'], resets, 58), '%a %H:%M')}", page)
+        self.assertIn(f"at <b>{webui.local(resume, '%a %H:%M')}</b>", page)
+        self.assertIn("91–100%: idle runs never use this", page)
+        self.assertIn("0–47%: used", page)                    # the bar starts below the pace line
+        self.assertIn("pace line now (51.4%)", page)
+        self.assertNotIn("open now", page)
+        self.assertEqual(len(re.findall(r'class="[^"]*\bused\b', page)), 10 + 1)  # 48-57, and the block below
+
+    def test_under_the_pace_line_and_the_whole_week(self):
+        from config import DEFAULTS, apply_settings
+        page = self.card(40)
+        self.assertIn("41% open now", page)
+        self.assertIn("51% open now", page)
+        self.assertIn("pace line now (51.4%)", page)
+        self.assertNotIn("52% open now", page)
+        week = apply_settings(DEFAULTS, {"whole_week_until": self.now + 3 * self.day}, self.now)
+        page = self.card(40, week)
+        self.assertIn("98% open now", page)
+        self.assertIn("The whole week is on", page)
+        self.assertNotIn("pace line now", page)
+
+    def test_no_reading(self):
+        from config import DEFAULTS
+        self.assertIn("No weekly reading yet", webui.week_card(DEFAULTS, None, self.now))
+
+
 class TargetTests(unittest.TestCase):
     def test_task_targets(self):
         import idle_runner
@@ -348,6 +391,71 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.request("POST", "/work/throwaway-test-idea", form)[0], 303)
         self.assertEqual(parse_progress((self.item / "PROGRESS.md").read_text(encoding="utf-8")).state, "ACTIVE")
 
+    def test_the_guide_book(self):
+        """The user's request of 2026-12-06: approve the guide before anything more is built, edit it,
+        and discuss the edit with Claude before the plan changes."""
+        import lab
+        work, action = "/work/throwaway-test-idea", "/work/throwaway-test-idea/guide"
+        self.assertIn("The guide book is written by the next run", self.request("GET", work)[3])
+        self.assertEqual(self.request("GET", action)[0], 404)                       # nothing to edit yet
+        (self.item / "GUIDE.md").write_text("# Guide: T\n\n## In short\nA thing.\n", encoding="utf-8")
+        lab.guide_agreed(self.item, approved=False)
+        page = self.request("GET", work)[3]
+        self.assertIn("Nothing more is built until you approve it", page)
+        self.assertIn("A thing.", page)
+        form = {"t": self.site.token, "h": self.form_hash(page), "action": "approve"}
+        self.assertEqual(self.request("POST", action, {**form, "h": "0"})[0], 409)   # a stale page
+        status, location, _, _ = self.request("POST", action, form)
+        self.assertEqual((status, location), (303, work + "?done=guide_approved"))
+        self.assertEqual(lab.guide_state(self.item), "ok")
+        self.assertIn("Guide book approved", self.request("GET", location)[3])
+
+        # your edit pauses building until Claude has answered it
+        page = self.request("GET", action)[3]
+        self.assertIn("Edit the guide book", page)
+        save = {"t": self.site.token, "h": self.form_hash(page), "action": "save",
+                "text": "# Guide: T\r\n\r\n## In short\r\nA thing on my phone.\r\n"}
+        self.assertEqual(self.request("POST", action, save)[1], work + "?done=guide_saved")
+        self.assertEqual(lab.guide_state(self.item), "review")
+        self.assertEqual(self.request("POST", action, save)[0], 409)               # the editor was stale
+        self.assertIn("Undo my edit", self.request("GET", work)[3])
+
+        # Claude answered: reply, then agree
+        (self.item / "GUIDE-CHANGE.md").write_text("# Guide change\n\n## Round 1: my answer\nA phone page "
+                                                   "costs 2 steps.\n", encoding="utf-8")
+        g = lab.guide_record(self.item)
+        g["change"] = {"state": "waiting_you", "round": 1}
+        lab.save_guide_record(self.item, g)
+        page = self.request("GET", work)[3]
+        self.assertIn("A phone page costs 2 steps.", page)
+        reply = {"t": self.site.token, "h": self.form_hash(page.split('class="md discussion"')[1]),
+                 "action": "reply", "reply": ""}
+        self.assertEqual(self.request("POST", action, reply)[0], 409)             # an empty reply
+        reply["reply"] = "Only the list page, then."
+        self.assertEqual(self.request("POST", action, reply)[1], work + "?done=guide_replied")
+        self.assertIn("## Round 1: your reply", (self.item / "GUIDE-CHANGE.md").read_text(encoding="utf-8"))
+        self.assertEqual((lab.guide_state(self.item), lab.guide_record(self.item)["change"]["round"]), ("review", 2))
+        g = lab.guide_record(self.item)
+        g["change"]["state"] = "waiting_you"
+        lab.save_guide_record(self.item, g)
+        page = self.request("GET", work)[3]
+        agree = {"t": self.site.token, "h": self.form_hash(page.split('class="md discussion"')[1]),
+                 "action": "agree", "reply": ""}
+        self.assertEqual(self.request("POST", action, agree)[1], work + "?done=guide_agreed")
+        self.assertEqual(lab.guide_state(self.item), "apply")
+
+    def test_undoing_a_guide_edit(self):
+        import lab
+        (self.item / "GUIDE.md").write_text("# Guide: T\n\nAgreed.\n", encoding="utf-8")
+        lab.guide_agreed(self.item, approved=True)
+        (self.item / "GUIDE.md").write_text("# Guide: T\n\nChanged.\n", encoding="utf-8")
+        self.assertEqual(lab.guide_state(self.item), "review")
+        form = {"t": self.site.token, "action": "undo"}
+        status, location, _, _ = self.request("POST", "/work/throwaway-test-idea/guide", form)
+        self.assertEqual((status, location), (303, "/work/throwaway-test-idea?done=guide_undone"))
+        self.assertIn("Agreed.", (self.item / "GUIDE.md").read_text(encoding="utf-8"))
+        self.assertEqual(lab.guide_state(self.item), "ok")
+
     def set_status(self, status):
         raw = self.proposal.read_bytes().decode("utf-8")
         self.proposal.write_bytes(re.sub(r"Status: \w+", f"Status: {status}", raw).encode("utf-8"))
@@ -385,7 +493,14 @@ class HttpTests(unittest.TestCase):
         self.set_status("APPROVED")
         (self.item / "PROGRESS.md").write_text(PROGRESS.replace("State: BLOCKED", "State: ACTIVE"), encoding="utf-8")
         page = self.request("GET", "/work/throwaway-test-idea")[3]
-        self.assertIn("Write the brief for step 02 now", page)               # the brief comes first
+        self.assertIn("Write the guide book now", page)                      # the guide comes first
+        import lab
+        (self.item / "GUIDE.md").write_text("# Guide: T\n", encoding="utf-8")
+        lab.guide_agreed(self.item, approved=False)
+        self.assertNotIn("Do just", self.request("GET", "/work/throwaway-test-idea")[3])   # waits for your OK
+        lab.guide_agreed(self.item, approved=True)
+        page = self.request("GET", "/work/throwaway-test-idea")[3]
+        self.assertIn("Write the brief for step 02 now", page)               # then the brief
         self.assertIn("Build the rest", page)
         (self.item / "steps").mkdir(exist_ok=True)
         (self.item / "steps" / "02-brief.md").write_text("# Brief: step 02\n", encoding="utf-8")

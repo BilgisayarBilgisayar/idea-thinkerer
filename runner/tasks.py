@@ -128,6 +128,8 @@ class Item:
     briefs: dict = field(default_factory=dict)   # step -> the brief file covering it (lab.briefs_written)
     groups: tuple = ()             # (first, last) step ranges that share one brief (PLAN.md "Brief groups")
     needs_groups: bool = False     # PLAN.md has no "Brief groups" yet: a "group" run adds them first
+    guide: str = ""                # GUIDE.md (lab.guide_state): "missing", "unapproved", "review",
+                                   # "waiting_you", "apply", "ok"; "" before the plan exists
 
     def group_of(self, n: int) -> tuple[int, int]:
         """The steps that share a brief with step n: its group from PLAN.md, or just n."""
@@ -239,6 +241,16 @@ def plan_execute(proposals: list[Proposal], items: dict[str, Item], seen: dict, 
             phase, cost, step, label = "council", 0, 0, "Gemini reviews the plan"
         elif item.council == "revise":
             phase, cost, step, label = "council_revise", costs["council_revise"], 0, "revise the plan from Gemini's review"
+        # The guide book (the user's choice of 2026-12-06): nothing is built before you approve it,
+        # and an edit of yours is discussed before the plan changes.
+        elif item.guide == "missing" and any(not s.done for s in progress.steps):
+            phase, cost, step, label = "guide", costs["guide"], 0, "write the guide book"
+        elif item.guide in ("unapproved", "waiting_you"):
+            continue                               # waits for you to read, approve or answer
+        elif item.guide == "review":
+            phase, cost, step, label = "guide_review", costs["guide_review"], 0, "answer your guide change"
+        elif item.guide == "apply":
+            phase, cost, step, label = "guide_apply", costs["guide_apply"], 0, "change the plan to match the guide"
         else:
             nxt = next((s for s in progress.steps if not s.done), None)
             unticked = sum(not s.done for s in progress.steps)

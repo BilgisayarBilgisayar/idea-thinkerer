@@ -293,6 +293,9 @@ def cost_key(record: dict) -> str:
                 else "warm" if re.search(r"shared start for steps? \d+(-\d+)? warm$", title)
                 else "group" if title.endswith("group the steps for their briefs")
                 else "council_revise" if title.endswith("revise the plan from Gemini's review")
+                else "guide" if title.endswith("write the guide book")
+                else "guide_review" if title.endswith("answer your guide change")
+                else "guide_apply" if title.endswith("change the plan to match the guide")
                 else "report" if title.endswith("final report") else "step")
     return {"audit_propose": "propose"}.get(kind, kind)
 
@@ -474,14 +477,15 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     }
     groups_format = (PROMPTS / "brief_groups.md").read_text(encoding="utf-8").strip()
     plan_format = (PROMPTS / "plan_format.md").read_text(encoding="utf-8").strip() + "\n\n" + groups_format
-    protected = lab_protected(item_dir, work)
+    own_file = {"guide": lab.GUIDE, "guide_apply": lab.GUIDE, "guide_review": lab.GUIDE_CHANGE}.get(phase)
+    protected = lab_protected(item_dir, work, allow=own_file)
     deny = lab.project_deny_rules(project) if project else []
     watch_user = not (opts.force or d.get("keep_going"))
     # Three phases (the user's choice of 2026-12-04): outline the whole project ([models]/[effort]
     # "plan": Opus, xhigh), brief each group of steps just before it ("brief": Opus), write the code
     # ("execute": Sonnet). Planning runs may write only their own files, never the code.
     role = ("plan" if phase in ("plan", "outline", "council_revise") else "brief" if phase in ("brief", "group")
-            else "execute")
+            else "guide" if phase.startswith("guide") else "execute")
     tries = st["attempts"].get(key, 0)
     model = opts.model or execute_model(cfg, role, tries)
     effort = opts.effort or cfg["effort"].get(role)
@@ -501,6 +505,11 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     elif phase == "group":
         prompt = render_prompt("execute_group.md", **values, groups_format=groups_format)
         label = "groups"
+    elif phase.startswith("guide"):
+        prompt, label = guide_prompt(phase, item_dir, values), phase.replace("_", " ")
+        guide_before = lab.plan_steps(item_dir)
+        saved = {f: (item_dir / f).read_text(encoding="utf-8") for f in ("PLAN.md", "PROGRESS.md", lab.GUIDE)
+                 if (item_dir / f).exists()}
     elif phase == "brief":
         last = int(d.get("last") or step)
         brief = lab.brief_path(item_dir, step, last)
@@ -543,6 +552,8 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
 
     writable = ([str(progress_file), str(item_dir / "PLAN.md")] if phase in ("plan", "outline") else
                 [str(item_dir / "PLAN.md")] if phase == "group" else
+                [str(item_dir / own_file)] if phase in ("guide", "guide_review") else
+                [str(progress_file), str(item_dir / "PLAN.md"), str(item_dir / lab.GUIDE)] if phase == "guide_apply" else
                 [str(brief), str(progress_file)] if brief else [str(item_dir / "*")])
     spec = claude_run.RunSpec(
         kind="execute", prompt=prompt, cwd=item_dir, tools=PROPOSAL_TOOLS, model=model, effort=effort,
@@ -588,11 +599,16 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     elif phase == "step":
         ok = bool(progress and (progress.state == "BLOCKED"
                                 or any(s.n == step and s.done for s in progress.steps)))
+    elif phase.startswith("guide"):
+        ok, guide_note = settle_guide(phase, item_dir, item, res, stopped_early, guide_before, saved)
+        progress = parse_progress(progress_file.read_text(encoding="utf-8")) if progress_file.exists() else None
     else:
         ok = bool(progress and progress.state == "DONE" and (item_dir / "REPORT.md").exists())
     lab.commit(work, f"{label}{'' if ok else ' (unfinished)'}: {res.run_id}")
     patches = lab.export_patches(item_dir, item, step if phase == "step" else None)
     note = "" if ok else f"{label} not finished"
+    if phase.startswith("guide") and guide_note:
+        note = guide_note
     if copy_failed:
         note = "the step couldn't start as a copy of its base conversation; the next run starts fresh"
     if not ok and stopped_early:
@@ -615,11 +631,89 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
             "state": progress.state if progress else None, "stderr": res.stderr[-500:]}
 
 
-def lab_protected(item_dir: Path, work: Path) -> list[str]:
-    """Files in a lab item that no Claude run may change, whatever else it may write."""
+def lab_protected(item_dir: Path, work: Path, allow: str | None = None) -> list[str]:
+    """Files in a lab item that no Claude run may change, whatever else it may write. The guide book
+    and its discussion belong to the user and the guide runs: allow names the one a guide run writes."""
     return [str(item_dir / "PROPOSAL.md"), str(item_dir / "item.json"),
             str(item_dir / "patches" / "*"), str(work / ".git" / "*"),
-            str(item_dir / council.REVIEW), str(item_dir / ".council" / "*")]
+            str(item_dir / council.REVIEW), str(item_dir / ".council" / "*"),
+            str(item_dir / lab.GUIDE_DIR / "*")] + \
+        [str(item_dir / f) for f in (lab.GUIDE, lab.GUIDE_CHANGE) if f != allow]
+
+
+def guide_prompt(phase: str, item_dir: Path, values: dict) -> str:
+    """The prompt of a guide run: write the guide, answer your edit of it, or apply the agreed change."""
+    if phase == "guide":
+        progress_file = item_dir / "PROGRESS.md"
+        steps = parse_progress(progress_file.read_text(encoding="utf-8")).steps if progress_file.exists() else []
+        built = sum(s.done for s in steps)
+        draft = item_dir / lab.GUIDE_DIR / "draft.md"
+        return render_prompt(
+            "execute_guide.md", **values,
+            built_note=(f"{built} of the {len(steps)} steps are already built: where the guide describes "
+                        "something they built, read their reports in `steps\\` so you describe it as it was "
+                        "actually built. " if built else ""),
+            guide_draft=(f"\n**An earlier run started this guide and was cut short.** Its draft is "
+                         f"`{lab.GUIDE_DIR}\\draft.md`: read it and finish it as `GUIDE.md` rather than "
+                         "starting again.\n" if draft.exists() else ""))
+    if phase == "guide_review":
+        g = lab.guide_record(item_dir)
+        change = g.get("change") or {}
+        if change.get("state") != "review":                 # an edit noticed by the runner, not a reply
+            change = {"state": "review", "round": 1, "since": time.time()}
+            g["change"] = change
+            lab.save_guide_record(item_dir, g)
+        n = int(change.get("round") or 1)
+        diff = lab.guide_diff(item_dir) or "(no line differs: the user may only have changed spacing)"
+        return render_prompt(
+            "execute_guide_review.md", **values, diff=diff[:30000], round=str(n),
+            discussion_note=("" if n == 1 else
+                             f"\nThis is round {n}. `GUIDE-CHANGE.md` holds your earlier answers and the "
+                             "user's replies: read it first, and answer each point of their last reply.\n"),
+            round_note="" if n == 1 else (f", adding a `## Round {n}: my answer` section at the end and "
+                                          "keeping the earlier rounds as they are"))
+    return render_prompt("execute_guide_apply.md", **values)
+
+
+def settle_guide(phase: str, item_dir: Path, item: dict, res, stopped_early: bool, before: dict,
+                 saved: dict) -> tuple[bool, str]:
+    """After a guide run: record what it settled. Returns (ok, note)."""
+    guide, change = item_dir / lab.GUIDE, item_dir / lab.GUIDE_CHANGE
+    draft = item_dir / lab.GUIDE_DIR / "draft.md"
+    if phase == "guide":
+        written = guide.exists() and guide.stat().st_size > 0 and guide.stat().st_mtime >= res.started - 1
+        if written and not stopped_early:
+            lab.guide_agreed(item_dir, approved=False)
+            draft.unlink(missing_ok=True)
+            return True, "the guide book is written and waits for your OK"
+        if written:                         # cut short: keep it as a draft, never as a guide to approve
+            draft.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(guide, draft)
+        return False, ""
+    if phase == "guide_review":
+        if change.exists() and change.stat().st_mtime >= res.started - 1 and not stopped_early:
+            g = lab.guide_record(item_dir)
+            g["change"] = {**(g.get("change") or {}), "state": "waiting_you", "answered": time.time()}
+            lab.save_guide_record(item_dir, g)
+            return True, "Claude answered your guide change; building waits for your reply"
+        return False, ""
+    after = lab.plan_steps(item_dir)                          # guide_apply
+    progress = item_dir / "PROGRESS.md"
+    steps = parse_progress(progress.read_text(encoding="utf-8")).steps if progress.exists() else []
+    if not stopped_early and steps and lab.finished_steps_kept(before, after):
+        moved = lab.drop_stale_briefs(item_dir, before)
+        base = item.get("base_session")
+        if base and base.get("brief") in moved:
+            claude_run.drop_transcript(base.get("id", ""))
+            item.pop("base_session", None)
+        # A guide you had approved stays approved; a first guide you edited before approving waits
+        # for your OK again, since the run rewords it to match what you agreed.
+        lab.guide_agreed(item_dir, approved=bool(lab.guide_record(item_dir).get("approved")))
+        return True, "plan changed to match the guide" + (f"; briefs to rewrite: {', '.join(moved)}" if moved else "")
+    for name, text in saved.items():                          # cut short or broke a finished step: undo
+        write_text(item_dir / name, text)
+    return False, ("the plan change would have altered finished steps, so it was undone"
+                   if steps and not stopped_early else "")
 
 
 WARM_PROMPT = "Reply with just the word ok. Don't read or write anything."
@@ -937,7 +1031,8 @@ def work_items(proposals: list, lab_dir: Path = LAB) -> list[dict]:
                      "state": it.progress.state if it.progress else None,
                      "done": sum(s.done for s in steps), "total": len(steps),
                      "question": it.progress.question if it.progress else "",
-                     "where": f"copy of {meta['project']}" if meta.get("project") else "new app"})
+                     "where": f"copy of {meta['project']}" if meta.get("project") else "new app",
+                     "guide": it.guide})
     return work
 
 

@@ -826,5 +826,203 @@ class BaseConversationTests(unittest.TestCase):
         self.assertFalse(ok(base=None))
 
 
+GUIDE_TEXT = "# Guide: A\n\n## In short\nA thing.\n\n## Open questions for you\n- Which colour?\n"
+
+
+class GuideBookTests(unittest.TestCase):
+    """The user's request of 2026-12-06: a guide to the finished product before more is built, which
+    they approve and may edit; an edit is checked against what's built and argued before the plan
+    changes."""
+
+    def setUp(self):
+        import claude_run
+        import idle_runner
+        self.cr, self.ir = claude_run, idle_runner
+        self.tmp = Path(tempfile.mkdtemp(prefix="guidetest-"))
+        proposal = self.tmp / "a.md"
+        proposal.write_text("# A\nStatus: APPROVED\n\n## Where it lives\nnew app\n", encoding="utf-8")
+        self.lab_dir = self.tmp / "lab"
+        lab.setup_item("a", proposal, {}, lab=self.lab_dir)
+        self.item_dir = self.lab_dir / "a"
+        (self.item_dir / "steps").mkdir()
+        for name in ("02-03-brief.md", "04-05-brief.md"):
+            (self.item_dir / "steps" / name).write_text("# Brief\n", encoding="utf-8")
+        (self.item_dir / "PROGRESS.md").write_text(
+            "State: ACTIVE\n- [x] 01 a\n- [ ] 02 b\n- [ ] 03 c\n- [ ] 04 d\n- [ ] 05 e\n\n"
+            "## Notes for the next run\n- none\n", encoding="utf-8")
+        (self.item_dir / "PLAN.md").write_text("# Plan\n\n## Step 04: d\n- Goal: d\n\n## Brief groups\n"
+                                               "- Steps 02–03: x\n- Steps 04–05: y\n", encoding="utf-8")
+        (self.tmp / "projects.toml").write_text("", encoding="utf-8")
+        self.specs, self.do = [], None
+        self.saved_attrs = (idle_runner.LAB, claude_run.run)
+        idle_runner.LAB = self.lab_dir
+        claude_run.run = self.fake_run
+
+    def tearDown(self):
+        self.ir.LAB, self.cr.run = self.saved_attrs
+        subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(self.tmp)], capture_output=True)
+
+    def fake_run(self, spec, cfg, reading, **kw):
+        import time
+        self.specs.append(spec)
+        started = time.time() - 1
+        stop = self.do(spec) or "finished"
+        return self.cr.RunResult(f"r{len(self.specs)}", stop, started, time.time(), exit_code=0, session_id="s")
+
+    def run_phase(self, phase, attempts=None):
+        from types import SimpleNamespace
+        from decide import Task
+        task = Task("execute", f"A: {phase}", 6, {"slug": "a", "proposal": "a.md", "phase": phase, "step": 0,
+                                                  "step_text": "", "interrupted": "", "keep_going": False})
+        opts = SimpleNamespace(model=None, effort=None, force=True, test_wrap_up_after=None,
+                               test_kill_after=None, projects=str(self.tmp / "projects.toml"))
+        st = {"attempts": attempts or {}, "meta": {}}
+        return self.ir.run_execute(task, DEFAULTS, st, None, opts), st
+
+    def write(self, name, text):
+        (self.item_dir / name).write_text(text, encoding="utf-8")
+
+    def state(self):
+        return lab.guide_state(self.item_dir)
+
+    def test_the_guide_gates_the_build(self):
+        steps = parse_progress("State: ACTIVE\n- [x] 01 a\n- [ ] 02 b\n")
+        task = lambda guide, progress=steps: plan_execute(          # noqa: E731
+            [prop("a.md", "APPROVED")], {"a": Item("a", progress, briefs={2: "02-brief.md"}, guide=guide)},
+            {}, {}, DEFAULTS)
+        self.assertEqual((task("missing").data["phase"], task("missing").cost), ("guide", DEFAULTS["costs"]["guide"]))
+        self.assertIsNone(task("unapproved"))                           # waits for your OK
+        self.assertIsNone(task("waiting_you"))                          # waits for your reply
+        self.assertEqual(task("review").data["phase"], "guide_review")
+        self.assertEqual(task("apply").data["phase"], "guide_apply")
+        self.assertEqual(task("ok").data["phase"], "step")
+        self.assertEqual(task("").data["phase"], "step")                # items without a plan yet
+        done = parse_progress("State: ACTIVE\n- [x] 01 a\n")
+        self.assertEqual(task("missing", done).data["phase"], "report")  # nothing left to build
+        self.assertEqual(lab.load_items(self.lab_dir)["a"].guide, "missing")
+
+    def test_writing_the_guide_then_your_ok(self):
+        self.do = lambda spec: self.write("GUIDE.md", GUIDE_TEXT)
+        record, _ = self.run_phase("guide")
+        (spec,) = self.specs
+        self.assertEqual((spec.model, spec.effort), ("opus", "high"))
+        self.assertEqual(spec.writable, [str(self.item_dir / "GUIDE.md")])
+        self.assertNotIn(str(self.item_dir / "GUIDE.md"), spec.protected)
+        self.assertIn(str(self.item_dir / "GUIDE-CHANGE.md"), spec.protected)
+        self.assertIn("What you'll have", spec.prompt)
+        self.assertTrue(record["ok"])
+        self.assertEqual(self.state(), "unapproved")
+        self.assertEqual((self.item_dir / ".guide" / "agreed.md").read_text(encoding="utf-8"), GUIDE_TEXT)
+        g = lab.guide_record(self.item_dir)
+        g["approved"] = True                                             # what the page's Approve does
+        lab.save_guide_record(self.item_dir, g)
+        self.assertEqual(self.state(), "ok")
+        (self.item_dir / "GUIDE.md").write_bytes((GUIDE_TEXT.replace("\n", " \r\n") + "\r\n").encode())
+        self.assertEqual(self.state(), "ok")                             # spacing alone isn't an edit
+
+    def test_a_guide_cut_short_is_a_draft_not_a_guide_to_approve(self):
+        self.do = lambda spec: (self.write("GUIDE.md", "# Guide: A\n\n## In short\n"), "wrap-up: quota")[1]
+        record, _ = self.run_phase("guide")
+        self.assertFalse(record["ok"])
+        self.assertEqual(self.state(), "missing")
+        self.assertTrue((self.item_dir / ".guide" / "draft.md").exists())
+        self.do = lambda spec: self.write("GUIDE.md", GUIDE_TEXT)
+        self.run_phase("guide")
+        self.assertIn(".guide\\draft.md", self.specs[1].prompt)
+        self.assertFalse((self.item_dir / ".guide" / "draft.md").exists())
+        self.assertEqual(self.state(), "unapproved")
+
+    def agreed_guide(self, approved=True):
+        self.write("GUIDE.md", GUIDE_TEXT)
+        lab.guide_agreed(self.item_dir, approved=approved)
+
+    def test_your_edit_is_answered_before_anything_changes(self):
+        self.agreed_guide()
+        self.write("GUIDE.md", GUIDE_TEXT.replace("- Which colour?", "Blue, and it runs on my phone too."))
+        self.assertEqual(self.state(), "review")
+        plan_before = (self.item_dir / "PLAN.md").read_text(encoding="utf-8")
+        self.do = lambda spec: self.write("GUIDE-CHANGE.md", "# Guide change: phone\n\n## Round 1: my answer\nok\n")
+        record, _ = self.run_phase("guide_review")
+        (spec,) = self.specs
+        self.assertIn("+Blue, and it runs on my phone too.", spec.prompt)  # the diff of your edit
+        self.assertIn("-- Which colour?", spec.prompt)
+        self.assertIn("Check what is already built", spec.prompt)
+        self.assertEqual(spec.writable, [str(self.item_dir / "GUIDE-CHANGE.md")])
+        self.assertIn(str(self.item_dir / "GUIDE.md"), spec.protected)
+        self.assertTrue(record["ok"])
+        self.assertEqual(self.state(), "waiting_you")
+        self.assertEqual((self.item_dir / "PLAN.md").read_text(encoding="utf-8"), plan_before)
+        # your reply sends it back for round 2
+        g = lab.guide_record(self.item_dir)
+        g["change"] = {"state": "review", "round": 2}
+        lab.save_guide_record(self.item_dir, g)
+        self.run_phase("guide_review")
+        self.assertIn("This is round 2", self.specs[1].prompt)
+        self.assertIn("## Round 2: my answer", self.specs[1].prompt)
+
+    def agree_to_change(self, approved=True):
+        self.agreed_guide(approved)
+        self.write("GUIDE.md", GUIDE_TEXT + "\nIt also works on the phone.\n")
+        self.write("GUIDE-CHANGE.md", "# Guide change\n## Round 1: my answer\nstep 04 changes\n")
+        g = lab.guide_record(self.item_dir)
+        g["change"] = {"state": "apply", "round": 1}
+        lab.save_guide_record(self.item_dir, g)
+        self.assertEqual(self.state(), "apply")
+
+    def test_the_agreed_change_reaches_the_plan(self):
+        self.agree_to_change()
+
+        def apply(spec):
+            self.write("PLAN.md", (self.item_dir / "PLAN.md").read_text(encoding="utf-8")
+                       .replace("- Goal: d", "- Goal: d, on the phone too"))
+            self.write("PROGRESS.md", (self.item_dir / "PROGRESS.md").read_text(encoding="utf-8")
+                       .replace("- [ ] 05 e", "- [ ] 05 e\n- [ ] 06 phone page"))
+        self.do = apply
+        record, _ = self.run_phase("guide_apply")
+        (spec,) = self.specs
+        self.assertEqual(set(spec.writable), {str(self.item_dir / f) for f in ("PROGRESS.md", "PLAN.md", "GUIDE.md")})
+        self.assertTrue(record["ok"], record["note"])
+        self.assertIn("04-05-brief.md", record["note"])
+        self.assertTrue((self.item_dir / ".guide" / "old-briefs" / "04-05-brief.md").exists())
+        self.assertTrue((self.item_dir / "steps" / "02-03-brief.md").exists())   # its steps didn't change
+        self.assertEqual(self.state(), "ok")
+        self.assertFalse((self.item_dir / "GUIDE-CHANGE.md").exists())           # archived in .guide
+        self.assertEqual(len(list((self.item_dir / ".guide").glob("change-*.md"))), 1)
+
+    def test_a_first_guide_you_changed_still_needs_your_ok(self):
+        self.agree_to_change(approved=False)
+        self.do = lambda spec: None
+        record, _ = self.run_phase("guide_apply")
+        self.assertTrue(record["ok"])
+        self.assertEqual(self.state(), "unapproved")
+
+    def test_a_plan_change_may_not_touch_finished_steps(self):
+        self.agree_to_change()
+        plan_before = (self.item_dir / "PLAN.md").read_text(encoding="utf-8")
+
+        def apply(spec):
+            self.write("PLAN.md", "# Plan\n\nall new\n")
+            self.write("PROGRESS.md", (self.item_dir / "PROGRESS.md").read_text(encoding="utf-8")
+                       .replace("- [x] 01 a", "- [ ] 01 a, redone"))
+            self.write("GUIDE.md", "changed\n")
+        self.do = apply
+        record, st = self.run_phase("guide_apply")
+        self.assertFalse(record["ok"])
+        self.assertIn("finished steps", record["note"])
+        self.assertEqual((self.item_dir / "PLAN.md").read_text(encoding="utf-8"), plan_before)
+        self.assertIn("- [x] 01 a\n", (self.item_dir / "PROGRESS.md").read_text(encoding="utf-8"))
+        self.assertIn("phone", (self.item_dir / "GUIDE.md").read_text(encoding="utf-8"))
+        self.assertEqual(self.state(), "apply")                                  # tried again, then waits
+        self.assertEqual(st["attempts"], {"execute:a:guide_apply:0": 1})
+
+    def test_other_runs_cannot_touch_the_guide(self):
+        protected = self.ir.lab_protected(self.item_dir, self.item_dir / "app")
+        for name in ("GUIDE.md", "GUIDE-CHANGE.md", ".guide\\*"):
+            self.assertIn(str(self.item_dir / name), protected)
+        for title, key in (("A: write the guide book", "guide"), ("A: answer your guide change", "guide_review"),
+                           ("A: change the plan to match the guide", "guide_apply")):
+            self.assertEqual(self.ir.cost_key({"kind": "execute", "title": title}), key)
+
+
 if __name__ == "__main__":
     unittest.main()
