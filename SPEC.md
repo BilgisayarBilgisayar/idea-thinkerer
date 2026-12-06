@@ -180,7 +180,9 @@ bar with one row per percent, from just below your usage (or the pace line, whic
 to the ceiling: the used rows, the rows open to idle runs now, and for every other row the time the
 pace line reaches it (`reset − 7 days × (1 − p / ceiling)`). The pace line's row is marked, and the
 side says when runs may go on if you are above it. The part above the ceiling is shown as yours.
-With "the whole week" on, every row up to the ceiling is open.
+With "the whole week" on, every row up to the ceiling is open. With more than 50 rows (early in a
+week, up to 90) the rows get thinner and only every fifth row, your usage and the pace line keep a
+label; every row's time shows on hover.
 
 ## 5. What it works on
 
@@ -581,6 +583,7 @@ sensor data private. Three things hold that line:
 | A run is killed mid-step | The step is marked interrupted. The next run checks the files, then finishes the step or redoes it. |
 | VS Code updates the extension, which moves `claude.exe` (2.1.332 and 2.1.333 are both installed right now) | The runner uses the newest `claude.exe` under `.vscode\extensions\anthropic.claude-code-*`. If none is found, the error shows in `STATUS.md`. |
 | The sign-in expired, the CLI fails, or usage can't be read | There's no run, and the problem shows under **Needs you**. The runner never guesses usage. |
+| No internet (your nights, 2026-12-06) | Each pass first opens a connection to `api.anthropic.com:443` (nothing is sent). Without one it logs "no internet" and does nothing else: no run, no probe, no keep-warm ping. A run that ends with an error before Claude answered once gets the stop "error: the run never reached Claude", and one whose error is the connection gets "error: the connection to Claude was lost" (`claude_run.net_stop`). Neither counts as a failed try, so a step isn't moved to Opus or stopped after two. The weekly pace line keeps rising meanwhile, so the share is used once the internet is back (until the weekly reset). |
 | A limit gets hit anyway | The run ends, the overshoot is logged, and the thresholds get reviewed. |
 | The runner itself has a bug | The decision logic is a pure function with unit tests, and every decision is logged with its reasons. |
 | A run crashes (Python exception) | The traceback goes to `logs\<date>\`, a failed run record shows in `STATUS.md`, and the crash counts as a failed attempt, so it can't repeat forever. A crash outside any run puts a notice at the top of `STATUS.md`. |

@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
+import socket
 import subprocess
 import threading
 import time
@@ -193,6 +195,42 @@ def command(claude: Path | str, spec: RunSpec) -> list[str]:
     return cmd
 
 
+# Without internet (the user's nights, 2026-12-06) a run ends on its own with an error. That is never
+# the task's fault: it must not count as a failed try, which would retry the step on Opus and stop the
+# item after two. Such runs get an "error:" stop instead of "finished".
+UNREACHED = "error: the run never reached Claude"
+DISCONNECTED = "error: the connection to Claude was lost"
+NET_ERROR = re.compile(r"(?i)connection error|connection refused|network error|ENOTFOUND|ECONNRESET|"
+                       r"ETIMEDOUT|EAI_AGAIN|fetch failed|socket hang up|getaddrinfo")
+API_HOST = ("api.anthropic.com", 443)
+
+
+def online(timeout: float = 5.0) -> bool:
+    """Whether Claude's API can be reached at all: a TCP connection, nothing is sent."""
+    if os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy"):    # the CLI would use the proxy
+        return True
+    try:
+        socket.create_connection(API_HOST, timeout=timeout).close()
+        return True
+    except OSError:
+        return False
+
+
+def net_stop(stop: str, reached: bool, returncode: int | None, result: dict, stderr: str) -> str:
+    """The stop of a run that ended on its own with an error: UNREACHED if not one answer came from
+    Claude (no internet, or the CLI couldn't start), DISCONNECTED if the error was the connection.
+    Any other stop is kept."""
+    if stop != "finished" or (returncode in (0, None) and not result.get("is_error")):
+        return stop
+    lines = stderr.strip().splitlines()
+    detail = (str(result.get("result") or "").strip() or (lines[-1] if lines else "")).replace("\n", " ")
+    if not reached:
+        return f"{UNREACHED} (no internet, or the CLI couldn't start): {detail[:150]}".rstrip(": ")
+    if NET_ERROR.search(detail) or NET_ERROR.search(stderr[-2000:]):
+        return f"{DISCONNECTED}: {detail[:150]}".rstrip(": ")
+    return stop
+
+
 def _kill_tree(pid: int) -> None:
     subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True, creationflags=NOWIN)
 
@@ -245,6 +283,8 @@ def run(spec: RunSpec, cfg: dict, before: Reading | None, watch_user: bool = Tru
                     msg = {"raw": text}
                 log.write(json.dumps({"t": round(t - started, 2), "msg": msg}, ensure_ascii=False) + "\n")
                 log.flush()
+                if msg.get("type") in ("rate_limit_event", "assistant"):
+                    shared["reached"] = True                     # Claude answered at least once
                 if msg.get("type") == "rate_limit_event":
                     new = parse_event(msg, t, f"run:{run_id}")
                     if new:
@@ -321,6 +361,8 @@ def run(spec: RunSpec, cfg: dict, before: Reading | None, watch_user: bool = Tru
     GATE_FILE.unlink(missing_ok=True)
     CURRENT.unlink(missing_ok=True)
     result = shared["result"] or {}
+    stderr = shared["stderr"].decode("utf-8", "replace")
+    stop = net_stop(stop, bool(shared.get("reached")), proc.returncode, result, stderr)
     after = shared["reading"]
     # The run's own first report is a truer "before" than the decision's reading, which can be
     # minutes old (and include your own usage since then).
@@ -329,8 +371,7 @@ def run(spec: RunSpec, cfg: dict, before: Reading | None, watch_user: bool = Tru
         run_id, stop, started, time.time(), proc.returncode, first if first is not None else five_before,
         after.five_hour.util if after and after.five_hour else None,
         str(result.get("result") or ""), result.get("permission_denials") or [], str(log_path),
-        shared["sandbox"], result.get("total_cost_usd"),
-        shared["stderr"].decode("utf-8", "replace")[-2000:],
+        shared["sandbox"], result.get("total_cost_usd"), stderr[-2000:],
         str(result.get("session_id") or shared.get("session") or ""))
 
 

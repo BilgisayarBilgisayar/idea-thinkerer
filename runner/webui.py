@@ -1114,6 +1114,7 @@ ul.needs li.bad{border-color:var(--bad)} ul.needs li.warn{border-color:var(--war
 .wk>div.used>b{background:var(--accent)} .wk>div.open>b{background:var(--ok)} .wk>div.open{color:var(--ok)}
 .wk>div.five span{color:var(--text)}
 .wk>div.kept,.wk>div.rest{height:30px}
+.wk span{white-space:nowrap} .wk.compact>div:not(.kept):not(.rest){height:9px}
 .wk>div.kept>b{background:repeating-linear-gradient(45deg,var(--code) 0 4px,var(--card) 4px 8px)}
 .wk>div.pace>b{box-shadow:inset 0 3px 0 var(--warn)} .wk em{font-style:normal;color:var(--warn);margin-left:4px}
 .wk>div:first-child>b{border-radius:8px 8px 0 0} .wk>div:last-child>b{border-radius:0 0 8px 8px}
@@ -1321,25 +1322,41 @@ def week_card(cfg: dict, reading, now: float) -> str:
     whole = not q.get("weekly_pace", True)
     pace = pace_line(q, seven.resets_at, now)
     low = max(1, int(min(used, ceiling if whole else pace)) - 3)     # the pace line's row is always shown
+    entries = []                                   # (percent, classes, label, plain text, special)
+    for p in range(ceiling, low - 1, -1):
+        cls, label, plain, special = ["five"] if p % 5 == 0 else [], "", f"{p}%", False
+        if p <= used:
+            cls.append("used")
+            plain += " used"
+            if p == int(used):
+                label, special = f"<strong>you are here: {used:g}% used</strong>", True
+        elif whole or p <= pace:
+            cls.append("open")
+            label = plain = f"{p}% open now"
+        else:
+            label = plain = f"{p}% opens {local(opens_at(q, seven.resets_at, p), '%a %H:%M')}"
+        if not whole and p - 1 < pace <= p:
+            cls.append("pace")
+            label += f' <em>← pace line now ({pace:.1f}%)</em>'
+            special = True
+        entries.append((p, cls, label, plain, special))
+    # Early in a week the bar has up to 90 rows: they get thinner, and only every fifth row and the
+    # rows of your usage and the pace line keep a label (each row's time shows on hover).
+    compact = len(entries) > 50
+    specials = [p for p, _, _, _, s in entries if s]
     rows = []
     if ceiling < 100:
         rows.append(f'<div class="kept"><b></b><span>{ceiling + 1}–100%: idle runs never use this; it is '
                     "yours</span></div>")
-    for p in range(ceiling, low - 1, -1):
-        cls = ["five"] if p % 5 == 0 else []
-        if p <= used:
-            cls.append("used")
-            label = (f"<strong>you are here: {used:g}% used</strong>" if p == int(used) else "")
-        elif whole or p <= pace:
-            cls.append("open")
-            label = f"{p}% open now"
-        else:
-            label = f"{p}% opens {local(opens_at(q, seven.resets_at, p), '%a %H:%M')}"
-        if not whole and p - 1 < pace <= p:
-            cls.append("pace")
-            label += f' <em>← pace line now ({pace:.1f}%)</em>'
-        rows.append(f'<div class="{" ".join(cls)}"><b></b><span>{label}</span></div>')
-    rows.append(f'<div class="rest used"><b></b><span>0–{low - 1}%: used</span></div>')
+    for p, cls, label, plain, special in entries:
+        if compact and not special and (p % 5 or any(abs(p - s) <= 2 for s in specials)):
+            label = ""
+        rows.append(f'<div class="{" ".join(cls)}" title="{esc(plain)}"><b></b><span>{label}</span></div>')
+    if low > 1:
+        rows.append(f'<div class="rest used"><b></b><span>0–{low - 1}%: used</span></div>')
+    elif used < 1:
+        rows.append(f'<div class="rest"><b></b><span><strong>you are here: {used:g}% used</strong>, the '
+                    "week has just begun</span></div>")
     if whole:
         summary = (f"<p><b>The whole week is on:</b> idle runs may use the week up to {ceiling}% now, with no pace "
                    "line, until the reset.</p>")
@@ -1356,7 +1373,7 @@ def week_card(cfg: dict, reading, now: float) -> str:
             "shown.</p><p class=\"muted small\">Your own Claude use counts toward the week too. A run that is "
             "already going may finish a point or two past the line; the check is made before each run starts. "
             f"Measured {local(reading.at, '%a %H:%M')}.</p>")
-    return card("This week", f'<div class="week"><div class="wk">{"".join(rows)}</div>'
+    return card("This week", f'<div class="week"><div class="wk{" compact" if compact else ""}">{"".join(rows)}</div>'
                              f'<div class="wkside">{side}</div></div>')
 
 

@@ -611,15 +611,16 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         note = guide_note
     if copy_failed:
         note = "the step couldn't start as a copy of its base conversation; the next run starts fresh"
-    if not ok and stopped_early:
+    if not ok and stopped_early and not res.stop.startswith(claude_run.UNREACHED):  # that one did nothing
         lab.append_note(progress_file, f"{time.strftime('%Y-%m-%d %H:%M')}: run {res.run_id} was stopped "
                                        f"({res.stop}) during {label}. Check the files before continuing.")
     if ok:
         st["attempts"].pop(key, None)
     elif (not stopped_early or runaway) and not copy_failed:   # quota cutting a run short isn't a failure;
         st["attempts"][key] = st["attempts"].get(key, 0) + 1   # a runaway is
-    item["last_run"] = {"id": res.run_id, "phase": phase, "step": step, "stop": res.stop, "ok": ok,
-                        "at": time.time()}
+    if not res.stop.startswith(claude_run.UNREACHED):      # a run that never started changed nothing
+        item["last_run"] = {"id": res.run_id, "phase": phase, "step": step, "stop": res.stop, "ok": ok,
+                            "at": time.time()}
     lab.save_item(item_dir, item)
     return {"id": res.run_id, "kind": "execute", "title": task.title, "file": f"lab/{slug}", "ok": ok,
             "note": note, "stop": res.stop, "started": res.started, "ended": res.ended,
@@ -1074,6 +1075,14 @@ def trigger(args) -> int:
     decision = None
     runs_done, last_ok, last_keep_going = 0, False, False
     try:
+        if not args.dry_run and not claude_run.online():
+            # No internet (the user's nights): nothing can run, and a run that tried would only fail.
+            # The pace line keeps rising meanwhile, so the week's share waits for the next pass online.
+            decision = Decision("skip", ["no internet connection: idle runs wait until it's back"])
+            log_decision(decision)
+            write_json(STATE / "last_decision.json", decision_to_dict(decision))
+            write_status(cfg, st, decision, problems, paused, args)
+            return 0
         reading = load_reading()
         proposals, inbox = load_proposals(), load_inbox()
         seen, new_decisions = detect_decisions(proposals, st["seen"], time.time())

@@ -77,6 +77,17 @@ class PromptTests(unittest.TestCase):
         self.assertNotIn("{{", text)
         self.assertIn("> an idea", text)
 
+    def test_a_run_without_internet_is_not_a_failed_try(self):
+        """The user's nights without internet (2026-12-06): such a run must not count against the step."""
+        from claude_run import DISCONNECTED, UNREACHED, net_stop
+        offline = {"is_error": True, "result": "API Error: Connection error."}
+        self.assertTrue(net_stop("finished", False, 1, offline, "").startswith(UNREACHED))
+        self.assertTrue(net_stop("finished", False, 1, {}, "spawn failed\n").endswith("spawn failed"))
+        self.assertTrue(net_stop("finished", True, 1, offline, "").startswith(DISCONNECTED))
+        self.assertEqual(net_stop("finished", True, 1, {"is_error": True, "result": "max turns"}, ""), "finished")
+        self.assertEqual(net_stop("finished", True, 0, {"result": "done"}, ""), "finished")
+        self.assertEqual(net_stop("wrap-up: quota", False, 1, offline, ""), "wrap-up: quota")
+
     def test_templates_use_only_known_placeholders(self):
         known = {"date", "line", "origin", "path", "decisions", "learn_clause", "rules", "template", "slug",
                  "workdir", "workdir_note", "step", "step_text", "max_alt", "interrupted", "read_workdir",

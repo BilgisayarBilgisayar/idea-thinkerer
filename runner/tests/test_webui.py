@@ -236,6 +236,22 @@ class WeekCardTests(unittest.TestCase):
         from config import DEFAULTS
         self.assertIn("No weekly reading yet", webui.week_card(DEFAULTS, None, self.now))
 
+    def test_a_new_week(self):
+        """The user asked what the bar does after the reset: all 90 rows, thinner, every fifth labelled."""
+        from config import DEFAULTS
+        from usage import Reading, Window
+        reading = Reading(Window(3, self.now + 3600), Window(0.4, self.now + 7 * self.day - 3600), self.now)
+        page = webui.week_card(DEFAULTS, reading, self.now)
+        self.assertIn('class="wk compact"', page)
+        self.assertEqual(page.count("<b></b>"), 1 + 90 + 1)               # yours above 90, 90 rows, the base
+        self.assertIn("you are here: 0.4% used</strong>, the week has just begun", page)
+        self.assertNotIn("0–0%", page)
+        self.assertIn("pace line now (0.5%)", page)                       # an hour into the week
+        self.assertIn("<span>50% opens ", page)
+        self.assertNotIn("<span>51% opens ", page)                        # only on hover
+        self.assertIn('title="51% opens ', page)
+        self.assertNotIn('class="wk compact"', self.card(57))             # later in the week: full rows
+
 
 class TargetTests(unittest.TestCase):
     def test_task_targets(self):
