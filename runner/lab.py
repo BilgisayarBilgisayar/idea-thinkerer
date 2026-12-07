@@ -510,8 +510,10 @@ def handoff_text(item_dir: Path, item: dict, dest: Path, day: str | None = None)
 mock of the main screen, and pictures of it at laptop and phone size. Idle runs never saw the real
 app, so once it runs, check it:
 1. Take a picture of each page with headless Edge, for example
-   `msedge --headless=new --window-size=1440,900 --screenshot=<file>.png <url>`, and again at
-   390,844 for a phone, and look at them.
+   `msedge --headless=new --window-size=1440,900 --screenshot=<file>.png <url>`, and look at them.
+   For a phone: headless Edge won't lay a page out narrower than about 500 px, so open a local
+   wrapper file holding `<iframe src="<url>" style="border:0;width:390px;height:844px;zoom:2">`
+   with `--window-size=780,1688` (if the app forbids being framed, allow it while you check).
 2. Compare them with `DESIGN.md` and the mock pictures. List what differs, worst first, and fix it
    with the user (the frontend-design skill helps). Take the pictures again after each fix.
 """ if designed else "")
