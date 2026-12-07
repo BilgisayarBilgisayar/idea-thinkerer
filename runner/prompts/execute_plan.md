@@ -2,7 +2,7 @@
 
 Today is {{date}}. You are in `lab\{{slug}}\`, the sandbox for this approved proposal.
 `PROPOSAL.md` is the approved version. The work goes in `{{workdir}}\`{{workdir_note}}.
-
+{{attachments}}
 Read `PROPOSAL.md`{{read_workdir}}. Then write two files and change nothing else:
 `PROGRESS.md` (the step checklist, in exactly the format below) and `PLAN.md` (the outline of
 every step). This is the one run that sees the whole project, so get its shape right: the steps,

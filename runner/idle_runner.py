@@ -22,8 +22,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import attachments                                                     # noqa: E402
 import audits                                                          # noqa: E402
-import claude_run                                                      # noqa: E402
+import claude_run                                                    # noqa: E402
 import council                                                         # noqa: E402
 import lab                                                             # noqa: E402
 import status                                                          # noqa: E402
@@ -465,6 +466,19 @@ def run_audit_task(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
             "stderr": res.stderr[-500:]}
 
 
+# What the runs that plan and describe the work do with the files you attached (attachments.py). The
+# step runs find the ones they need listed in their brief.
+ATTACH_USE = {
+    "plan": "Plan with them, and in each step's outline name the attachments that step uses.",
+    "outline": "Plan with them, and in each step's outline name the attachments that step uses.",
+    "guide": "Where one shapes what the user gets (a screen they drew, their own code reused), say so in "
+             "the guide.",
+    "guide_apply": "In PLAN.md, name in each step's outline the attachments that step uses.",
+    "brief": "List the attachments these steps use under the brief's “Read first”, each with what to take "
+             "from it.",
+}
+
+
 def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     """One run on approved work in lab\\<slug>\\: plan the steps, do one step, or write the report."""
     d, now = task.data, time.time()
@@ -491,8 +505,10 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         "workdir_note": (f" (a copy of {item['project']} at commit {item['base_commit'][:10]}, tracked "
                          "files only)" if repo else " (a new app)"),
         "rules": (PROMPTS / "rules_exec.md").read_text(encoding="utf-8").strip(),
+        "attachments": attachments.prompt_note(item_dir / attachments.ATTACH, attachments.ATTACH,
+                                               ATTACH_USE[phase]) if phase in ATTACH_USE else "",
     }
-    groups_format = (PROMPTS / "brief_groups.md").read_text(encoding="utf-8").strip()
+    groups_format =(PROMPTS / "brief_groups.md").read_text(encoding="utf-8").strip()
     plan_format = (PROMPTS / "plan_format.md").read_text(encoding="utf-8").strip() + "\n\n" + groups_format
     own_file = {"guide": lab.GUIDE, "guide_apply": lab.GUIDE, "guide_review": lab.GUIDE_CHANGE}.get(phase)
     protected = lab_protected(item_dir, work, allow=own_file)
@@ -651,11 +667,12 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
 
 def lab_protected(item_dir: Path, work: Path, allow: str | None = None) -> list[str]:
     """Files in a lab item that no Claude run may change, whatever else it may write. The guide book
-    and its discussion belong to the user and the guide runs: allow names the one a guide run writes."""
+    and its discussion belong to the user and the guide runs: allow names the one a guide run writes.
+    The user's attachments are never changed by any run."""
     return [str(item_dir / "PROPOSAL.md"), str(item_dir / "item.json"),
             str(item_dir / "patches" / "*"), str(work / ".git" / "*"),
             str(item_dir / council.REVIEW), str(item_dir / ".council" / "*"),
-            str(item_dir / lab.GUIDE_DIR / "*")] + \
+            str(item_dir / lab.GUIDE_DIR / "*"), str(item_dir / attachments.ATTACH / "*")] + \
         [str(item_dir / f) for f in (lab.GUIDE, lab.GUIDE_CHANGE) if f != allow]
 
 
@@ -682,15 +699,31 @@ def guide_prompt(phase: str, item_dir: Path, values: dict) -> str:
             g["change"] = change
             lab.save_guide_record(item_dir, g)
         n = int(change.get("round") or 1)
-        diff = lab.guide_diff(item_dir) or "(no line differs: the user may only have changed spacing)"
+        pending = lab.pending_attachments(item_dir)
+        diff = lab.guide_diff(item_dir) or ("(no line differs: the change is the files the user attached, below)"
+                                            if pending else "(no line differs: the user may only have changed spacing)")
         return render_prompt(
             "execute_guide_review.md", **values, diff=diff[:30000], round=str(n),
+            attached=attached_note(item_dir, pending),
             discussion_note=("" if n == 1 else
                              f"\nThis is round {n}. `GUIDE-CHANGE.md` holds your earlier answers and the "
                              "user's replies: read it first, and answer each point of their last reply.\n"),
             round_note="" if n == 1 else (f", adding a `## Round {n}: my answer` section at the end and "
                                           "keeping the earlier rounds as they are"))
     return render_prompt("execute_guide_apply.md", **values)
+
+
+def attached_note(item_dir: Path, pending: list[str]) -> str:
+    """For a guide review: the files the user attached to the planned work, which are part of the change."""
+    if not pending:
+        return ""
+    notes = {e["name"]: e.get("note", "") for e in attachments.load(item_dir / attachments.ATTACH)}
+    lines = "\n".join(f"- `attachments\\{n}`: {' '.join((notes.get(n) or '(no comment)').split())[:1500]}"
+                      for n in pending)
+    return ("\n**The user attached files to this work** (part of the change you are reviewing, with their "
+            f"comments):\n{lines}\n\nOpen them (images and PDFs can be read too). Say how each fits what is "
+            "already built and the plan: which steps would use it and how, what it changes, and anything that "
+            "conflicts with finished steps. Never change the attachments.\n")
 
 
 def settle_guide(phase: str, item_dir: Path, item: dict, res, stopped_early: bool, before: dict,
@@ -701,7 +734,7 @@ def settle_guide(phase: str, item_dir: Path, item: dict, res, stopped_early: boo
     if phase == "guide":
         written = guide.exists() and guide.stat().st_size > 0 and guide.stat().st_mtime >= res.started - 1
         if written and not stopped_early:
-            lab.guide_agreed(item_dir, approved=False)
+            lab.guide_agreed(item_dir, approved=False, clear_attached=False)
             draft.unlink(missing_ok=True)
             return True, "the guide book is written and waits for your OK"
         if written:                         # cut short: keep it as a draft, never as a guide to approve
@@ -941,6 +974,10 @@ def run_council_review(task: Task, item_dir: Path, item: dict, st: dict, key: st
             "usage_before": None, "usage_after": None, "model": "gemini (council)"}
 
 
+PROPOSAL_ATTACH_USE = ("Build the proposal on them: where one shapes it (their code to start from, a screen "
+                       "to match), say so in the section it shapes and name the file.")
+
+
 def run_proposal_task(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     now = time.time()
     pending = [d for d in st["decisions"] if not d.get("learned")]
@@ -958,14 +995,21 @@ def run_proposal_task(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     values = {"date": time.strftime("%Y-%m-%d"), "decisions": block, "learn_clause": clause,
               "project_note": project_note(named, projects)}
     PROPOSALS.mkdir(parents=True, exist_ok=True)
+    attached = IDEAS / attachments.ATTACH
     if task.kind == "propose":
         target = PROPOSALS / task.data["file"]
+        own = attachments.idea_key(task.data["line"])
         prompt = render_prompt("propose.md", line=task.data["line"], origin=task.data["origin"],
-                               path=f"proposals/{target.name}", **values)
+                               path=f"proposals/{target.name}", **values,
+                               attachments=attachments.prompt_note(attached / own, f"{attachments.ATTACH}\\{own}",
+                                                                   PROPOSAL_ATTACH_USE))
         key = f"propose:{task.data['line']}"
     elif task.kind == "revise":
         target = PROPOSALS / task.data["proposal"]
-        prompt = render_prompt("revise.md", path=f"proposals/{target.name}", **values)
+        prompt = render_prompt("revise.md", path=f"proposals/{target.name}", **values,
+                               attachments=attachments.prompt_note(
+                                   attached / target.stem, f"{attachments.ATTACH}\\{target.stem}",
+                                   PROPOSAL_ATTACH_USE))
         key = f"revise:{target.name}"
     elif task.kind == "suggest":
         target = PROPOSALS / "_new-suggestion.md"
@@ -1003,6 +1047,8 @@ def run_proposal_task(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         note = "the run didn't write the proposal"
     if ok and task.kind == "propose":
         st["inbox_map"][task.data["line"]] = {"proposal": target.name, "at": now}
+        # The idea's attachments now belong to its proposal (and go with it to approved work).
+        attachments.merge(attached / attachments.idea_key(task.data["line"]), attached / target.stem, move=True)
     if ok:
         st["attempts"].pop(key, None)
     else:

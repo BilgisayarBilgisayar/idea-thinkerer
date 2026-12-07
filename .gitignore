@@ -6,6 +6,9 @@ STATUS.md
 PAUSE
 __pycache__/
 
+# Your own files attached to ideas and proposals (runner/attachments.py): never committed here
+ideas/attachments/
+
 # Throwaway test data (the test repos are git repositories of their own)
 phase0/t*/
 phase0/persist.log

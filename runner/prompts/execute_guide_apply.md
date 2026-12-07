@@ -2,8 +2,8 @@
 
 Today is {{date}}. You are in `lab\{{slug}}\`, the sandbox for this approved proposal. The work is
 in `{{workdir}}\`{{workdir_note}}.
-
-The user edited `GUIDE.md`, the guide to the finished product, and you discussed the change in
+{{attachments}}
+The user edited `GUIDE.md` (or attached files to this work), and you discussed the change in
 `GUIDE-CHANGE.md`. The user has now agreed: apply what the discussion settled on (your last "How
 I'd do it", as changed by the user's last reply, which wins where they differ). Don't write code.
 

@@ -3,7 +3,7 @@
 Today is {{date}}. The idea, exactly as written in `inbox.md` ({{origin}}):
 
 > {{line}}
-{{project_note}}
+{{project_note}}{{attachments}}
 Write the proposal to `{{path}}`, relative to the current folder.{{learn_clause}} Create or change
 no other file.
 

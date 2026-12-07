@@ -9,6 +9,7 @@ All of this is the runner's own deterministic code; Claude never runs git. Layou
                                    written by a brief run; NN-report.md after each step
   lab\\<slug>\\GUIDE.md      the guide book: the finished product from the user's side
   lab\\<slug>\\GUIDE-CHANGE.md, .guide\\   the discussion of the user's edit; the runner's guide records
+  lab\\<slug>\\attachments\\  files you attached, with NOTES.md (attachments.py); never changed by runs
   lab\\<slug>\\repo\\ or app\\  the work, its own git repo with a baseline commit
   lab\\<slug>\\patches\\, alt-1\\, alt-2\\, REPORT.md
 """
@@ -26,6 +27,7 @@ import tarfile
 import time
 from pathlib import Path
 
+import attachments
 import council
 from common import LAB, NOWIN, read_json, write_json, write_text
 from tasks import STEP_RE, Item, parse_groups, parse_progress
@@ -73,6 +75,9 @@ def setup_item(slug: str, proposal_path: Path, projects: dict, lab: Path = LAB) 
     message = f"baseline: {project} @ {item.get('base_commit', '')[:10]}" if project else "baseline: new app"
     git(work, "commit", "-q", "--allow-empty", "-m", message)
     item["baseline"] = head(work)
+    # The files you attached to the idea or the proposal (copied: if setup fails they stay where they were).
+    attachments.merge(proposal_path.parent.parent / attachments.ATTACH / proposal_path.stem,
+                      item_dir / attachments.ATTACH, move=False)
     save_item(item_dir, item)
     return item
 
@@ -333,9 +338,9 @@ def save_guide_record(item_dir: Path, data: dict) -> None:
 
 
 def guide_state(item_dir: Path) -> str:
-    """"missing" (to be written), "unapproved" (waits for your OK), "review" (you edited it: Claude
-    answers next), "waiting_you" (Claude answered your edit), "apply" (you agreed: the plan is changed
-    next) or "ok" (approved, unchanged since)."""
+    """"missing" (to be written), "unapproved" (waits for your OK), "review" (you edited it, or attached
+    files to the planned work: Claude answers next), "waiting_you" (Claude answered your edit),
+    "apply" (you agreed: the plan is changed next) or "ok" (approved, unchanged since)."""
     path = item_dir / GUIDE
     if not path.exists() or not path.read_text(encoding="utf-8").strip():
         return "missing"
@@ -343,19 +348,63 @@ def guide_state(item_dir: Path) -> str:
     change = (g.get("change") or {}).get("state")
     if change in ("apply", "waiting_you"):
         return change
-    if change == "review" or guide_hash(path.read_text(encoding="utf-8")) != g.get("agreed"):
+    if change == "review" or g.get("attached") or guide_hash(path.read_text(encoding="utf-8")) != g.get("agreed"):
         return "review"
     return "ok" if g.get("approved") else "unapproved"
 
 
-def guide_agreed(item_dir: Path, approved: bool) -> None:
-    """GUIDE.md as it stands is agreed: written by a guide run (waits for your OK) or the result of a
-    change you agreed to (approved). Any discussion is archived."""
+def guide_agreed(item_dir: Path, approved: bool, clear_attached: bool = True) -> None:
+    """GUIDE.md as it stands is agreed: written by a guide run (waits for your OK; files you attached
+    meanwhile still wait to be discussed: clear_attached=False) or the result of a change you agreed to
+    (approved). Any discussion is archived."""
     text = (item_dir / GUIDE).read_text(encoding="utf-8")
     write_text(item_dir / GUIDE_DIR / "agreed.md", text)
     archive_guide_change(item_dir)
     g = guide_record(item_dir)
     g.update(agreed=guide_hash(text), approved=approved, agreed_at=time.time(), change=None)
+    if clear_attached:
+        g.pop("attached", None)
+    save_guide_record(item_dir, g)
+
+
+def pending_attachments(item_dir: Path) -> list[str]:
+    """Files you attached to planned work that Claude and you haven't agreed on yet."""
+    return [n for n in guide_record(item_dir).get("attached") or [] if isinstance(n, str)]
+
+
+def attach_pending(item_dir: Path, names: list[str], day: str) -> None:
+    """Files you attached to work that is already planned wait, like an edit of the guide book: the
+    next run checks them against what's built and the plan and answers you, and the plan changes only
+    once you agree. While Claude's answer waits for you, attaching counts as your reply."""
+    if not names or not (item_dir / "PLAN.md").exists():
+        return
+    g = guide_record(item_dir)
+    g["attached"] = list(dict.fromkeys([*pending_attachments(item_dir), *names]))
+    change = g.get("change") or {}
+    if change.get("state") == "waiting_you":
+        n = int(change.get("round") or 1)
+        path = item_dir / GUIDE_CHANGE
+        text = path.read_text(encoding="utf-8") if path.exists() else ""
+        listed = ", ".join(f"`{x}`" for x in names)
+        write_text(path, text.rstrip("\n") + f"\n\n## Round {n}: your reply ({day})\n\nI attached {listed} "
+                   "(my comments are in `attachments\\NOTES.md`).\n")
+        g["change"] = {"state": "review", "round": n + 1, "since": time.time()}
+    save_guide_record(item_dir, g)
+
+
+def unattach_pending(item_dir: Path, name: str) -> None:
+    """A pending attachment was removed. If nothing else was waiting to be discussed, the guide book
+    is back to agreed."""
+    g = guide_record(item_dir)
+    if name not in (g.get("attached") or []):
+        return
+    g["attached"] = [n for n in g["attached"] if n != name]
+    if not g["attached"]:
+        g.pop("attached")
+        guide = item_dir / GUIDE
+        unchanged = guide.exists() and guide_hash(guide.read_text(encoding="utf-8")) == g.get("agreed")
+        if unchanged and (g.get("change") or {}).get("state") == "review" and not (item_dir / GUIDE_CHANGE).exists():
+            g["change"] = None
     save_guide_record(item_dir, g)
 
 

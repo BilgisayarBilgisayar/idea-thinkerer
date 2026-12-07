@@ -2,7 +2,7 @@
 
 Today is {{date}}. You are in `lab\{{slug}}\`, the sandbox for this approved proposal. The work
 is in `{{workdir}}\`{{workdir_note}}.
-
+{{attachments}}
 Approved work is built in three phases: an outline of the whole project (`PLAN.md`), then a brief
 before each step or group of steps, then the steps themselves. You write the brief for
 **{{steps_label}}**:

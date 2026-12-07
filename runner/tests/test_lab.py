@@ -305,7 +305,7 @@ class PlanExecuteTests(unittest.TestCase):
             self.assertEqual(idle_runner.cost_key({"kind": "execute", "title": title}), key)
         for name in ("execute_plan.md", "execute_outline.md"):
             text = idle_runner.render_prompt(name, date="d", slug="s", workdir="app", workdir_note="",
-                                             rules="r", plan_format="FORMAT", read_workdir="", base_line="")
+                                             rules="r", plan_format="FORMAT", read_workdir="", base_line="", attachments="")
             self.assertIn("FORMAT", text)
             self.assertIn("PLAN.md", text)
             self.assertNotIn("{{", text)
@@ -314,7 +314,7 @@ class PlanExecuteTests(unittest.TestCase):
             (item_dir / "PROGRESS.md").write_text("State: ACTIVE\n- [ ] 03 do c\n", encoding="utf-8")
             values = idle_runner.brief_values(item_dir, 3, 3, lab.draft_path(lab.brief_path(item_dir, 3)))
             text = idle_runner.render_prompt("execute_brief.md", date="d", slug="s", workdir="app",
-                                             workdir_note="", rules="r", **values)
+                                             workdir_note="", rules="r", attachments="", **values)
         self.assertIn("steps\\03-brief.md", text)
         self.assertIn("- 03 do c", text)
         self.assertNotIn("{{", text)
@@ -587,7 +587,7 @@ class BriefGroupTests(unittest.TestCase):
             draft.write_text("half", encoding="utf-8")
             self.assertIn("02-03-brief.draft.md", idle_runner.brief_values(item_dir, 2, 3, draft)["draft_note"])
             text = idle_runner.render_prompt("execute_brief.md", date="d", slug="a", workdir="app", workdir_note="",
-                                             **values)
+                                             attachments="", **values)
             self.assertNotIn("{{", text)
             self.assertIn("**steps 02 to 03**", text)
             for name, extra in (("step_read.md", {}), ("step_read_fork.md", {"changes": "Nothing has changed."})):
@@ -1022,9 +1022,71 @@ class GuideBookTests(unittest.TestCase):
         self.assertEqual(self.state(), "apply")                                  # tried again, then waits
         self.assertEqual(st["attempts"], {"execute:a:guide_apply:0": 1})
 
+    def attach(self, name, note="the main screen"):
+        import attachments
+        attachments.add_files(self.item_dir / "attachments", [(name, b"\x89PNG\r\n")], note, "2026-12-07")
+        lab.attach_pending(self.item_dir, [name], "2026-12-07")
+
+    def test_files_attached_to_planned_work_are_argued_first(self):
+        """The user's choice of 2026-12-07: adding files to planned work goes the way a guide edit does."""
+        self.agreed_guide()
+        self.attach("screen.png")
+        self.assertEqual(self.state(), "review")
+        self.assertEqual(lab.pending_attachments(self.item_dir), ["screen.png"])
+        self.do = lambda spec: self.write("GUIDE-CHANGE.md", "# Guide change: screen\n\n## Round 1: my answer\nok\n")
+        record, _ = self.run_phase("guide_review")
+        prompt = self.specs[0].prompt
+        self.assertIn("the change is the files the user attached", prompt)
+        self.assertIn("- `attachments\\screen.png`: the main screen", prompt)
+        self.assertIn(str(self.item_dir / "attachments" / "*"), self.specs[0].protected)
+        self.assertTrue(record["ok"])
+        self.assertEqual(self.state(), "waiting_you")
+        self.attach("more.png", "and this one")                    # attaching while it waits is a reply
+        self.assertEqual(self.state(), "review")
+        self.assertIn("## Round 1: your reply (2026-12-07)\n\nI attached `more.png`",
+                      (self.item_dir / "GUIDE-CHANGE.md").read_text(encoding="utf-8"))
+        self.assertEqual(lab.guide_record(self.item_dir)["change"]["round"], 2)
+        g = lab.guide_record(self.item_dir)
+        g["change"] = {"state": "apply", "round": 2}               # you agreed
+        lab.save_guide_record(self.item_dir, g)
+        self.do = lambda spec: None
+        record, _ = self.run_phase("guide_apply")
+        self.assertTrue(record["ok"], record["note"])
+        self.assertIn("name in each step's outline the attachments that step uses", self.specs[-1].prompt)
+        self.assertIn("(`screen.png`, `more.png`)", self.specs[-1].prompt)
+        self.assertEqual((self.state(), lab.pending_attachments(self.item_dir)), ("ok", []))
+
+    def test_files_attached_before_the_guide_wait_for_it(self):
+        self.attach("screen.png")
+        self.assertEqual(self.state(), "missing")
+        self.do = lambda spec: self.write("GUIDE.md", GUIDE_TEXT)
+        self.run_phase("guide")
+        self.assertIn("say so in the guide", self.specs[0].prompt)
+        self.assertEqual(self.state(), "review")                   # then they are discussed
+        lab.unattach_pending(self.item_dir, "screen.png")
+        self.assertEqual(self.state(), "unapproved")
+
+    def test_removing_a_waiting_file_ends_the_change(self):
+        self.agreed_guide()
+        self.attach("screen.png")
+        lab.unattach_pending(self.item_dir, "screen.png")
+        self.assertEqual(self.state(), "ok")
+
+    def test_attachments_go_with_the_proposal_to_the_work(self):
+        import attachments
+        ideas = self.tmp / "ideas"
+        (ideas / "proposals").mkdir(parents=True)
+        proposal = ideas / "proposals" / "b.md"
+        proposal.write_text("# B\nStatus: APPROVED\n\n## Where it lives\nnew app\n", encoding="utf-8")
+        attachments.add_files(ideas / "attachments" / "b", [("code.py", b"x = 1\n")], "my start")
+        lab.setup_item("b", proposal, {}, lab=self.lab_dir)
+        self.assertEqual((self.lab_dir / "b" / "attachments" / "code.py").read_bytes(), b"x = 1\n")
+        self.assertIn("my start", (self.lab_dir / "b" / "attachments" / "NOTES.md").read_text(encoding="utf-8"))
+        self.assertTrue((ideas / "attachments" / "b" / "code.py").exists())
+
     def test_other_runs_cannot_touch_the_guide(self):
         protected = self.ir.lab_protected(self.item_dir, self.item_dir / "app")
-        for name in ("GUIDE.md", "GUIDE-CHANGE.md", ".guide\\*"):
+        for name in ("GUIDE.md", "GUIDE-CHANGE.md", ".guide\\*", "attachments\\*"):
             self.assertIn(str(self.item_dir / name), protected)
         for title, key in (("A: write the guide book", "guide"), ("A: answer your guide change", "guide_review"),
                            ("A: change the plan to match the guide", "guide_apply")):

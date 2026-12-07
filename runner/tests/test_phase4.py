@@ -61,7 +61,7 @@ class PromptTests(unittest.TestCase):
     def test_missing_value_is_an_error(self):
         with self.assertRaisesRegex(ValueError, "no value for line, origin"):
             idle_runner.render_prompt("propose.md", date="d", path="p", decisions="", learn_clause="",
-                                      project_note="")
+                                      project_note="", attachments="")
 
     def test_projects_named_needs_backticks(self):
         projects = {"council": {"path": "C:/x"}, "piano-practice": {"path": "C:/p"}}
@@ -73,7 +73,7 @@ class PromptTests(unittest.TestCase):
 
     def test_full_values_render(self):
         text = idle_runner.render_prompt("propose.md", date="d", path="p", decisions="", learn_clause="",
-                                         line="an idea", origin="your idea", project_note="")
+                                         line="an idea", origin="your idea", project_note="", attachments="")
         self.assertNotIn("{{", text)
         self.assertIn("> an idea", text)
 
@@ -94,7 +94,7 @@ class PromptTests(unittest.TestCase):
                  "base_line", "take", "project", "file", "layout", "scopes", "proposal", "config_rule",
                  "project_note", "plan_format", "groups_format", "steps_label", "step_lines", "previous_report",
                  "draft_note", "brief_file", "context", "brief", "read_first", "changes", "built_note",
-                 "guide_draft", "diff", "discussion_note", "round_note", "round"}
+                 "guide_draft", "diff", "discussion_note", "round_note", "round", "attachments", "attached"}
         for f in idle_runner.PROMPTS.glob("*.md"):
             used = set(re.findall(r"\{\{(\w+)\}\}", f.read_text(encoding="utf-8")))
             self.assertLessEqual(used, known, f.name)

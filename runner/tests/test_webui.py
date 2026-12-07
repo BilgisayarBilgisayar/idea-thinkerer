@@ -2,6 +2,7 @@
 import http.client
 import json
 import re
+import subprocess
 import sys
 import tempfile
 import threading
@@ -422,6 +423,145 @@ class HttpTests(unittest.TestCase):
         inbox = parse_inbox((self.root / "ideas" / "inbox.md").read_text(encoding="utf-8"))
         self.assertIn(("your idea", "Added: one"), inbox)
         self.assertEqual(self.request("POST", "/ideas", {"t": self.site.token, "idea": "Added: one"})[0], 400)
+
+    # --- attachments (the user's request of 2026-12-07) ---
+
+    PNG = b"\x89PNG\r\n\x1a\n\0\0\r\n--x\r\n\xff"
+
+    def upload(self, path, fields, files=()):
+        """A multipart form post, as a browser sends one."""
+        b = "----WebKitFormBoundaryTest42"
+        body = b"".join(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
+                        for k, v in {"t": self.site.token, **fields}.items())
+        for name, data in files:
+            body += (f'--{b}\r\nContent-Disposition: form-data; name="files"; filename="{name}"\r\n'
+                     "Content-Type: application/octet-stream\r\n\r\n").encode() + data + b"\r\n"
+        body += f"--{b}--\r\n".encode()
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn.request("POST", path, body=body, headers={"Content-Type": f"multipart/form-data; boundary={b}",
+                                                       "Origin": f"http://127.0.0.1:{self.port}"})
+        r = conn.getresponse()
+        r.read()
+        conn.close()
+        return r.status, r.getheader("Location")
+
+    def raw(self, path):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn.request("GET", path)
+        r = conn.getresponse()
+        out = (r.status, r.getheader("Content-Type"), r.getheader("Content-Disposition"), r.read())
+        conn.close()
+        return out
+
+    def test_attach_files_to_an_idea(self):
+        from attachments import idea_key
+        key = idea_key("First idea")
+        here = f"/attach/idea/{key}"
+        self.assertIn(f'href="{here}">📎 attach files', self.request("GET", "/ideas")[3])
+        self.assertEqual(self.request("GET", here)[0], 200)
+        self.assertEqual(self.upload(here, {"action": "upload", "note": "the screen"}, [("shot.png", self.PNG)]),
+                         (303, f"{here}?done=attached_idea"))
+        folder = self.root / "ideas" / "attachments" / key
+        self.assertEqual((folder / "shot.png").read_bytes(), self.PNG)
+        page = self.request("GET", here)[3]
+        self.assertIn(f'src="/raw/ideas/attachments/{key}/shot.png"', page)
+        self.assertIn("the screen", page)
+        self.assertIn("📎 1 attached", self.request("GET", "/ideas")[3])
+        self.assertEqual(self.raw(f"/raw/ideas/attachments/{key}/shot.png")[:2], (200, "image/png"))
+        self.assertEqual(self.raw(f"/raw/ideas/attachments/{key}/shot.png")[3], self.PNG)
+        # refused: no comment, no file, an old page, an unknown idea
+        self.assertEqual(self.upload(here, {"action": "upload", "note": " "}, [("a.txt", b"a")])[1],
+                         f"{here}?err=attach_note")
+        self.assertEqual(self.upload(here, {"action": "upload", "note": "n"}, [("", b"")])[1], f"{here}?err=attach_none")
+        self.assertEqual(self.upload(here, {"action": "upload", "note": "n", "t": "old"}, [("a.txt", b"a")])[1],
+                         f"{here}?err=stale")
+        self.assertEqual(self.upload("/attach/idea/idea-0000000000", {"action": "upload", "note": "n"},
+                                     [("a.txt", b"a")])[0], 404)
+        # change the comment, then remove it
+        form = {"t": self.site.token, "name": "shot.png", "note": "darker"}
+        self.assertEqual(self.request("POST", here, {**form, "action": "note"})[1], f"{here}?done=attach_noted")
+        self.assertIn("darker", (folder / "NOTES.md").read_text(encoding="utf-8"))
+        self.assertEqual(self.request("POST", here, {**form, "action": "remove"})[1], f"{here}?done=attach_removed")
+        self.assertFalse(folder.exists())
+
+    def test_only_attachments_are_served_raw(self):
+        from attachments import idea_key
+        here = f"/attach/idea/{idea_key('First idea')}"
+        self.upload(here, {"action": "upload", "note": "n"}, [("page.html", b"<script>alert(1)</script>")])
+        status, ctype, disposition, data = self.raw(f"/raw/ideas/attachments/{idea_key('First idea')}/page.html")
+        self.assertEqual((status, ctype), (200, "application/octet-stream"))   # a download, never a page
+        self.assertTrue(disposition.startswith("attachment;"))
+        for path in ("/raw/ideas/inbox.md", "/raw/lab/throwaway-test-idea/PROGRESS.md", "/raw/SPEC.md",
+                     "/raw/ideas/attachments/../inbox.md"):
+            self.assertEqual(self.raw(path)[0], 404, path)
+
+    def test_copying_a_folder_from_this_pc(self):
+        from attachments import idea_key
+        here = f"/attach/idea/{idea_key('First idea')}"
+        app = self.root.parent / (self.root.name + "-app")
+        (app / "node_modules").mkdir(parents=True)
+        (app / "main.py").write_text("print(1)", encoding="utf-8")
+        (app / "node_modules" / "x.js").write_text("x", encoding="utf-8")
+        project = self.root.parent / (self.root.name + "-proj")
+        project.mkdir()
+        (self.root / "projects.toml").write_text(f"[projects.Private]\npath = '{project}'\nprivacy = 'strict'\n",
+                                                 encoding="utf-8")
+        try:
+            post = lambda path: self.request("POST", here, {"t": self.site.token, "action": "folder",  # noqa: E731
+                                                            "path": str(path), "note": "my app"})[1]
+            self.assertEqual(post(f'"{app}"'), f"{here}?done=attached_idea")
+            folder = self.root / "ideas" / "attachments" / idea_key("First idea")
+            self.assertTrue((folder / app.name / "main.py").exists())
+            self.assertFalse((folder / app.name / "node_modules").exists())
+            self.assertEqual(post(project), f"{here}?err=attach_project")
+            self.assertEqual(post(self.root / "lab"), f"{here}?err=attach_scheduler")
+            self.assertEqual(post("main.py"), f"{here}?err=attach_path")
+            self.assertEqual(post(app / "nope"), f"{here}?err=attach_path")
+        finally:
+            subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(app)], capture_output=True)
+            subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(project)], capture_output=True)
+
+    def test_too_large_an_upload(self):
+        from attachments import idea_key
+        here = f"/attach/idea/{idea_key('First idea')}"
+        saved = webui.MAX_BODY
+        webui.MAX_BODY = 1000
+        try:
+            self.assertEqual(self.upload(here, {"action": "upload", "note": "n"}, [("big.bin", b"x" * 5000)]),
+                             (303, f"{here}?err=attach_big"))
+        finally:
+            webui.MAX_BODY = saved
+        self.assertFalse((self.root / "ideas" / "attachments").exists())
+
+    def test_files_for_planned_work_wait_for_the_guide(self):
+        import lab
+        (self.item / "GUIDE.md").write_text("# Guide\n\nWhat you get.\n", encoding="utf-8")
+        lab.guide_agreed(self.item, approved=True)
+        here = "/attach/work/throwaway-test-idea"
+        self.assertIn(f'href="{here}"', self.request("GET", "/proposals/throwaway-test-idea.md")[3])
+        self.assertEqual(self.upload(here, {"action": "upload", "note": "use my parser"}, [("parser.py", b"x")]),
+                         (303, f"{here}?done=attached_review"))
+        self.assertEqual((lab.guide_state(self.item), lab.pending_attachments(self.item)), ("review", ["parser.py"]))
+        page = self.request("GET", "/work/throwaway-test-idea")[3]
+        self.assertIn("waiting for Claude and you to agree", page)
+        self.assertIn("Files you attached, part of this change", page)
+        lab.guide_agreed(self.item, approved=True)                      # you and Claude agreed: it's in the plan
+        form = {"t": self.site.token, "name": "parser.py", "note": "other"}
+        self.assertEqual(self.request("POST", here, {**form, "action": "remove"})[1], f"{here}?err=attach_locked")
+        self.assertEqual(self.request("POST", here, {**form, "action": "note"})[1], f"{here}?err=attach_locked")
+        self.assertIn("in the agreed plan", self.request("GET", here)[3])
+        # a file attached for a change goes when you undo the change
+        self.upload(here, {"action": "upload", "note": "and this"}, [("extra.txt", b"y")])
+        self.assertEqual(self.request("POST", "/work/throwaway-test-idea/guide",
+                                      {"t": self.site.token, "action": "undo"})[1],
+                         "/work/throwaway-test-idea?done=guide_undone")
+        self.assertFalse((self.item / "attachments" / "extra.txt").exists())
+        self.assertTrue((self.item / "attachments" / "parser.py").exists())
+        self.assertEqual(lab.guide_state(self.item), "ok")
+        # finished work is closed
+        (self.item / "PROGRESS.md").write_text(PROGRESS.replace("State: BLOCKED", "State: DONE"), encoding="utf-8")
+        self.assertEqual(self.upload(here, {"action": "upload", "note": "n"}, [("z.txt", b"z")])[1],
+                         f"{here}?err=attach_done")
 
     def test_answer(self):
         page = self.request("GET", "/work/throwaway-test-idea")[3]

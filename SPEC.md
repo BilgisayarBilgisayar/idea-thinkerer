@@ -49,6 +49,7 @@ weekly limit, and it stays out of your way while you're using Claude.
 | To | Do this |
 |---|---|
 | Add an idea | Add a line to `ideas\inbox.md`, in Turkish or English. One rough line is enough. |
+| Give an idea, a proposal or approved work files | In the web UI, press 📎 under the idea (or on the proposal's or the work's page). Upload files or copy a folder from this PC, with a comment on each (5.6). |
 | See what's going on | Open `STATUS.md`. Anything waiting on you is listed under **Needs you**. |
 | Approve or reject a proposal | In `ideas\proposals\<idea>.md`, set `Status:` to `APPROVED` or `REJECTED`. When you reject one, write the reason under "Your notes". |
 | Ask for changes to a proposal | Set `Status: REVISE` and write what to change under "Your notes". |
@@ -71,6 +72,7 @@ ideas\
   about-me.md          your profile (idle runs only read it)
   learned.md           what idle runs learned from your decisions
   proposals\<slug>.md  one proposal per idea
+  attachments\         files you attached to an idea (idea-<hash>\) or a proposal (<slug>\) (5.6)
 lab\<slug>\            one sandbox per approved item (layout in 5.3)
 runner\                scheduler code, prompts, hook scripts, tests
 state\                 machine-written: usage cache, heartbeat, lock, proposal states
@@ -454,6 +456,7 @@ lab\<slug>\
   GUIDE.md           the guide book: the finished product from your side, approved by you
   GUIDE-CHANGE.md    the discussion of your edit of the guide, while there is one
   .guide\            the runner's records of the guide (agreed version, state, past discussions)
+  attachments\       files you attached, with NOTES.md (5.6); no run may change them
   REPORT.md          written when the item is finished
   repo\  or  app\    the work itself
   steps\NN-brief.md, NN-MM-brief.md   a brief for one step or a group (NN-brief.draft.md: cut short)
@@ -526,6 +529,63 @@ Base: Building_Acc @ <commit>     (repo items only)
 - Proposals read both `about-me.md` and `learned.md`. Idle runs never edit `about-me.md`. In a
   normal session I can merge `learned.md` into it when you ask.
 
+### 5.6 Attachments
+Added 2026-12-07, at your request: you can give an idea, a proposal or approved work your own files,
+for example code to start from or a picture of the screen you want, each with a comment saying
+what it is and what to take from it (`runner\attachments.py`).
+
+- **Adding them.** In the web UI, press 📎 under an idea on the Ideas page, or "Attach files" on a
+  proposal's or a work item's page. You can upload several files at once (up to 20 MB each and
+  30 MB together; files sent together share a comment), or paste the path of a folder or file on
+  this PC to copy it. A comment is required. You can change a comment or remove a file afterwards.
+  Images show as thumbnails.
+- **Copying a folder** takes a snapshot, so later changes to the original aren't seen. Skipped:
+  - version control, dependencies and build output (`.git`, `node_modules`, `venv`, `build`,
+    `dist`, `bin`, `obj` and similar)
+  - binaries and archives
+  - files over 2 MB
+  - anything named like a secret (`.env`, `*.pem`, `*.key`, `id_rsa`, names containing
+    "credential" or "secret")
+
+  A copy holds at most 3,000 files and 50 MB. Refused: a whole drive, your whole user folder, the
+  scheduler's own folder, and any folder that is, holds or is inside a registered project. Runs
+  read those where they are, under their own deny rules, when you choose the project for an idea,
+  so Building_Acc's data can never come in through a copy.
+- **Where they live, following the idea:**
+  - An inbox idea's go in `ideas\attachments\idea-<hash>\`, named by a hash of its line, so
+    editing the line leaves them behind.
+  - When its proposal is written, they move to `ideas\attachments\<proposal>\`.
+  - When building starts, setup copies them to `lab\<slug>\attachments\`. Files added after that
+    go there directly.
+
+  Each folder has `index.json` (the list the UI keeps) and `NOTES.md`, written from it: one
+  section per file with your comment.
+- **Who reads them.** The prompt tells each run below that they exist, where `NOTES.md` is, and
+  what to do with them. A run opens a file only when its task needs it (images and PDFs can be
+  read too).
+  - Proposal and revise runs build the proposal on them and name the files where they shape it.
+    To have a waiting proposal rewritten with new files, press "Ask for changes".
+  - Planning names, in each step's outline, the attachments that step uses.
+  - The guide book says where one shapes what you get.
+  - Briefs list the ones their steps use under "Read first", which is how step runs find them.
+- **Adding files to work that is already planned** goes the way a guide-book edit does (5.3):
+  1. The files wait as part of a change (`.guide\state.json` `attached`), and building pauses.
+  2. The next run checks how they fit what's built and the plan, and answers you in
+     `GUIDE-CHANGE.md`. Attaching while its answer waits for you counts as your reply.
+  3. Once you agree, the plan-change run names them in the step outlines, and they become part of
+     the agreed plan. From then on they can't be changed or removed.
+  4. "Undo my edit" removes the files attached for that change.
+
+  Nothing can change on finished work, and nothing can be added while the plan-change run is
+  working.
+- **Privacy.** Attachments stay on this PC. They reach Anthropic only when a run opens one, like
+  everything else a run reads. They are never sent to Gemini: the council sends only `PLAN.md`,
+  the step list and two sections of the proposal, which may name an attachment but never include
+  it. No run may change them (`lab_protected`, and proposal runs may write only their proposal).
+  `/raw/` serves only files under an `attachments\` folder. Images display; everything else
+  downloads, and is never shown as a page.
+- **Not supported:** video, and anything not on this PC (such as links).
+
 ## 6. Sandbox and permissions
 
 Every idle run is started like this. The flags were checked against the installed CLI, 2.1.333.
@@ -587,6 +647,9 @@ sensor data private. Three things hold that line:
 - Lab copies contain only tracked files.
 - The project's deny rules apply in every run.
 - The skill honors `never_read` in `.claude_audits\config.json`.
+
+Attachments (5.6) can't bring the data in by another route: a copy from inside, or holding, a
+registered project is refused.
 
 ## 7. Failures and recovery
 

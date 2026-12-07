@@ -2,7 +2,7 @@
 
 Today is {{date}}. You are in `lab\{{slug}}\`, the sandbox for this approved proposal. The work
 is in `{{workdir}}\`{{workdir_note}}.
-
+{{attachments}}
 This item was planned before plans had an outline file, so `PROGRESS.md` has only one-line steps.
 Write `PLAN.md`: the outline that the remaining steps' briefs work from. This run sees the whole
 project, so get its shape right and leave each step's details to its brief.

@@ -2,7 +2,7 @@
 
 Today is {{date}}. The user set `Status: REVISE` on `{{path}}` and wrote what to change under
 "Your notes".{{learn_clause}} Change no other file.
-{{project_note}}
+{{project_note}}{{attachments}}
 
 1. Read `about-me.md`, `learned.md` and the proposal.
 2. Rewrite the proposal so it addresses every note. Keep the template's headings and their order.

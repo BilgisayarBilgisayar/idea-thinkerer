@@ -2,7 +2,7 @@
 
 Today is {{date}}. You are in `lab\{{slug}}\`, the sandbox for this approved proposal. The work is
 in `{{workdir}}\`{{workdir_note}}.
-
+{{attachments}}
 Write `GUIDE.md`: the user's guide to the finished product, from their side. The user reads it
 before anything more is built and approves it, so that they know exactly what they will get when
 the last step is done. They may also edit it later to change what gets built, so it is the

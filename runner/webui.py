@@ -10,6 +10,8 @@ Everything it changes is a small edit you could also make by hand:
 - a new line under "Your ideas" in ideas\\inbox.md
 - a blocked lab item's PROGRESS.md (your answer, then `State: ACTIVE`)
 - the PAUSE file
+- files you attach, with your comments, under ideas\\attachments\\ or lab\\<slug>\\attachments\\
+  (attachments.py); attaching to planned work also marks it for discussion in .guide\\state.json
 Its "Do it now" buttons start `idle_runner.py --force --only <kind> --target <name>`, exactly as you
 could from a terminal, and only for a revision, proposal or build step the scheduler would pick next.
 "Build the whole project" adds the item to state\\keep_going.json (SPEC.md 5.3) and starts an
@@ -49,7 +51,8 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import activity as live                                                # noqa: E402
-import audits                                                          # noqa: E402
+import attachments                                                     # noqa: E402
+import audits                                                        # noqa: E402
 import claude_run                                                      # noqa: E402
 import council                                                         # noqa: E402
 import idle_runner                                                     # noqa: E402
@@ -64,6 +67,7 @@ from decide import (Snapshot, decide_all, line_end, pace_line, pace_rate,  # noq
 from tasks import (load_inbox, load_proposals, parse_inbox, parse_progress, parse_proposal,  # noqa: E402
                    plan_tasks)
 from usage import from_dict                                            # noqa: E402
+from attachments import ATTACH, AttachError                            # noqa: E402
 
 PORT = 8710
 APP = "idea-thinkerer"
@@ -71,6 +75,9 @@ IDLE_EXIT = 3 * 3600                 # stop after this long without a page view
 MAX_TEXT = 8000                      # longest note, answer or idea accepted
 DOCS = {"STATUS.md", "SPEC.md", "DESIGN-NOTES.md", "CLAUDE.md", "config.toml", "projects.toml"}
 BROWSABLE = {"ideas", "lab"}         # folders the file viewer may show, besides DOCS
+MAX_BODY = attachments.MAX_UPLOAD + 2 * 1024 * 1024    # an upload form, files and fields together
+IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
+               ".webp": "image/webp", ".bmp": "image/bmp"}
 EDIT_LOCK = threading.Lock()
 CSP = ("default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'; "
        "frame-ancestors 'none'; base-uri 'none'")
@@ -588,6 +595,156 @@ def valid_item(site: Site, slug: str) -> Path | None:
     return item_dir if (item_dir / "item.json").is_file() else None
 
 
+# ---------- attachments ----------
+
+@dataclass
+class AttachPlace:
+    """Where an idea's, a proposal's or a work item's attachments live, and what may change there."""
+    kind: str                  # "idea", "proposal" or "work"
+    key: str                   # the idea's key, the proposal's file name or the item's slug
+    folder: Path
+    page: str                  # the page they belong to
+    label: str                 # its title, for the way back
+    shown: str                 # the folder relative to the root, for links
+    use: str                   # who reads them
+    item_dir: Path | None = None   # planned work: additions wait for Claude and you to agree
+    closed: str = ""           # an ERRORS key when nothing may change here
+
+    here = property(lambda self: f"/attach/{self.kind}/{quote(self.key)}")
+
+
+def attach_place(site: Site, kind: str, key: str) -> AttachPlace | None:
+    """Attachments follow the idea: an inbox idea's go to its proposal when it's written, and a
+    proposal's to its work item when building starts."""
+    if kind == "idea":
+        if not re.fullmatch(r"idea-[0-9a-f]{10}", key):
+            return None
+        inbox_map = read_json(site.state_dir / "inbox.json", {})
+        for _, line in load_inbox(site.inbox):
+            if attachments.idea_key(line) != key:
+                continue
+            entry = inbox_map.get(line) if isinstance(inbox_map, dict) else None
+            name = entry.get("proposal") if isinstance(entry, dict) else None
+            if name and valid_proposal(site, name):
+                return attach_place(site, "proposal", name)
+            return AttachPlace("idea", key, site.ideas / ATTACH / key, "/ideas", "Ideas", f"ideas/{ATTACH}/{key}",
+                               "The run that turns this idea into a proposal reads them, with your comments, and "
+                               "they stay with it after that.")
+        return None
+    if kind == "proposal":
+        path = valid_proposal(site, key)
+        if path is None:
+            return None
+        if valid_item(site, key[:-3]):                # being built: they're with the work now
+            return attach_place(site, "work", key[:-3])
+        p = parse_proposal(key, read_doc(path)[0])
+        use = {"PROPOSED": "To have the proposal rewritten with them, press “Ask for changes” on it and say what "
+                           "to take from them. If you approve it, planning reads them too.",
+               "REVISE": "The run that revises the proposal reads them, with your comments, and so does planning "
+                         "once you approve it.",
+               "APPROVED": "Planning reads them, with your comments, when it starts.",
+               }.get(p.status, "They stay with the proposal in case you change your decision.")
+        return AttachPlace("proposal", key, site.ideas / ATTACH / key[:-3], f"/proposals/{quote(key)}", p.title,
+                           f"ideas/{ATTACH}/{key[:-3]}", use)
+    item_dir = valid_item(site, key) if kind == "work" else None
+    if item_dir is None:
+        return None
+    proposal = item_dir / "PROPOSAL.md"
+    title = parse_proposal(proposal.name, read_doc(proposal)[0]).title if proposal.exists() else key
+    progress = item_dir / "PROGRESS.md"
+    done = progress.exists() and parse_progress(read_doc(progress)[0]).state == "DONE"
+    planned = (item_dir / "PLAN.md").exists()
+    use = ("Files you add now pause building: the next run checks how they fit what's built and the plan and "
+           "answers you under “Guide book” on the work page, and the plan changes only once you agree. Files "
+           "that are part of the agreed plan stay as they are." if planned else
+           "Planning reads them, with your comments.")
+    return AttachPlace("work", key, item_dir / ATTACH, f"/work/{quote(key)}", title, f"lab/{key}/{ATTACH}", use,
+                       item_dir=item_dir if planned else None, closed="attach_done" if done else "")
+
+
+def refused_sources(site: Site) -> list[tuple[str, Path]]:
+    """Folders that can't be copied in: the scheduler's own, and every registered project (read
+    where it is, under its own privacy rules, by choosing it for an idea)."""
+    out = [("_claude", site.root), ("_claude", ROOT)]
+    for name, p in load_projects(site.projects_file).items():
+        if p.get("path"):
+            out.append((name, Path(p["path"])))
+    return out
+
+
+def attach_action(site: Site, place: AttachPlace, form: dict, files: list) -> str:
+    """One change from the attachments page, under EDIT_LOCK. Returns the query for the page."""
+    action, note, name = form.get("action", ""), form.get("note", "").strip(), form.get("name", "")
+    try:
+        if place.closed:
+            raise AttachError(place.closed)
+        if action in ("upload", "folder"):
+            if place.item_dir and lab.guide_state(place.item_dir) == "apply":
+                raise AttachError("attach_apply")
+            if not note:
+                raise AttachError("attach_note")
+            if len(note) > MAX_TEXT:
+                raise AttachError("attach_long")
+            if action == "upload":
+                names = attachments.add_files(place.folder, [(f, d) for field_, f, d in files if field_ == "files"],
+                                              note, today())
+            else:
+                src = Path(form.get("path", "").strip().strip('"').strip()).expanduser()
+                if not src.is_absolute():
+                    raise AttachError("attach_path")
+                names = [attachments.copy_source(place.folder, src, note, refused_sources(site), today())]
+            if place.item_dir:
+                lab.attach_pending(place.item_dir, names, today())
+                return "done=attached_review"
+            return f"done=attached_{place.kind}"
+        if place.item_dir and name not in lab.pending_attachments(place.item_dir):
+            raise AttachError("attach_locked" if any(e["name"] == name for e in attachments.load(place.folder))
+                              else "attach_gone")
+        if action == "note":
+            if not note:
+                raise AttachError("attach_note")
+            if len(note) > MAX_TEXT:
+                raise AttachError("attach_long")
+            return "done=attach_noted" if attachments.set_note(place.folder, name, note) else "err=attach_gone"
+        if action == "remove":
+            if not attachments.remove(place.folder, name):
+                return "err=attach_gone"
+            if place.item_dir:
+                lab.unattach_pending(place.item_dir, name)
+            return "done=attach_removed"
+    except AttachError as e:
+        return f"err={e}"
+    return "err=attach_gone"
+
+
+def parse_multipart(body: bytes, ctype: str) -> tuple[dict, list[tuple[str, str, bytes]]]:
+    """A multipart/form-data body (Python 3.13 has no cgi module): its fields, and its files as
+    [(field, filename, data)]. File inputs left empty are dropped."""
+    m = re.search(r'boundary=(?:"([^"]+)"|([^;\s]+))', ctype, re.IGNORECASE)
+    if not m:
+        return {}, []
+    delimiter = b"--" + (m.group(1) or m.group(2)).encode("latin-1")
+    form: dict = {}
+    files: list[tuple[str, str, bytes]] = []
+    for part in body.split(delimiter)[1:]:
+        if part.startswith(b"--"):                     # the closing delimiter
+            break
+        head, sep, data = part.removeprefix(b"\r\n").partition(b"\r\n\r\n")
+        if not sep:
+            continue
+        data = data.removesuffix(b"\r\n")
+        disposition = re.search(r"(?im)^content-disposition:(.*)$", head.decode("utf-8", "replace"))
+        name = re.search(r'\bname="([^"]*)"', disposition.group(1)) if disposition else None
+        if not name:
+            continue
+        filename = re.search(r'\bfilename="([^"]*)"', disposition.group(1))
+        if filename is None:
+            form.setdefault(name.group(1), data.decode("utf-8", "replace"))
+        elif filename.group(1):
+            files.append((name.group(1), filename.group(1), data))
+    return form, files
+
+
 # ---------- page pieces ----------
 
 LABELS = {"PROPOSED": "waiting for you", "APPROVED": "approved", "REVISE": "being revised",
@@ -599,7 +756,17 @@ NOTICES = {
     "REVISE": "Sent back for changes. An idle run rewrites it from your notes (see below for when), then it "
               "comes back to you.",
     "PROPOSED": "Moved back to waiting for your review.",
-    "idea": "Added to your ideas. An idle run turns it into a proposal.",
+    "idea": "Added to your ideas. An idle run turns it into a proposal. To give it files (your code, a picture "
+            "of the screen you want), use “📎 attach files” under it.",
+    "attached_idea": "Attached. The run that writes this idea's proposal reads it, with your comment.",
+    "attached_proposal": "Attached. A revision reads it (press “Ask for changes” on the proposal and say what to "
+                         "take from it), and so does planning once the proposal is approved.",
+    "attached_work": "Attached. Planning reads it, with your comment.",
+    "attached_review": "Attached, and building is paused: the next run checks how it fits what's built and the "
+                       "plan, and answers you under “Guide book” on the work page. The plan changes only once "
+                       "you agree.",
+    "attach_noted": "Comment saved.",
+    "attach_removed": "Removed.",
     "answer": "Answer saved, and the item is active again. The next idle run continues from it.",
     "answer_now": "Answer saved. The build continues right now from where it stopped.",
     "guide_approved": "Guide book approved. Building continues when the limits allow.",
@@ -668,6 +835,30 @@ ERRORS = {
             "was started.",
     "notapproved": "Only an approved proposal can be built. Nothing was started.",
     "strict": "This works on a strict-privacy project, so its plan is never sent to Gemini.",
+    "attach_none": "Choose at least one file first. Nothing was attached.",
+    "attach_big": "Too large: one upload may hold up to 30 MB, and one file up to 20 MB. Nothing was attached. "
+                  "For a bigger app, copy its folder from this PC instead (dependencies and build output are "
+                  "skipped).",
+    "attach_note": "Write a comment: what it is and what Claude should take from it. Nothing was saved.",
+    "attach_long": f"That comment is too long (over {MAX_TEXT} characters). Nothing was saved.",
+    "attach_path": "That path wasn't found. Paste the full path of a folder or file on this PC, like "
+                   "C:\\Users\\you\\code\\my-app. Nothing was copied.",
+    "attach_broad": "That's a whole drive or your whole user folder. Choose the folder of one app instead.",
+    "attach_project": "That folder is, contains or is inside one of your registered projects (Projects tab). "
+                      "Runs read those where they are, under their own privacy rules, so they can't be copied. "
+                      "To use one, choose it under “About one of your projects?” when you add an idea.",
+    "attach_scheduler": "That's the scheduler's own folder, which can't be attached.",
+    "attach_secret": "That file looks like it holds keys or passwords, so it wasn't copied.",
+    "attach_limits": "That folder is too big, even without dependencies and build output (up to 3,000 files and "
+                     "50 MB). Choose a smaller part of it, such as its src folder. Nothing was copied.",
+    "attach_empty": "Nothing in that folder could be copied: it held only dependencies, build output, "
+                    "binaries, big files or files that look like secrets.",
+    "attach_locked": "That file is part of the agreed plan, so it stays as it is. To change what the build does "
+                     "with it, edit the guide book, or attach a new file with your comment.",
+    "attach_apply": "The plan is being changed to match what you agreed right now. Attach your files after that "
+                    "run has finished.",
+    "attach_done": "This work is finished, so its attachments can't change any more.",
+    "attach_gone": "That attachment isn't there any more. Nothing changed.",
 }
 STALE = ("This page was opened before the UI restarted, so nothing was saved. "
          "Your text is kept below: send it again.")
@@ -1171,6 +1362,9 @@ details.card>summary{font-weight:600}
 .discussion{border-left:3px solid var(--accent);padding:2px 0 2px 14px;margin:10px 0;max-height:70vh;overflow:auto}
 .list a.title{font-weight:600}
 .log li{font-family:ui-monospace,Consolas,monospace;font-size:13px;margin:2px 0}
+.thumb{display:block;max-width:240px;max-height:180px;border:1px solid var(--line);border-radius:8px;margin:4px 0 6px}
+.att .note{white-space:pre-wrap;margin:4px 0}
+input[type=file]{font:inherit;max-width:100%}
 """
 
 
@@ -1647,6 +1841,8 @@ def page_proposal(site: Site, name: str, error: str = "", note: str = "", priori
         out.append(card("", f"<p>{explain}</p>{do_now}<details><summary>Change your decision</summary>{form}</details>"))
         if p.status == "APPROVED" and p.kind != "audit setup":
             out.append(council_card(site, st, name, f"/proposals/{name}"))
+    if p.kind != "audit setup":
+        out.append(attachments_summary(site, attach_place(site, "proposal", name)))
     out.append(card("", f'<div class="md">{md(body, "ideas/proposals")}</div>'))
     out.append(f'<p class="muted small">File: <code>{esc(str(path))}</code>. You can also edit it by hand.</p>')
     return View(title or name, "".join(out), "proposals", status)
@@ -1696,6 +1892,11 @@ def page_ideas(site: Site, error: str = "", idea: str = "", project: str = "", s
             state = '<span class="badge s-active">next to be proposed</span>'
         else:
             state = '<span class="muted small">waiting</span>'
+        if not p:
+            key = attachments.idea_key(line)
+            n = len(attachments.load(site.ideas / ATTACH / key))
+            state += (f' · <a class="small" href="/attach/idea/{key}">📎 '
+                      + (f"{n} attached" if n else "attach files") + "</a>")
         sections.setdefault(origin, []).append(f"<li>{inline(line)}<br>{state}</li>")
     for origin, heading in (("your idea", "Your ideas"), ("Gemini's suggestion", "Gemini's suggestions")):
         items = sections.get(origin)
@@ -1734,10 +1935,11 @@ GUIDE_STATES = {
     "unapproved": "Read the guide book below. <b>Nothing more is built until you approve it.</b> If something isn't "
                   "what you want, edit it: Claude then checks your change against what's already built and the "
                   "plan, says if it sees a better way, and the plan only changes once you both agree.",
-    "review": "You changed the guide book, so building is paused. The next run checks your change against the "
-              "finished steps and the plan and answers you here.",
+    "review": "You changed the guide book (or attached files to this work), so building is paused. The next run "
+              "checks your change against the finished steps and the plan and answers you here.",
     "waiting_you": "Claude answered your change (below). Reply to discuss it further, agree to have the plan "
-                   "changed, or undo your edit. Building waits until then.",
+                   "changed, or undo your edit (which also removes the files you attached for it). Building waits "
+                   "until then.",
     "apply": "You agreed. The next run changes the plan to match the guide book, then building continues.",
     "ok": "Approved: this is what gets built. You can edit it at any time; building then pauses until you and "
           "Claude agree on the change.",
@@ -1753,6 +1955,11 @@ def guide_card(site: Site, item_dir: Path, slug: str, reply: str = "") -> str:
     text = read_doc(path)[0] if path.exists() else ""
     action = f"/work/{quote(slug)}/guide"
     out = [f'<p>{GUIDE_STATES[state]}</p>']
+    pending = lab.pending_attachments(item_dir)
+    if pending:
+        out.append('<p class="small">Files you attached, part of this change: '
+                   + ", ".join(f"<code>{esc(n)}</code>" for n in pending)
+                   + f' (<a href="/attach/work/{quote(slug)}">see them</a>)</p>')
     if state in ("review", "waiting_you", "apply") and change.exists():
         out.append(f'<div class="md discussion">{md(read_doc(change)[0], base)}</div>')
     if state == "waiting_you":
@@ -1852,6 +2059,9 @@ def guide_action(site: Site, item_dir: Path, form: dict) -> str:
             else:
                 path.unlink(missing_ok=True)
             lab.archive_guide_change(item_dir)
+            for name in lab.pending_attachments(item_dir):        # attached for this change: gone with it
+                attachments.remove(item_dir / ATTACH, name)
+            g.pop("attached", None)
             g["change"] = None
         lab.save_guide_record(item_dir, g)
         return {"reply": "guide_replied", "agree": "guide_agreed", "undo": "guide_undone"}[action]
@@ -1894,6 +2104,7 @@ def page_work_item(site: Site, slug: str, error: str = "", answer: str = "", sta
         if not (progress and progress.state == "DONE"):
             out.append(council_card(site, st, prop.name, f"/work/{slug}"))
     out.append(guide_card(site, item_dir, slug, answer if status != 200 else ""))
+    out.append(attachments_summary(site, attach_place(site, "work", slug)))
     if progress and progress.state == "BLOCKED":
         out.append(card("Question for you",
                         f'<div class="md">{md(progress.question or "(see PROGRESS.md below)", base)}</div>'
@@ -1998,8 +2209,116 @@ def page_file(site: Site, rel: str) -> View | None:
                 out.append(card("", f'<div class="md">{md(text, posixpath.dirname(relp))}</div>'))
             else:
                 out.append(card("", f"<pre><code>{esc(text)}</code></pre>"))
+        if raw_file(site, relp):
+            out.append(f'<p><a class="btn" href="/raw/{quote(relp)}">Open or download the file</a></p>')
     out.append(f'<p class="muted small"><code>{esc(str(path))}</code></p>')
     return View(parts[-1], "".join(out))
+
+
+def raw_file(site: Site, rel: str) -> Path | None:
+    """A file /raw/ may send as it is: only one you attached."""
+    path = resolve_file(site, rel)
+    if path is None or not path.is_file():
+        return None
+    parts = path.relative_to(site.root.resolve()).parts
+    if len(parts) >= 4 and (parts[:2] == ("ideas", ATTACH) or (parts[0] == "lab" and parts[2] == ATTACH)):
+        return path
+    return None
+
+
+def size_text(n: int) -> str:
+    return f"{n / 1048576:.1f} MB" if n >= 1048576 else f"{max(1, round(n / 1024))} KB"
+
+
+def attachment_rows(site: Site, place: AttachPlace, controls: bool) -> str:
+    """The attachments as a list: a thumbnail for images, the comment, and (controls) the forms to
+    change the comment or remove one."""
+    pending = set(lab.pending_attachments(place.item_dir)) if place.item_dir else None
+    rows = []
+    for e in attachments.load(place.folder):
+        name, folder = e["name"], e.get("kind") == "folder"
+        rel = f"{place.shown}/{name}"
+        image = not folder and Path(name).suffix.lower() in IMAGE_TYPES
+        href = f"/raw/{quote(rel)}" if image else f"/file/{quote(rel)}"
+        thumb = f'<a href="{href}"><img class="thumb" src="/raw/{quote(rel)}" alt=""></a>' if image else ""
+        size = (f"{e.get('files', 0)} files, " if folder else "") + size_text(int(e.get("bytes") or 0))
+        skipped = e.get("skipped") or {}
+        if skipped:
+            size += "; skipped " + ", ".join(f"{n} {why}" for why, n in skipped.items())
+        state = ""
+        if pending is not None:
+            state = (' <span class="badge s-revise">waiting for Claude and you to agree</span>' if name in pending
+                     else ' <span class="badge s-ok">in the agreed plan</span>')
+        row = (f'<li>{thumb}<a class="title" href="{href}">{esc(name)}{"/" if folder else ""}</a>{state} '
+               f'<span class="muted small">{esc(size)} · added {esc(e.get("added", ""))}</span>'
+               f'<div class="note">{esc(e.get("note") or "(no comment)")}</div>')
+        if controls and not place.closed and (pending is None or name in pending):
+            row += (f'<details><summary class="small">Edit the comment or remove it</summary>'
+                    f'<form method="post" action="{place.here}">{hidden(site, name=name)}'
+                    f'<textarea name="note" required>{esc(e.get("note", ""))}</textarea><div class="buttons">'
+                    '<button class="btn" name="action" value="note">Save the comment</button>'
+                    '<button class="btn bad" name="action" value="remove" formnovalidate>Remove it</button>'
+                    "</div></form></details>")
+        rows.append(row + "</li>")
+    return f'<ul class="list att">{"".join(rows)}</ul>' if rows else ""
+
+
+def attachments_summary(site: Site, place: AttachPlace | None) -> str:
+    """The card on a proposal's or a work item's page: the attachments, and the way to add more."""
+    if place is None:
+        return ""
+    rows = attachment_rows(site, place, controls=False)
+    if not rows:
+        return "" if place.closed else card("", f'<p class="muted small">📎 <a href="{place.here}">Attach files</a>: '
+                                                "your own code, a picture of the screen you want, notes, each with "
+                                                "your comment on what to take from it.</p>")
+    label = "See the files" if place.closed else "Add or change files"
+    return card("📎 Your attachments", rows + f'<div class="buttons"><a class="btn" href="{place.here}">{label}</a></div>')
+
+
+ATTACH_NOTE = ("They stay on this PC. Claude sees them only when a run opens one, like the rest of the idea; "
+               "they are never sent to Gemini, and no run may change them.")
+
+
+def page_attach(site: Site, kind: str, key: str) -> View | None:
+    place = attach_place(site, kind, key)
+    if place is None:
+        return None
+    out = [f'<p class="crumbs"><a href="{place.page}">{esc(place.label)}</a> /</p>', "<h1>📎 Attachments</h1>"]
+    if place.kind == "idea":
+        line = next((ln for _, ln in load_inbox(site.inbox) if attachments.idea_key(ln) == place.key), "")
+        out.append(f"<blockquote>{inline(line)}</blockquote>")
+    out.append(card("", f"<p>{esc(place.use)}</p><p class=\"muted small\">{esc(ATTACH_NOTE)}</p>"))
+    rows = attachment_rows(site, place, controls=True)
+    if rows:
+        out.append(card("Attached", rows))
+    applying = place.item_dir is not None and lab.guide_state(place.item_dir) == "apply"
+    if place.closed or applying:
+        out.append(error_box(ERRORS["attach_apply" if applying else place.closed]))
+        return View("Attachments", "".join(out), {"idea": "ideas", "proposal": "proposals"}.get(place.kind, "work"))
+    example = ("What it is and what to take from it, e.g. “my current parser: keep its date handling” or "
+               "“the main screen should look like this, but darker”.")
+    upload = (f'<form method="post" action="{place.here}" enctype="multipart/form-data">{hidden(site, action="upload")}'
+              '<label for="files">Files</label><input type="file" id="files" name="files" multiple required>'
+              '<label for="unote">Your comment</label>'
+              f'<textarea id="unote" name="note" required placeholder="{esc(example)}"></textarea>'
+              '<p class="muted small">Up to 20 MB a file and 30 MB at once. Files sent together share the comment; '
+              "you can change each one's afterwards.</p>"
+              '<div class="buttons"><button class="btn main">Attach</button></div></form>')
+    copy = ('<details><summary>Or copy a folder (or a file) from this PC</summary>'
+            f'<form method="post" action="{place.here}">{hidden(site, action="folder")}'
+            '<label for="path">Its full path</label>'
+            '<input type="text" id="path" name="path" required placeholder="C:\\Users\\you\\code\\my-app">'
+            '<label for="fnote">Your comment</label>'
+            f'<textarea id="fnote" name="note" required placeholder="{esc(example)}"></textarea>'
+            '<p class="muted small">A snapshot is copied, so later changes to the original aren\'t seen. Skipped: '
+            "version control, dependencies (node_modules, venv), build output, binaries, files over 2 MB and "
+            "anything that looks like a key or password. Up to 3,000 files and 50 MB. Your registered projects "
+            "can't be copied: choose the project when you add an idea, so runs read it where it is, under its "
+            "own privacy rules.</p>"
+            '<div class="buttons"><button class="btn">Copy it</button></div></form></details>')
+    out.append(card("Attach more" if rows else "Attach files", upload + copy))
+    return View("Attachments", "".join(out), {"idea": "ideas", "proposal": "proposals"}.get(place.kind, "work"))
 
 
 # ---------- HTTP ----------
@@ -2187,12 +2506,37 @@ class Handler(BaseHTTPRequestHandler):
                                                          "logs\\webui-errors.log."), status=500), path)
 
     def read_form(self) -> dict:
+        """The posted fields; an upload's files go to self.files as [(field, filename, data)]."""
         n = int(self.headers.get("Content-Length") or 0)
+        ctype = self.headers.get("Content-Type", "")
+        self.files: list = []
+        if ctype.lower().startswith("multipart/form-data"):
+            if n > MAX_BODY:                  # read it all anyway: Windows resets a socket closed unread
+                while n > 0:
+                    chunk = self.rfile.read(min(n, 1 << 20))
+                    if not chunk:
+                        break
+                    n -= len(chunk)
+                return {"_too_large": "1"}
+            form, self.files = parse_multipart(self.rfile.read(n), ctype)
+            return form
         data = self.rfile.read(min(n, 256_000)).decode("utf-8", "replace")
         return {k: v[0] for k, v in parse_qs(data, keep_blank_values=True).items()}
 
-    def send_bytes(self, status: int, data: bytes, ctype: str) -> None:
+    def send_raw(self, site: Site, rel: str) -> None:
+        """An attached file as it is: images to show, anything else to download (never run as a page)."""
+        path = raw_file(site, rel)
+        if path is None:
+            return self.send_view(site, None, "/raw/" + rel)
+        ctype = IMAGE_TYPES.get(path.suffix.lower())
+        how = "inline" if ctype else "attachment"
+        self.send_bytes(200, path.read_bytes(), ctype or "application/octet-stream",
+                        {"Content-Disposition": f"{how}; filename*=UTF-8''{quote(path.name)}"})
+
+    def send_bytes(self, status: int, data: bytes, ctype: str, extra: dict | None = None) -> None:
         self.send_response(status)
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
@@ -2238,8 +2582,13 @@ class Handler(BaseHTTPRequestHandler):
         if m:
             view = (page_proposal if m.group(1) == "proposals" else page_work_item)(site, m.group(2))
             return self.send_view(site, view, path, query)
+        m = re.fullmatch(r"/attach/(idea|proposal|work)/([^/]+)", path)
+        if m:
+            return self.send_view(site, page_attach(site, m.group(1), m.group(2)), path, query)
         if path.startswith("/file/"):
             return self.send_view(site, page_file(site, path[len("/file/"):]), path, query)
+        if path.startswith("/raw/"):
+            return self.send_raw(site, path[len("/raw/"):])
         return self.send_view(site, None, path)
 
     def post(self, site: Site, path: str, form: dict) -> None:
@@ -2304,7 +2653,24 @@ class Handler(BaseHTTPRequestHandler):
             return self.post_answer(site, m.group(1), form, fresh, path)
         if path == "/ideas":
             return self.post_idea(site, form, fresh, path)
+        m = re.fullmatch(r"/attach/(idea|proposal|work)/([^/]+)", path)
+        if m:
+            return self.post_attach(site, m.group(1), m.group(2), form, fresh)
         return self.send_view(site, None, path)
+
+    def post_attach(self, site: Site, kind: str, key: str, form: dict, fresh: bool) -> None:
+        place = attach_place(site, kind, key)
+        if place is None:
+            return self.send_view(site, None, f"/attach/{kind}/{key}")
+        if form.get("_too_large"):
+            return self.redirect(f"{place.here}?err=attach_big")
+        if not fresh:
+            return self.redirect(f"{place.here}?err=stale")
+        with EDIT_LOCK:
+            query = attach_action(site, place, form, self.files)
+        if query == "done=attached_review":
+            kick(site, place.key)             # a whole-project build waiting on the guide answers it now
+        self.redirect(f"{place.here}?{query}")
 
     def start_run(self, site: Site, form: dict, fresh: bool) -> str:
         """A "Do it now" click. Only a task the scheduler would pick next can be started, and only one
