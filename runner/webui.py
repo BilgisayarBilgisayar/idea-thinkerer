@@ -46,7 +46,7 @@ from dataclasses import dataclass, field, replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable
-from urllib.parse import parse_qs, quote, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -54,14 +54,17 @@ import activity as live                                                # noqa: E
 import attachments                                                     # noqa: E402
 import audits                                                        # noqa: E402
 import claude_run                                                      # noqa: E402
+import conversation                                                    # noqa: E402
+import costs                                                           # noqa: E402
 import council                                                         # noqa: E402
+import drawings                                                        # noqa: E402
 import idle_runner                                                     # noqa: E402
 import lab                                                             # noqa: E402
 import shots                                                           # noqa: E402
 from common import (NOWIN, ROOT, RUNNER, local, minutes, python_exe, read_json, write_json,  # noqa: E402
                     write_text)
 from config import (CAP_CHOICES, HHMM, WEEK_CHOICES, WHOLE_WEEK_CEILING,  # noqa: E402
-                    apply_settings, load_config, load_projects, night_hours, period_settings,
+                    apply_settings, load_config, load_projects, night_hours, period_at, period_settings,
                     whole_week_until)
 from decide import (Snapshot, decide_all, line_end, pace_line, pace_rate,  # noqa: E402
                     pace_reaches)
@@ -104,9 +107,9 @@ def route_for(rel: str) -> str:
     parts = rel.split("/")
     if (len(parts) == 3 and parts[:2] == ["ideas", "proposals"] and parts[2].endswith(".md")
             and not parts[2].startswith("_")):
-        return "/proposals/" + quote(parts[2])
+        return "/idea/" + quote(parts[2][:-3]) + "?tab=proposal"
     if parts[0] == "lab" and (len(parts) == 2 or (len(parts) == 3 and parts[2] == "PROGRESS.md")):
-        return "/work/" + quote(parts[1])
+        return "/idea/" + quote(parts[1]) + ("?tab=progress" if len(parts) == 3 else "")
     return "/file/" + quote(rel)
 
 
@@ -474,6 +477,7 @@ class Site:
     problems: Callable | None = None      # (st, runs) -> list of Markdown lines for "Needs you"
     activity: Callable | None = None      # () -> your last Claude Code activity (epoch) or None
     launch: Callable | None = None        # (idle_runner arguments) -> None: starts a run
+    chats: costs.Chats | None = None      # your Claude Code transcripts, priced (costs.py)
     token: str = field(default_factory=lambda: secrets.token_urlsafe(24))
     launched: float = 0.0                 # when the last "Do it now" run was started
 
@@ -482,6 +486,9 @@ class Site:
         self.problems = self.problems or idle_runner.status_problems
         self.activity = self.activity or claude_run.last_activity
         self.launch = self.launch or launch_run
+        # A copy of the project (the tests' kind) reads no transcripts unless it's given some.
+        self.chats = self.chats or (costs.CHATS if self.root.resolve() == ROOT.resolve()
+                                    else costs.Chats(self.root / "no-transcripts"))
 
     ideas = property(lambda self: self.root / "ideas")
     proposals = property(lambda self: self.root / "ideas" / "proposals")
@@ -647,7 +654,7 @@ def attach_place(site: Site, kind: str, key: str) -> AttachPlace | None:
                          "once you approve it.",
                "APPROVED": "Planning reads them, with your comments, when it starts.",
                }.get(p.status, "They stay with the proposal in case you change your decision.")
-        return AttachPlace("proposal", key, site.ideas / ATTACH / key[:-3], f"/proposals/{quote(key)}", p.title,
+        return AttachPlace("proposal", key, site.ideas / ATTACH / key[:-3], f"/idea/{quote(key[:-3])}", p.title,
                            f"ideas/{ATTACH}/{key[:-3]}", use)
     item_dir = valid_item(site, key) if kind == "work" else None
     if item_dir is None:
@@ -661,7 +668,7 @@ def attach_place(site: Site, kind: str, key: str) -> AttachPlace | None:
            "answers you under “Guide book” on the work page, and the plan changes only once you agree. Files "
            "that are part of the agreed plan stay as they are." if planned else
            "Planning reads them, with your comments.")
-    return AttachPlace("work", key, item_dir / ATTACH, f"/work/{quote(key)}", title, f"lab/{key}/{ATTACH}", use,
+    return AttachPlace("work", key, item_dir / ATTACH, f"/idea/{quote(key)}", title, f"lab/{key}/{ATTACH}", use,
                        item_dir=item_dir if planned else None, closed="attach_done" if done else "")
 
 
@@ -760,7 +767,10 @@ NOTICES = {
               "comes back to you.",
     "PROPOSED": "Moved back to waiting for your review.",
     "idea": "Added to your ideas. An idle run turns it into a proposal. To give it files (your code, a picture "
-            "of the screen you want), use “📎 attach files” under it.",
+            "of the screen you want), open it below and use its Files tab.",
+    "look_auto": "Saved: the pages turn dark when your night hours start and light when they end.",
+    "look_day": "Saved: the pages stay light.",
+    "look_night": "Saved: the pages stay dark.",
     "attached_idea": "Attached. The run that writes this idea's proposal reads it, with your comment.",
     "attached_proposal": "Attached. A revision reads it (press “Ask for changes” on the proposal and say what to "
                          "take from it), and so does planning once the proposal is approved.",
@@ -1252,9 +1262,19 @@ def build_controls(site: Site, st: dict, name: str, here: str) -> str:
 # ---------- the side panel: on every page, kept up to date by LIVE_JS ----------
 
 CAP_SHORT = {30: "Normal", 80: "Turbo", 100: "Max"}
-WEEK_ROWS = 8          # the side panel's weekly bar: this many percents above the open part, each with its time
-MENU = (("/", "Home", "home"), ("/ideas", "Ideas", "ideas"), ("/proposals", "Proposals", "proposals"),
-        ("/work", "In development", "work"), ("/projects", "Projects", "projects"))
+WEEK_ROWS = 8          # the side panel's weekly column: this many percents above the open part, each with its time
+MENU = (("/", "Home", "home"), ("/ideas", "Ideas", "ideas"), ("/work", "In development", "work"),
+        ("/projects", "Projects", "projects"))
+APPEARANCES = {"auto": "Follow my night hours", "day": "Always day", "night": "Always night"}
+
+
+def theme(site: Site, now: float | None = None) -> str:
+    """"day" or "night": your choice in Settings, or by default your night hours (the same hours the
+    night budget uses), so the page goes dark when your night starts."""
+    s = settings(site)
+    if s.get("appearance") in ("day", "night"):
+        return s["appearance"]
+    return period_at(s, now)
 
 
 def when_text(ts: float, now: float) -> str:
@@ -1262,52 +1282,63 @@ def when_text(ts: float, now: float) -> str:
     return hm(ts) if local(ts, "%Y-%m-%d") == local(now, "%Y-%m-%d") else local(ts, "%a %H:%M")
 
 
-def five_mini(cfg: dict, reading, now: float, own: bool, activity: Callable = lambda: None) -> str:
-    """The 5-hour window in a few lines: used, where idle runs stop, the reset, when runs may start.
+def five_mini(cfg: dict, reading, now: float, own: bool, activity: Callable = lambda: None,
+              night: tuple[str, str] = ("23:00", "08:00")) -> str:
+    """The 5-hour window on the day's dial: the window as an arc, the part when idle runs may start
+    drawn solid, and a line on what happens next.
     activity: () -> your last Claude Code activity, read only when no window is known to be active."""
     q = cfg["quota"]
     five = reading.five_hour if reading else None
+    day = local(now, "%A")
     if not (five and five.resets_at > now):
         last = activity() if five else None
         text = (f"The last one ended {hm(five.resets_at)} and you've used Claude since, so a new one has probably "
                 f"started. It's measured once you've been away {q['user_idle_minutes']} minutes."
                 if last and last > five.resets_at else "One starts the next time you use Claude.")
-        return f'<h3>5-hour window <b>none</b></h3><p class="small muted">{text}</p>'
+        return ('<div class="lbl">5-hour window <b>none</b></div>' + drawings.dial(now, night, label=day)
+                + f'<p class="cap">{text}</p>')
     stop = q["own_window_cap"] if own else q["wrap_up_at"]
     start, end = five.resets_at - q["spend_zone_minutes"] * 60, five.resets_at - q["min_minutes_left"] * 60
-    runs = ("a whole-project build started it" if own else "idle runs may start now" if start <= now < end
-            else f"idle runs may start from {hm(start)}" if now < start else "too close to the reset for a run")
-    return (f'<h3>5-hour window <b>{five.util:g}%</b></h3>' + meter(five.util, [(stop, f"idle runs stop at {stop}%")])
-            + f'<p class="small muted">resets {hm(five.resets_at)} · runs stop at {stop}%<br>{runs}</p>')
+    window = (five.resets_at - 5 * 3600, five.resets_at)
+    runs = (f"A whole-project build started it and may use up to {stop}%." if own else
+            f"Idle runs may start now, up to {stop}%." if start <= now < end else
+            f"Idle runs may start from {hm(start)}, up to {stop}%." if now < start else
+            "Too close to the reset for another run.")
+    return (f'<div class="lbl">5-hour window <b>{five.util:g}%</b></div>'
+            + drawings.dial(now, night, window, window if own else (start, end), day)
+            + f'<p class="cap">Resets at <b>{hm(five.resets_at)}</b>. {runs}</p>')
 
 
 def week_mini(cfg: dict, reading, now: float) -> str:
-    """The week as a short vertical bar (the user's request of 2026-12-07: knowing when the next
+    """The week as a short column (the user's request of 2026-12-07: knowing when the next
     percentages open is the most useful thing on the page): used, open now, the next few percents
     with the time each opens, then the top of the line."""
     q = cfg["quota"]
     seven = reading.seven_day if reading else None
     if not (seven and seven.resets_at > now):
-        return '<h3>This week <b>–</b></h3><p class="small muted">No weekly reading yet.</p>'
+        return '<div class="lbl">This week <b>–</b></div><p class="cap">No weekly reading yet.</p>'
     ceiling, used = int(q["weekly_ceiling"]), float(seven.util)
     whole = not q.get("weekly_pace", True)
     pace = float(ceiling) if whole else pace_line(q, seven.resets_at, now)
-    rows = [("used", f"<strong>{used:g}% used</strong>")]                    # from the bottom up
+    rows = [("used", f"{used:g}%", "used")]                                  # from the bottom up
     if pace > used:
         a, b = int(used) + 1, int(pace)
-        rows.append(("open", (f"{a}–{b}% open now" if b > a else f"{a}% open now" if b == a
-                              else f"open now up to {pace:.1f}%") + (", the whole week" if whole else "")))
+        rows.append(("open", f"{a}–{b}%" if b > a else f"{a}%" if b == a else f"to {pace:.1f}%",
+                     "open now" + (", the whole week" if whole else "")))
     first = int(max(used, pace)) + 1
     last = min(ceiling, first + WEEK_ROWS - 1)
     for p in range(first, last + 1):
         line = p == first and pace >= used
-        rows.append(("pace" if line else "",
-                     f"{p}% · {when_text(pace_reaches(q, seven.resets_at, p), now)}" + (" ← line" if line else "")))
+        when = when_text(pace_reaches(q, seven.resets_at, p), now)
+        rows.append(("line" if line else "", f"{p}%", f"{when}, the pace line" if line else when))
     if first <= last < ceiling:
         if last < ceiling - 1:
-            rows.append(("gap", "⋮"))
-        rows.append(("", f"{ceiling}% · {when_text(line_end(q, seven.resets_at), now)}"))
-    bar = "".join(f'<div class="{cls}"><b></b><span>{label}</span></div>' for cls, label in reversed(rows))
+            rows.append(("gap", "", ""))
+        rows.append(("cap", f"{ceiling}%", when_text(line_end(q, seven.resets_at), now)))
+    elif rows[-1][1] == f"{ceiling}%":
+        rows[-1] = ("cap", *rows[-1][1:])
+    column = "".join(f'<div class="r {cls}"><i></i><span class="p">{p}</span><span class="t">{label}</span></div>'
+                     for cls, p, label in reversed(rows))
     notes = []
     if used >= ceiling:
         notes.append(f"At the top ({ceiling}%): idle runs wait for the reset.")
@@ -1316,13 +1347,13 @@ def week_mini(cfg: dict, reading, now: float) -> str:
                      f"{when_text(pace_reaches(q, seven.resets_at, used), now)}.")
     elif whole:
         notes.append("The whole week is on until the reset.")
-    notes.append(f'resets {when_text(seven.resets_at, now)} · <a href="/settings#week">the week ›</a>')
-    return (f'<h3>This week <b>{used:g}%</b></h3><div class="wm" title="Each row is one percent of the week">'
-            f'{bar}</div><p class="small muted">{"<br>".join(notes)}</p>')
+    notes.append(f'Resets {local(seven.resets_at, "%A")} at {hm(seven.resets_at)}. <a href="/settings#week">The week</a>')
+    return (f'<div class="lbl">This week <b>{used:g}%</b></div><div class="wk" title="Each row is one percent of '
+            f'the week">{column}</div><p class="foot">{" ".join(notes)}</p>')
 
 
 def choices_line(site: Site) -> str:
-    """The day's and the night's window choice and the new-window switch, in one line (Settings has them)."""
+    """The day's and the night's window choice and the new-window switch, as chips (Settings has them)."""
     s = settings(site)
 
     def one(period: str) -> str:
@@ -1330,9 +1361,19 @@ def choices_line(site: Site) -> str:
             return "Max + week"
         return CAP_SHORT[own_cap_choice(site, period)]
 
-    windows = "on" if s.get("start_windows") else "off"
-    return (f'<p class="small"><a class="quiet" href="/settings" title="Change these in Settings">Day: {one("day")} · '
-            f'Night: {one("night")}<br>Builds may start a window: {windows}</a></p>')
+    windows = "Builds may start a window" if s.get("start_windows") else "Builds wait for your window"
+    return (f'<a class="choice" href="/settings" title="Change these in Settings"><span class="chip">Day: {one("day")}'
+            f'</span><span class="chip">Night: {one("night")}</span><span class="chip">{windows}</span></a>')
+
+
+def cost_mini(site: Site, st: dict, now: float) -> str:
+    """This week's work at API prices: idle runs and your own Claude Code use (costs.py)."""
+    start, _ = costs.week_bounds(st["reading"], now)
+    runs = costs.run_totals(st["runs"], start)["dollars"]
+    chats = site.chats.totals(start)["dollars"]
+    return (f'<div class="lbl">Cost this week <b>{costs.dollars(runs + chats)}</b></div>'
+            f'<p class="cap">What it would cost through the API: idle runs {costs.dollars(runs)}, your chats with '
+            f'Claude Code {costs.dollars(chats)}. <a href="/activity#cost">Details</a></p>')
 
 
 def run_view(site: Site, run: dict):
@@ -1349,12 +1390,12 @@ def now_mini(site: Site, st: dict, now: float) -> str:
     run = run_in_progress(st)
     if not run:
         if site.pause.exists():
-            return '<h3>Now</h3><p class="small">Paused: no idle runs start.</p>'
+            return "<span>Paused<small>No idle runs start until you resume.</small></span>"
         last, due = next_check(site, now)
-        nxt = ("no check recorded yet" if last is None else
-               "the next check is overdue: is the PC asleep?" if due is None else
-               f"next check {hm(due)}" if due > now else "next check any moment")
-        return f'<h3>Now</h3><p class="small">Nothing running · {nxt}</p>'
+        nxt = ("No check recorded yet." if last is None else
+               "The next check is overdue: is the PC asleep?" if due is None else
+               f"Next check at {hm(due)}." if due > now else "Next check any moment.")
+        return f"<span>All quiet<small>{nxt}</small></span>"
     task = str(run.get("task") or "An idle run")
     seen = run_view(site, run)
     if seen is None:
@@ -1374,25 +1415,38 @@ def now_mini(site: Site, st: dict, now: float) -> str:
         else:
             line = "starting up"
         line += f" · {minutes(running_for)}"
-    return (f'<h3>Now</h3><p class="small"><b>{esc(task[:100])}</b><br>{line}<br>'
-            '<a href="/activity">Details ›</a></p>')
+    return (f'<span><b>{esc(short_task(task, "execute"))}</b><small>{line}</small>'
+            '<small><a href="/activity">Details</a></small></span>')
 
 
 def pause_form(site: Site, here: str) -> str:
     paused = site.pause.exists()
     return (f'<form method="post" action="/pause" class="pause">{hidden(site, on="0" if paused else "1", back=here)}'
-            + ('<button class="pill paused" title="Idle runs are paused">Paused: resume</button>' if paused else
-               '<button class="pill" title="Stop idle runs from starting until you resume">Pause idle runs</button>')
+            + ('<button class="btn sm lamp" title="Idle runs are paused">Paused: resume</button>' if paused else
+               '<button class="btn sm" title="Stop idle runs from starting until you resume">Pause</button>')
             + "</form>")
 
 
+def mob_line(cfg: dict, st: dict, now: float) -> str:
+    """The side panel on a phone: one line instead of the dial and the week."""
+    r = st["reading"]
+    five = r.five_hour if r and r.five_hour and r.five_hour.resets_at > now else None
+    seven = r.seven_day if r and r.seven_day and r.seven_day.resets_at > now else None
+    parts = ([f"5-hour <b>{five.util:g}%</b>"] if five else []) + ([f"week <b>{seven.util:g}%</b>"] if seven else [])
+    return f'<div class="mob">{" · ".join(parts) or "No usage reading yet"}</div>'
+
+
 def side_live(site: Site, here: str) -> str:
-    """The part of the side panel that changes by itself: the budget, Now, and Pause."""
+    """The part of the side panel that changes by itself: the dial, the week, the cost, Now and Pause.
+    It also carries the page's theme, so the page turns dark when your night starts."""
     cfg, st, now = site.config(), site.state(), time.time()
     own = idle_runner.is_own_window(st["reading"], st["meta"].get("own_windows", []), now)
-    return ('<div class="sec">' + five_mini(cfg, st["reading"], now, own, site.activity) + "</div>"
-            '<div class="sec">' + week_mini(cfg, st["reading"], now) + choices_line(site) + "</div>"
-            '<div class="sec">' + now_mini(site, st, now) + pause_form(site, here) + "</div>")
+    return (f'<i hidden data-theme="{theme(site, now)}"></i>' + mob_line(cfg, st, now)
+            + '<div class="blk">' + five_mini(cfg, st["reading"], now, own, site.activity, night_hours(settings(site)))
+            + "</div>"
+            '<div class="blk">' + week_mini(cfg, st["reading"], now) + choices_line(site) + "</div>"
+            '<div class="blk">' + cost_mini(site, st, now) + "</div>"
+            '<div class="blk now">' + now_mini(site, st, now) + pause_form(site, here) + "</div>")
 
 
 def side_panel(site: Site, here: str, active: str) -> str:
@@ -1403,17 +1457,17 @@ def side_panel(site: Site, here: str, active: str) -> str:
         waiting = sum(1 for p in proposals if p.status == "PROPOSED")
     except OSError:
         needs = waiting = 0
-    counts = {"home": needs, "proposals": waiting}
+    counts = {"home": needs, "ideas": waiting}
 
     def link(href: str, label: str, key: str) -> str:
         n = counts.get(key)
-        return (f'<a href="{href}"' + (' class="on"' if key == active else "") + f"><span>{label}</span>"
-                + (f'<span class="count">{n}</span>' if n else "") + "</a>")
+        return (f'<a href="{href}"' + (' class="on" aria-current="page"' if key == active else "") + f"><span>{label}</span>"
+                + (f'<span class="cnt">{n}</span>' if n else "") + "</a>")
 
     menu = "".join(link(*m) for m in MENU)
     minor = link("/activity", "Activity", "activity") + link("/settings", "Settings", "settings")
-    return (f'<a class="brand" href="/">💡 Idea thinkerer</a><nav class="menu">{menu}'
-            f'<div class="minor">{minor}</div></nav>'
+    return (f'<a class="brand" href="/"><span class="ic">{drawings.svg("bulb")}</span>Idea thinkerer</a>'
+            f'<nav class="menu" aria-label="Main">{menu}<span class="gap"></span>{minor}</nav>'
             '<div class="banner warn small offline-note">Not connected, so this page stopped updating. The app '
             "closes after 3 hours unused: start it again from the desktop shortcut.</div>"
             f'<div data-live="side">{side_live(site, here)}</div>')
@@ -1421,6 +1475,7 @@ def side_panel(site: Site, here: str, active: str) -> str:
 
 # Keeps the parts of a page marked data-live up to date without reloading it, so nothing you are typing
 # is lost (agreed 2026-12-07). It talks only to this app: the Content-Security-Policy allows nothing else.
+# The side panel also says whether it's day or night, so the page changes theme when your night starts.
 LIVE_JS = """(function () {
   var parts = document.querySelectorAll("[data-live]");
   if (!parts.length) return;
@@ -1438,6 +1493,8 @@ LIVE_JS = """(function () {
         .then(function (html) {
           document.body.classList.remove("offline");
           if (html !== el._last) { el.innerHTML = html; el._last = html; }
+          var t = el.querySelector("[data-theme]");
+          if (t) document.documentElement.classList.toggle("day", t.getAttribute("data-theme") === "day");
         })
         .catch(function () { document.body.classList.add("offline"); });
     });
@@ -1448,145 +1505,273 @@ LIVE_JS = """(function () {
 """ % (10 * 1000)
 
 
+# The look chosen on 2026-12-07 ("night shift with covers", design\\DESIGN.md): night colours on :root,
+# day colours on :root.day; Sitka for headings and what people wrote, Segoe UI Variable for the rest.
 CSS = """
-:root{--bg:#f5f6f8;--card:#fff;--text:#1c2230;--muted:#5f6878;--line:#e1e4ea;--accent:#2f56d0;
---accent-soft:#e7ecfb;--ok:#1d7a4c;--ok-soft:#e2f3e9;--warn:#985800;--warn-soft:#fcf0da;--bad:#b3261e;
---bad-soft:#fce8e6;--code:#eef0f4;--mark:#1c2230}
-@media (prefers-color-scheme:dark){:root{--bg:#111419;--card:#1a1e26;--text:#e5e8ee;--muted:#9ba3b1;
---line:#2b313c;--accent:#86a0ff;--accent-soft:#222b44;--ok:#62c992;--ok-soft:#173025;--warn:#f0b65a;
---warn-soft:#342814;--bad:#ff8b80;--bad-soft:#3a1c1a;--code:#242933;--mark:#e5e8ee}}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-a{color:var(--accent)}
-.app{display:grid;grid-template-columns:264px minmax(0,1fr);min-height:100vh}
-aside.side{position:sticky;top:0;height:100vh;overflow-y:auto;background:var(--card);border-right:1px solid var(--line);padding:16px 14px 20px}
-.brand{display:block;font-weight:700;font-size:16px;color:var(--text);text-decoration:none;padding:0 8px 12px;white-space:nowrap}
-nav.menu{display:flex;flex-direction:column;gap:1px}
-nav.menu a{display:flex;justify-content:space-between;align-items:center;color:var(--text);text-decoration:none;padding:6px 10px;border-radius:8px;white-space:nowrap}
-nav.menu a.on,nav.menu a:hover{background:var(--accent-soft);color:var(--accent)}
-nav.menu .minor{display:flex;gap:2px;margin-top:4px} nav.menu .minor a{color:var(--muted);font-size:14px}
-.count{display:inline-block;background:var(--accent);color:#fff;border-radius:10px;padding:0 7px;font-size:12px;margin-left:5px;line-height:18px}
-.side .sec{border-top:1px solid var(--line);margin-top:12px;padding:12px 8px 0}
-.side h3{display:flex;justify-content:space-between;align-items:baseline;margin:0 0 4px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
-.side h3 b{font-size:16px;letter-spacing:0;color:var(--text)}
-.side p{margin:4px 0} .side .meter{margin:6px 0}
-.side code{font-size:12px} a.quiet{color:inherit;text-decoration:none} a.quiet:hover{color:var(--accent)}
-.warnt{color:var(--warn);font-weight:600}
-.wm{margin:8px 0 6px}
-.wm>div{display:flex;align-items:center;gap:8px;min-height:15px;font-size:12px;line-height:14px;color:var(--muted)}
-.wm>div>b{flex:0 0 26px;align-self:stretch;background:var(--code);border-bottom:1px solid var(--card)}
-.wm>div.used{min-height:30px;color:var(--text)} .wm>div.used>b{background:var(--accent)}
-.wm>div.open{min-height:20px;color:var(--ok)} .wm>div.open>b{background:var(--ok)}
-.wm>div.pace{color:var(--text)} .wm>div.pace>b{box-shadow:inset 0 -3px 0 var(--warn)}
-.wm>div.gap>b{background:repeating-linear-gradient(180deg,var(--code) 0 3px,var(--card) 3px 5px)}
-.wm>div:first-child>b{border-radius:6px 6px 0 0} .wm>div:last-child>b{border-radius:0 0 6px 6px}
+:root{--bg:#131D33;--side:#0E1629;--card:#192540;--card2:#1F2C4A;--line:#28375A;--text:#E8ECF4;--mist:#9AA6BE;--dim:#6E7B95;
+--lamp:#F2C46D;--lamptext:#F2C46D;--onlamp:#1D1A12;--tide:#7FCFC6;--bad:#FF968B;--act-bg:#ffffff14;--act-fg:#E8ECF4;
+--dial-track:#1B2742;--dial-night:#34488A;--star:#C9D4F0;--moon-disc:#131D33;--moon-ring:#B9C4DC;--moon-lit:#F4E3B8;
+--used:#7C8AA8;--future:#223050;--dot-on:#F2C46D;--dot-was:#57647F;--dot-off:#26355A;--cover-filter:brightness(.94) saturate(.95);
+--glow:drop-shadow(0 0 9px #f2c46d80);--quilt-base:#AEBBDD;--code:#0F182E;color-scheme:dark}
+:root.day{--bg:#ECEEF4;--side:#FFFFFF;--card:#FFFFFF;--card2:#F4F5F9;--line:#DCE0EA;--text:#181B2A;--mist:#596078;--dim:#858CA2;
+--lamp:#FFC21A;--lamptext:#8A5F00;--onlamp:#181B2A;--tide:#0E8F7E;--bad:#B3261E;--act-bg:#181B2A;--act-fg:#FFFFFF;
+--dial-track:#E8EBF2;--dial-night:#C5CEEE;--star:#5D6B99;--moon-disc:#FFFFFF;--moon-ring:#8F98AE;--moon-lit:#FFC21A;
+--used:#181B2A;--future:#DDE1EA;--dot-on:#2F54EB;--dot-was:#B9C6F8;--dot-off:#E3E6EF;--cover-filter:none;
+--glow:drop-shadow(0 0 7px #ffc21a99);--quilt-base:#F4F5F9;--code:#EEF0F5;color-scheme:light}
+*{box-sizing:border-box}html,body{margin:0}
+body{background:var(--bg);color:var(--text);font:15px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+h1,h2,h3{font-family:"Sitka Heading","Sitka Text",Georgia,serif;font-weight:500}
+a{color:var(--tide)}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--lamp);outline-offset:3px}
+.m{display:block}.m .fill{fill:currentColor}.m .dash{stroke-dasharray:2.5 3}.m .thin{stroke-width:.9}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+/* the frame */
+.app{display:grid;grid-template-columns:292px minmax(0,1fr);min-height:100vh}
+.side{position:sticky;top:0;height:100vh;overflow:auto;padding:14px 0 14px 14px}
+.sheet{background:var(--side);border-radius:26px;padding:20px 20px 22px;min-height:calc(100vh - 28px)}
+:root:not(.day) .sheet{box-shadow:inset 0 0 0 1px #1f2c4a}
+.brand{display:flex;align-items:center;gap:11px;font-family:"Sitka Heading",Georgia,serif;font-size:21px;font-style:italic;color:var(--text);text-decoration:none}
+.brand .ic{width:34px;height:34px;border-radius:11px;background:var(--lamp);color:var(--onlamp);display:grid;place-items:center;flex:none}
+.brand .m{width:22px;height:22px;stroke-width:2.1}
+.menu{display:flex;flex-direction:column;gap:1px;margin:18px 0 6px}.menu .gap{height:8px}
+.menu a{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-radius:13px;text-decoration:none;color:var(--mist);transition:background .15s}
+.menu a:hover{background:var(--card2);color:var(--text)}.menu a.on{background:var(--act-bg);color:var(--act-fg)}
+.cnt{min-width:22px;height:22px;border-radius:11px;background:var(--lamp);color:var(--onlamp);font-size:12px;font-weight:700;display:inline-grid;place-items:center;padding:0 6px;font-family:"Segoe UI Variable Text","Segoe UI",sans-serif}
+.blk{border-top:1px solid var(--line);padding-top:14px;margin-top:14px}
+.dial{width:172px;height:172px;display:block;margin:4px auto 0;font-family:"Segoe UI Variable Small","Segoe UI",sans-serif}
+.dial .track{fill:none;stroke:var(--dial-track);stroke-width:12}.dial .night{fill:none;stroke:var(--dial-night);stroke-width:12}
+.dial .tk{stroke:var(--dim);stroke-width:1}.dial text{fill:var(--dim);font-size:9.5px}.dial .st{fill:var(--star);opacity:.8}
+.dial .win{fill:none;stroke:var(--lamp);stroke-width:3;stroke-dasharray:2 4;stroke-linecap:round}
+.dial .last{fill:none;stroke:var(--lamp);stroke-width:5;stroke-linecap:round}
+.dial .reset{stroke:var(--text);stroke-width:1.6}.dial .halo{fill:var(--lamp);opacity:.22}.dial .now{fill:var(--lamp)}
+.dial .big{font-family:"Sitka Heading",Georgia,serif;font-size:27px;fill:var(--text);font-variant-numeric:oldstyle-nums}
+.dial .small{font-size:10.5px;fill:var(--mist)}
+.cap{font-size:12.5px;color:var(--mist);margin:6px 0 0;line-height:1.45}.cap b{color:var(--text);font-weight:600}
+.lbl{display:flex;justify-content:space-between;align-items:baseline;color:var(--mist);font-size:13px}
+.lbl b{font-family:"Sitka Heading",Georgia,serif;font-size:23px;color:var(--text);font-weight:500;font-variant-numeric:oldstyle-nums}
+.side .wk{margin-top:6px;font-variant-numeric:oldstyle-nums}
+.side .wk .r{display:grid;grid-template-columns:12px 62px 1fr;gap:8px;align-items:center;min-height:17px;font-size:12.5px;color:var(--dim)}
+.side .wk .r i{align-self:stretch;width:7px;justify-self:center;background:var(--future)}
+.side .wk .r:first-child i{border-radius:4px 4px 0 0}.side .wk .r.gap i{background:none;border-left:1px dotted var(--dim);width:0}
+.side .wk .r.line{color:var(--lamptext);font-weight:600}
+.side .wk .r.line i{background:linear-gradient(var(--lamp),var(--lamp)) top/100% 3px no-repeat,var(--future);width:13px}
+.side .wk .r.open{min-height:28px;color:var(--tide);font-weight:600}.side .wk .r.open i{background:var(--tide)}
+.side .wk .r.used{min-height:40px;color:var(--text);font-weight:600}.side .wk .r.used i{background:var(--used);border-radius:0 0 4px 4px}
+.side .wk .p{font-family:"Sitka Text",Georgia,serif;font-size:13.5px}
+.foot{font-size:12.5px;color:var(--mist);margin:8px 0 0}
+.choice{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;text-decoration:none}
+.chip{font-size:12px;border-radius:999px;padding:2px 9px;border:1px solid var(--line);color:var(--mist)}.choice:hover .chip{color:var(--text)}
+.now{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px}
+.now>span{min-width:0;overflow-wrap:anywhere}.now small{display:block;color:var(--mist);font-size:12.5px}
+.now code{font-size:11.5px}.warnt{color:var(--lamptext);font-weight:600}
+form.pause{margin:0;flex:none}
 .offline-note{display:none;margin:12px 0 0} body.offline .offline-note{display:block}
-main{padding:22px 28px 64px;max-width:1240px;width:100%}
-@media (max-width:860px){.app{display:block} aside.side{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}
-nav.menu{flex-direction:row;flex-wrap:wrap} nav.menu .minor{margin-top:0} .wm{display:none} main{padding:16px 14px 48px}
-[data-live=side]{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 16px}}
-h1{font-size:24px;line-height:1.25;margin:4px 0 10px}
-h2{font-size:17px;margin:0 0 10px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:0 0 16px;overflow-wrap:anywhere}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
-.grid>.card{margin:0}
-.grid{margin-bottom:16px}
-.muted{color:var(--muted)}
-.small{font-size:13px}
-.banner{border-radius:10px;padding:10px 14px;margin:0 0 14px;border:1px solid transparent}
-.banner.ok{background:var(--ok-soft);color:var(--ok)}
-.banner.info{background:var(--accent-soft);color:var(--accent)}
-.banner.warn{background:var(--warn-soft);color:var(--warn)}
-.banner.bad{background:var(--bad-soft);color:var(--bad)}
-.badge{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:1px 9px;vertical-align:middle;white-space:nowrap;background:var(--code);color:var(--muted)}
-.s-proposed,.s-active{background:var(--accent-soft);color:var(--accent)}
-.s-approved,.s-done,.s-ok{background:var(--ok-soft);color:var(--ok)}
-.s-revise,.s-blocked{background:var(--warn-soft);color:var(--warn)}
-.s-rejected,.s-failed{background:var(--bad-soft);color:var(--bad)}
+.mob{display:none;margin-top:10px;font-size:13px;color:var(--mist)}.mob b{color:var(--text)}
+main{min-width:0;padding:28px 38px 64px;max-width:1560px}
+h1{font-family:"Sitka Display","Sitka Heading",Georgia,serif;font-size:50px;line-height:1.04;margin:0 0 4px;letter-spacing:-.01em}
+.lede{font-family:"Sitka Text",Georgia,serif;font-size:18px;color:var(--mist);margin:6px 0 22px;max-width:66ch}
+h2{font-size:24px;margin:0 0 10px;line-height:1.15}
+.sec{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 12px;margin:30px 0 14px}.sec h2{margin:0}.sec small{color:var(--mist);font-size:14px}
+/* cards and text */
+.card{background:var(--card);border-radius:22px;padding:18px 20px;margin:0 0 16px;overflow-wrap:anywhere}
+.card h2{font-size:21px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin-bottom:16px}.grid>.card{margin:0}
+.muted{color:var(--mist)}.small{font-size:13px}
+.banner{border-radius:16px;padding:10px 16px;margin:0 0 14px;background:var(--card2)}
+.banner.ok{background:color-mix(in srgb,var(--tide) 20%,var(--card))}
+.banner.warn{background:color-mix(in srgb,var(--lamp) 22%,var(--card))}
+.banner.bad{background:color-mix(in srgb,var(--bad) 22%,var(--card))}
+.badge{display:inline-block;font:600 12px/1.6 "Segoe UI Variable Text","Segoe UI",sans-serif;border-radius:999px;padding:0 9px;vertical-align:middle;white-space:nowrap;background:var(--card2);color:var(--mist)}
+.s-proposed,.s-active,.s-revise,.s-blocked{background:color-mix(in srgb,var(--lamp) 22%,transparent);color:var(--lamptext)}
+.s-approved,.s-done,.s-ok{background:color-mix(in srgb,var(--tide) 22%,transparent);color:var(--tide)}
+.s-rejected,.s-failed{background:color-mix(in srgb,var(--bad) 20%,transparent);color:var(--bad)}
 ul.needs{list-style:none;margin:0;padding:0}
-ul.needs li{border-left:4px solid var(--accent);background:var(--bg);border-radius:6px;padding:8px 12px;margin:0 0 8px}
-ul.needs li.bad{border-color:var(--bad)} ul.needs li.warn{border-color:var(--warn)} ul.needs li.ok{border-color:var(--ok)}
-.metric{display:flex;justify-content:space-between;align-items:baseline;margin:4px 0}
-.metric b{font-size:20px}
-.meter{position:relative;height:10px;background:var(--code);border-radius:6px;margin:4px 0 8px}
-.meter b{display:block;height:100%;border-radius:6px;background:var(--accent)}
-.meter b.warn{background:var(--warn)} .meter b.bad{background:var(--bad)}
-.meter i{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--mark);opacity:.55}
+ul.needs li{background:var(--card2);border-radius:14px;padding:10px 14px;margin:0 0 8px;border-left:4px solid var(--lamp)}
+ul.needs li.bad{border-color:var(--bad)} ul.needs li.ok{border-color:var(--tide)}
+.metric{display:flex;justify-content:space-between;align-items:baseline;margin:4px 0}.metric b{font-size:20px}
+.meter{position:relative;height:8px;background:var(--future);border-radius:6px;margin:6px 0 8px}
+.meter b{display:block;height:100%;border-radius:6px;background:var(--lamp)}
+.meter i{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--text);opacity:.55}
 .week{display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap}
-.wk{flex:0 0 auto;min-width:260px}
-.wk>div{display:flex;align-items:center;height:16px;font-size:12px;line-height:16px;color:var(--muted)}
-.wk>div>b{flex:0 0 72px;align-self:stretch;margin-right:10px;background:var(--code);border-bottom:1px solid var(--card)}
-.wk>div.used>b{background:var(--accent)} .wk>div.open>b{background:var(--ok)} .wk>div.open{color:var(--ok)}
-.wk>div.five span{color:var(--text)}
-.wk>div.kept,.wk>div.rest{height:30px}
-.wk span{white-space:nowrap} .wk.compact>div:not(.kept):not(.rest){height:9px}
-.wk>div.kept>b{background:repeating-linear-gradient(45deg,var(--code) 0 4px,var(--card) 4px 8px)}
-.wk>div.pace>b{box-shadow:inset 0 3px 0 var(--warn)} .wk em{font-style:normal;color:var(--warn);margin-left:4px}
-.wk>div:first-child>b{border-radius:8px 8px 0 0} .wk>div:last-child>b{border-radius:0 0 8px 8px}
-.wkside{flex:1 1 260px;max-width:540px}
+.week .wk{flex:0 0 auto;min-width:260px}
+.week .wk>div{display:flex;align-items:center;height:16px;font-size:12px;line-height:16px;color:var(--mist)}
+.week .wk>div>b{flex:0 0 72px;align-self:stretch;margin-right:10px;background:var(--future);border-bottom:1px solid var(--card)}
+.week .wk>div.used>b{background:var(--used)} .week .wk>div.open>b{background:var(--tide)} .week .wk>div.open{color:var(--tide)}
+.week .wk>div.five span{color:var(--text)}
+.week .wk>div.kept,.week .wk>div.rest{height:30px}
+.week .wk span{white-space:nowrap} .week .wk.compact>div:not(.kept):not(.rest){height:9px}
+.week .wk>div.kept>b{background:repeating-linear-gradient(45deg,var(--future) 0 4px,var(--card) 4px 8px)}
+.week .wk>div.pace>b{box-shadow:inset 0 3px 0 var(--lamp)} .week .wk em{font-style:normal;color:var(--lamptext);margin-left:4px}
+.week .wk>div:first-child>b{border-radius:8px 8px 0 0} .week .wk>div:last-child>b{border-radius:0 0 8px 8px}
+.wkside{flex:1 1 260px;max-width:560px}
 .table{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:14px}
-th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
-th{color:var(--muted);font-weight:600}
-.md table{width:auto}
-.md td,.md th{border:1px solid var(--line)}
-code{background:var(--code);border-radius:5px;padding:1px 5px;font-size:.92em;font-family:ui-monospace,Consolas,monospace}
-pre{background:var(--code);border-radius:8px;padding:10px 12px;overflow:auto;font-size:13px}
-pre code{background:none;padding:0}
-blockquote{margin:8px 0;padding:2px 14px;border-left:3px solid var(--line);color:var(--muted)}
-.md h1{font-size:22px} .md h2{font-size:18px;margin-top:22px;padding-top:6px;border-top:1px solid var(--line)}
-.md h3{font-size:16px}
-li.task{list-style:none;margin-left:-1.4em}
-li.task input{margin:0 6px 0 0;vertical-align:middle}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mist);font-weight:600}
+.md table{width:auto}.md td,.md th{border:1px solid var(--line)}
+code{background:var(--code);border-radius:6px;padding:1px 5px;font-size:.9em;font-family:"Cascadia Mono",Consolas,monospace}
+pre{background:var(--code);border-radius:12px;padding:10px 12px;overflow:auto;font-size:13px}pre code{background:none;padding:0}
+blockquote{margin:8px 0;padding:2px 14px;border-left:3px solid var(--line);color:var(--mist)}
+.md{line-height:1.6}.md h1{font-size:30px}.md h2{font-size:22px;margin-top:24px;padding-top:8px;border-top:1px solid var(--line)}.md h3{font-size:18px}
+li.task{list-style:none;margin-left:-1.4em}li.task input{margin:0 6px 0 0;vertical-align:middle;accent-color:var(--tide)}
 dl.fields{display:grid;grid-template-columns:max-content 1fr;gap:2px 14px;margin:6px 0 10px}
-dl.fields div{display:contents} dl.fields dt{color:var(--muted)} dl.fields dd{margin:0}
+dl.fields div{display:contents} dl.fields dt{color:var(--mist)} dl.fields dd{margin:0}
 label{font-weight:600;display:block;margin:10px 0 4px}
-textarea,input[type=text],input[type=number],select{width:100%;font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
-textarea{min-height:120px;resize:vertical}
+textarea,input[type=text],input[type=number],input[type=time],select{font:inherit;color:var(--text);background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:9px 12px}
+textarea,input[type=text],select{width:100%}
+textarea{min-height:120px;resize:vertical;font-family:"Sitka Text",Georgia,serif;font-size:16px}
 input.narrow{width:90px}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-.buttons{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
-.btn{font:inherit;font-weight:600;border:1px solid var(--line);border-radius:9px;padding:8px 16px;cursor:pointer;background:var(--card);color:var(--text)}
-.btn.ok{background:var(--ok);border-color:var(--ok);color:#fff}
-.btn.warn{background:var(--warn-soft);border-color:var(--warn);color:var(--warn)}
-.btn.bad{background:var(--bad-soft);border-color:var(--bad);color:var(--bad)}
-.btn.main{background:var(--accent);border-color:var(--accent);color:#fff}
-form.pause{margin:0}
+.buttons{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:8px 17px;border-radius:999px;border:1.5px solid var(--line);
+color:var(--text);text-decoration:none;font-size:14px;font-weight:600;background:transparent;cursor:pointer;transition:background .2s;line-height:1.35}
+.btn:hover{background:var(--card2)}.btn.sm{padding:5px 12px;font-size:13px}
+.btn.main,.btn.ok,.btn.lamp{background:var(--lamp);border-color:var(--lamp);color:var(--onlamp)}.btn.main:hover,.btn.ok:hover,.btn.lamp:hover{filter:brightness(1.06)}
+.btn.warn{border-color:color-mix(in srgb,var(--lamp) 70%,transparent);color:var(--lamptext)}
+.btn.bad{border-color:color-mix(in srgb,var(--bad) 55%,transparent);color:var(--bad)}
+.btn[disabled]{cursor:default;filter:none}
+.btn.white{background:#fff;border-color:#fff;color:#181B2A}.btn.ghost{border-color:#ffffffa6;color:#fff}.btn.ghost:hover{background:#ffffff1a}
 form.do{margin:8px 0 4px}
-label.check{font-weight:400;display:flex;gap:8px;align-items:center;margin:12px 0 2px}
-label.check input{width:auto;margin:0}
-.build{display:flex;gap:4px 14px;flex-wrap:wrap;align-items:center}
+label.check{font-weight:400;display:flex;gap:8px;align-items:center;margin:12px 0 2px}label.check input{width:auto;margin:0;accent-color:var(--lamp)}
+.build{display:flex;gap:4px 12px;flex-wrap:wrap;align-items:center}
 ul.list>li{margin:0 0 12px}
 ol.queue{margin:0;padding-left:22px} ol.queue>li{margin:0 0 8px} ol.queue form.do{margin:6px 0 2px}
 ul.plain{list-style:none;margin:0;padding:0} ul.plain li{margin:3px 0}
-h2.part{font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin:28px 0 10px}
-.pill{font:inherit;font-size:13px;font-weight:600;border-radius:999px;padding:4px 12px;cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--muted);white-space:nowrap}
-.pill.paused{background:var(--warn-soft);color:var(--warn);border-color:var(--warn)}
-.crumbs{margin:0;color:var(--muted);font-size:14px}
-details>summary{cursor:pointer}
-details.card>summary{font-weight:600}
-.discussion{border-left:3px solid var(--accent);padding:2px 0 2px 14px;margin:10px 0;max-height:70vh;overflow:auto}
+h2.part{font-size:26px;margin:34px 0 12px}
+.crumbs{margin:0;color:var(--mist);font-size:14px}
+details>summary{cursor:pointer}details.card>summary{font-weight:600}
+.discussion{border-left:3px solid var(--lamp);padding:2px 0 2px 14px;margin:10px 0;max-height:70vh;overflow:auto}
 .list a.title{font-weight:600}
-.log li{font-family:ui-monospace,Consolas,monospace;font-size:13px;margin:2px 0}
-.thumb{display:block;max-width:240px;max-height:180px;border:1px solid var(--line);border-radius:8px;margin:4px 0 6px}
+.log li{font-family:"Cascadia Mono",Consolas,monospace;font-size:12.5px;margin:2px 0}
+.thumb{display:block;max-width:240px;max-height:180px;border-radius:12px;margin:4px 0 6px}
 .att .note{white-space:pre-wrap;margin:4px 0}
 .mock{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;margin:8px 0 14px}
 .mock figure{margin:0} .mock figure.desk{flex:1 1 460px;max-width:820px} .mock figure.phone{flex:0 0 190px}
-.mock img{display:block;width:100%;border:1px solid var(--line);border-radius:10px}
-.mock figcaption{font-size:13px;color:var(--muted);margin-top:4px}
+.mock img{display:block;width:100%;border:1px solid var(--line);border-radius:14px}
+.mock figcaption{font-size:13px;color:var(--mist);margin-top:4px}
 input[type=file]{font:inherit;max-width:100%}
+/* a new idea */
+.compose{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,200px) auto;gap:10px;align-items:center;margin:0 0 8px;
+background:var(--card);border:1px solid var(--line);border-radius:30px;padding:8px 8px 8px 22px}
+.compose textarea{min-height:0;border:0;background:none;padding:6px 0;resize:none;field-sizing:content;max-height:12lh}
+.compose textarea::placeholder{font-style:italic;color:var(--dim)}
+.compose textarea:focus-visible{outline:none}.compose:focus-within{border-color:var(--lamp)}
+.compose select{border-radius:999px;padding:6px 12px;font-size:13.5px;color:var(--mist)}
+/* covers */
+.covers{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:18px}
+.cover{position:relative;display:flex;flex-direction:column;justify-content:space-between;aspect-ratio:4/5;border-radius:22px;padding:18px;
+background:var(--c);color:var(--f);text-decoration:none;overflow:hidden;filter:var(--cover-filter);transition:transform .25s cubic-bezier(.3,.7,.4,1)}
+.cover:hover{transform:translateY(-4px) rotate(-.6deg)}
+.cover>.m{width:112px;height:112px;stroke-width:1.5;margin:-2px 0 0 -6px}
+.cover .big{position:absolute;right:-34px;top:-30px;width:170px;height:170px;opacity:.17;stroke-width:1.2}
+.cover h3,.wide h3{font-family:"Sitka Display","Sitka Heading",Georgia,serif;font-weight:700;font-size:27px;line-height:1.02;margin:0}
+.cover p{margin:7px 0 10px;font-size:13.5px;line-height:1.35;opacity:.92;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.tags{display:flex;gap:6px;flex-wrap:wrap}.tags span{font-size:12px;font-weight:600;border-radius:999px;padding:2px 9px;background:color-mix(in srgb,var(--f) 17%,transparent)}
+.phase{position:absolute;top:14px;right:14px;width:30px;height:30px;border-radius:50%;background:#0000002e;display:grid;place-items:center}
+.phase .moon .disc{fill:none;stroke:#FFF6DE;stroke-width:1.6}.phase .moon .lit{fill:#FFF1C9}
+.row2{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:18px;align-items:start}
+.wide{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);gap:18px;align-items:center;border-radius:22px;padding:20px 22px;
+background:var(--c);color:var(--f);filter:var(--cover-filter);text-decoration:none}
+.wide>.m{width:110px;height:90px;stroke-width:1.8}
+.wide h3{font-size:24px;line-height:1.05;padding-right:30px}.wide p{margin:6px 0 10px;font-size:13.5px;opacity:.93}
+.wide small{display:block;font-size:12px;opacity:.88;margin-top:6px}.wide form.do{margin:4px 0 0}.wide .muted{color:inherit;opacity:.85}
+.wide a{color:inherit}.wide .btn.main{background:#fff;border-color:#fff;color:#181B2A}
+.wide h3 a{text-decoration:none}.wide h3 a:hover{text-decoration:underline}
+.wide form.do{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+details.sec-more>summary{list-style:none}details.sec-more>summary::-webkit-details-marker{display:none}
+details.sec-more>summary .sec h2::after{content:" ›";color:var(--dim)}details.sec-more[open]>summary .sec h2::after{content:" ⌄"}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+table.costs{max-width:640px}table.costs small{color:var(--mist);font-weight:400}
+table.costs tr.sum td{font-weight:700;font-size:15.5px}table.costs tr.head td{font-weight:600;padding-top:12px}
+table.costs tr.sub td{color:var(--mist);border-bottom-style:dashed}table.costs tr.sub td:first-child{padding-left:24px}
+.shelfbox{background:var(--card);border-radius:22px;padding:18px}
+.shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:14px 12px}
+.shelf a{text-decoration:none;font-size:12.5px;line-height:1.25;color:var(--text)}
+.shelf .t{display:grid;place-items:center;aspect-ratio:1;border-radius:14px;background:var(--c);color:var(--f);margin-bottom:6px;filter:var(--cover-filter);transition:transform .2s}
+.shelf a:hover .t{transform:scale(1.04)}.shelf .m{width:42px;height:42px;stroke-width:2}
+.shelf .gone .t{opacity:.45}
+/* In development */
+.devs{display:flex;flex-direction:column;gap:12px}
+.dev{display:grid;grid-template-columns:96px minmax(0,1fr);gap:18px;align-items:center;background:var(--card);border-radius:22px;padding:12px;text-decoration:none;color:var(--text)}
+.dev:hover{background:var(--card2)}
+.dev .t{display:grid;place-items:center;aspect-ratio:1;border-radius:16px;background:var(--c);color:var(--f);filter:var(--cover-filter)}
+.dev .t .m{width:54px;height:54px;stroke-width:1.8}
+.dev h3{font-size:23px;margin:0;line-height:1.1}.dev p{margin:3px 0 0;color:var(--mist);font-size:14px}
+.dev .dots{margin-top:7px}
+/* one idea's page */
+.hero{position:relative;border-radius:28px;background:var(--c);color:var(--f);padding:24px 30px 26px;overflow:hidden;min-height:232px;filter:var(--cover-filter)}
+.hero .art{position:absolute;right:-24px;top:-46px;width:380px;height:380px;stroke-width:1.1;opacity:.95}
+.hero .art .fill{fill:#FFC21A}
+.hero .art rect,.hero .art path,.hero .art circle,.hero .art ellipse{stroke-dasharray:240;stroke-dashoffset:240;animation:draw 1.4s .15s cubic-bezier(.4,0,.2,1) forwards}
+@keyframes draw{to{stroke-dashoffset:0}}
+.crumb{position:relative;font-size:13.5px;opacity:.88}.crumb a{color:inherit}
+.hero h1{position:relative;font-size:60px;margin-top:6px;font-weight:600;max-width:15ch}
+.hero p{position:relative;max-width:52ch;margin:8px 0 14px;font-size:16.5px;opacity:.94;font-family:"Sitka Text",Georgia,serif}
+.hero .tags{position:relative}.hero .tags span{background:color-mix(in srgb,var(--f) 18%,transparent);font-size:12.5px;padding:3px 11px}
+.hero .acts{position:relative;display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.hero .acts .btn.ghost{border-color:color-mix(in srgb,var(--f) 65%,transparent);color:var(--f)}
+.phases{display:grid;grid-template-columns:repeat(5,1fr);margin:24px 0 4px;position:relative}
+.phases::before{content:"";position:absolute;left:10%;right:10%;top:17px;border-top:1px solid var(--line)}
+.ph{display:flex;flex-direction:column;align-items:center;gap:6px;position:relative;text-align:center}
+.moon .disc{fill:var(--moon-disc);stroke:var(--moon-ring);stroke-width:1.2}.moon .lit{fill:var(--moon-lit)}
+.ph.cur .moon{filter:var(--glow)}.ph.todo{opacity:.55}
+.ph b{font-family:"Sitka Heading",Georgia,serif;font-weight:500;font-size:17px}.ph small{color:var(--mist);font-size:12.5px;margin-top:-4px}
+.ph.cur b{color:var(--lamptext)}
+.seg2{display:flex;gap:4px;background:var(--card);border-radius:999px;padding:4px;width:max-content;max-width:100%;overflow:auto;margin:22px 0 16px;border:1px solid var(--line)}
+.seg2 a{padding:7px 16px;border-radius:999px;text-decoration:none;font-size:14px;color:var(--mist);white-space:nowrap}
+.seg2 a:hover{color:var(--text)}.seg2 a.on{background:var(--act-bg);color:var(--act-fg)}.seg2 small{opacity:.7;margin-left:4px}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:24px;align-items:start}
+.chat{display:flex;flex-direction:column;gap:10px}
+.b{max-width:80%;border-radius:20px;padding:11px 16px}
+.b .meta{display:block;font-size:12px;opacity:.72;margin-bottom:2px}
+.b p,.b .md{margin:0;font-family:"Sitka Text",Georgia,serif;font-size:16px;line-height:1.5}
+.b .md p{margin:0 0 8px}.b .md>:last-child{margin-bottom:0}
+.b.you{align-self:flex-end;background:var(--c);color:var(--f);border-bottom-right-radius:6px;filter:var(--cover-filter)}
+.b.you a,.b.you code{color:inherit}.b.you code{background:color-mix(in srgb,var(--f) 15%,transparent)}
+.b.claude{align-self:flex-start;background:var(--card);border-bottom-left-radius:6px}
+.b a.more{display:inline-block;margin-top:6px;font-weight:600;color:var(--tide);text-decoration:none;font-size:14px}
+.b .u{display:inline-block;background:color-mix(in srgb,var(--lamp) 20%,transparent);color:var(--lamptext);border-radius:9px;padding:2px 10px;margin:2px 0 6px;font-weight:600;font-size:13.5px}
+.b.done{background:color-mix(in srgb,var(--tide) 22%,var(--card))}
+.dots{display:flex;flex-wrap:wrap;gap:4px;margin-top:9px}.dots i{width:7px;height:7px;border-radius:50%;background:var(--dot-off)}
+.dots i.was{background:var(--dot-was)}.dots i.on{background:var(--dot-on)}
+:root:not(.day) .dots i.on{box-shadow:0 0 5px #f2c46d99}
+.reply{margin-top:16px}.reply h2{font-size:21px}
+.rail{display:flex;flex-direction:column;gap:14px}.rail .card{margin:0}
+.rail .card p{color:var(--mist);font-size:14px;margin:6px 0 12px}.rail .card .banner{color:var(--text)}
+.stack{display:flex;flex-direction:column;gap:9px;align-items:stretch}.stack form.do{margin:0}.stack .btn{width:100%}
+.quilt{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin-top:12px}.quilt i{aspect-ratio:1;border-radius:6px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:10px;font-size:12px;color:var(--mist)}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px}
+.cost{font-family:"Sitka Heading",Georgia,serif;font-size:30px;line-height:1.1}
+@media (max-width:1100px){.cols{grid-template-columns:minmax(0,1fr)}.row2{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:860px){
+.app{grid-template-columns:minmax(0,1fr)}
+.side{position:static;height:auto;padding:10px 10px 0}.sheet{min-height:0;padding:14px 14px 12px;border-radius:22px}
+.side .blk{display:none}.side .blk.now{display:flex}.mob{display:block}
+.menu{flex-direction:row;overflow:auto;gap:6px;margin:12px 0 0}.menu .gap{display:none}
+.menu a{white-space:nowrap;background:var(--card2);padding:6px 12px;gap:6px;font-size:14px}
+main{padding:16px 12px 40px}h1{font-size:38px}
+.hero{padding:20px 18px 104px;min-height:0}.hero h1{font-size:40px}.hero .art{width:170px;height:170px;right:-18px;top:auto;bottom:-50px}
+.phases .ph b{font-size:13px}.phases .ph small{font-size:11px}
+.covers{grid-template-columns:1fr 1fr;gap:10px}.cover{padding:14px;border-radius:18px}.cover>.m{width:76px;height:76px}.cover h3{font-size:21px}
+.cover p{-webkit-line-clamp:2}
+.b{max-width:92%}.compose{grid-template-columns:minmax(0,1fr) auto;border-radius:22px}.compose select{grid-column:1/-1;grid-row:2}
+.dev{grid-template-columns:64px minmax(0,1fr);gap:12px}.dev .t .m{width:38px;height:38px}.dev h3{font-size:19px}
+.week .wk{min-width:0}
+}
 """
 
 
 def render(site: Site, view: View, here: str = "/", notice: str = "", error: str = "") -> str:
-    """The full page: the side panel (menu, budget, Now, Pause), then the view's body."""
+    """The full page: the side panel (menu, dial, week, cost, Now, Pause), then the view's body."""
     banners = (f'<div class="banner ok">{esc(NOTICES[notice])}</div>' if notice in NOTICES else "") + error_box(error)
     refresh = f'<meta http-equiv="refresh" content="{view.refresh}">' if view.refresh else ""
-    return (f'<!doctype html><html lang="en"><head><meta charset="utf-8">'
+    day = ' class="day"' if theme(site) == "day" else ""
+    return (f'<!doctype html><html lang="en"{day}><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width,initial-scale=1">{refresh}'
             f"<title>{esc(view.title)} · Idea thinkerer</title><style>{CSS}</style>"
             '<script src="/static/live.js" defer></script></head><body><div class="app">'
-            f'<aside class="side">{side_panel(site, here, view.active)}</aside>'
+            f'<aside class="side"><div class="sheet">{side_panel(site, here, view.active)}</div></aside>'
             f"<main>{banners}{view.body}</main></div></body></html>")
 
 
@@ -1616,10 +1801,10 @@ def needs_list(site: Site, cfg: dict, st: dict, proposals: list, work: list[dict
     needs: list[tuple[str, str]] = [("bad", inline(p)) for p in site.problems(st, st["runs"])]
     for p in proposals:
         if p.status == "PROPOSED":
-            needs.append(("", f'Proposal waiting for your review: <a href="/proposals/{quote(p.name)}" '
+            needs.append(("", f'Proposal waiting for your review: <a href="/idea/{quote(p.name[:-3])}" '
                               f'title="{esc(p.title)}"><b>{esc(short_task(p.title, "propose"))}</b></a>'))
     for w in work:
-        link = (f'<a href="/work/{quote(w["slug"])}" title="{esc(w["title"])}">'
+        link = (f'<a href="/idea/{quote(w["slug"])}" title="{esc(w["title"])}">'
                 f'<b>{esc(short_task(w["title"], "propose"))}</b></a>')
         if w["state"] == "BLOCKED":
             needs.append(("warn", f"{link} is blocked and needs your answer: "
@@ -1925,18 +2110,18 @@ def home_live(site: Site, here: str) -> str:
     work = idle_runner.work_items(proposals, site.lab)
     paused = ('<div class="banner warn"><b>Paused.</b> No idle runs start until you press “Paused: resume” in the '
               "side panel.</div>" if site.pause.exists() else "")
-    return (paused + needs_card(site, cfg, st, proposals, work) + next_up_card(site, cfg, st, here)
+    n = len(needs_list(site, cfg, st, proposals, work))
+    lede = ("Nothing needs you right now." if not n else "One thing needs you." if n == 1
+            else f"{n} things need you.")
+    return (f'<p class="lede">{lede} {esc(next_chance(cfg, st["reading"], time.time()))}</p>' + paused
+            + needs_card(site, cfg, st, proposals, work) + next_up_card(site, cfg, st, here)
             + card("Recently", recent_lines(st["runs"])))
 
 
 def page_home(site: Site) -> View:
-    form = (f'<form method="post" action="/ideas">{hidden(site)}'
-            '<textarea name="idea" placeholder="Plant watering reminder: an app that ..." style="min-height:70px">'
-            '</textarea><div class="buttons"><button class="btn main">Add</button><span class="muted small">A rough '
-            'line is enough, in Turkish or English. To tie it to one of your projects or attach files, use '
-            '<a href="/ideas">Ideas</a>.</span></div></form>')
     return View("Home", f'<h1>Home</h1><div data-live="home">{home_live(site, "/")}</div>'
-                + card("New idea", form), "home")
+                + section_head("A new idea", note="tie it to a project or attach files from its page")
+                + compose_form(site, projects=list(load_projects(site.projects_file))), "home")
 
 
 def activity_live(site: Site, here: str) -> str:
@@ -1945,7 +2130,64 @@ def activity_live(site: Site, here: str) -> str:
     now_card = activity_card(site, st) or card(
         "What it's doing now", f'<p class="muted">Nothing is running. '
                                f'{esc(next_chance(site.config(), st["reading"], time.time()))}</p>')
-    return now_card + scheduler_card(site, st) + card("Recent runs", runs_table(st["runs"], 20))
+    return (now_card + scheduler_card(site, st) + cost_card_week(site, st, time.time())
+            + card("Recent runs", runs_table(st["runs"], 20)))
+
+
+COST_GROUPS = (("Writing and revising proposals", {"propose", "revise"}),
+               ("Planning and step briefs", {"plan", "outline", "group", "brief", "base", "warm", "council_revise"}),
+               ("Guide books", {"guide", "guide_review", "guide_apply"}),
+               ("Building steps and reports", {"step", "report"}),
+               ("Audits", {"audit"}), ("Usage checks", {"probe"}))
+
+
+def cost_group(run: dict) -> str:
+    key = idle_runner.cost_key(run)
+    return next((name for name, keys in COST_GROUPS if key in keys), "Other runs")
+
+
+def cost_card_week(site: Site, st: dict, now: float) -> str:
+    """The cost tracker's details (the side panel's "Cost this week" links here): this week and last
+    week at API prices, idle runs by kind of work and your chats by folder, and each item so far."""
+    start, _ = costs.week_bounds(st["reading"], now)
+    weeks = [(start, None), (start - costs.WEEK, start)]
+    runs = [costs.run_totals(st["runs"], a, b, key=cost_group) for a, b in weeks]
+    chats = [site.chats.totals(a, b) for a, b in weeks]
+
+    def row(label: str, values: list[float], cls: str = "") -> str:
+        cells = "".join(f'<td class="num">{costs.dollars(v) if v else "–"}</td>' for v in values)
+        return f'<tr class="{cls}"><td>{label}</td>{cells}</tr>'
+
+    rows = [row("<b>Both together</b>", [r["dollars"] + c["dollars"] for r, c in zip(runs, chats)], "sum"),
+            row(f"Idle runs <small>({runs[0]['runs']} this week)</small>", [r["dollars"] for r in runs], "head")]
+    groups = [name for name, _ in COST_GROUPS] + ["Other runs"]
+    rows += [row(esc(g), [r["by_kind"].get(g, 0.0) for r in runs], "sub") for g in groups
+             if any(r["by_kind"].get(g) for r in runs)]
+    rows.append(row("Your chats with Claude Code", [c["dollars"] for c in chats], "head"))
+    places = sorted({p for c in chats for p in c["by_place"]}, key=lambda p: -chats[0]["by_place"].get(p, 0.0))
+    rows += [row(esc(p), [c["by_place"].get(p, 0.0) for c in chats], "sub") for p in places]
+    since = local(start, "%a %d %b %H:%M")
+    table = (f'<div class="table"><table class="costs"><thead><tr><th></th><th class="num">This week<br><small>since '
+             f'{since}</small></th><th class="num">Last week</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>')
+    items: dict[str, float] = {}
+    for r in st["runs"]:
+        slug = costs.item_of(r)
+        if slug and isinstance(r.get("cost_usd"), (int, float)):
+            items[slug] = items.get(slug, 0.0) + r["cost_usd"]
+    top = sorted(items.items(), key=lambda kv: -kv[1])[:6]
+    names = {i.slug: i.name for i in load_ideas(site, st)} if top else {}
+    so_far = ("<p class=\"small\"><b>Each item so far</b>, idle runs only: " + ", ".join(
+        (f'<a href="/idea/{quote(s)}">{esc(names[s])}</a>' if s in names else esc(s)) + f" {costs.dollars(d)}"
+        for s, d in top) + ".</p>") if top else ""
+    unpriced = chats[0]["unpriced"] + chats[1]["unpriced"]
+    note = (f"<p class=\"muted small\">These are API prices (checked {costs.PRICES_CHECKED}), not what you pay: "
+            "your subscription covers this use. They show what the same tokens would cost bought one by one. Idle "
+            "runs use the cost Claude Code reports for each run. Your chats are priced from each reply's token counts "
+            "in Claude Code's transcripts on this PC; the Building_Acc folder is never opened, so its chats are not "
+            "counted. Claude Code deletes transcripts after 30 days by default, so older weeks can't be counted."
+            + (f" {unpriced} replies used a model with no price here and are left out." if unpriced else "") + "</p>")
+    return (f'<section class="card" id="cost"><h2>What this would cost through the API</h2>{table}{so_far}{note}'
+            "</section>")
 
 
 def page_activity(site: Site) -> View:
@@ -1981,11 +2223,25 @@ def models_card(cfg: dict) -> str:
                 f'<tbody>{rows}</tbody></table></div><p class="muted small">Set in <code>config.toml</code>.</p>')
 
 
+def appearance_card(site: Site) -> str:
+    """Light or dark pages: by default they follow your night hours (the night budget's hours)."""
+    s = settings(site)
+    current = s.get("appearance") if s.get("appearance") in APPEARANCES else "auto"
+    start, end = night_hours(s)
+    buttons = "".join(
+        f'<form method="post" action="/settings" class="do">{hidden(site, key="appearance", value=k, back="/settings")}'
+        f'<button class="btn {"main" if k == current else ""}"{" disabled" if k == current else ""}>{esc(label)}'
+        f'{" ✓" if k == current else ""}</button></form>' for k, label in APPEARANCES.items())
+    return card("Appearance", f'<p class="muted small">Following your night hours, the pages are dark from {start} to '
+                              f'{end} and light the rest of the day. Change the hours under Budget.</p>'
+                              f'<div class="build">{buttons}</div>', "")
+
+
 def page_settings(site: Site, error: str = "", about: str | None = None, status: int = 200) -> View:
     cfg, st, now = site.config(), site.state(), time.time()
     out = ["<h1>Settings</h1>", '<h2 class="part">Budget</h2>', windows_switch(site, "/settings"),
            f'<div id="week">{week_card(cfg, st["reading"], now, week_choice(site, "/settings"))}</div>',
-           '<h2 class="part" id="you">You</h2>', about_card(site, error, about)]
+           '<h2 class="part" id="you">You</h2>', appearance_card(site), about_card(site, error, about)]
     learned = site.ideas / "learned.md"
     if learned.exists():
         text = re.sub(r"\A\s*# [^\n]*\n", "", read_doc(learned)[0])     # the card has its own heading
@@ -1994,72 +2250,348 @@ def page_settings(site: Site, error: str = "", about: str | None = None, status:
     return View("Settings", "".join(out), "settings", status)
 
 
-GROUPS = [("Waiting for your review", ("PROPOSED",)), ("Being revised", ("REVISE",)),
-          ("Approved", ("APPROVED",)), ("Rejected", ("REJECTED",))]
+# ---------- everything you started, from idea to project (PRODUCT.md sections 1 and 4) ----------
+
+STAGE_NAMES = [name for name, _ in drawings.STAGES]
 
 
-def page_proposals(site: Site) -> View:
-    rows: dict[str, list[str]] = {}
-    for path in sorted(site.proposals.glob("*.md")) if site.proposals.exists() else []:
-        if path.name.startswith("_"):
+def title_parts(title: str) -> tuple[str, str, list[str]]:
+    """("Watch Companion", "Stremio-linked recommender …", ["Python"]) from a proposal's title: the
+    name before its first colon, the rest, and the technology in brackets at the end ("patch to …"
+    is left out: the page says which project it improves)."""
+    name, _, rest = str(title).partition(": ")
+    if not rest:
+        return clip(name, 70), "", []
+    tech = []
+    m = re.search(r"\s*\(([^()]*)\)\s*$", rest)
+    if m:
+        rest = rest[:m.start()]
+        tech = [t.strip() for t in m.group(1).split(",") if t.strip() and not t.strip().lower().startswith("patch to")]
+    return clip(name.strip(), 70), rest.strip(), tech
+
+
+@dataclass
+class Idea:
+    """One thing you started: an idea line, then its proposal, then its lab folder once approved."""
+    slug: str                      # the proposal's file stem; the idea's key (attachments.idea_key) before that
+    title: str                     # the proposal's title, or the idea line
+    idea: str                      # the idea line
+    origin: str                    # "your idea" or "Gemini's suggestion"
+    proposal: object = None        # tasks.Proposal, once written
+    fields: dict = field(default_factory=dict)      # the proposal's "Name: value" lines
+    item_dir: Path | None = None   # lab\<slug>, once approved and set up
+    progress: object = None        # tasks.Progress, once planned
+    guide: str = ""                # lab.guide_state, once planned
+    meta: dict = field(default_factory=dict)        # lab\<slug>\item.json
+    queue: str = ""                # not yet written: "next", "waiting" or "failed"
+    since: float = 0.0             # when its proposal's status last changed
+
+    name = property(lambda self: title_parts(self.title)[0])
+    line = property(lambda self: title_parts(self.title)[1])
+    tech = property(lambda self: title_parts(self.title)[2])
+    href = property(lambda self: f"/idea/{quote(self.slug)}")
+    motif = property(lambda self: "folder" if self.proposal and self.proposal.kind == "audit setup"
+                     else drawings.subject(self.title, self.idea))
+    hue = property(lambda self: drawings.hue(self.motif, self.slug))
+    style = property(lambda self: drawings.cover_style(self.hue))
+    status = property(lambda self: self.proposal.status if self.proposal else "")
+    done = property(lambda self: sum(s.done for s in self.progress.steps) if self.progress else 0)
+    total = property(lambda self: len(self.progress.steps) if self.progress else 0)
+    finished = property(lambda self: bool(self.progress and self.progress.state == "DONE"))
+
+    @property
+    def project(self) -> str:
+        """The project it improves, if it's about one."""
+        m = re.search(r"project `([^`]+)`", self.idea)
+        return self.fields.get("Project") or self.meta.get("project") or (m.group(1) if m else "")
+
+    @property
+    def stage(self) -> float:
+        """How far it has come, as the moon's phase: drawings.STAGES."""
+        if not self.proposal:
+            return 0.0
+        if self.status != "APPROVED":
+            return 0.25
+        if self.finished:
+            return 1.0
+        return 0.78 if self.done else 0.5
+
+    def state(self) -> str:
+        """Where it is, in a few words."""
+        if not self.proposal:
+            return {"next": "next to be written", "failed": "failed twice; see the logs"}.get(self.queue,
+                                                                                             "waiting to be written")
+        if self.status != "APPROVED":
+            return {"PROPOSED": "waiting for your decision", "REVISE": "being revised from your notes",
+                    "REJECTED": "rejected"}.get(self.status, self.status.lower())
+        p = self.progress
+        if not p:
+            return "approved: planning comes next"
+        if p.state == "DONE":
+            return "finished"
+        if p.state == "BLOCKED":
+            return "a question for you"
+        guide = {"unapproved": "the guide book is waiting for your OK", "review": "Claude is looking at your change",
+                 "waiting_you": "Claude answered your change", "apply": "changing the plan as you agreed"}.get(self.guide)
+        if guide:
+            return guide
+        if not self.done:
+            return f"planned in {self.total} steps" + (": the guide book comes next" if self.guide == "missing" else "")
+        return f"building: {self.done} of {self.total} steps"
+
+
+def idea_of(site: Site, st: dict, p) -> Idea:
+    stem = p.name[:-3]
+    path = site.proposals / p.name
+    fields = split_head(read_doc(path)[0])[1] if path.exists() else {}
+    i = Idea(stem, p.title, p.inbox_line, p.origin, p, fields,
+             since=float((st["seen"].get(p.name) or {}).get("since") or 0))
+    item_dir = valid_item(site, stem)
+    if item_dir and p.status == "APPROVED":
+        i.item_dir, i.meta = item_dir, lab.load_item(item_dir) or {}
+        f = item_dir / "PROGRESS.md"
+        i.progress = parse_progress(read_doc(f)[0]) if f.exists() else None
+        i.guide = lab.guide_state(item_dir) if (item_dir / "PLAN.md").exists() else ""
+    return i
+
+
+def load_ideas(site: Site, st: dict) -> list[Idea]:
+    """Every proposal, then the ideas not written up yet, in the order they'll be written."""
+    out = [idea_of(site, st, p) for p in load_proposals(site.proposals) if not p.name.startswith("_")]
+    max_attempts = site.config()["runs"]["max_attempts"]
+    next_seen = False
+    for origin, line in load_inbox(site.inbox):
+        if st["inbox_map"].get(line):                 # written (its file may have been removed since)
             continue
-        text = read_doc(path)[0]
-        p, fields = parse_proposal(path.name, text), split_head(text)[1]
-        group = next((g for g, statuses in GROUPS if p.status in statuses), "Other")
-        extra = " · ".join(esc(x) for x in (p.origin, fields.get("Cost estimate", ""),
-                                            f"priority {p.priority}" if p.priority else "") if x)
-        rows.setdefault(group, []).append(
-            f'<li><a class="title" href="/proposals/{quote(p.name)}">{esc(p.title)}</a> {badge(p.status)}'
-            f'<br><span class="muted small">{extra} · {local(path.stat().st_mtime, "%b %d")}</span></li>')
-    if not rows:
-        return View("Proposals", card("Proposals", '<p class="muted">No proposals yet. Ideas from your inbox '
-                                                   "become proposals during idle runs.</p>"), "proposals")
-    body = ["<h1>Proposals</h1>"]
-    for group in [g for g, _ in GROUPS] + ["Other"]:
-        if group in rows:
-            body.append(card(esc(group), f'<ul class="list">{"".join(rows[group])}</ul>'))
-    return View("Proposals", "".join(body), "proposals")
+        if st["attempts"].get(f"propose:{line}", 0) >= max_attempts:
+            queue = "failed"
+        elif not next_seen:
+            queue, next_seen = "next", True
+        else:
+            queue = "waiting"
+        out.append(Idea(attachments.idea_key(line), line, line, origin, queue=queue))
+    return out
 
 
-def page_proposal(site: Site, name: str, error: str = "", note: str = "", priority: str = "",
-                  status: int = 200) -> View | None:
-    path = valid_proposal(site, name)
-    if path is None:
-        return None
-    text = read_doc(path)[0]
-    p = parse_proposal(name, text)
-    title, fields, body = split_head(text)
-    st = site.state()
-    slug = name[:-3]
-    priority = priority or (str(p.priority) if p.priority else "")
-    meta_rows = [(k, fields[k]) for k in ("Origin", "Cost estimate", "Priority", "Kind", "Project") if fields.get(k)]
-    meta = "".join(f"<div><dt>{esc(k)}</dt><dd>{esc(v)}</dd></div>" for k, v in meta_rows)
-    out = [f'<p class="crumbs"><a href="/proposals">Proposals</a> /</p>',
-           f"<h1>{esc(title or name)} {badge(p.status)}</h1>",
-           f'<dl class="fields">{meta}</dl>' if meta else "",
-           f'<blockquote>From the inbox: {inline(p.inbox_line)}</blockquote>' if p.inbox_line else "",
-           error_box(error)]
-    working = busy(site, st)
-    if working:
-        out.append('<div class="banner info">A run is working right now. If it is working on this proposal, '
-                   "wait for it to finish, then reload this page.</div>")
-    explain = {
-        "APPROVED": "Approved. Idle runs build it step by step in a sandbox folder, one approved item at a time.",
-        "REVISE": "Waiting for an idle run to rewrite it from your notes. Then it comes back for review.",
-        "REJECTED": "Rejected. Future proposals learn from your reason.",
-    }.get(p.status, "")
-    item = valid_item(site, slug)
-    do_now = ""
-    if p.status == "APPROVED" and p.kind != "audit setup":
-        do_now = build_controls(site, st, name, f"/proposals/{name}")
-    elif p.status == "REVISE" and not working:
-        task = task_for(next_tasks(site, site.config(), st), "revise", proposal=name)
-        do_now = run_button(site, task, f"/proposals/{name}") if task else ""
-    if p.status in ("APPROVED", "REVISE") and not item and slug not in keep_going(site):
-        explain += " " + esc(next_chance(site.config(), st["reading"], time.time()))
-    if item:
-        explain += f' <a href="/work/{quote(slug)}">See its progress →</a>'
-    form = (f'<form method="post" action="/proposals/{quote(name)}">{hidden(site, h=text_hash(text))}'
+def find_idea(site: Site, st: dict, slug: str) -> Idea | None:
+    path = valid_proposal(site, f"{slug}.md")
+    if path:
+        return idea_of(site, st, parse_proposal(path.name, read_doc(path)[0]))
+    if re.fullmatch(r"idea-[0-9a-f]{10}", slug):
+        for i in load_ideas(site, st):
+            if i.slug == slug:
+                return i
+        for line, entry in st["inbox_map"].items():   # written meanwhile: its proposal's page
+            if attachments.idea_key(line) == slug and isinstance(entry, dict) and entry.get("proposal"):
+                found = valid_proposal(site, entry["proposal"])
+                return idea_of(site, st, parse_proposal(found.name, read_doc(found)[0])) if found else None
+    return None
+
+
+def day_label(day: str) -> str:
+    """"Dec 3" from "2026-12-03"."""
+    try:
+        t = time.strptime(day, "%Y-%m-%d")
+    except ValueError:
+        return ""
+    return f"{time.strftime('%b', t)} {t.tm_mday}"
+
+
+def days_since(ts: float, now: float) -> int:
+    return max(0, int((now - ts) // 86400)) if ts else 0
+
+
+def origin_label(i: Idea) -> str:
+    if i.project:
+        return f"Improves {i.project}"
+    return {"your idea": "Your idea", "Gemini's suggestion": "Gemini's suggestion"}.get(i.origin, i.origin.capitalize())
+
+
+def cover(i: Idea, tags: list[str]) -> str:
+    chips = "".join(f"<span>{esc(t)}</span>" for t in tags if t)
+    stage = STAGE_NAMES[[f for _, f in drawings.STAGES].index(i.stage)]
+    return (f'<a class="cover" href="{i.href}" style="{i.style}" title="{esc(i.title)}">{drawings.svg(i.motif, "m big")}'
+            f'<span class="phase" title="{stage}">{drawings.moon(i.stage, 24)}</span>{drawings.svg(i.motif)}<div>'
+            f'<h3>{esc(i.name)}</h3><p>{esc(i.line or i.idea)}</p><div class="tags">{chips}</div></div></a>')
+
+
+def tile(i: Idea, cls: str = "") -> str:
+    return (f'<a class="{cls}" href="{i.href}" title="{esc(i.title)}"><span class="t" style="{i.style}">'
+            f'{drawings.svg(i.motif)}</span>{esc(i.name)}</a>')
+
+
+def section_head(title: str, count: int = 0, note: str = "", right: str = "") -> str:
+    return (f'<div class="sec"><h2>{title}</h2>' + (f'<span class="cnt">{count}</span>' if count else "")
+            + (f"<small>{note}</small>" if note else "") + right + "</div>")
+
+
+def steps_of(i: Idea) -> str:
+    m = re.search(r"over (\d+) steps", i.fields.get("Cost estimate", ""))
+    return f"{m.group(1)} steps" if m else ""
+
+
+def compose_form(site: Site, idea: str = "", project: str = "", projects=()) -> str:
+    """A new idea: one line is enough. It can be about one of your projects (the proposal then reads its code)."""
+    options = "".join(f'<option value="{esc(n)}"' + (" selected" if n == project else "") + f">About {esc(n)}</option>"
+                      for n in projects)
+    return (f'<form class="compose" method="post" action="/ideas">{hidden(site)}'
+            '<textarea name="idea" rows="1" aria-label="A new idea" placeholder="A new idea. A rough line is enough, in '
+            f'Turkish or English…">{esc(idea)}</textarea>'
+            f'<select name="project" aria-label="Is it about one of your projects?"><option value="">A new app</option>'
+            f'{options}</select><button class="btn lamp">Add idea</button></form>')
+
+
+def page_ideas(site: Site, error: str = "", idea: str = "", project: str = "", status: int = 200) -> View:
+    cfg, st, now = site.config(), site.state(), time.time()
+    items = load_ideas(site, st)
+    waiting = [i for i in items if i.status == "PROPOSED"]
+    revising = [i for i in items if i.status == "REVISE"]
+    rejected = [i for i in items if i.status == "REJECTED"]
+    unwritten = [i for i in items if not i.proposal]
+    cap = cfg["runs"]["max_open_proposals"]
+    n = len(waiting)
+    lede = ((f"{n} proposals are waiting for you. " if n > 1 else "One proposal is waiting for you. " if n
+             else "No proposals are waiting for you. ") + "New ones are written in the last hour of a 5-hour window.")
+    out = ["<h1>Ideas</h1>", f'<p class="lede">{lede}</p>', error_box(error),
+           compose_form(site, idea, project, list(load_projects(site.projects_file)))]
+    if n >= cap:
+        out.append(f'<div class="banner warn">New proposals are on hold: {n} are waiting for your review (the limit is '
+                   f"{cap}). Decide on some to make room.</div>")
+    if waiting:
+        out.append(section_head("Waiting for your decision", n, "approve, ask for changes, or reject"))
+        out.append('<div class="covers">' + "".join(
+            cover(i, [steps_of(i), f"Waiting {days_since(i.since, now)} days" if days_since(i.since, now) > 1 else
+                      origin_label(i)]) for i in waiting) + "</div>")
+    if revising:
+        out.append(section_head("Being revised", len(revising), "from your notes"))
+        out.append('<div class="covers">' + "".join(cover(i, [origin_label(i), steps_of(i)]) for i in revising) + "</div>")
+    task = None if busy(site, st) or n >= cap else task_for(next_tasks(site, cfg, st), "propose")
+    nxt = next((i for i in unwritten if task and i.idea == task.data.get("line")), None) or \
+        next((i for i in unwritten if i.queue == "next"), None)
+    left = right = ""
+    if nxt:
+        go = (run_button(site, task, "/ideas") if task and task.data.get("line") == nxt.idea else
+              f'<small>{esc(next_chance(cfg, st["reading"], now))}</small>')
+        left = (section_head("Next to be written")
+                + f'<div class="wide" style="{nxt.style}"><span class="phase">{drawings.moon(0, 24)}</span>'
+                  f'{drawings.svg(nxt.motif)}<div><h3><a href="{nxt.href}">{esc(nxt.name)}</a></h3>'
+                  f"<p>{esc(clip(nxt.line or nxt.idea, 220))}</p>{go}<small>{esc(origin_label(nxt))}</small></div></div>")
+    rest = [i for i in unwritten if i is not nxt]
+    if rest:
+        right = (section_head("Waiting to be written", len(rest), "in this order")
+                 + '<div class="shelfbox"><div class="shelf">'
+                 + "".join(tile(i, "gone" if i.queue == "failed" else "") for i in rest) + "</div></div>")
+    if left or right:
+        out.append(f'<div class="row2"><div>{left}</div><div>{right}</div></div>')
+    if not items:
+        out.append(card("", '<p class="muted">No ideas yet. Write one above: a rough line is enough.</p>'))
+    if rejected:
+        out.append(f'<details class="sec-more"><summary>{section_head("Rejected", len(rejected))}</summary>'
+                   '<div class="shelfbox"><div class="shelf">' + "".join(tile(i) for i in rejected) + "</div></div></details>")
+    out.append(f'<p class="muted small">Your ideas are kept in <a href="/file/ideas/inbox.md">inbox.md</a>. To change '
+               "or remove one, edit that file; a changed line counts as a new idea.</p>")
+    return View("Ideas", "".join(out), "ideas", status)
+
+
+def dots(a: int, b: int, total: int) -> str:
+    cells = "".join(f'<i class="{"on" if a <= n <= b else "was" if n < a else ""}"></i>' for n in range(1, total + 1))
+    return f'<span class="dots" role="img" aria-label="steps {a} to {b} of {total}">{cells}</span>'
+
+
+def work_live(site: Site, here: str) -> str:
+    """The In development list: each approved idea with where it is."""
+    st, cfg = site.state(), site.config()
+    items = [i for i in load_ideas(site, st) if i.status == "APPROVED" and not i.finished]
+    if not items:
+        return card("", '<p class="muted">Nothing approved yet. Approve a proposal on the <a href="/ideas">Ideas</a> '
+                        "page and it is planned and built here.</p>")
+    whole = keep_going(site)
+    rows = []
+    for i in items:
+        flag = ""
+        if i.slug in whole:
+            status = waiting_reason(site, cfg, st, i.slug)
+            flag = (' <span class="badge s-approved">building the whole project</span>'
+                    + (f'<br><span class="small">{esc(status)}</span>' if status else ""))
+        rows.append(f'<a class="dev" href="{i.href}" style="{i.style}"><span class="t">{drawings.svg(i.motif)}</span>'
+                    f'<div><h3>{esc(i.name)}</h3><p>{esc(i.state()[:1].upper() + i.state()[1:])}.{flag}</p>'
+                    + (dots(1, i.done, i.total) if i.total else "") + "</div></a>")
+    return f'<div class="devs">{"".join(rows)}</div>'
+
+
+def page_work(site: Site) -> View:
+    return View("In development", '<h1>In development</h1><p class="lede">Approved ideas: planned, agreed with you in '
+                "a guide book, then built step by step in a sandbox folder.</p>"
+                f'<div data-live="work">{work_live(site, "/work")}</div>', "work")
+
+
+# ---------- one idea's page ----------
+
+TABS = (("conversation", "Conversation"), ("proposal", "Proposal"), ("guide", "Guide book"), ("progress", "Progress"),
+        ("files", "Files"))
+
+
+def bubble(m, base: str) -> str:
+    who = "You" if m.who == "you" else "Claude"
+    when = day_label(m.day)
+    body = f'<div class="md">{md(m.text, base)}</div>' if m.block else f"<p>{inline(m.text, base)}</p>"
+    if m.kind == "change" and m.who == "claude":
+        body = '<span class="u">About your change</span>' + body
+    if m.steps:
+        body += dots(*m.steps)
+    if m.link:
+        body += f'<a class="more" href="?tab={m.link[1]}">{esc(m.link[0])}</a>'
+    cls = f"b {m.who}" + (" done" if m.kind == "done" else "")
+    return f'<div class="{cls}"><span class="meta">{who}{", " + when if when else ""}</span>{body}</div>'
+
+
+def phases(i: Idea, msgs: list) -> str:
+    """The five stages as moons, each with its date."""
+    days = lambda kinds: [m.day for m in msgs if m.kind in kinds and m.day]          # noqa: E731
+    built = days({"built"})
+    span = ""
+    if built:
+        a, b = built[0], built[-1]
+        span = day_label(a) if a == b else (f"{day_label(a)} to {int(b[8:])}" if a[:7] == b[:7] else
+                                            f"{day_label(a)} to {day_label(b)}")
+    dates = [(days({"idea"}) or [""])[0], (days({"proposal"}) or [""])[0], (days({"guide", "plan"}) or [""])[0], "",
+             (days({"done"}) or [""])[0]]
+    current = [f for _, f in drawings.STAGES].index(i.stage)
+    out = []
+    for n, ((name, f), day) in enumerate(zip(drawings.STAGES, dates)):
+        label = span if n == 3 else day_label(day)
+        cls = "ph cur" if n == current else "ph todo" if n > current else "ph"
+        out.append(f'<div class="{cls}">{drawings.moon(f)}<b>{name}</b><small>{label or "&nbsp;"}</small></div>')
+    return f'<div class="phases" aria-label="Now at: {STAGE_NAMES[current]}">{"".join(out)}</div>'
+
+
+def quilt(i: Idea) -> str:
+    """The steps as squares, coloured by the day each was built."""
+    if not i.progress:
+        return ""
+    when = []
+    for s in i.progress.steps:
+        m = conversation.DONE_RE.search(s.text)
+        when.append(m.group(1) if s.done and m else "")
+    days = sorted({d for d in when if d})
+    if not days:
+        return ""
+    tint = {d: 30 + round(70 * (n + 1) / len(days)) if len(days) > 1 else 100 for n, d in enumerate(days)}
+    color = lambda d: f"color-mix(in srgb,var(--c) {tint[d]}%,var(--quilt-base))"          # noqa: E731
+    cells = "".join(f'<i style="background:{color(d)}" title="step {s.n:02d}, {day_label(d)}"></i>' if d else
+                    f'<i style="background:var(--future)" title="step {s.n:02d}, not built yet"></i>'
+                    for s, d in zip(i.progress.steps, when))
+    legend = "".join(f'<span><i style="background:{color(d)}"></i>{day_label(d)}: {when.count(d)}</span>' for d in days)
+    head = (f"{i.total} steps in {len(days)} day{'s' if len(days) > 1 else ''}" if i.done == i.total else
+            f"{i.done} of {i.total} steps so far")
+    return card(head, f'<div class="quilt" role="img" aria-label="{head}">{cells}</div><div class="legend">{legend}</div>')
+
+
+def decision_form(site: Site, i: Idea, text: str, note: str, priority: str) -> str:
+    name = i.proposal.name
+    priority = priority or (str(i.proposal.priority) if i.proposal.priority else "")
+    audit = i.proposal.kind == "audit setup"
+    return (f'<form method="post" action="/proposals/{quote(name)}">{hidden(site, h=text_hash(text))}'
             '<label for="note">Your notes for Claude</label>'
             '<textarea id="note" name="note" placeholder="Approve: answer the questions under “Needs from you” '
             'here, e.g. “2D only is fine; SI units”.\nAsk for changes: say what to change.\nReject: say why; '
@@ -2072,113 +2604,229 @@ def page_proposal(site: Site, name: str, error: str = "", note: str = "", priori
                '<option value="wait">Wait for idle time (the last hour before a reset)</option>'
                '<option value="plan">Plan it now, then let me choose</option>'
                '<option value="all">Build the whole project now, step after step</option></select>'
-               if p.kind != "audit setup" else "")
+               if not audit else "")
             + ('<label class="check"><input type="checkbox" name="council" value="1"'
-               + (" checked" if slug in council.wanted(site.lab) else "")
+               + (" checked" if i.slug in council.wanted(site.lab) else "")
                + f'> Have Gemini review the plan before building</label><p class="muted small">{esc(COUNCIL_NOTE)}</p>'
-               if p.kind != "audit setup" and privacy_of(site, name) != "strict" else "")
+               if not audit and privacy_of(site, name) != "strict" else "")
             + '<div class="buttons">'
             '<button class="btn ok" name="action" value="APPROVED">Approve</button>'
             '<button class="btn warn" name="action" value="REVISE">Ask for changes</button>'
             '<button class="btn bad" name="action" value="REJECTED">Reject</button>'
             + ('<button class="btn" name="action" value="PROPOSED">Back to waiting</button>'
-               if p.status != "PROPOSED" else "")
+               if i.status != "PROPOSED" else "")
             + "</div></form>")
-    if p.status == "PROPOSED" or error or note:
-        out.append(card("Your decision", form))
+
+
+def guide_reply(site: Site, i: Idea, reply: str) -> str:
+    """Your answer when Claude has answered your change to the guide book."""
+    change = i.item_dir / lab.GUIDE_CHANGE
+    ctext = read_doc(change)[0] if change.exists() else ""
+    return (f'<form method="post" action="/work/{quote(i.slug)}/guide">{hidden(site, h=text_hash(ctext))}'
+            f'<label for="reply">Your reply (needed to discuss more; optional when you agree)</label>'
+            f'<textarea id="reply" name="reply" rows="6">{esc(reply)}</textarea><div class="buttons">'
+            '<button class="btn" name="action" value="reply">Reply: discuss more</button>'
+            '<button class="btn ok" name="action" value="agree">Agree: change the plan</button>'
+            '<button class="btn warn" name="action" value="undo">Undo my edit</button></div></form>')
+
+
+def answer_form(site: Site, i: Idea, answer: str) -> str:
+    text = read_doc(i.item_dir / "PROGRESS.md")[0]
+    return (f'<form method="post" action="/work/{quote(i.slug)}">{hidden(site, h=text_hash(text))}'
+            f'<label for="answer">Your answer</label><textarea id="answer" name="answer">{esc(answer)}</textarea>'
+            '<div class="buttons"><button class="btn ok">Send answer and continue</button></div>'
+            '<p class="muted small">Your answer goes into PROGRESS.md, and building continues.</p></form>')
+
+
+def status_card(site: Site, cfg: dict, st: dict, i: Idea, here: str) -> str:
+    """The top of the rail: where it is and what you can do now."""
+    now = time.time()
+    working = busy(site, st)
+    if not i.proposal:
+        if i.queue == "failed":
+            return card("Couldn't be written", "<p>Writing its proposal failed twice, so it's skipped until someone "
+                                               "looks at the logs.</p>")
+        task = None if working else task_for(next_tasks(site, cfg, st), "propose", line=i.idea)
+        if i.queue == "next" or task:
+            return card("Next to be written", (run_button(site, task, here) if task else "")
+                        + f"<p>{esc(next_chance(cfg, st['reading'], now))}</p>")
+        return card("Waiting to be written", "<p>Proposals are written one at a time, in the order on the Ideas "
+                                             "page: your ideas first, then Gemini's.</p>")
+    status = i.status
+    if status == "PROPOSED":
+        waited = days_since(i.since, now)
+        return card("Ready for you", f"<p>The proposal is waiting for your decision"
+                    + (f" since {day_label(time.strftime('%Y-%m-%d', time.localtime(i.since)))}" if waited > 1 else "")
+                    + '.</p><div class="stack"><a class="btn lamp" href="?tab=conversation#reply">Decide</a>'
+                    '<a class="btn" href="?tab=proposal">Read the proposal</a></div>')
+    if status == "REVISE":
+        task = None if working else task_for(next_tasks(site, cfg, st), "revise", proposal=i.proposal.name)
+        return card("Being revised", "<p>An idle run rewrites it from your notes; then it comes back to you.</p>"
+                    + (run_button(site, task, here) if task else f"<p>{esc(next_chance(cfg, st['reading'], now))}</p>"))
+    if status == "REJECTED":
+        return card("Rejected", '<p>Future proposals learn from your reason.</p><div class="stack">'
+                                '<a class="btn" href="?tab=proposal">Change your decision</a></div>')
+    if i.finished:
+        return take_card(i)
+    if not i.item_dir or not i.progress:
+        text = "Approved. Planning comes first: the steps, then a guide book for you to agree to."
+        if i.slug not in keep_going(site):
+            text += " " + next_chance(cfg, st["reading"], now)
+        return card("Approved", f"<p>{esc(text)}</p>")
+    if i.progress.state == "BLOCKED":
+        return card("A question for you", '<p>Building waits for your answer.</p><div class="stack">'
+                                          '<a class="btn lamp" href="?tab=conversation#reply">Answer it</a></div>')
+    if i.guide == "unapproved":
+        return card("Ready for you", "<p>Read the guide book and look at the pictures. Nothing more is built until "
+                                     'you approve it.</p><div class="stack"><a class="btn lamp" href="?tab=guide">'
+                                     "Read the guide book</a></div>")
+    if i.guide == "waiting_you":
+        return card("Ready for you", '<p>Claude answered your change to the guide book.</p><div class="stack">'
+                                     '<a class="btn lamp" href="?tab=conversation#reply">Reply</a>'
+                                     '<a class="btn" href="?tab=guide">The guide book</a></div>')
+    if i.guide in ("review", "apply"):
+        return card("Your change", f"<p>{GUIDE_STATES[i.guide]}</p>")
+    return card("Building", f"<p>{i.done} of {i.total} steps done.</p>" + meter(100 * i.done / i.total if i.total else 0))
+
+
+def cost_card(st: dict, i: Idea) -> str:
+    spent, n = costs.item_cost(st["runs"], i.slug)
+    if not n:
+        return ""
+    return card("Cost so far", f'<div class="cost">{costs.dollars(spent)}</div><p>At API prices, over {n} '
+                               f'run{"s" if n > 1 else ""}: writing, planning and building. <a href="/activity#cost">'
+                               "All costs</a></p>")
+
+
+def files_card(i: Idea) -> str:
+    if not i.item_dir:
+        if not i.proposal:
+            return ""
+        return card("Files", f'<ul><li><a href="/file/ideas/proposals/{quote(i.proposal.name)}">The proposal</a></li></ul>')
+    base = f"lab/{i.slug}"
+    links = [f'<li><a href="/file/{quote(base)}/PROPOSAL.md">The approved proposal</a> (frozen copy)</li>']
+    if (i.item_dir / "PLAN.md").exists():
+        links.append(f'<li><a href="/file/{quote(base)}/PLAN.md">The outline</a> (what each step builds)</li>')
+    for f, label in ((council.REVIEW, "Gemini's review of the plan"), (council.SYNTHESIS, "What changed after it")):
+        if (i.item_dir / f).exists():
+            links.append(f'<li><a href="/file/{quote(base)}/{f}">{label}</a></li>')
+    for sub, label in (("steps", "Step briefs and reports"), ("patches", "Patches for your project"),
+                       ("app", "The app's files"), ("repo", "The project copy's files"),
+                       ("alt-1", "Alternative attempt 1"), ("alt-2", "Alternative attempt 2")):
+        if (i.item_dir / sub).exists():
+            links.append(f'<li><a href="/file/{quote(base)}/{sub}">{label}</a></li>')
+    return card("Files", f'<ul>{"".join(links)}</ul><p class="muted small">The whole folder: '
+                         f'<a href="/file/{quote(base)}">lab\\{esc(i.slug)}</a></p>')
+
+
+def attach_of(site: Site, i: Idea) -> tuple[AttachPlace | None, list[dict]]:
+    """Where its attachments are, and what's there."""
+    if not i.proposal:
+        place = attach_place(site, "idea", i.slug)
+    elif i.item_dir:
+        place = attach_place(site, "work", i.slug)
     else:
-        out.append(card("", f"<p>{explain}</p>{do_now}<details><summary>Change your decision</summary>{form}</details>"))
-        if p.status == "APPROVED" and p.kind != "audit setup":
-            out.append(council_card(site, st, name, f"/proposals/{name}"))
-    if p.kind != "audit setup":
-        out.append(attachments_summary(site, attach_place(site, "proposal", name)))
-    out.append(card("", f'<div class="md">{md(body, "ideas/proposals")}</div>'))
-    out.append(f'<p class="muted small">File: <code>{esc(str(path))}</code>. You can also edit it by hand.</p>')
-    return View(title or name, "".join(out), "proposals", status)
+        place = attach_place(site, "proposal", i.proposal.name)
+    return place, (attachments.load(place.folder) if place else [])
 
 
-def page_ideas(site: Site, error: str = "", idea: str = "", project: str = "", status: int = 200) -> View:
-    cfg, st = site.config(), site.state()
-    inbox = load_inbox(site.inbox)
-    proposals = {p.name: p for p in load_proposals(site.proposals)}
-    projects = list(load_projects(site.projects_file))
-    waiting = sum(1 for p in proposals.values() if p.status == "PROPOSED")
-    cap, max_attempts = cfg["runs"]["max_open_proposals"], cfg["runs"]["max_attempts"]
-    options = "".join(f'<option value="{esc(n)}"' + (" selected" if n == project else "") + f">{esc(n)}</option>"
-                      for n in projects)
-    out = ["<h1>Ideas</h1>", error_box(error),
-           card("Add an idea",
-                f'<form method="post" action="/ideas">{hidden(site)}'
-                '<textarea name="idea" placeholder="Plant watering reminder: an app that ..." '
-                f'style="min-height:90px">{esc(idea)}</textarea>'
-                '<p class="muted small">One idea, in Turkish or English; a rough line is enough. Start with a short '
-                "name and a colon: it becomes the proposal's file name.</p>"
-                '<label for="project">About one of your projects? (lets the proposal read its code)</label>'
-                f'<select id="project" name="project"><option value="">No, a new idea</option>{options}</select>'
-                '<div class="buttons"><button class="btn main">Add to inbox</button></div></form>')]
-    if waiting >= cap:
-        out.append(f'<div class="banner warn">New proposals are on hold: {waiting} are waiting for your review '
-                   f"(the limit is {cap}). Review some to make room.</div>")
-    elif not busy(site, st):
-        task = task_for(next_tasks(site, cfg, st), "propose")
-        if task:
-            out.append(card("Next proposal", f"<p>{inline(task.title[:300])}</p>{run_button(site, task, '/ideas')}"
-                                             f'<p class="muted small">{esc(next_chance(cfg, st["reading"], time.time()))} '
-                                             f"{esc(DO_NOTE)}</p>"))
-    next_seen = False
-    sections: dict[str, list[str]] = {}
-    for origin, line in inbox:
-        entry = st["inbox_map"].get(line)
-        p = proposals.get(entry.get("proposal")) if isinstance(entry, dict) else None
-        if p:
-            state = f'<a href="/proposals/{quote(p.name)}">proposal</a> {badge(p.status)}'
-        elif entry:
-            state = '<span class="muted">its proposal file was removed</span>'
-        elif st["attempts"].get(f"propose:{line}", 0) >= max_attempts:
-            state = '<span class="badge s-failed">failed twice; see logs</span>'
-        elif not next_seen:
-            next_seen = True
-            state = '<span class="badge s-active">next to be proposed</span>'
+def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str = "", priority: str = "",
+              answer: str = "", reply: str = "", status: int = 200) -> View | None:
+    st, cfg = site.state(), site.config()
+    i = find_idea(site, st, slug)
+    if i is None:
+        return None
+    tab = tab if tab in dict(TABS) else "conversation"
+    here = i.href
+    path = site.proposals / i.proposal.name if i.proposal else None
+    ptext = read_doc(path)[0] if path and path.exists() else ""
+    base = f"lab/{i.slug}" if i.item_dir else "ideas/proposals"
+    place, attached = attach_of(site, i)
+    written = next((float(e.get("at") or 0) for e in st["inbox_map"].values()
+                    if isinstance(e, dict) and i.proposal and e.get("proposal") == i.proposal.name), None)
+    runs = [r for r in st["runs"] if costs.item_of(r) == i.slug]
+    msgs = conversation.build(idea=i.idea, proposal=path, written=written,
+                              decided=st["seen"].get(i.proposal.name) if i.proposal else None, runs=runs,
+                              item_dir=i.item_dir, attached=attached, home=i.meta.get("home", ""))
+    working = busy(site, st)
+    stage_tab = ("/projects", "Projects") if i.finished else ("/work", "In development") if i.status == "APPROVED" \
+        else ("/ideas", "Ideas")
+    tags = [origin_label(i), "New app" if not i.project else "", *i.tech, i.state()[:1].upper() + i.state()[1:]]
+    acts = []
+    if i.finished and i.meta.get("home"):
+        acts.append(f'<a class="btn white" href="{esc(vscode_link(i.meta["home"]))}">Open in VS Code</a>')
+    if i.finished and (i.item_dir / "REPORT.md").exists():
+        acts.append('<a class="btn ghost" href="?tab=progress">Read the report</a>')
+    hero = (f'<div class="hero">{drawings.svg(i.motif, "art m")}<div class="crumb"><a href="{stage_tab[0]}">'
+            f'{stage_tab[1]}</a></div><h1>{esc(i.name)}</h1>'
+            + (f"<p>{esc(i.line)}</p>" if i.line else f"<p>{esc(clip(i.idea, 260))}</p>" if i.idea != i.name else "")
+            + '<div class="tags">' + "".join(f"<span>{esc(t)}</span>" for t in tags if t) + "</div>"
+            + (f'<div class="acts">{"".join(acts)}</div>' if acts else "") + "</div>")
+    counts = {"progress": f"{i.done}/{i.total}" if i.total else "", "files": str(len(attached)) if attached else ""}
+    nav = "".join(f'<a href="?tab={k}"' + (' class="on" aria-current="page"' if k == tab else "") + f">{label}"
+                  + (f"<small>{counts[k]}</small>" if counts.get(k) else "") + "</a>" for k, label in TABS)
+    out = [f'<div style="{i.style}">', hero, phases(i, msgs), error_box(error)]
+    if working:
+        out.append('<div class="banner info">A run is working right now; the side panel shows what it is doing '
+                   '(<a href="/activity">details</a>). This page refreshes by itself.</div>')
+    out.append(f'<nav class="seg2" aria-label="This idea">{nav}</nav><div class="cols"><div>')
+    if tab == "conversation":
+        out.append('<div class="chat">' + "".join(bubble(m, base) for m in msgs) + "</div>")
+        if i.status == "PROPOSED" or (i.proposal and (error or note) and not answer and not reply):
+            out.append(f'<section class="card reply" id="reply"><h2>Your decision</h2>'
+                       f"{decision_form(site, i, ptext, note, priority)}</section>")
+        elif i.item_dir and i.guide == "waiting_you":
+            out.append(f'<section class="card reply" id="reply"><h2>Your reply</h2>{guide_reply(site, i, reply)}</section>')
+        elif i.progress and i.progress.state == "BLOCKED":
+            out.append(f'<section class="card reply" id="reply"><h2>Your answer</h2>{answer_form(site, i, answer)}</section>')
+    elif tab == "proposal":
+        if not ptext:
+            out.append(card("", "<p class=\"muted\">The proposal isn't written yet. It says what would be built, why it "
+                                "fits you, the plan, the risks, and what it needs from you.</p>"))
         else:
-            state = '<span class="muted small">waiting</span>'
-        if not p:
-            key = attachments.idea_key(line)
-            n = len(attachments.load(site.ideas / ATTACH / key))
-            state += (f' · <a class="small" href="/attach/idea/{key}">📎 '
-                      + (f"{n} attached" if n else "attach files") + "</a>")
-        sections.setdefault(origin, []).append(f"<li>{inline(line)}<br>{state}</li>")
-    for origin, heading in (("your idea", "Your ideas"), ("Gemini's suggestion", "Gemini's suggestions")):
-        items = sections.get(origin)
-        out.append(card(heading, f'<ul class="list">{"".join(items)}</ul>' if items
-                        else '<p class="muted">None yet.</p>'))
-    out.append(f'<p class="muted small">From <code>{esc(str(site.inbox))}</code>. To edit or remove an idea, edit '
-               "that file; a changed line counts as a new idea.</p>")
-    return View("Ideas", "".join(out), "ideas", status)
-
-
-def work_live(site: Site, here: str) -> str:
-    """The In development list: each approved idea with its progress."""
-    proposals = load_proposals(site.proposals)
-    work = idle_runner.work_items(proposals, site.lab)
-    if not work:
-        return card("", '<p class="muted">Nothing approved yet. Approved proposals are built here, one at a time.</p>')
-    rows, whole, st, cfg = [], keep_going(site), site.state(), site.config()
-    for w in work:
-        progress = meter(100 * w["done"] / w["total"]) if w["total"] else ""
-        flag = ""
-        if w["slug"] in whole:
-            status = waiting_reason(site, cfg, st, w["slug"])
-            flag = (' <span class="badge s-approved">building the whole project</span>'
-                    + (f'<br><span class="small">{esc(status)}</span>' if status else ""))
-        rows.append(f'<li><a class="title" href="/work/{quote(w["slug"])}">{esc(w["title"])}</a> {badge(w["state"])}{flag}'
-                    f'<br><span class="muted small">{w["done"]} of {w["total"]} steps · {esc(w["where"])}</span>'
-                    f"{progress}</li>")
-    return card("", f'<ul class="list">{"".join(rows)}</ul>')
-
-
-def page_work(site: Site) -> View:
-    return View("In development", f'<h1>In development</h1><div data-live="work">{work_live(site, "/work")}</div>',
-                "work")
+            title, fields, body = split_head(ptext)
+            meta = "".join(f"<div><dt>{esc(k)}</dt><dd>{esc(v)}</dd></div>"
+                           for k in ("Origin", "Cost estimate", "Priority", "Kind", "Project") if (v := fields.get(k)))
+            head = f'<dl class="fields">{meta}</dl>' if meta else ""
+            if i.status != "PROPOSED":
+                head += (f"<details><summary>Change your decision</summary>"
+                         f"{decision_form(site, i, ptext, note, priority)}</details>")
+            out.append(card(esc(title), head + f'<div class="md">{md(body, "ideas/proposals")}</div>'))
+    elif tab == "guide":
+        out.append(guide_card(site, i.item_dir, i.slug, reply) if i.item_dir and (i.item_dir / "PLAN.md").exists()
+                   else card("", f'<p class="muted">{GUIDE_STATES["missing"]}</p>'))
+    elif tab == "progress":
+        report = i.item_dir / "REPORT.md" if i.item_dir else None
+        if report and report.exists():
+            out.append(card("Final report", f'<div class="md">{md(read_doc(report)[0], base)}</div>'))
+        progress = i.item_dir / "PROGRESS.md" if i.item_dir else None
+        if progress and progress.exists():
+            out.append(card("Progress", f'<div class="md">{md(split_head(read_doc(progress)[0])[2], base)}</div>'))
+        elif not (report and report.exists()):
+            out.append(card("", '<p class="muted">Not planned yet. Once you approve the proposal, the first run on it '
+                                "writes the step plan.</p>"))
+    else:
+        out.append(attachments_summary(site, place) or "")
+        out.append(files_card(i) or card("", '<p class="muted">No files yet.</p>'))
+    out.append('</div><div class="rail">')
+    out.append(status_card(site, cfg, st, i, here))
+    if i.status == "APPROVED" and not i.finished and i.proposal.kind != "audit setup":
+        controls = build_controls(site, st, i.proposal.name, here)
+        if controls:
+            out.append(card("Build", controls))
+        out.append(council_card(site, st, i.proposal.name, here))
+    out.append(cost_card(st, i))
+    out.append(quilt(i))
+    if place and tab != "files" and (attached or not place.closed):
+        out.append(card("", f'<p class="small" style="margin:0">📎 <a href="?tab=files">'
+                            + (f"{len(attached)} attached" if attached else "Attach files") + "</a></p>"))
+    out.append("</div></div></div>")
+    # Never reload a page while it may hold something you're typing.
+    typing = (i.status == "PROPOSED" or i.guide == "waiting_you" or bool(i.progress and i.progress.state == "BLOCKED")
+              or (tab == "proposal" and bool(i.proposal)))
+    refresh = 0 if typing else 20 if working else 60 if i.slug in keep_going(site) else 0
+    active = "projects" if i.finished else "work" if i.status == "APPROVED" else "ideas"
+    return View(i.name, "".join(out), active, status, refresh=refresh)
 
 
 GUIDE_STATES = {
@@ -2265,7 +2913,7 @@ def page_guide_edit(site: Site, slug: str, error: str = "", text: str | None = N
     if path is None or not path.exists():
         return None
     current = read_doc(path)[0]
-    body = [f'<p class="crumbs"><a href="/work">Work</a> / <a href="/work/{quote(slug)}">{esc(slug)}</a> /</p>',
+    body = [f'<p class="crumbs"><a href="/work">In development</a> / <a href="/idea/{quote(slug)}?tab=guide">{esc(slug)}</a> /</p>',
             "<h1>Edit the guide book</h1>", error_box(error),
             card("", "<p>Change anything: what it should do, how you want to use it, answers to the open "
                      "questions. Saving pauses building. The next run checks your change against what's "
@@ -2274,7 +2922,7 @@ def page_guide_edit(site: Site, slug: str, error: str = "", text: str | None = N
                      f'<form method="post" action="/work/{quote(slug)}/guide">{hidden(site, h=text_hash(current))}'
                      f'<textarea name="text" rows="32" spellcheck="true">{esc(current if text is None else text)}'
                      '</textarea><div class="buttons"><button class="btn ok" name="action" value="save">Save my '
-                     f'changes</button><a class="btn" href="/work/{quote(slug)}">Cancel</a></div></form>')]
+                     f'changes</button><a class="btn" href="/idea/{quote(slug)}?tab=guide">Cancel</a></div></form>')]
     return View("Edit the guide book", "".join(body), "work", status)
 
 
@@ -2346,10 +2994,9 @@ def vscode_link(folder: str) -> str:
     return "vscode://file/" + quote(folder.replace("\\", "/"), safe="/:")
 
 
-def take_card(meta: dict, item_dir: Path, title: str, progress) -> str:
+def take_card(i: Idea) -> str:
     """For finished work: where the result is, and how to start the chat that gets it running."""
-    if not (progress and progress.state == "DONE"):
-        return ""
+    meta, item_dir, title = i.meta, i.item_dir, i.name
     if meta.get("project"):
         where = meta.get("project_path", "")
         intro = (f"Its changes are a patch for <b>{esc(meta['project'])}</b>; your project itself hasn't been "
@@ -2360,113 +3007,56 @@ def take_card(meta: dict, item_dir: Path, title: str, progress) -> str:
                   "and fix what fails. I type any passwords or keys myself.")
     elif meta.get("home"):
         where = meta["home"]
-        intro = (f"The app was copied to <code>{esc(where)}</code> with its history, and a <code>CLAUDE.md</code> "
-                 "there tells a new chat everything it needs. Open the folder in VS Code, start a new Claude chat "
-                 "there, and paste:")
+        intro = (f"The app was copied to your Projects folder as <b>{esc(Path(where).name)}</b>, with its history and "
+                 "a <code>CLAUDE.md</code> that tells a new chat everything it needs. Open it in VS Code, start a "
+                 "new Claude chat there, and paste:")
         prompt = f"Let's get {title} running for the first time. Read CLAUDE.md and follow its first steps."
     else:
-        return card("Take the result", f"<p>The app is in <code>{esc(str(item_dir / 'app'))}</code>. The final "
-                                       "report below says how to take it.</p>")
-    return card("Take the result",
-                f"<p>{intro}</p><textarea readonly rows=\"3\">{esc(prompt)}</textarea>"
-                f'<div class="buttons"><a class="btn main" href="{esc(vscode_link(where))}">Open '
-                f"{esc(Path(where).name)} in VS Code</a></div>")
-
-
-def page_work_item(site: Site, slug: str, error: str = "", answer: str = "", status: int = 200) -> View | None:
-    item_dir = valid_item(site, slug)
-    if item_dir is None:
-        return None
-    meta = lab.load_item(item_dir) or {}
-    proposals = {p.name: p for p in load_proposals(site.proposals)}
-    prop = proposals.get(meta.get("proposal"))
-    title = prop.title if prop else slug
-    progress_path = item_dir / "PROGRESS.md"
-    text = read_doc(progress_path)[0] if progress_path.exists() else ""
-    progress = parse_progress(text) if text else None
-    steps = progress.steps if progress else []
-    done = sum(s.done for s in steps)
-    base = f"lab/{slug}"
-    where = (f"Works on a copy of <b>{esc(meta['project'])}</b>; your real project is never changed. Changes come out "
-             f"as patches in <code>lab\\{esc(slug)}\\patches\\</code>." if meta.get("project")
-             else f"A new app in <code>lab\\{esc(slug)}\\app\\</code>.")
-    out = ['<p class="crumbs"><a href="/work">In development</a> /</p>',
-           f"<h1>{esc(title)} {badge(progress.state if progress else None)}</h1>",
-           f'<p class="muted">{where}</p>', error_box(error)]
-    if steps:
-        out.append(meter(100 * done / len(steps)) + f'<p class="muted small">{done} of {len(steps)} steps done.</p>')
-    elif progress is None:
-        out.append("<p>Not planned yet. The first idle run on it writes the step plan.</p>")
-    st = site.state()
-    working = busy(site, st)
-    if working:
-        out.append('<div class="banner info">A run is working right now; the side panel shows what it is doing '
-                   '(<a href="/activity">details</a>). This page refreshes by itself.</div>')
-    if prop and prop.status == "APPROVED":
-        controls = build_controls(site, st, prop.name, f"/work/{slug}")
-        if controls:
-            out.append(card("", controls))
-        if not (progress and progress.state == "DONE"):
-            out.append(council_card(site, st, prop.name, f"/work/{slug}"))
-    out.append(guide_card(site, item_dir, slug, answer if status != 200 else ""))
-    out.append(attachments_summary(site, attach_place(site, "work", slug)))
-    if progress and progress.state == "BLOCKED":
-        out.append(card("Question for you",
-                        f'<div class="md">{md(progress.question or "(see PROGRESS.md below)", base)}</div>'
-                        f'<form method="post" action="/work/{quote(slug)}">{hidden(site, h=text_hash(text))}'
-                        f'<label for="answer">Your answer</label><textarea id="answer" name="answer">{esc(answer)}'
-                        '</textarea><div class="buttons"><button class="btn ok">Send answer and continue</button></div>'
-                        '<p class="muted small">Your answer goes into PROGRESS.md, and the item becomes active again.'
-                        "</p></form>"))
-    out.append(take_card(meta, item_dir, title, progress))
-    report = item_dir / "REPORT.md"
-    if report.exists():
-        out.append(card("Final report", f'<div class="md">{md(read_doc(report)[0], base)}</div>'))
-    if text:
-        out.append(card("Progress", f'<div class="md">{md(split_head(text)[2], base)}</div>'))
-    links = [f'<li><a href="/file/{quote(base)}/PROPOSAL.md">The approved proposal</a> (frozen copy)</li>']
-    if (item_dir / "PLAN.md").exists():
-        links.append(f'<li><a href="/file/{quote(base)}/PLAN.md">The outline</a> (PLAN.md: what each step builds)</li>')
-    for f, label in ((council.REVIEW, "Gemini's review of the plan"), (council.SYNTHESIS, "What changed after it")):
-        if (item_dir / f).exists():
-            links.append(f'<li><a href="/file/{quote(base)}/{f}">{label}</a></li>')
-    for sub, label in (("steps", "Step briefs and reports"), ("patches", "Patches for your project"),
-                       ("app", "The app's files"), ("repo", "The project copy's files"),
-                       ("alt-1", "Alternative attempt 1"), ("alt-2", "Alternative attempt 2")):
-        if (item_dir / sub).exists():
-            links.append(f'<li><a href="/file/{quote(base)}/{sub}">{label}</a></li>')
-    out.append(card("Files", f'<ul>{"".join(links)}</ul><p class="muted small">Folder: '
-                             f"<code>{esc(str(item_dir))}</code></p>"))
-    blocked = bool(progress and progress.state == "BLOCKED")
-    refresh = 20 if working else 60 if slug in keep_going(site) else 0
-    return View(title, "".join(out), "work", status, refresh=0 if blocked else refresh)
+        return card("Ready for you", f'<p>The app is in <a href="/file/lab/{quote(i.slug)}/app">its build folder</a>. '
+                                     'The final report says how to take it.</p><div class="stack">'
+                                     '<a class="btn lamp" href="?tab=progress">Read the report</a></div>')
+    return card("Ready for you",
+                f"<p>{intro}</p><textarea readonly rows=\"4\" aria-label=\"What to paste\">{esc(prompt)}</textarea>"
+                f'<div class="stack" style="margin-top:10px"><a class="btn lamp" href="{esc(vscode_link(where))}">Open '
+                f'{esc(Path(where).name)} in VS Code</a><a class="btn" href="?tab=progress">Read the report</a></div>')
 
 
 def page_projects(site: Site) -> View:
+    st = site.state()
+    finished = [i for i in load_ideas(site, st) if i.finished]
+    out = ["<h1>Projects</h1>", '<p class="lede">What was finished here, and the code you already had.</p>']
+    if finished:
+        out.append(section_head("Finished here", len(finished)))
+        tags = lambda i: [origin_label(i),                                                      # noqa: E731
+                          f"Finished {day_label(conversation.day_of(conversation.created(i.item_dir / 'REPORT.md')))}"]
+        out.append('<div class="covers">' + "".join(cover(i, tags(i)) for i in finished) + "</div>")
     projects = load_projects(site.projects_file)
+    out.append(section_head("Your code", len(projects), "registered in projects.toml"))
     if not projects:
-        return View("Projects", "<h1>Projects</h1>" + card("", '<p class="muted">No projects registered in '
-                                                             "<code>projects.toml</code>.</p>"), "projects")
+        out.append(card("", '<p class="muted">No projects registered in <code>projects.toml</code>.</p>'))
     rows = []
     for name, p in projects.items():
         pa = audits.check_project(name, p)
         if not pa.git:
-            state = '<span class="muted">not a git repository</span>'
+            state = "not a git repository"
         elif not pa.has_audits:
-            state = '<span class="muted">none yet; an audit-setup proposal comes first</span>'
+            state = "no audits yet: an audit-setup proposal comes first"
         elif pa.stale:
-            state = f"{len(pa.scopes)} audits, {len(pa.stale)} stale (idle runs refresh them)"
+            state = f"{len(pa.scopes)} audits, {len(pa.stale)} out of date (idle runs refresh them)"
         else:
-            state = f"{len(pa.scopes)} audits, all current"
+            state = f"{len(pa.scopes)} audits, all up to date"
+        motif = drawings.subject(name, p.get("description", "")) if drawings.subject(name) != "bulb" else "folder"
+        style = drawings.cover_style(drawings.hue(motif, name))
         privacy = f' <span class="badge s-blocked">privacy: {esc(p["privacy"])}</span>' if p.get("privacy") else ""
-        rows.append(f"<tr><td><b>{esc(name)}</b>{privacy}</td><td><code>{esc(p.get('path', ''))}</code></td>"
-                    f"<td>{state}</td></tr>")
-    table = ('<div class="table"><table><thead><tr><th>Project</th><th>Folder</th><th>Audits</th></tr></thead>'
-             f'<tbody>{"".join(rows)}</tbody></table></div>')
-    note = ('<p class="muted small">Registered in <code>projects.toml</code>. Idle runs never change these folders, '
-            "except audit files under <code>.claude_audits\\</code>. Work on a project happens in a copy under "
-            "<code>lab\\</code>.</p>")
-    return View("Projects", "<h1>Projects</h1>" + card("", table + note), "projects")
+        folder = str(p.get("path", ""))
+        rows.append(f'<div class="dev" style="{style}"><span class="t">{drawings.svg(motif)}</span><div>'
+                    f"<h3>{esc(name)}{privacy}</h3><p>{esc(state)}</p>"
+                    + (f'<div class="buttons" style="margin-top:8px"><a class="btn sm" href="{esc(vscode_link(folder))}" '
+                       f'title="{esc(folder)}">Open in VS Code</a></div>' if folder else "") + "</div></div>")
+    out.append(f'<div class="devs">{"".join(rows)}</div>')
+    out.append('<p class="muted small">Idle runs never change these folders, except audit files under '
+               "<code>.claude_audits\\</code>. Work on a project happens in a copy, and comes back as a patch.</p>")
+    return View("Projects", "".join(out), "projects")
 
 
 def page_file(site: Site, rel: str) -> View | None:
@@ -2873,12 +3463,21 @@ class Handler(BaseHTTPRequestHandler):
     def get(self, site: Site, path: str, query: dict) -> None:
         if path == "/health":
             return self.send_bytes(200, json.dumps({"app": APP}).encode(), "application/json")
-        pages = {"/": page_home, "/proposals": page_proposals, "/ideas": page_ideas, "/work": page_work,
+        pages = {"/": page_home, "/ideas": page_ideas, "/work": page_work,
                  "/projects": page_projects, "/activity": page_activity, "/settings": page_settings}
         if path in pages:
             return self.send_view(site, pages[path](site), path, query)
         if path == "/profile":                                 # the old Profile tab is part of Settings now
             return self.redirect("/settings#you")
+        if path == "/proposals":                               # proposals are on the Ideas page now
+            return self.redirect("/ideas")
+        m = re.fullmatch(r"/(proposals|work)/([^/]+?)(\.md)?", path)   # one page per idea now (PRODUCT.md 4)
+        if m and (m.group(1) == "proposals") == bool(m.group(3)):
+            rest = {k: v for k, v in query.items() if k in ("done", "err")}
+            return self.redirect(f"/idea/{quote(m.group(2))}" + (f"?{urlencode(rest)}" if rest else ""))
+        m = re.fullmatch(r"/idea/([^/]+)", path)
+        if m:
+            return self.send_view(site, page_idea(site, m.group(1), query.get("tab", "")), path, query)
         if path == "/static/live.js":
             return self.send_bytes(200, LIVE_JS.encode("utf-8"), "text/javascript; charset=utf-8")
         m = re.fullmatch(r"/live/([a-z]+)", path)
@@ -2889,10 +3488,6 @@ class Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/work/([^/]+)/guide", path)
         if m:
             return self.send_view(site, page_guide_edit(site, m.group(1)), path, query)
-        m = re.fullmatch(r"/(proposals|work)/([^/]+)", path)
-        if m:
-            view = (page_proposal if m.group(1) == "proposals" else page_work_item)(site, m.group(2))
-            return self.send_view(site, view, path, query)
         m = re.fullmatch(r"/attach/(idea|proposal|work)/([^/]+)", path)
         if m:
             return self.send_view(site, page_attach(site, m.group(1), m.group(2)), path, query)
@@ -2917,6 +3512,13 @@ class Handler(BaseHTTPRequestHandler):
             if form.get("key") in ("own_window_cap", "whole_week", "night_hours", "weekly_ceiling"):
                 query = change_limits(site, form)
                 return self.send_view(site, None, path) if query is None else self.redirect(f"{target}?{query}")
+            if form.get("key") == "appearance":
+                look = form.get("value", "")
+                if look not in APPEARANCES:
+                    return self.send_view(site, None, path)
+                with EDIT_LOCK:
+                    write_json(site.state_dir / "settings.json", {**settings(site), "appearance": look})
+                return self.redirect(f"{target}?done=look_{look}")
             if form.get("key") != "start_windows":
                 return self.send_view(site, None, path)
             on = form.get("on") == "1"
@@ -3029,7 +3631,7 @@ class Handler(BaseHTTPRequestHandler):
         note, priority, action = form.get("note", ""), form.get("priority", ""), form.get("action", "")
 
         def again(error: str, status: int) -> None:
-            self.send_view(site, page_proposal(site, name, error, note, priority, status), here)
+            self.send_view(site, page_idea(site, name[:-3], "", error, note, priority, status=status), here)
 
         if file is None:
             return self.send_view(site, None, here)
@@ -3054,14 +3656,14 @@ class Handler(BaseHTTPRequestHandler):
             notice = "APPROVED_" + ("all" if start_whole(site, name[:-3]) else "queued")
         elif action == "APPROVED" and then == "plan":
             notice = "APPROVED_" + ("plan" if start_plan(site, name) else "busy")
-        self.redirect(f"/proposals/{quote(name)}?done={notice}")
+        self.redirect(f"/idea/{quote(name[:-3])}?done={notice}")
 
     def post_answer(self, site: Site, slug: str, form: dict, fresh: bool, here: str) -> None:
         item_dir = valid_item(site, slug)
         answer = form.get("answer", "")
 
         def again(error: str, status: int) -> None:
-            self.send_view(site, page_work_item(site, slug, error, answer, status), here)
+            self.send_view(site, page_idea(site, slug, "", error, answer=answer, status=status), here)
 
         if item_dir is None or not (item_dir / "PROGRESS.md").exists():
             return self.send_view(site, None, here)
@@ -3076,7 +3678,7 @@ class Handler(BaseHTTPRequestHandler):
                 write_doc(item_dir / "PROGRESS.md", answer_question(text, answer, today()), newline)
             except EditError as e:
                 return again(str(e), 400)
-        self.redirect(f"/work/{quote(slug)}?done=" + ("answer_now" if kick(site, slug) else "answer"))
+        self.redirect(f"/idea/{quote(slug)}?done=" + ("answer_now" if kick(site, slug) else "answer"))
 
     def post_guide(self, site: Site, slug: str, form: dict, fresh: bool, here: str) -> None:
         item_dir = valid_item(site, slug)
@@ -3086,7 +3688,7 @@ class Handler(BaseHTTPRequestHandler):
         def again(error: str, status: int) -> None:
             if form.get("action") == "save":
                 return self.send_view(site, page_guide_edit(site, slug, error, form.get("text", ""), status), here)
-            self.send_view(site, page_work_item(site, slug, error, form.get("reply", ""), status), here)
+            self.send_view(site, page_idea(site, slug, "", error, reply=form.get("reply", ""), status=status), here)
 
         if not fresh:
             return again(STALE, 403)
@@ -3097,7 +3699,7 @@ class Handler(BaseHTTPRequestHandler):
                 return again(str(e), 409)
         if notice in ("guide_saved", "guide_approved", "guide_replied", "guide_agreed", "guide_undone"):
             kick(site, slug)
-        self.redirect(f"/work/{quote(slug)}?done={notice}")
+        self.redirect(f"/idea/{quote(slug)}?" + ("tab=guide&" if notice in ("guide_saved", "guide_same", "guide_approved") else "") + f"done={notice}")
 
     def post_idea(self, site: Site, form: dict, fresh: bool, here: str) -> None:
         idea, project = form.get("idea", ""), form.get("project", "")

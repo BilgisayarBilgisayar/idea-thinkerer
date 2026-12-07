@@ -73,8 +73,9 @@ class MarkdownTests(unittest.TestCase):
         self.assertIn("<code>&lt;b&gt;</code>", out)
 
     def test_links_map_to_ui_pages(self):
-        self.assertIn('href="/proposals/a.md"', webui.md("[a](ideas/proposals/a.md)"))
-        self.assertIn('href="/work/x"', webui.md("[p](lab/x/PROGRESS.md)"))
+        self.assertIn('href="/idea/a?tab=proposal"', webui.md("[a](ideas/proposals/a.md)"))
+        self.assertIn('href="/idea/x?tab=progress"', webui.md("[p](lab/x/PROGRESS.md)"))
+        self.assertIn('href="/idea/x"', webui.md("[p](lab/x)"))
         self.assertIn('href="/file/ideas/inbox.md"', webui.inline("[i](../inbox.md)", "ideas/proposals"))
         self.assertIn('target="_blank"', webui.md("[w](https://example.com)"))
 
@@ -292,34 +293,37 @@ class WeekMiniTests(unittest.TestCase):
         resets = self.now + 3 * self.day
         return webui.when_text(webui.pace_reaches(DEFAULTS["quota"], resets, p), self.now)
 
+    @staticmethod
+    def row(p, label=""):
+        return f'<span class="p">{p}</span>' + (f'<span class="t">{label}</span>' if label else "")
+
     def test_under_the_line(self):
         page = self.mini(40)                                   # pace: 98% x 4/7 = 56%
-        self.assertIn("<strong>40% used</strong>", page)
-        self.assertIn("41–56% open now", page)
-        self.assertIn(f"57% · {self.opens(57)} ← line", page)
-        self.assertIn(f"64% · {self.opens(64)}<", page)        # eight percents with their times
-        self.assertNotIn("65% ·", page)
-        self.assertIn('class="gap"', page)
-        self.assertIn("98% · ", page)
-        self.assertLess(page.index("98% · "), page.index("57% · "))     # the top first
+        self.assertIn(self.row("40%", "used"), page)
+        self.assertIn(self.row("41–56%", "open now"), page)
+        self.assertIn(self.row("57%", f"{self.opens(57)}, the pace line"), page)
+        self.assertIn(self.row("64%", self.opens(64)), page)   # eight percents with their times
+        self.assertNotIn(self.row("65%"), page)
+        self.assertIn('class="r gap"', page)
+        self.assertIn(self.row("98%"), page)
+        self.assertLess(page.index(self.row("98%")), page.index(self.row("57%")))     # the top first
 
     def test_above_the_line(self):
         page = self.mini(62)
         self.assertNotIn("open now", page)
-        self.assertNotIn("← line", page)
-        self.assertIn(f"63% · {self.opens(63)}", page)
+        self.assertNotIn("the pace line</span>", page)
+        self.assertIn(self.row("63%", self.opens(63)), page)
         self.assertIn(f"Above the pace line: idle runs wait until {self.opens(62)}", page)
 
     def test_near_the_top_and_the_whole_week(self):
         from config import DEFAULTS, apply_settings
         page = self.mini(97.5)
-        self.assertIn("98% · ", page)
-        self.assertEqual(page.count("98% · "), 1)
-        self.assertNotIn('class="gap"', page)
+        self.assertEqual(page.count(self.row("98%")), 1)
+        self.assertNotIn('class="r gap"', page)
         week = apply_settings(DEFAULTS, {"whole_week_until": self.now + 3 * self.day}, self.now)
         page = self.mini(40, week)
-        self.assertIn("41–98% open now, the whole week", page)
-        self.assertNotIn("99% ·", page)
+        self.assertIn(self.row("41–98%", "open now, the whole week"), page)
+        self.assertNotIn(self.row("99%"), page)
         self.assertIn("The whole week is on until the reset.", page)
         self.assertIn("No weekly reading yet", webui.week_mini(DEFAULTS, None, self.now))
 
@@ -407,9 +411,9 @@ class HttpTests(unittest.TestCase):
     def test_pages_let_the_browser_send_their_origin(self):
         """With "no-referrer", browsers post forms with "Origin: null", which is refused (this broke
         the Approve button on 2026-12-03)."""
-        self.request("GET", "/proposals/throwaway-test-idea.md")
+        self.request("GET", "/idea/throwaway-test-idea")
         self.assertEqual(self.referrer_policy, "same-origin")
-        page = self.request("GET", "/proposals/throwaway-test-idea.md")[3]
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
         form = {"t": self.site.token, "h": self.form_hash(page), "action": "APPROVED", "note": ""}
         self.assertEqual(self.request("POST", "/proposals/throwaway-test-idea.md", form,
                                       headers={"Origin": "null"})[0], 403)
@@ -426,19 +430,22 @@ class HttpTests(unittest.TestCase):
         self.assertIn("Throwaway test idea", page)
         self.assertIn("<strong>Alert:</strong> test alert", page)
         self.assertIn("needs your answer", page)
-        for path in ("/proposals", "/ideas", "/work", "/work/throwaway-test-idea", "/projects", "/activity",
-                     "/settings", "/file/ideas", "/file/ideas/inbox.md"):
+        for path in ("/ideas", "/work", "/projects", "/activity", "/settings", "/file/ideas",
+                     "/file/ideas/inbox.md", "/idea/throwaway-test-idea", *(f"/idea/throwaway-test-idea?tab={t}" for t, _ in webui.TABS)):
             self.assertEqual(self.request("GET", path)[0], 200, path)
         self.assertEqual(self.request("GET", "/profile")[:2], (303, "/settings#you"))   # the old Profile tab
-        page = self.request("GET", "/proposals/throwaway-test-idea.md")[3]
+        page = self.request("GET", "/idea/throwaway-test-idea?tab=proposal")[3]
         self.assertIn("A &lt;b&gt;test&lt;/b&gt;", page)
         self.assertIn('href="/file/ideas/inbox.md"', page)
-        for path in ("/proposals/nope.md", "/work/nope", "/file/state", "/file/../SPEC.md", "/nope"):
+        for old, new in (("/proposals", "/ideas"), ("/proposals/throwaway-test-idea.md", "/idea/throwaway-test-idea"),
+                         ("/work/throwaway-test-idea?done=answer", "/idea/throwaway-test-idea?done=answer")):
+            self.assertEqual(self.request("GET", old)[:2], (303, new), old)      # the old addresses
+        for path in ("/idea/nope", "/file/state", "/file/../SPEC.md", "/nope"):
             self.assertEqual(self.request("GET", path)[0], 404, path)
 
     def test_foreign_host_and_origin_are_refused(self):
         self.assertEqual(self.request("GET", "/", headers={"Host": "evil.example:80"})[0], 400)
-        page = self.request("GET", "/proposals/throwaway-test-idea.md")[3]
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
         form = {"t": self.site.token, "h": self.form_hash(page), "action": "APPROVED", "note": ""}
         status = self.request("POST", "/proposals/throwaway-test-idea.md", form,
                               headers={"Origin": "http://evil.example"})[0]
@@ -446,7 +453,7 @@ class HttpTests(unittest.TestCase):
         self.assertIn("Status: PROPOSED", self.proposal.read_text(encoding="utf-8"))
 
     def test_decide(self):
-        page = self.request("GET", "/proposals/throwaway-test-idea.md")[3]
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
         form = {"t": "old-token", "h": self.form_hash(page), "action": "APPROVED", "note": "kept text"}
         status, _, _, out = self.request("POST", "/proposals/throwaway-test-idea.md", form)
         self.assertEqual(status, 403)
@@ -455,7 +462,7 @@ class HttpTests(unittest.TestCase):
 
         form["t"] = self.site.token
         status, location, _, _ = self.request("POST", "/proposals/throwaway-test-idea.md", form)
-        self.assertEqual((status, location), (303, "/proposals/throwaway-test-idea.md?done=APPROVED"))
+        self.assertEqual((status, location), (303, "/idea/throwaway-test-idea?done=APPROVED"))
         raw = self.proposal.read_bytes().decode("utf-8")
         self.assertIn("Status: APPROVED\r\n", raw)                         # line ends kept
         self.assertNotIn("\n", raw.replace("\r\n", ""))                    # no stray bare \n
@@ -477,13 +484,14 @@ class HttpTests(unittest.TestCase):
         (self.item / "PROGRESS.md").write_text(PROGRESS.replace("State: BLOCKED", "State: DONE"), encoding="utf-8")
         meta = json.loads((self.item / "item.json").read_text(encoding="utf-8"))
         (self.item / "item.json").write_text(json.dumps({**meta, "home": "C:\\Projects\\plant pal"}), encoding="utf-8")
-        page = self.request("GET", "/work/throwaway-test-idea")[3]
+        self.set_status("APPROVED")
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
         self.assertIn('href="vscode://file/C:/Projects/plant%20pal"', page)
         self.assertIn("Read CLAUDE.md and follow its first steps.", page)
         (self.item / "item.json").write_text(json.dumps({**meta, "kind": "repo", "project": "piano-practice",
                                                          "project_path": "C:\\Projects\\piano-practice",
                                                          "base_commit": "abcdef1234567"}), encoding="utf-8")
-        page = self.request("GET", "/work/throwaway-test-idea")[3]
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
         self.assertIn('href="vscode://file/C:/Projects/piano-practice"', page)
         self.assertIn("patches\\all.patch on a new branch (it is based on commit abcdef1234)", page)
 
@@ -520,7 +528,8 @@ class HttpTests(unittest.TestCase):
         from attachments import idea_key
         key = idea_key("First idea")
         here = f"/attach/idea/{key}"
-        self.assertIn(f'href="{here}">📎 attach files', self.request("GET", "/ideas")[3])
+        self.assertIn(f'href="/idea/{key}"', self.request("GET", "/ideas")[3])
+        self.assertIn(f'href="{here}">Attach files', self.request("GET", f"/idea/{key}?tab=files")[3])
         self.assertEqual(self.request("GET", here)[0], 200)
         self.assertEqual(self.upload(here, {"action": "upload", "note": "the screen"}, [("shot.png", self.PNG)]),
                          (303, f"{here}?done=attached_idea"))
@@ -529,7 +538,7 @@ class HttpTests(unittest.TestCase):
         page = self.request("GET", here)[3]
         self.assertIn(f'src="/raw/ideas/attachments/{key}/shot.png"', page)
         self.assertIn("the screen", page)
-        self.assertIn("📎 1 attached", self.request("GET", "/ideas")[3])
+        self.assertIn("1 attached", self.request("GET", f"/idea/{key}")[3])
         self.assertEqual(self.raw(f"/raw/ideas/attachments/{key}/shot.png")[:2], (200, "image/png"))
         self.assertEqual(self.raw(f"/raw/ideas/attachments/{key}/shot.png")[3], self.PNG)
         # refused: no comment, no file, an old page, an unknown idea
@@ -598,16 +607,16 @@ class HttpTests(unittest.TestCase):
 
     def test_files_for_planned_work_wait_for_the_guide(self):
         import lab
+        self.set_status("APPROVED")
         (self.item / "GUIDE.md").write_text("# Guide\n\nWhat you get.\n", encoding="utf-8")
         lab.guide_agreed(self.item, approved=True)
         here = "/attach/work/throwaway-test-idea"
-        self.assertIn(f'href="{here}"', self.request("GET", "/proposals/throwaway-test-idea.md")[3])
+        self.assertIn(f'href="{here}"', self.request("GET", "/idea/throwaway-test-idea?tab=files")[3])
         self.assertEqual(self.upload(here, {"action": "upload", "note": "use my parser"}, [("parser.py", b"x")]),
                          (303, f"{here}?done=attached_review"))
         self.assertEqual((lab.guide_state(self.item), lab.pending_attachments(self.item)), ("review", ["parser.py"]))
-        page = self.request("GET", "/work/throwaway-test-idea")[3]
-        self.assertIn("waiting for Claude and you to agree", page)
-        self.assertIn("Files you attached, part of this change", page)
+        self.assertIn("waiting for Claude and you to agree", self.request("GET", "/idea/throwaway-test-idea?tab=files")[3])
+        self.assertIn("Files you attached, part of this change", self.request("GET", "/idea/throwaway-test-idea?tab=guide")[3])
         lab.guide_agreed(self.item, approved=True)                      # you and Claude agreed: it's in the plan
         form = {"t": self.site.token, "name": "parser.py", "note": "other"}
         self.assertEqual(self.request("POST", here, {**form, "action": "remove"})[1], f"{here}?err=attach_locked")
@@ -617,7 +626,7 @@ class HttpTests(unittest.TestCase):
         self.upload(here, {"action": "upload", "note": "and this"}, [("extra.txt", b"y")])
         self.assertEqual(self.request("POST", "/work/throwaway-test-idea/guide",
                                       {"t": self.site.token, "action": "undo"})[1],
-                         "/work/throwaway-test-idea?done=guide_undone")
+                         "/idea/throwaway-test-idea?done=guide_undone")
         self.assertFalse((self.item / "attachments" / "extra.txt").exists())
         self.assertTrue((self.item / "attachments" / "parser.py").exists())
         self.assertEqual(lab.guide_state(self.item), "ok")
@@ -627,7 +636,8 @@ class HttpTests(unittest.TestCase):
                          f"{here}?err=attach_done")
 
     def test_answer(self):
-        page = self.request("GET", "/work/throwaway-test-idea")[3]
+        self.set_status("APPROVED")
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
         form = {"t": self.site.token, "h": self.form_hash(page), "answer": "SI units"}
         self.assertEqual(self.request("POST", "/work/throwaway-test-idea", form)[0], 303)
         self.assertEqual(parse_progress((self.item / "PROGRESS.md").read_text(encoding="utf-8")).state, "ACTIVE")
@@ -636,7 +646,8 @@ class HttpTests(unittest.TestCase):
         """The user's request of 2026-12-06: approve the guide before anything more is built, edit it,
         and discuss the edit with Claude before the plan changes."""
         import lab
-        work, action = "/work/throwaway-test-idea", "/work/throwaway-test-idea/guide"
+        self.set_status("APPROVED")
+        work, action = "/idea/throwaway-test-idea?tab=guide", "/work/throwaway-test-idea/guide"
         self.assertIn("The guide book is written by the next run", self.request("GET", work)[3])
         self.assertEqual(self.request("GET", action)[0], 404)                       # nothing to edit yet
         (self.item / "GUIDE.md").write_text("# Guide: T\n\n## In short\nA thing.\n", encoding="utf-8")
@@ -647,7 +658,7 @@ class HttpTests(unittest.TestCase):
         form = {"t": self.site.token, "h": self.form_hash(page), "action": "approve"}
         self.assertEqual(self.request("POST", action, {**form, "h": "0"})[0], 409)   # a stale page
         status, location, _, _ = self.request("POST", action, form)
-        self.assertEqual((status, location), (303, work + "?done=guide_approved"))
+        self.assertEqual((status, location), (303, "/idea/throwaway-test-idea?tab=guide&done=guide_approved"))
         self.assertEqual(lab.guide_state(self.item), "ok")
         self.assertIn("Guide book approved", self.request("GET", location)[3])
 
@@ -656,7 +667,7 @@ class HttpTests(unittest.TestCase):
         self.assertIn("Edit the guide book", page)
         save = {"t": self.site.token, "h": self.form_hash(page), "action": "save",
                 "text": "# Guide: T\r\n\r\n## In short\r\nA thing on my phone.\r\n"}
-        self.assertEqual(self.request("POST", action, save)[1], work + "?done=guide_saved")
+        self.assertEqual(self.request("POST", action, save)[1], "/idea/throwaway-test-idea?tab=guide&done=guide_saved")
         self.assertEqual(lab.guide_state(self.item), "review")
         self.assertEqual(self.request("POST", action, save)[0], 409)               # the editor was stale
         self.assertIn("Undo my edit", self.request("GET", work)[3])
@@ -673,7 +684,7 @@ class HttpTests(unittest.TestCase):
                  "action": "reply", "reply": ""}
         self.assertEqual(self.request("POST", action, reply)[0], 409)             # an empty reply
         reply["reply"] = "Only the list page, then."
-        self.assertEqual(self.request("POST", action, reply)[1], work + "?done=guide_replied")
+        self.assertEqual(self.request("POST", action, reply)[1], "/idea/throwaway-test-idea?done=guide_replied")
         self.assertIn("## Round 1: your reply", (self.item / "GUIDE-CHANGE.md").read_text(encoding="utf-8"))
         self.assertEqual((lab.guide_state(self.item), lab.guide_record(self.item)["change"]["round"]), ("review", 2))
         g = lab.guide_record(self.item)
@@ -682,7 +693,7 @@ class HttpTests(unittest.TestCase):
         page = self.request("GET", work)[3]
         agree = {"t": self.site.token, "h": self.form_hash(page.split('class="md discussion"')[1]),
                  "action": "agree", "reply": ""}
-        self.assertEqual(self.request("POST", action, agree)[1], work + "?done=guide_agreed")
+        self.assertEqual(self.request("POST", action, agree)[1], "/idea/throwaway-test-idea?done=guide_agreed")
         self.assertEqual(lab.guide_state(self.item), "apply")
 
     def test_undoing_a_guide_edit(self):
@@ -693,7 +704,7 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(lab.guide_state(self.item), "review")
         form = {"t": self.site.token, "action": "undo"}
         status, location, _, _ = self.request("POST", "/work/throwaway-test-idea/guide", form)
-        self.assertEqual((status, location), (303, "/work/throwaway-test-idea?done=guide_undone"))
+        self.assertEqual((status, location), (303, "/idea/throwaway-test-idea?done=guide_undone"))
         self.assertIn("Agreed.", (self.item / "GUIDE.md").read_text(encoding="utf-8"))
         self.assertEqual(lab.guide_state(self.item), "ok")
 
@@ -703,15 +714,15 @@ class HttpTests(unittest.TestCase):
 
     def test_do_it_now_revision(self):
         self.set_status("REVISE")
-        page = self.request("GET", "/proposals/throwaway-test-idea.md")[3]
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
         self.assertIn("Revise it now", page)
         form = {"t": self.site.token, "kind": "revise", "target": "throwaway-test-idea.md",
-                "back": "/proposals/throwaway-test-idea.md"}
+                "back": "/idea/throwaway-test-idea"}
         location = self.request("POST", "/run", form)[1]
-        self.assertEqual(location, "/proposals/throwaway-test-idea.md?done=started")
+        self.assertEqual(location, "/idea/throwaway-test-idea?done=started")
         self.assertEqual(self.launches, [["--force", "--only", "revise", "--target", "throwaway-test-idea.md"]])
         self.assertTrue(self.request("POST", "/run", form)[1].endswith("err=busy"))       # one at a time
-        self.assertNotIn("Revise it now", self.request("GET", "/proposals/throwaway-test-idea.md")[3])
+        self.assertNotIn("Revise it now", self.request("GET", "/idea/throwaway-test-idea")[3])
         self.site.launched = 0
         self.assertTrue(self.request("POST", "/run", {**form, "t": "old"})[1].endswith("err=stale"))
         self.assertEqual(len(self.launches), 1)
@@ -733,26 +744,26 @@ class HttpTests(unittest.TestCase):
     def test_do_it_now_build_step(self):
         self.set_status("APPROVED")
         (self.item / "PROGRESS.md").write_text(PROGRESS.replace("State: BLOCKED", "State: ACTIVE"), encoding="utf-8")
-        page = self.request("GET", "/work/throwaway-test-idea")[3]
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
         self.assertIn("Write the guide book now", page)                      # the guide comes first
         import lab
         (self.item / "GUIDE.md").write_text("# Guide: T\n", encoding="utf-8")
         lab.guide_agreed(self.item, approved=False)
-        self.assertNotIn("Do just", self.request("GET", "/work/throwaway-test-idea")[3])   # waits for your OK
+        self.assertNotIn("Do just", self.request("GET", "/idea/throwaway-test-idea")[3])   # waits for your OK
         lab.guide_agreed(self.item, approved=True)
-        page = self.request("GET", "/work/throwaway-test-idea")[3]
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
         self.assertIn("Write the brief for step 02 now", page)               # then the brief
         self.assertIn("Build the rest", page)
         (self.item / "steps").mkdir(exist_ok=True)
         (self.item / "steps" / "02-brief.md").write_text("# Brief: step 02\n", encoding="utf-8")
-        page = self.request("GET", "/work/throwaway-test-idea")[3]
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
         self.assertIn("Do just step 02", page)
         self.request("POST", "/run", {"t": self.site.token, "kind": "execute", "target": "throwaway-test-idea"})
         self.assertEqual(self.launches, [webui.one_run("execute", "throwaway-test-idea")])
-        self.assertIn("/PLAN.md", page)                                     # the outline is linked
+        self.assertIn("/PLAN.md", self.request("GET", "/idea/throwaway-test-idea?tab=files")[3])   # the outline is linked
         (self.item / "PLAN.md").unlink()                                    # planned the old way:
         self.site.launched = 0
-        self.assertIn("Outline the plan now", self.request("GET", "/work/throwaway-test-idea")[3])
+        self.assertIn("Outline the plan now", self.request("GET", "/idea/throwaway-test-idea")[3])
 
     def keep_going_file(self):
         path = self.root / "state" / "keep_going.json"
@@ -761,17 +772,17 @@ class HttpTests(unittest.TestCase):
     def test_build_the_whole_project_and_stop(self):
         self.set_status("APPROVED")
         (self.item / "PROGRESS.md").write_text(PROGRESS.replace("State: BLOCKED", "State: ACTIVE"), encoding="utf-8")
-        form = {"t": self.site.token, "slug": "throwaway-test-idea", "on": "1", "back": "/work/throwaway-test-idea"}
-        self.assertEqual(self.request("POST", "/keep-going", form)[1], "/work/throwaway-test-idea?done=building")
+        form = {"t": self.site.token, "slug": "throwaway-test-idea", "on": "1", "back": "/idea/throwaway-test-idea"}
+        self.assertEqual(self.request("POST", "/keep-going", form)[1], "/idea/throwaway-test-idea?done=building")
         self.assertEqual(self.launches, [webui.PASS])                               # a plain scheduler pass
         self.assertIn("throwaway-test-idea", self.keep_going_file())
-        page = self.request("GET", "/work/throwaway-test-idea")[3]
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
         self.assertIn("Stop after the current step", page)
         self.assertNotIn("Do just step", page)
         self.assertIn("building the whole project", self.request("GET", "/work")[3])
         self.request("POST", "/keep-going", {**form, "on": "0"})
         self.assertEqual(self.keep_going_file(), {})
-        self.assertIn("Build the rest", self.request("GET", "/work/throwaway-test-idea")[3])
+        self.assertIn("Build the rest", self.request("GET", "/idea/throwaway-test-idea")[3])
 
     def building(self, five, seven, start_windows=False):
         """An approved, active item in "build the whole project" mode, with a given usage reading."""
@@ -796,38 +807,38 @@ class HttpTests(unittest.TestCase):
         # whether the reset falls in the night hours, so it's measured rather than assumed)
         seven = round(pace_line(self.site.config()["quota"], now + 5.5 * 24 * 3600, now) + 0.5, 1)
         now = self.building(five=83, seven=seven)
-        page = self.request("GET", "/work/throwaway-test-idea")[3]
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
         self.assertIn(f"<b>Now:</b> Waiting: 7-day usage is {seven:g}%, above the pace line", page)
         reset = webui.local(now + 2.5 * 3600, "%H:%M")
         self.assertIn(f"It continues after {reset}, the next time you use Claude (starting new windows is "
                       "switched off)", page)
         self.assertIn("Waiting: 7-day usage", self.request("GET", "/work")[3])
         self.building(five=83, seven=seven, start_windows=True)
-        self.assertIn(f"It should continue at about {reset}", self.request("GET", "/work/throwaway-test-idea")[3])
+        self.assertIn(f"It should continue at about {reset}", self.request("GET", "/idea/throwaway-test-idea")[3])
         self.building(five=10, seven=5)
-        self.assertIn("Ready: the scheduler&#x27;s next check", self.request("GET", "/work/throwaway-test-idea")[3])
+        self.assertIn("Ready: the scheduler&#x27;s next check", self.request("GET", "/idea/throwaway-test-idea")[3])
         (self.root / "PAUSE").write_text("x", encoding="utf-8")
-        self.assertIn("Waiting: you paused idle runs", self.request("GET", "/work/throwaway-test-idea")[3])
+        self.assertIn("Waiting: you paused idle runs", self.request("GET", "/idea/throwaway-test-idea")[3])
 
     def test_gemini_review_checkbox_and_card(self):
-        page = self.request("GET", "/proposals/throwaway-test-idea.md")[3]
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
         self.assertIn('name="council"', page)
         form = {"t": self.site.token, "h": self.form_hash(page), "action": "APPROVED", "note": "", "council": "1"}
         self.assertEqual(self.request("POST", "/proposals/throwaway-test-idea.md", form)[0], 303)
         wanted = self.root / "state" / "council.json"
         self.assertIn("throwaway-test-idea", json.loads(wanted.read_text(encoding="utf-8")))
-        self.assertIn("<b>On.</b> Gemini reviews the plan", self.request("GET", "/work/throwaway-test-idea")[3])
+        self.assertIn("<b>On.</b> Gemini reviews the plan", self.request("GET", "/idea/throwaway-test-idea")[3])
         item = json.loads((self.item / "item.json").read_text(encoding="utf-8"))
         item["council"] = {"state": "warn", "findings": [{"line": 2, "category": "place", "excerpt": "Ankara",
                                                           "reason": "may name a real site"}]}
         (self.item / "item.json").write_text(json.dumps(item), encoding="utf-8")
-        page = self.request("GET", "/work/throwaway-test-idea")[3]
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
         self.assertIn("Send anyway: I checked these", page)
         self.assertIn("Ankara", page)
         self.assertIn("waiting for your OK", self.request("GET", "/")[3])
-        go = {"t": self.site.token, "slug": "throwaway-test-idea", "back": "/work/throwaway-test-idea"}
+        go = {"t": self.site.token, "slug": "throwaway-test-idea", "back": "/idea/throwaway-test-idea"}
         location = self.request("POST", "/council", {**go, "action": "accept"})[1]
-        self.assertEqual(location, "/work/throwaway-test-idea?done=council_accept")
+        self.assertEqual(location, "/idea/throwaway-test-idea?done=council_accept")
         item = json.loads((self.item / "item.json").read_text(encoding="utf-8"))
         self.assertEqual(item["council"]["state"], "accepted")
         self.request("POST", "/council", {**go, "action": "off"})
@@ -838,16 +849,16 @@ class HttpTests(unittest.TestCase):
                                                  encoding="utf-8")
         raw = self.proposal.read_bytes().decode("utf-8")
         self.proposal.write_bytes((raw + "\r\n## Where it lives\r\nA copy of `secret`.\r\n").encode("utf-8"))
-        self.assertNotIn('name="council"', self.request("GET", "/proposals/throwaway-test-idea.md")[3])
+        self.assertNotIn('name="council"', self.request("GET", "/idea/throwaway-test-idea")[3])
         self.set_status("APPROVED")
         form = {"t": self.site.token, "slug": "throwaway-test-idea", "action": "on"}
         self.assertEqual(self.request("POST", "/council", form)[1], "/?err=strict")
-        self.assertIn("never sent anywhere", self.request("GET", "/work/throwaway-test-idea")[3])
+        self.assertIn("never sent anywhere", self.request("GET", "/idea/throwaway-test-idea")[3])
 
     def test_answers_and_the_window_switch_restart_a_waiting_build_at_once(self):
         """The user's request of 2026-12-03: no waiting for the next 15-minute check."""
         self.set_status("APPROVED")
-        page = self.request("GET", "/work/throwaway-test-idea")[3]
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
         form = {"t": self.site.token, "h": self.form_hash(page), "answer": "SI units"}
         location = self.request("POST", "/work/throwaway-test-idea", form)[1]
         self.assertTrue(location.endswith("done=answer"))                  # not building whole: waits
@@ -855,7 +866,7 @@ class HttpTests(unittest.TestCase):
         (self.item / "PROGRESS.md").write_text(PROGRESS, encoding="utf-8")   # blocked again
         (self.root / "state").mkdir(exist_ok=True)
         (self.root / "state" / "keep_going.json").write_text('{"throwaway-test-idea": {}}', encoding="utf-8")
-        page = self.request("GET", "/work/throwaway-test-idea")[3]
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
         form["h"] = self.form_hash(page)
         location = self.request("POST", "/work/throwaway-test-idea", form)[1]
         self.assertTrue(location.endswith("done=answer_now"))
@@ -868,12 +879,12 @@ class HttpTests(unittest.TestCase):
     def test_start_windows_switch(self):
         path = self.root / "state" / "settings.json"
         self.assertIn("Turn on", self.request("GET", "/settings")[3])
-        self.assertIn("Builds may start a window: off", self.request("GET", "/")[3])   # side panel
+        self.assertIn("Builds wait for your window", self.request("GET", "/")[3])   # side panel
         form = {"t": self.site.token, "key": "start_windows", "on": "1", "back": "/work"}
         self.assertEqual(self.request("POST", "/settings", form)[1], "/work?done=windows_on")
         self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"start_windows": True})
         self.assertIn("Turn off", self.request("GET", "/settings")[3])
-        self.assertIn("Builds may start a window: on", self.request("GET", "/")[3])
+        self.assertIn("Builds may start a window", self.request("GET", "/")[3])
         self.request("POST", "/settings", {**form, "on": "0"})
         self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"start_windows": False})
         self.assertEqual(self.request("POST", "/settings", {**form, "key": "other"})[0], 404)
@@ -884,7 +895,7 @@ class HttpTests(unittest.TestCase):
         path = self.root / "state" / "settings.json"
         page = self.request("GET", "/settings")[3]
         self.assertIn("Normal: 30% ✓", page)
-        self.assertIn("Day: Normal · Night: Normal", page)                     # the side panel's summary
+        self.assertIn('<span class="chip">Day: Normal</span><span class="chip">Night: Normal</span>', page)                     # the side panel's summary
         form = {"t": self.site.token, "key": "own_window_cap", "value": "80", "back": "/work"}
         self.assertEqual(self.request("POST", "/settings", form)[1], "/work?done=cap_80")
         self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"own_window_cap": 80})
@@ -994,17 +1005,17 @@ class HttpTests(unittest.TestCase):
         now = self.building(five=10, seven=5)
         checks = self.root / "state" / "checks.json"
         checks.write_text(json.dumps({"scheduled": now - 7 * 60, "last": now - 60}), encoding="utf-8")
-        page = self.request("GET", "/work/throwaway-test-idea")[3]
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
         self.assertIn(f"the last check was at {webui.hm(now - 7 * 60)} (7 min ago)", page)
         self.assertIn(f"the next is due at about {webui.hm(now + 8 * 60)} (in 8 min)", page)
         self.assertIn("Every 15 minutes:", self.request("GET", "/activity")[3])
-        self.assertIn(f"next check {webui.hm(now + 8 * 60)}", self.request("GET", "/")[3])   # side panel
+        self.assertIn(f"Next check at {webui.hm(now + 8 * 60)}.", self.request("GET", "/")[3])   # side panel
         checks.write_text(json.dumps({"scheduled": now - 40 * 60}), encoding="utf-8")
-        self.assertIn("the next one is overdue", self.request("GET", "/work/throwaway-test-idea")[3])
+        self.assertIn("the next one is overdue", self.request("GET", "/idea/throwaway-test-idea")[3])
         # the PC slept; unlocking it ran a wake check, so the 15-minute grid is simply going on
         checks.write_text(json.dumps({"scheduled": now - 40 * 60, "last": now - 2 * 60, "last_by": "wake"}),
                           encoding="utf-8")
-        page = self.request("GET", "/work/throwaway-test-idea")[3]
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
         self.assertIn(f"an extra check ran at {webui.hm(now - 2 * 60)} (2 min ago) when you logged on, unlocked "
                       "or woke the PC", page)
         self.assertIn(f"the next is due at about {webui.hm(now + 5 * 60)} (in 5 min)", page)
@@ -1016,12 +1027,12 @@ class HttpTests(unittest.TestCase):
         # the next check is the first grid point after its end, not "overdue"
         checks.write_text(json.dumps({"scheduled": now - 33 * 60, "busy_until": now - 2 * 60,
                                       "last": now - 2 * 60, "last_by": "ui"}), encoding="utf-8")
-        page = self.request("GET", "/work/throwaway-test-idea")[3]
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
         self.assertIn(f"the next is due at about {webui.hm(now + 12 * 60)} (in 12 min)", page)
         self.assertNotIn("overdue", page)
         # ...but if that grid point passed too, it is overdue after all
         checks.write_text(json.dumps({"scheduled": now - 60 * 60, "busy_until": now - 35 * 60}), encoding="utf-8")
-        self.assertIn("the next one is overdue", self.request("GET", "/work/throwaway-test-idea")[3])
+        self.assertIn("the next one is overdue", self.request("GET", "/idea/throwaway-test-idea")[3])
 
     def test_what_it_is_doing_now(self):
         """The user's request of 2026-12-04: see whether a run is really working, without asking Claude."""
@@ -1030,7 +1041,7 @@ class HttpTests(unittest.TestCase):
         state = self.root / "state"
         state.mkdir(exist_ok=True)
         self.assertIn("Nothing is running.", self.request("GET", "/activity")[3])
-        self.assertIn("Nothing running · ", self.request("GET", "/activity")[3])        # side panel
+        self.assertIn("All quiet<small>", self.request("GET", "/activity")[3])        # side panel
         started = _time.time() - 300
         (state / "lock.json").write_text(json.dumps({"pid": os.getpid(), "started": started - 5,
                                                      "task": "Throwaway: brief for step 02"}), encoding="utf-8")
@@ -1066,11 +1077,11 @@ class HttpTests(unittest.TestCase):
         self.assertNotIn("SECRET CONTENT", page)                              # never file contents
         side = self.request("GET", "/work")[3]                              # the side panel, on every page
         self.assertIn("thinking (35,000 tokens)", side)
-        self.assertIn("Throwaway: brief for step 02", side)
+        self.assertIn("<b>Throwaway</b>", side)          # the item; real titles add the step
         live = self.request("GET", "/live/side?here=/work")[3]               # what the script fetches
         self.assertIn("thinking (35,000 tokens)", live)
         self.assertIn('name="back" value="/work"', live)
-        self.assertIn("A run is working right now", self.request("GET", "/work/throwaway-test-idea")[3])
+        self.assertIn("A run is working right now", self.request("GET", "/idea/throwaway-test-idea")[3])
         (state / "current_run.json").write_text(json.dumps({
             "log": str(log), "started": _time.time() - 900, "cwd": cwd}), encoding="utf-8")
         self.assertIn("deciding what to do next", self.request("GET", "/activity")[3])   # left over from an old run
@@ -1089,18 +1100,18 @@ class HttpTests(unittest.TestCase):
     def test_approve_then_plan_or_build_whole(self):
         import shutil
         shutil.rmtree(self.item)                                            # not started yet
-        page = self.request("GET", "/proposals/throwaway-test-idea.md")[3]
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
         form = {"t": self.site.token, "h": self.form_hash(page), "action": "APPROVED", "note": "",
                 "then": "plan"}
         location = self.request("POST", "/proposals/throwaway-test-idea.md", form)[1]
         self.assertTrue(location.endswith("done=APPROVED_plan"))
         self.assertEqual(self.launches, [webui.one_run("execute", "throwaway-test-idea")])
         self.site.launched = 0
-        page = self.request("GET", "/proposals/throwaway-test-idea.md")[3]
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
         self.assertIn("Plan only", page)
         self.assertIn("Build the whole project", page)
         self.set_status("PROPOSED")
-        page = self.request("GET", "/proposals/throwaway-test-idea.md")[3]
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
         form = {**form, "h": self.form_hash(page), "then": "all"}
         self.assertTrue(self.request("POST", "/proposals/throwaway-test-idea.md", form)[1].endswith("done=APPROVED_all"))
         self.assertEqual(self.launches[-1], webui.PASS)
@@ -1148,9 +1159,10 @@ class HttpTests(unittest.TestCase):
     def test_pictures_of_the_look_beside_the_guide_book(self):
         """The user's request of 2026-12-07: approve how an app will look, from pictures, with its guide."""
         import lab
+        self.set_status("APPROVED")
         (self.item / "GUIDE.md").write_text("# Guide: T\n", encoding="utf-8")
         lab.guide_agreed(self.item, approved=False)
-        self.assertNotIn('class="mock"', self.request("GET", "/work/throwaway-test-idea")[3])
+        self.assertNotIn('class="mock"', self.request("GET", "/idea/throwaway-test-idea?tab=guide")[3])
         design = self.item / "design"
         design.mkdir()
         png = b"\x89PNG\r\n\x1a\nfake"
@@ -1158,13 +1170,58 @@ class HttpTests(unittest.TestCase):
             (design / name).write_bytes(png)
         (design / "mock.html").write_text("<script>x</script>", encoding="utf-8")
         (self.item / "DESIGN.md").write_text("# Design: T\n", encoding="utf-8")
-        page = self.request("GET", "/work/throwaway-test-idea")[3]
+        page = self.request("GET", "/idea/throwaway-test-idea?tab=guide")[3]
         self.assertIn('src="/raw/lab/throwaway-test-idea/design/mock-desktop.png?v=', page)
         self.assertIn("On a phone", page)
         self.assertIn('href="/file/lab/throwaway-test-idea/DESIGN.md"', page)
         self.assertEqual(self.raw("/raw/lab/throwaway-test-idea/design/mock-phone.png")[:2], (200, "image/png"))
         for path in ("/raw/lab/throwaway-test-idea/design/mock.html", "/raw/lab/throwaway-test-idea/DESIGN.md"):
             self.assertEqual(self.raw(path)[0], 404, path)                 # only the runner's pictures
+
+    def test_appearance(self):
+        """Light or dark pages (2026-12-07): by default they follow the night hours."""
+        path = self.root / "state" / "settings.json"
+        (self.root / "state").mkdir(exist_ok=True)
+        page = self.request("GET", "/settings")[3]
+        self.assertIn("Follow my night hours ✓", page)
+        form = {"t": self.site.token, "key": "appearance", "value": "night", "back": "/settings"}
+        self.assertEqual(self.request("POST", "/settings", form)[1], "/settings?done=look_night")
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"appearance": "night"})
+        page = self.request("GET", "/")[3]
+        self.assertIn('<html lang="en">', page)
+        self.assertIn('data-theme="night"', page)                            # for the script's refresh
+        self.request("POST", "/settings", {**form, "value": "day"})
+        self.assertIn('<html lang="en" class="day">', self.request("GET", "/")[3])
+        self.assertEqual(self.request("POST", "/settings", {**form, "value": "pink"})[0], 404)
+        self.assertEqual(self.request("POST", "/settings", {**form, "t": "old"})[1], "/settings?err=stale")
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"appearance": "day"})
+
+    def test_cost_at_api_prices(self):
+        """The user's request of 2026-12-07: roughly what the work costs, next to the weekly usage."""
+        import time as _time
+        (self.root / "state").mkdir(exist_ok=True)
+        now = _time.time()
+        runs = [{"id": "a", "kind": "execute", "title": "Throwaway: step 02", "file": "lab/throwaway-test-idea",
+                 "started": now - 3600, "cost_usd": 2.5},
+                {"id": "b", "kind": "propose", "title": "x", "file": "throwaway-test-idea.md",
+                 "started": now - 7200, "cost_usd": 0.75}]
+        (self.root / "state" / "runs.json").write_text(json.dumps(runs), encoding="utf-8")
+        page = self.request("GET", "/")[3]
+        self.assertIn("Cost this week <b>$3.25</b>", page)                   # the side panel
+        self.assertIn('href="/activity#cost"', page)
+        page = self.request("GET", "/activity")[3]
+        self.assertIn('id="cost"', page)
+        self.assertIn("Building steps and reports", page)
+        self.assertIn("Writing and revising proposals", page)
+        self.assertIn("Building_Acc folder is never opened", page)
+        self.assertIn('<a href="/idea/throwaway-test-idea">Throwaway test idea</a> $3.25', page)
+        self.set_status("APPROVED")
+        self.assertIn("$3.25", self.request("GET", "/idea/throwaway-test-idea")[3])   # its own cost card
+
+    def test_home_has_the_new_idea_box(self):
+        page = self.request("GET", "/")[3]
+        self.assertIn('<form class="compose" method="post" action="/ideas">', page)
+        self.assertIn("things need you.", page)
 
     def test_next_up_has_one_do_it_now(self):
         page = self.request("GET", "/")[3]

@@ -642,28 +642,56 @@ what it is and what to take from it (`runner\attachments.py`).
 
 ### 5.7 The web UI
 `runner\webui.py` serves the page at `http://127.0.0.1:8710` (this PC only). The redesign agreed
-on 2026-12-07 is in `PRODUCT.md`. It is built in four parts; part 1, the frame, is done:
+on 2026-12-07 is in `PRODUCT.md`; its look is in `design\DESIGN.md` (look 4, chosen from the
+pictures in `design\looks\`). It is built in four parts; parts 1 (the frame) and 2 (the pages
+per stage and one page per idea) are done:
 - **The side panel,** on every page:
-  - the menu: Home (with the Needs-you count), Ideas, Proposals, In development, Projects,
-    Activity, Settings
-  - the 5-hour window: used, where idle runs stop, the reset, when runs may start
+  - the menu: Home (with the Needs-you count), Ideas (with the waiting count), In development,
+    Projects; then Activity and Settings
+  - the 5-hour window on a 24-hour dial: the night hours, the window, the part when idle runs may
+    start, the reset, and the time now
   - **the week as a short vertical bar** (your request of 2026-12-07): used, open now, the next 8
     percents with the time each opens, then the ceiling with the time the line reaches it
   - the day's and the night's window choice, and whether builds may start a window
+  - **Cost this week** (your request of 2026-12-07): what this week's work would cost at API prices,
+    idle runs and your own Claude Code chats, linking to the details on Activity (`runner\costs.py`)
   - Now: what is running (from its live log) or when the next check is, and Pause
+- **Light and dark:** by default the pages are dark during your night hours (the same hours as the
+  night budget) and light otherwise; Settings, Appearance can keep them always light or always
+  dark (`appearance` in `state\settings.json`). The side panel's refresh switches it when the hour
+  comes.
+- **Ideas:** a box for a new idea; the proposals waiting for you as covers (each subject gets a
+  drawing and a colour, `runner\drawings.py`), the ones being revised, the next idea to be written
+  (with "Do it now"), the rest in the order they'll be written, and the rejected ones folded away.
+- **In development:** each approved idea with where it is and its steps as dots. **Projects:** what
+  was finished here, and your registered code, each with "Open in VS Code".
+- **One page per idea,** `/idea/<slug>` (the proposal's file name, or the idea's key before it is
+  written), from the idea to the finished app: a cover, its five stages as moon phases with their
+  dates, and tabs: Conversation (the idea, the proposal, your notes, the guide book, each day's
+  built steps, questions and answers, put together from the files by `runner\conversation.py`,
+  with the form for whatever waits for you), Proposal, Guide book, Progress, Files. Beside it: what
+  you can do now, Build and Gemini review controls, the cost so far, and the steps by the day they
+  were built. The old addresses (`/proposals/<name>.md`, `/work/<slug>`) redirect here; the forms
+  still post to them.
 - **It updates itself** every 10 seconds through `/static/live.js`, the app's only script. The
   script fetches `/live/<part>` (side, home, activity, work) and replaces that part of the page. It
   skips a part while you type in it, and stops while the tab is hidden. The Content-Security-Policy
   allows scripts and fetches from this app only. There is no whole-page refresh on these pages.
-- **Home:** Needs you, Next up (the scheduler's queue in its own order, with "Do it now" on the
-  first task), Recently, and a New idea box.
-- **Activity:** what the run in progress is doing, the scheduler's checks, and the last 20 runs.
+- **Home:** how many things need you and the next chance for idle runs, Needs you, Next up (the
+  scheduler's queue in its own order, with "Do it now" on the first task), Recently, and the box for
+  a new idea.
+- **Activity:** what the run in progress is doing, the scheduler's checks, the cost at API prices
+  (this week and last: idle runs by kind of work, your chats by folder, and each item so far), and
+  the last 20 runs. Costs: idle runs use the `cost_usd` Claude Code reports; your chats are priced
+  from the token counts in Claude Code's transcripts (`~\.claude\projects`), each reply once.
+  Building_Acc's transcript folder is never opened, and the lab folders are skipped (their runs are
+  already counted). Transcripts are deleted after 30 days by default, so older weeks are not shown.
 - **Settings:** the budget (new windows, day and night choices, night hours, the week at a glance
-  with 90/98%), About you (editable: `ideas\about-me.md`, with a check that it didn't change since
+  with 90/98%), Appearance, About you (editable: `ideas\about-me.md`, with a check that it didn't change since
   the page was opened), what it learned, the models in use, and how idle runs decide. `/profile`
   redirects here.
-- **The look of an item** (5.3): its pictures appear on the item's page above the guide book, with
-  a link to `DESIGN.md`. `/raw/lab/<slug>/design/` serves only the two picture names.
+- **The look of an item** (5.3): its pictures appear on the idea's Guide book tab, with a link to
+  `DESIGN.md`. `/raw/lab/<slug>/design/` serves only the two picture names.
 
 ## 6. Sandbox and permissions
 

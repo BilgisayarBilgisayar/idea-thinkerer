@@ -1,0 +1,175 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Idea thinkerer: night shift</title><style>
+*{box-sizing:border-box}html,body{margin:0}
+.screen{display:none;scroll-margin-top:99999px}.screen:target{display:block}
+main:not(:has(.screen:target)) #idea{display:block}
+.m{display:block}.m .fill{fill:currentColor}.m .dash{stroke-dasharray:2.5 3}
+button,input,select,textarea{font:inherit;color:inherit}
+a{color:inherit}
+:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+:root{--deep:#0E1629;--night:#131D33;--band:#192540;--line:#28375A;--moon:#E8ECF4;--mist:#9AA6BE;--dim:#6E7B95;
+--lamp:#F2C46D;--lampd:#8F7441;--tide:#7FCFC6}
+body{background:var(--night);color:var(--moon);font-family:"Segoe UI Variable Text","Segoe UI",sans-serif;font-size:15px;line-height:1.5}
+.serif,h1,h2,h3{font-family:"Sitka Heading","Sitka Text",Georgia,serif;font-weight:500}
+.app{display:grid;grid-template-columns:280px 1fr;min-height:100vh}
+.side{position:sticky;top:0;height:100vh;overflow:auto;background:var(--deep);border-right:1px solid var(--line);padding:22px 22px 24px}
+.brand{display:flex;align-items:center;gap:10px;font-family:"Sitka Heading",Georgia,serif;font-size:21px;font-style:italic}
+.brand .m{width:24px;height:24px;color:var(--lamp);stroke-width:1.8}
+.menu{display:flex;flex-direction:column;margin:20px 0 8px}
+.menu a{display:flex;justify-content:space-between;align-items:center;padding:6px 12px;margin:0 -12px;border-radius:9px;color:var(--mist);text-decoration:none;font-size:15px}
+.menu a:hover{color:var(--moon);background:#ffffff08}
+.menu a:nth-child(5){margin-top:10px}
+.cnt{min-width:22px;height:22px;border-radius:11px;background:var(--lamp);color:var(--deep);font-size:12px;font-weight:700;display:grid;place-items:center;padding:0 6px}
+.dial{width:180px;height:180px;display:block;margin:8px auto 0;font-family:"Segoe UI Variable Small","Segoe UI",sans-serif}
+.dial .track{fill:none;stroke:#1B2742;stroke-width:12}.dial .night{fill:none;stroke:#34488A;stroke-width:12}
+.dial .tk{stroke:var(--dim);stroke-width:1}.dial text{fill:var(--dim);font-size:9.5px}.dial .st{fill:#C9D4F0;opacity:.75}
+.dial .win{fill:none;stroke:var(--lamp);stroke-width:3;stroke-dasharray:2 4;stroke-linecap:round;opacity:.85}
+.dial .last{fill:none;stroke:var(--lamp);stroke-width:5;stroke-linecap:round}
+.dial .reset{stroke:var(--moon);stroke-width:1.6}
+.dial .halo{fill:#F2C46D2e}.dial .now{fill:var(--lamp)}
+.dial .big{font-family:"Sitka Heading",Georgia,serif;font-size:27px;fill:var(--moon);font-variant-numeric:oldstyle-nums}
+.dial .small{font-size:10.5px;fill:var(--mist)}
+.cap{font-size:12.5px;color:var(--mist);margin:4px 0 0;line-height:1.45}
+.cap b{color:var(--moon);font-weight:600}
+.blk{border-top:1px solid var(--line);padding-top:14px;margin-top:14px}
+.lbl{display:flex;justify-content:space-between;align-items:baseline;color:var(--mist);font-size:13px}
+.lbl b{font-family:"Sitka Heading",Georgia,serif;font-size:22px;color:var(--moon);font-weight:500;font-variant-numeric:oldstyle-nums}
+.wk{margin-top:6px;font-variant-numeric:oldstyle-nums}
+.wk .r{display:grid;grid-template-columns:12px 62px 1fr;gap:8px;align-items:center;min-height:17px;font-size:12.5px;color:var(--dim)}
+.wk .r i{align-self:stretch;width:6px;justify-self:center;background:#22305080}
+.wk .r.cap i{border-radius:3px 3px 0 0}
+.wk .r.gap i{background:none;border-left:1px dotted var(--dim);width:0}
+.wk .r.line{color:var(--lamp)}.wk .r.line i{background:linear-gradient(var(--lamp),var(--lamp)) top/100% 2px no-repeat,#22305080;width:12px}
+.wk .r.open{min-height:28px;color:var(--tide)}.wk .r.open i{background:var(--tide);opacity:.9}
+.wk .r.used{min-height:40px;color:var(--moon)}.wk .r.used i{background:#7C8AA8;border-radius:0 0 3px 3px}
+.wk .p{font-family:"Sitka Text",Georgia,serif;font-size:13.5px}
+.foot{font-size:12.5px;color:var(--mist);margin-top:8px}.foot a{color:var(--tide)}
+.choice{font-size:13px;color:var(--mist);margin-top:4px}
+.now p{margin:0;font-size:14px}.now small{color:var(--mist);font-size:12.5px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:8px 16px;border-radius:999px;border:1px solid var(--line);
+color:var(--moon);text-decoration:none;font-size:14px;background:transparent;transition:background .2s,border-color .2s}
+.btn:hover{background:#ffffff0d;border-color:#3a4b73}
+.btn.lamp{background:var(--lamp);border-color:var(--lamp);color:#1d1a12;font-weight:600}.btn.lamp:hover{background:#f6d189}
+main{min-width:0;padding:38px 52px 64px}
+h1{font-family:"Sitka Display","Sitka Heading",Georgia,serif;font-size:50px;line-height:1.05;margin:0;font-weight:500;letter-spacing:-.01em}
+.lede{font-family:"Sitka Text",Georgia,serif;font-size:18px;color:var(--mist);margin:10px 0 0;max-width:60ch}
+h2{font-size:24px;margin:0}
+.compose{display:grid;grid-template-columns:1fr auto auto auto;gap:12px;align-items:center;margin:26px 0 34px;
+background:var(--band);border:1px solid var(--line);border-radius:16px;padding:10px 10px 10px 20px}
+.compose .ph{font-family:"Sitka Text",Georgia,serif;font-style:italic;color:var(--dim);font-size:17px}
+.compose .sel{font-size:13.5px;color:var(--mist)}.compose .clip{width:22px;height:22px;color:var(--mist);stroke-width:2}
+.emb{display:grid;place-items:center;border-radius:50%;background:radial-gradient(circle at 35% 30%,#22325a,#16213b 70%);
+box-shadow:inset 0 0 0 1px #2f4170;color:var(--lamp)}
+.emb .m{stroke-width:1.6}.emb .thin{stroke-width:.8;opacity:.6}
+.list{margin-top:12px;border-top:1px solid var(--line)}
+.item{display:grid;grid-template-columns:60px 1fr 190px;gap:18px;align-items:center;padding:16px 8px;border-bottom:1px solid var(--line);text-decoration:none;
+transition:background .2s}
+.item:hover{background:#ffffff06}
+.item .emb{width:60px;height:60px}.item .emb .m{width:34px;height:34px}
+.item h3{font-size:22px;margin:0;line-height:1.2}.item p{margin:3px 0 0;color:var(--mist);font-size:14.5px;max-width:70ch}
+.item .meta{text-align:right;font-size:13px;color:var(--mist)}.item .meta b{display:block;color:var(--lamp);font-weight:600;font-size:13.5px}
+.sec{display:flex;align-items:baseline;gap:14px}.sec span{color:var(--mist);font-size:14px}
+.two{display:grid;grid-template-columns:1fr 1.25fr;gap:40px;margin-top:40px}
+.next{display:grid;grid-template-columns:60px 1fr;gap:16px;margin-top:14px}
+.next .emb{width:60px;height:60px}.next .emb .m{width:36px;height:36px}
+.next h3{font-size:20px;margin:0}.next p{margin:4px 0 12px;color:var(--mist);font-size:14px}
+.shelf{display:grid;grid-template-columns:1fr 1fr;gap:4px 18px;margin-top:12px}
+.shelf a{display:grid;grid-template-columns:36px 1fr;gap:10px;align-items:center;padding:7px 0;text-decoration:none;font-size:14px;color:var(--moon)}
+.shelf .emb{width:36px;height:36px}.shelf .emb .m{width:21px;height:21px;stroke-width:2}
+.shelf a:hover span{color:var(--lamp)}
+/* idea */
+.ihead{display:grid;grid-template-columns:104px 1fr;gap:24px;align-items:center}
+.ihead .emb{width:104px;height:104px}.ihead .emb .m{width:58px;height:58px;stroke-width:1.4}
+.crumb{font-size:13.5px;color:var(--mist);margin-bottom:4px}.crumb a{color:var(--tide);text-decoration:none}
+.phases{display:grid;grid-template-columns:repeat(5,1fr);margin:30px 0 6px;position:relative}
+.phases::before{content:"";position:absolute;left:10%;right:10%;top:17px;border-top:1px solid var(--line)}
+.ph{display:flex;flex-direction:column;align-items:center;gap:6px;position:relative;text-align:center}
+.moon .disc{fill:var(--night);stroke:#B9C4DC;stroke-width:1.2}.moon .lit{fill:#F4E3B8}
+.ph.cur .moon{filter:drop-shadow(0 0 9px #f2c46d80)}
+.ph b{font-family:"Sitka Heading",Georgia,serif;font-weight:500;font-size:17px}.ph small{color:var(--mist);font-size:12.5px;margin-top:-4px}
+.ph.cur b{color:var(--lamp)}
+.tabs{display:flex;gap:26px;margin:28px 0 0;border-bottom:1px solid var(--line)}
+.tabs a{padding:10px 0;text-decoration:none;color:var(--mist);font-size:15px;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs a.on{color:var(--moon);border-bottom-color:var(--lamp)}.tabs small{color:var(--dim);margin-left:4px}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:44px;align-items:start}
+.log{position:relative;margin-top:10px}
+.log::before{content:"";position:absolute;left:83px;top:18px;bottom:18px;border-left:1px solid var(--line)}
+.e{display:grid;grid-template-columns:70px 28px 1fr;gap:0;padding:12px 0}
+.e .when{font-family:"Sitka Text",Georgia,serif;color:var(--mist);font-size:14px;text-align:right;padding-right:6px;font-variant-numeric:oldstyle-nums;padding-top:1px}
+.e .pin{width:9px;height:9px;border-radius:50%;margin:7px 0 0 9px;background:var(--night);box-shadow:0 0 0 1.5px var(--dim)}
+.e.claude .pin{box-shadow:0 0 0 1.5px var(--lamp);background:var(--lampd)}
+.e .who{font-size:12.5px;color:var(--mist);display:block;margin-bottom:2px}.e.claude .who{color:var(--lamp)}
+.e p{margin:0;font-family:"Sitka Text",Georgia,serif;font-size:16.5px;line-height:1.55;max-width:64ch}
+.e.you p{color:var(--moon)}.e.claude p{color:#D6DCE8}
+.e a.more{display:inline-block;margin-top:4px;color:var(--tide);font-size:14px;text-decoration:none}
+.e .u{font-style:italic;color:var(--lamp)}
+.dots{display:flex;flex-wrap:wrap;gap:4px;margin-top:9px}.dots i{width:7px;height:7px;border-radius:50%;background:#26355a}
+.dots i.was{background:#57647f}.dots i.on{background:var(--lamp);box-shadow:0 0 5px #f2c46d99}
+.result{background:var(--band);border:1px solid var(--line);border-radius:18px;padding:20px;margin-top:20px}
+.result h2{font-size:21px}.result p{color:var(--mist);margin:6px 0 16px;font-size:14px}
+.stack{display:flex;flex-direction:column;gap:9px}
+.ask{display:grid;grid-template-columns:1fr auto auto;gap:12px;align-items:center;margin:16px 0 0 98px;background:var(--band);
+border:1px solid var(--line);border-radius:16px;padding:9px 9px 9px 18px}
+.ask .ph2{font-family:"Sitka Text",Georgia,serif;font-style:italic;color:var(--dim);font-size:16px}
+.ask .clip{width:22px;height:22px;color:var(--mist);stroke-width:2}
+@keyframes glow{50%{filter:drop-shadow(0 0 14px #f2c46dcc)}}
+.ph.cur .moon{animation:glow 4s ease-in-out infinite}
+@media (max-width:760px){
+.app{grid-template-columns:1fr}
+.side{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line);padding:16px 16px 12px}
+.side .blk,.side .dialbox{display:none}.side .mob{display:flex}
+.menu{flex-direction:row;overflow:auto;gap:6px;margin:12px 0 0}
+.menu a{margin:0!important;border:1px solid var(--line);border-radius:999px;padding:4px 12px;white-space:nowrap;gap:6px;font-size:14px}
+main{padding:22px 18px 40px}h1{font-size:36px}
+.ihead{grid-template-columns:64px 1fr;gap:14px;align-items:start}.ihead .emb{width:64px;height:64px;margin-top:30px}.ihead .emb .m{width:36px;height:36px}
+.lede{font-size:16px}
+.phases{grid-template-columns:repeat(5,1fr)}.ph b{font-size:13px}.ph small{font-size:11px}
+.cols,.two{grid-template-columns:minmax(0,1fr)}
+.item{grid-template-columns:48px 1fr}.item .meta{grid-column:2;text-align:left}.item .meta b{display:inline;margin-right:8px}
+.item .emb{width:48px;height:48px}
+.log::before{left:13px}.e{grid-template-columns:28px 1fr}.e .when{grid-column:2;text-align:left;order:-1;font-size:13px}
+.e .pin{grid-row:1/3;margin-left:9px}
+.ask{margin-left:0}.compose{grid-template-columns:1fr auto}.compose .sel{display:none}
+.tabs{overflow:auto;gap:18px}.tabs a{white-space:nowrap}
+}
+.mob{display:none;align-items:center;justify-content:space-between;margin-top:10px;font-size:13px;color:var(--mist)}.mob b{color:var(--moon)}
+
+body:has(#ideas:target) .menu a[href="#ideas"],body:has(#idea:target) .menu a[href="#idea"],
+body:not(:has(.screen:target)) .menu a[href="#idea"]{color:var(--moon);background:#ffffff0d}
+</style></head><body><div class="app"><aside class="side"><div class="brand"><svg class="m" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 30c-4-3-6-7-6-11a12 12 0 0 1 24 0c0 4-2 8-6 11v5H18z"/><path d="M19 39h10M21 43h6M24 30v-8l-3-3M24 22l3-3"/></svg>Idea thinkerer</div><nav class="menu" aria-label="Main"><a href="#home">Home<span class="cnt">5</span></a><a href="#ideas">Ideas</a><a href="#dev">In development</a><a href="#idea">Projects</a><a href="#activity">Activity</a><a href="#settings">Settings</a></nav>
+<div class="mob"><span>Week <b>79%</b>, line 83% at 21:35</span><span>All quiet</span></div>
+<div class="blk dialbox"><svg class="dial" viewBox="0 0 180 180" aria-label="20:50 now; night 23:00 to 08:00; the 5-hour window probably runs from after 19:50 to about 00:50">
+<circle cx="90" cy="90" r="70" class="track"/><path d="M71.9 22.4A70 70 0 0 1 150.6 125.0" class="night"/><path d="M90.0 14.0L90.0 11.0" class="tk"/><path d="M109.7 16.6L110.4 13.7" class="tk"/><path d="M128.0 24.2L129.5 21.6" class="tk"/><path d="M143.7 36.3L145.9 34.1" class="tk"/><path d="M155.8 52.0L158.4 50.5" class="tk"/><path d="M163.4 70.3L166.3 69.6" class="tk"/><path d="M166.0 90.0L169.0 90.0" class="tk"/><path d="M163.4 109.7L166.3 110.4" class="tk"/><path d="M155.8 128.0L158.4 129.5" class="tk"/><path d="M143.7 143.7L145.9 145.9" class="tk"/><path d="M128.0 155.8L129.5 158.4" class="tk"/><path d="M109.7 163.4L110.4 166.3" class="tk"/><path d="M90.0 166.0L90.0 169.0" class="tk"/><path d="M70.3 163.4L69.6 166.3" class="tk"/><path d="M52.0 155.8L50.5 158.4" class="tk"/><path d="M36.3 143.7L34.1 145.9" class="tk"/><path d="M24.2 128.0L21.6 129.5" class="tk"/><path d="M16.6 109.7L13.7 110.4" class="tk"/><path d="M14.0 90.0L11.0 90.0" class="tk"/><path d="M16.6 70.3L13.7 69.6" class="tk"/><path d="M24.2 52.0L21.6 50.5" class="tk"/><path d="M36.3 36.3L34.1 34.1" class="tk"/><path d="M52.0 24.2L50.5 21.6" class="tk"/><path d="M70.3 16.6L69.6 13.7" class="tk"/><circle cx="76.5" cy="39.8" r="0.7" class="st"/><circle cx="88.5" cy="33.0" r="1.1" class="st"/><circle cx="102.9" cy="29.4" r="0.7" class="st"/><circle cx="112.4" cy="43.1" r="1.1" class="st"/><circle cx="125.9" cy="45.7" r="0.7" class="st"/><circle cx="139.2" cy="52.3" r="1.1" class="st"/><circle cx="137.5" cy="68.8" r="0.7" class="st"/><circle cx="146.0" cy="79.6" r="1.1" class="st"/><circle cx="151.9" cy="93.2" r="0.7" class="st"/><circle cx="139.9" cy="104.8" r="1.1" class="st"/><text x="90.0" y="10.0" text-anchor="middle">00</text><text x="174.0" y="94.0" text-anchor="middle">06</text><text x="90.0" y="178.0" text-anchor="middle">12</text><text x="6.0" y="94.0" text-anchor="middle">18</text>
+<path d="M40.3 64.1A56 56 0 0 1 87.6 34.1" class="win"/><path d="M87.6 34.1A56 56 0 0 1 102.1 35.3" class="last"/>
+<path d="M100.6 42.2L103.6 28.5" class="reset"/>
+<circle cx="38.4" cy="42.7" r="9" class="halo"/><circle cx="38.4" cy="42.7" r="5" class="now"/>
+<text x="90" y="94" text-anchor="middle" class="big">20:50</text><text x="90" y="112" text-anchor="middle" class="small">Monday</text></svg><p class="cap"><b>5-hour window:</b> probably started after 19:50. The bright arc is its last hour,
+when idle runs may start. Measured once you've been away 20 minutes.</p></div>
+<div class="blk"><div class="lbl">This week <b>79%</b></div><div class="wk"><div class="r cap"><i></i><span class="p">98%</span><span class="t">Tue 23:00</span></div><div class="r gap"><i></i><span class="p"></span><span class="t"></span></div><div class="r f"><i></i><span class="p">90%</span><span class="t">Tue 09:26</span></div><div class="r f"><i></i><span class="p">89%</span><span class="t">Tue 07:45</span></div><div class="r f"><i></i><span class="p">88%</span><span class="t">Tue 06:03</span></div><div class="r f"><i></i><span class="p">87%</span><span class="t">Tue 04:22</span></div><div class="r f"><i></i><span class="p">86%</span><span class="t">Tue 02:40</span></div><div class="r f"><i></i><span class="p">85%</span><span class="t">Tue 00:58</span></div><div class="r f"><i></i><span class="p">84%</span><span class="t">23:17</span></div><div class="r line"><i></i><span class="p">83%</span><span class="t">21:35, the pace line</span></div><div class="r open"><i></i><span class="p">80–82%</span><span class="t">open now</span></div><div class="r used"><i></i><span class="p">79%</span><span class="t">used</span></div></div>
+<div class="foot">Resets Wednesday at 01:00. <a href="#settings">The week</a></div>
+<div class="choice">Max by day and at night. Builds may start a window.</div></div>
+<div class="blk now"><p>All quiet. <small>Next check at 20:51.</small></p><p style="margin-top:10px"><a class="btn" href="#pause">Pause idle runs</a></p></div></aside><main><section id="ideas" class="screen"><h1>Ideas</h1>
+<p class="lede">Four proposals are waiting for you. The next one gets written in the last hour of a 5-hour window.</p>
+<div class="compose"><span class="ph">A new idea. A rough line is enough, in Turkish or English…</span><span class="sel">About a project</span>
+<svg class="m clip" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M30 14L17 27a4 4 0 0 0 6 6l14-14a7 7 0 0 0-10-10L12 24a10 10 0 0 0 14 14l11-11"/></svg><a class="btn lamp" href="#ideas">Add idea</a></div>
+<div class="sec"><h2>Waiting for your decision</h2><span>approve, ask for changes, or reject</span></div><div class="list"><a class="item" href="#idea"><span class="emb"><svg class="m" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M24 7l15 8.5v17L24 41 9 32.5v-17z"/><path d="M9 15.5L24 24l15-8.5M24 24v17"/><ellipse cx="24" cy="15.4" rx="5" ry="2.6"/><path d="M4 18v15M2.5 18h3M2.5 33h3" class="thin"/></svg></span><span><h3>Parts Bench</h3>
+<p>Parametric CAD with Claude for the CR-6 SE and Hi: build123d to STEP and STL, with dimensioned PDF and DXF drawings</p></span><span class="meta"><b>Waiting 4 days</b>14 steps, about 2 windows<br>Your idea</span></a><a class="item" href="#idea"><span class="emb"><svg class="m" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 31h36M6 31l9-13 9 13 9-13 9 13M15 18h18"/><path d="M6 31l-3.5 5.5h7z"/><circle cx="42" cy="34" r="2.5"/><path d="M24 4v9M21 10l3 3 3-3"/></svg></span><span><h3>FEA Teaching Sandbox</h3>
+<p>Live 2D truss and frame stiffness and mode shapes, in Python</p></span><span class="meta"><b>Waiting 5 days</b>11 steps, about 2 windows<br>Gemini&#x27;s suggestion</span></a><a class="item" href="#idea"><span class="emb"><svg class="m" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 12h22M8 20h32M8 36h16"/><path d="M8 28c2.5-2.5 4.5 2.5 7 0s4.5 2.5 7 0 4.5 2.5 7 0"/><path d="M36 25v12M33.5 25h5M33.5 37h5"/></svg></span><span><h3>Gıramırli 2.2</h3>
+<p>Highlights that stay put, real Turkish support, a rewrite preview with a diff, and a hotkey that works in any app</p></span><span class="meta"><b>Waiting 4 days</b>13 steps, about 2 windows<br>Improves gramirli</span></a><a class="item" href="#idea"><span class="emb"><svg class="m" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 40l13-19 7 9 6-8 16 18z"/><path d="M3 12h9l3-6 4 12 3-6h22"/></svg></span><span><h3>Training Coach</h3>
+<p>Plans that adapt to your Strava, Health Connect and Mi Fitness data, with a food log and phone and watch reminders</p></span><span class="meta"><b>Waiting 4 days</b>17 steps, about 2 windows<br>Your idea</span></a></div>
+<div class="two"><div><h2>Next to be written</h2><div class="next"><span class="emb"><svg class="m" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.0 24.0 L4.5 19.0 L5.0 15.0 L5.5 12.3 L6.0 11.3 L6.5 11.9 L7.0 13.8 L7.5 16.9 L8.0 20.6 L8.5 24.4 L9.0 27.9 L9.5 30.7 L10.0 32.4 L10.5 33.0 L11.0 32.5 L11.5 31.0 L12.0 28.8 L12.5 26.1 L13.0 23.4 L13.5 21.0 L14.0 19.1 L14.5 17.9 L15.0 17.6 L15.5 18.0 L16.0 19.2 L16.5 20.8 L17.0 22.7 L17.5 24.6 L18.0 26.3 L18.5 27.6 L19.0 28.4 L19.5 28.5 L20.0 28.2 L20.5 27.3 L21.0 26.1 L21.5 24.8 L22.0 23.4 L22.5 22.2 L23.0 21.4 L23.5 20.9 L24.0 20.8 L24.5 21.1 L25.0 21.7 L25.5 22.6 L26.0 23.6 L26.5 24.5 L27.0 25.3 L27.5 25.9 L28.0 26.3 L28.5 26.3 L29.0 26.0 L29.5 25.5 L30.0 24.9 L30.5 24.2 L31.0 23.6 L31.5 23.0 L32.0 22.6 L32.5 22.4 L33.0 22.4 L33.5 22.6 L34.0 22.9 L34.5 23.4 L35.0 23.9 L35.5 24.4 L36.0 24.8 L36.5 25.0 L37.0 25.2 L37.5 25.1 L38.0 25.0 L38.5 24.7 L39.0 24.4 L39.5 24.0 L40.0 23.7 L40.5 23.4 L41.0 23.3 L41.5 23.2 L42.0 23.2 L42.5 23.3 L43.0 23.5 L43.5 23.8 L44.0 24.0"/><path d="M4 24h40" class="thin"/></svg></span><div><h3>Ambient vibration and modal identification toolkit</h3>
+<p>Reads multi-channel accelerometer time series and finds FFTs, spectrograms, damping ratios and natural frequencies. Gemini's suggestion, about 4% of a 5-hour window.</p><a class="btn" href="#ideas">Write it now</a></div></div></div>
+<div><div class="sec" style="justify-content:space-between"><h2>On the shelf</h2><a class="btn" href="#ideas">Give me 5 new ideas</a></div>
+<div class="shelf"><a href="#ideas"><span class="emb"><svg class="m" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="9" width="34" height="30"/><path d="M7 24h34M24 9v30M7 9l17 15 17-15M7 39l17-15 17 15"/></svg></span><span>CAD-to-FEA mesh preprocessor</span></a><a href="#ideas"><span class="emb"><svg class="m" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10h11a5 5 0 0 1 5 5v23a4 4 0 0 0-4-4H7z"/><path d="M23 15a5 5 0 0 1 5-5h4"/><circle cx="34" cy="29" r="6.5"/><path d="M38.8 33.8l5 5"/></svg></span><span>Offline paper and code assistant</span></a><a href="#ideas"><span class="emb"><svg class="m" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 8h26v6h-9v20h9v6H11v-6h9V14h-9z"/></svg></span><span>3D-printable structural models</span></a><a href="#ideas"><span class="emb"><svg class="m" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7v33h33"/><path d="M12 33l7-9 6 5 7-14 7 6"/></svg></span><span>Endurance analytics from raw files</span></a><a href="#ideas"><span class="emb"><svg class="m" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9h38"/><circle cx="24" cy="18" r="3.2"/><path d="M17 9l7 12 7-12M24 21v10M24 31l-5 9M24 31l5 9"/></svg></span><span>Calisthenics tracker from phone clips</span></a><a href="#ideas"><span class="emb"><svg class="m" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 33V12l14-4v21"/><circle cx="10.5" cy="33" r="3.5"/><circle cx="24.5" cy="29" r="3.5"/><path d="M32 22c2-4 3.5 4 5.5 0s3.5 4 5.5 0"/></svg></span><span>Live pitch feedback for the piano</span></a><a href="#ideas"><span class="emb"><svg class="m" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M24 6l14 5v11c0 9-6 15-14 19-8-4-14-10-14-19V11z"/><path d="M17 23l5 5 9-10"/></svg></span><span>A social gateway without feeds</span></a><a href="#ideas"><span class="emb"><svg class="m" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 39h38"/><path d="M5 37c7-22 12-22 16-9s9 6 18-16"/><path d="M5 37c9-12 15-12 19-4s9 2 19-10" class="dash"/></svg></span><span>Multi-sport fatigue simulator</span></a></div></div></div></section><section id="idea" class="screen"><div class="ihead"><span class="emb"><svg class="m" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="11" width="36" height="26" rx="2"/><path d="M6 17h36M6 31h36"/><path d="M10 14h2M16 14h2M22 14h2M28 14h2M34 14h2M10 34h2M16 34h2M22 34h2M28 34h2M34 34h2"/><path d="M21 20.5v7l6-3.5z" class="fill"/></svg></span><div>
+<div class="crumb"><a href="#idea">Projects</a></div><h1>Watch Companion</h1>
+<p class="lede" style="margin-top:6px">A Stremio-linked recommender powered by Claude, with a campus Wi-Fi queue for Stremio's own download links.</p></div></div>
+<div class="phases"><div class="ph"><svg class="moon" viewBox="0 0 36 36" width="34" height="34" aria-hidden="true"><circle cx="18" cy="18" r="14" class="disc"/></svg><b>Idea</b><small>Dec 2</small></div><div class="ph"><svg class="moon" viewBox="0 0 36 36" width="34" height="34" aria-hidden="true"><circle cx="18" cy="18" r="14" class="disc"/><path class="lit" d="M18 4A14 14 0 0 1 18 32A7.0 14 0 0 0 18 4z"/></svg><b>Proposal</b><small>Dec 3</small></div><div class="ph"><svg class="moon" viewBox="0 0 36 36" width="34" height="34" aria-hidden="true"><circle cx="18" cy="18" r="14" class="disc"/><path class="lit" d="M18 4A14 14 0 0 1 18 32A0.0 14 0 0 0 18 4z"/></svg><b>Guide book</b><small>Dec 6</small></div><div class="ph"><svg class="moon" viewBox="0 0 36 36" width="34" height="34" aria-hidden="true"><circle cx="18" cy="18" r="14" class="disc"/><path class="lit" d="M18 4A14 14 0 0 1 18 32A7.8 14 0 0 1 18 4z"/></svg><b>Building</b><small>Dec 3 to 7</small></div><div class="ph cur"><svg class="moon" viewBox="0 0 36 36" width="34" height="34" aria-hidden="true"><circle cx="18" cy="18" r="14" class="disc"/><circle cx="18" cy="18" r="14" class="lit"/></svg><b>Done</b><small>Dec 7</small></div></div>
+<nav class="tabs"><a class="on" href="#idea">Conversation</a><a href="#idea">Proposal</a><a href="#idea">Guide book</a>
+<a href="#idea">Progress<small>34 of 34</small></a><a href="#idea">Files</a></nav>
+<div class="cols"><div><div class="log"><div class="e you"><span class="when">Dec 2</span><span class="pin"></span><div><span class="who">You</span><p>Movie and series companion app linked to my Stremio account: recommends films, series and anime from what I&#x27;ve watched and liked, lets me describe in plain words what I want, and queues downloads that start automatically when my laptop joins the school Wi-Fi…</p></div></div><div class="e claude"><span class="when">Dec 3</span><span class="pin"></span><div><span class="who">Claude</span><p>Wrote the proposal: a recommender powered by Claude that reads your Stremio library, and a download queue that runs only on campus Wi-Fi, through Stremio&#x27;s own links. About 2 windows over 18 steps.</p><a class="more" href="#idea">Read the proposal</a></div></div><div class="e you"><span class="when">Dec 3</span><span class="pin"></span><div><span class="who">You</span><p>Approved.</p></div></div><div class="e claude"><span class="when">Dec 3–6</span><span class="pin"></span><div><span class="who">Claude</span><p>Built steps 01 to 23: your library import, Picks and Ask, the network watcher, the downloader, and choosing versions.</p><span class="dots" aria-label="steps 1 to 23 of 34"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i></span></div></div><div class="e you"><span class="when">Dec 6</span><span class="pin"></span><div><span class="who">You</span><p>It should also use my Stremio likes. And leave Trakt out.</p></div></div><div class="e claude"><span class="when">Dec 6</span><span class="pin"></span><div><span class="who">Claude</span><p><span class="u">What I understood:</span> Count the titles you liked or loved in Stremio as part of your taste, and drop Trakt. I added steps 26 and 27; nothing built is redone.</p></div></div><div class="e claude"><span class="when">Dec 6</span><span class="pin"></span><div><span class="who">Claude</span><p>The guide book is ready: what you&#x27;ll have, setting it up, and everyday use, from your side.</p><a class="more" href="#idea">Read the guide book</a></div></div><div class="e you"><span class="when">Dec 6</span><span class="pin"></span><div><span class="who">You</span><p>Approved the guide book.</p></div></div><div class="e claude"><span class="when">Dec 7</span><span class="pin"></span><div><span class="who">Claude</span><p>Built steps 24 to 34: the scheduler, Stremio likes, link capture, the web app with a phone layout, and starting with Windows.</p><span class="dots" aria-label="steps 24 to 34 of 34"><i class="was"></i><i class="was"></i><i class="was"></i><i class="was"></i><i class="was"></i><i class="was"></i><i class="was"></i><i class="was"></i><i class="was"></i><i class="was"></i><i class="was"></i><i class="was"></i><i class="was"></i><i class="was"></i><i class="was"></i><i class="was"></i><i class="was"></i><i class="was"></i><i class="was"></i><i class="was"></i><i class="was"></i><i class="was"></i><i class="was"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span></div></div><div class="e claude"><span class="when">Dec 7</span><span class="pin"></span><div><span class="who">Claude</span><p>Finished. The report says what to try first. The app is in your Projects folder as watch-companion.</p></div></div></div>
+<div class="ask"><span class="ph2">A new idea for Watch Companion…</span><svg class="m clip" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M30 14L17 27a4 4 0 0 0 6 6l14-14a7 7 0 0 0-10-10L12 24a10 10 0 0 0 14 14l11-11"/></svg><a class="btn lamp" href="#idea">Add idea</a></div></div>
+<div class="result"><h2>Ready for you</h2><p>Finished on Monday. Open it, read the report, and run its tests first.</p>
+<div class="stack"><a class="btn lamp" href="#idea">Open in VS Code</a><a class="btn" href="#idea">Read the report</a>
+<a class="btn" href="#idea">Register as a project</a></div></div></div></section></main></div></body></html>
