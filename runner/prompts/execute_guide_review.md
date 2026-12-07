@@ -14,7 +14,9 @@ The user's edit (the agreed guide against the guide now):
 {{diff}}
 ```
 {{attached}}{{discussion_note}}
-1. Read `GUIDE.md` as it is now, the step list in `PROGRESS.md` and `PLAN.md`.
+1. Read `GUIDE.md` as it is now, the step list in `PROGRESS.md` and `PLAN.md`. If the change is
+   about how it looks, also read `DESIGN.md` and look at `design\mock-desktop.png` and
+   `design\mock-phone.png`.
 2. **Check what is already built.** For each change, find the finished steps it touches (their
    reports in `steps\`, and the code they changed where the report isn't enough) and say whether
    they already match the edited guide. If not, say what would have to change in them.

@@ -396,6 +396,31 @@ leaves. It is the agreement between you and the build (`lab.guide_state`):
 round), `agreed.md` and past discussions (`change-<time>.md`). No run may write the guide files
 except the one guide run that owns each, and no run may write `.guide\`.
 
+**The look (your request of 2026-12-07: apps looked plain, no step ever looked at them).** For a
+product with screens, the guide run also designs it, following `prompts\ui_guide.md`: the look
+taken from the subject, real pictures (posters, covers) as features, motion, and a floor (phone to
+desktop, light and dark, contrast, empty and error states). It writes:
+- a "How it looks" section in `GUIDE.md`
+- `DESIGN.md`: colour, type, space, pictures, parts, motion, the screens, and rules for the coder
+- `design\mock.html`: the main screen as the finished app will look, self-contained, no scripts
+
+A product with no screens gets `## No screens` in `DESIGN.md` and no mock. The guide_apply run
+updates both when an agreed change touches the look; the guide_review run reads them. No other run
+may write them.
+
+After a guide or guide_apply run, the runner (`shots.py`) photographs the mock with headless Edge
+(or Chrome) at laptop size (1440×900) and phone size (390×844, drawn at 2× so it's sharp), as
+`design\mock-desktop.png` and `design\mock-phone.png`. What it opens is a copy of the mock in a
+throwaway folder and browser profile: a Content-Security-Policy is added at its top that allows no
+script and nothing from outside, the page sits in a sandboxed frame of exactly the size wanted, and
+the network is unreachable (a dead proxy, every host name unresolvable). The frame is needed
+because headless Edge won't make a window narrower than about 500 px. No run may write the pictures.
+The item's page shows them beside the guide book, so approving the guide approves the look.
+
+Briefs read `DESIGN.md` and the pictures for steps you'll see. Plans for products with screens
+(`prompts\plan_format.md`) start with a foundation step (colours, type, the shared parts),
+treat pictures as real features, and end with a polish step before handover.
+
 **Pace of building (your decision of 2026-12-03).** By default an approved item gets steps only in
 idle runs. From the web UI you can instead:
 - **Plan only**: one run that writes `PROGRESS.md`, then wait for your choice
@@ -456,6 +481,8 @@ lab\<slug>\
   PLAN.md            the outline: conventions, shared design, each step, brief groups
   GUIDE.md           the guide book: the finished product from your side, approved by you
   GUIDE-CHANGE.md    the discussion of your edit of the guide, while there is one
+  DESIGN.md          the look, for products with screens
+  design\            mock.html (by the guide run), mock-desktop.png and mock-phone.png (by the runner)
   .guide\            the runner's records of the guide (agreed version, state, past discussions)
   attachments\       files you attached, with NOTES.md (5.6); no run may change them
   REPORT.md          written when the item is finished
@@ -497,8 +524,12 @@ lab\<slug>\
    - the first steps: set it up, run the tests and fix them, then the real services, with you
      typing any password or key yourself
    - to register the app in `projects.toml` once its tests pass and you agree
+   - how it should look: when the app runs, take headless Edge screenshots at laptop and phone
+     size, compare them with `DESIGN.md` and the mock, and fix the differences with you (the
+     frontend-design skill helps)
 
-   If the app already has a `CLAUDE.md`, the handoff is added to the end of it. The item's Work
+   `DESIGN.md` and `design\` are copied next to the app. If the app already has a `CLAUDE.md`, the
+   handoff is added to the end of it. The item's Work
    page then shows a "Take the result" card with:
    - an "Open in VS Code" button (a `vscode://` link)
    - the line to paste into a new chat there
@@ -631,6 +662,8 @@ on 2026-12-07 is in `PRODUCT.md`. It is built in four parts; part 1, the frame, 
   with 90/98%), About you (editable: `ideas\about-me.md`, with a check that it didn't change since
   the page was opened), what it learned, the models in use, and how idle runs decide. `/profile`
   redirects here.
+- **The look of an item** (5.3): its pictures appear on the item's page above the guide book, with
+  a link to `DESIGN.md`. `/raw/lab/<slug>/design/` serves only the two picture names.
 
 ## 6. Sandbox and permissions
 

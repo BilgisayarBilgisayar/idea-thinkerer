@@ -57,6 +57,7 @@ import claude_run                                                      # noqa: E
 import council                                                         # noqa: E402
 import idle_runner                                                     # noqa: E402
 import lab                                                             # noqa: E402
+import shots                                                           # noqa: E402
 from common import (NOWIN, ROOT, RUNNER, local, minutes, python_exe, read_json, write_json,  # noqa: E402
                     write_text)
 from config import (CAP_CHOICES, HHMM, WEEK_CHOICES, WHOLE_WEEK_CEILING,  # noqa: E402
@@ -1569,6 +1570,10 @@ details.card>summary{font-weight:600}
 .log li{font-family:ui-monospace,Consolas,monospace;font-size:13px;margin:2px 0}
 .thumb{display:block;max-width:240px;max-height:180px;border:1px solid var(--line);border-radius:8px;margin:4px 0 6px}
 .att .note{white-space:pre-wrap;margin:4px 0}
+.mock{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;margin:8px 0 14px}
+.mock figure{margin:0} .mock figure.desk{flex:1 1 460px;max-width:820px} .mock figure.phone{flex:0 0 190px}
+.mock img{display:block;width:100%;border:1px solid var(--line);border-radius:10px}
+.mock figcaption{font-size:13px;color:var(--muted);margin-top:4px}
 input[type=file]{font:inherit;max-width:100%}
 """
 
@@ -2178,9 +2183,11 @@ def page_work(site: Site) -> View:
 
 GUIDE_STATES = {
     "missing": "The guide book is written by the next run on this item, before anything more is built. It "
-               "describes the finished product from your side: what you'll have, where it runs, and how you use it.",
-    "unapproved": "Read the guide book below. <b>Nothing more is built until you approve it.</b> If something isn't "
-                  "what you want, edit it: Claude then checks your change against what's already built and the "
+               "describes the finished product from your side: what you'll have, where it runs, how you use it, "
+               "and, for an app with screens, how it looks, with pictures.",
+    "unapproved": "Read the guide book below and look at the pictures of how it will look. <b>Nothing more is "
+                  "built until you approve it.</b> If something isn't what you want, edit it (the look too, under "
+                  "“How it looks”): Claude then checks your change against what's already built and the "
                   "plan, says if it sees a better way, and the plan only changes once you both agree.",
     "review": "You changed the guide book (or attached files to this work), so building is paused. The next run "
               "checks your change against the finished steps and the plan and answers you here.",
@@ -2227,10 +2234,29 @@ def guide_card(site: Site, item_dir: Path, slug: str, reply: str = "") -> str:
                    '<button class="btn warn" name="action" value="undo">Undo my edit</button></div></form>')
     elif state in ("ok", "waiting_you"):
         out.append(f'<div class="buttons"><a class="btn" href="{action}">Edit the guide book</a></div>')
+    out.append(mock_pictures(item_dir, slug))
     if text:
         opened = " open" if state == "unapproved" else ""
         out.append(f'<details{opened}><summary>The guide book</summary><div class="md">{md(text, base)}</div></details>')
     return card("Guide book", "".join(out))
+
+
+def mock_pictures(item_dir: Path, slug: str) -> str:
+    """The runner's pictures of the planned look (shots.py), at laptop and phone size."""
+    shots_dir = item_dir / shots.DESIGN_DIR
+    figures = []
+    for name, label, cls in (("mock-desktop.png", "On a laptop", "desk"), ("mock-phone.png", "On a phone", "phone")):
+        path = shots_dir / name
+        if path.is_file():
+            src = f"/raw/lab/{quote(slug)}/{shots.DESIGN_DIR}/{name}?v={int(path.stat().st_mtime)}"
+            figures.append(f'<figure class="{cls}"><a href="{src}"><img src="{src}" alt="{label}: how the main '
+                           f'screen will look" loading="lazy"></a><figcaption>{label}</figcaption></figure>')
+    if not figures:
+        return ""
+    design = (f' <a href="/file/lab/{quote(slug)}/{shots.DESIGN}">The design in detail</a>'
+              if (item_dir / shots.DESIGN).exists() else "")
+    return (f'<p class="small"><b>How it will look</b>: a mock of the main screen, with sample content.{design}</p>'
+            f'<div class="mock">{"".join(figures)}</div>')
 
 
 def page_guide_edit(site: Site, slug: str, error: str = "", text: str | None = None, status: int = 200) -> View | None:
@@ -2484,13 +2510,15 @@ def page_file(site: Site, rel: str) -> View | None:
 
 
 def raw_file(site: Site, rel: str) -> Path | None:
-    """A file /raw/ may send as it is: only one you attached."""
+    """A file /raw/ may send as it is: one you attached, or a picture of a planned look."""
     path = resolve_file(site, rel)
     if path is None or not path.is_file():
         return None
     parts = path.relative_to(site.root.resolve()).parts
     if len(parts) >= 4 and (parts[:2] == ("ideas", ATTACH) or (parts[0] == "lab" and parts[2] == ATTACH)):
         return path
+    if len(parts) == 4 and parts[0] == "lab" and parts[2] == shots.DESIGN_DIR and parts[3] in shots.SIZES:
+        return path                                       # the runner's pictures of a planned look
     return None
 
 

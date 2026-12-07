@@ -15,7 +15,11 @@ little thinking time, so it builds what the brief says instead of re-deciding it
 1. Everything you need from `PLAN.md` and `PROGRESS.md` is under "Context" at the end; don't
    read those two files. Read {{previous_report}}and the code in `{{workdir}}\` that these steps
    use or change. Read `PROPOSAL.md` only for what the context leaves open; the user's lines
-   under "Your notes" override the rest. Think about these steps only.
+   under "Your notes" override the rest. Think about these steps only. If these steps build or
+   change anything the user sees and `DESIGN.md` exists, read it and look at
+   `design\mock-desktop.png` and `design\mock-phone.png`: decide every screen detail in its terms
+   (its colours, type, parts, pictures and motion, never new ones), and list `DESIGN.md` with the
+   sections that apply, and the pictures, under "Read first".
 {{draft_note}}
 2. Write `{{brief_file}}` in the format below, with one `## Step NN` section per step. Change no
    other file except as point 4 allows. Don't write the code.

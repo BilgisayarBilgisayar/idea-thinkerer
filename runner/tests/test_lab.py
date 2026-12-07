@@ -916,10 +916,15 @@ class GuideBookTests(unittest.TestCase):
         record, _ = self.run_phase("guide")
         (spec,) = self.specs
         self.assertEqual((spec.model, spec.effort), ("opus", "high"))
-        self.assertEqual(spec.writable, [str(self.item_dir / "GUIDE.md")])
+        self.assertEqual(spec.writable, [str(self.item_dir / "GUIDE.md"), str(self.item_dir / "DESIGN.md"),
+                                         str(self.item_dir / "design" / "mock.html")])
         self.assertNotIn(str(self.item_dir / "GUIDE.md"), spec.protected)
+        self.assertNotIn(str(self.item_dir / "DESIGN.md"), spec.protected)
+        self.assertIn(str(self.item_dir / "design" / "mock-desktop.png"), spec.protected)   # the runner's
         self.assertIn(str(self.item_dir / "GUIDE-CHANGE.md"), spec.protected)
         self.assertIn("What you'll have", spec.prompt)
+        self.assertIn("## How it looks", spec.prompt)
+        self.assertIn("### The mock:", spec.prompt)                          # prompts/ui_guide.md
         self.assertTrue(record["ok"])
         self.assertEqual(self.state(), "unapproved")
         self.assertEqual((self.item_dir / ".guide" / "agreed.md").read_text(encoding="utf-8"), GUIDE_TEXT)
@@ -929,6 +934,33 @@ class GuideBookTests(unittest.TestCase):
         self.assertEqual(self.state(), "ok")
         (self.item_dir / "GUIDE.md").write_bytes((GUIDE_TEXT.replace("\n", " \r\n") + "\r\n").encode())
         self.assertEqual(self.state(), "ok")                             # spacing alone isn't an edit
+
+    def test_the_look_is_designed_with_the_guide(self):
+        """The user's request of 2026-12-07: apps looked plain, so a product with screens gets DESIGN.md
+        and a mock of its main screen with the guide book, and the runner takes pictures of the mock."""
+        calls = []
+        saved = self.ir.shots.design_shots
+        self.ir.shots.design_shots = lambda item_dir: calls.append(item_dir) or "pictures of the look were taken"
+        try:
+            def write(spec):
+                self.write("GUIDE.md", GUIDE_TEXT)
+                self.write("DESIGN.md", "# Design: A\n")
+                (self.item_dir / "design").mkdir(exist_ok=True)
+                (self.item_dir / "design" / "mock.html").write_text("<p>mock</p>", encoding="utf-8")
+            self.do = write
+            record, _ = self.run_phase("guide")
+            self.assertTrue(record["ok"])
+            self.assertEqual(calls, [self.item_dir])
+            self.assertEqual(record["note"], "the guide book is written and waits for your OK; "
+                                             "pictures of the look were taken")
+            self.write("GUIDE.md", GUIDE_TEXT + "\nDarker, please.\n")
+            self.do = lambda spec: None
+            self.run_phase("guide_review")                                 # answering an edit: no pictures
+            self.assertEqual(len(calls), 1)
+            self.assertNotIn(str(self.item_dir / "DESIGN.md"), self.specs[-1].writable)
+            self.assertIn(str(self.item_dir / "DESIGN.md"), self.specs[-1].protected)
+        finally:
+            self.ir.shots.design_shots = saved
 
     def test_a_guide_cut_short_is_a_draft_not_a_guide_to_approve(self):
         self.do = lambda spec: (self.write("GUIDE.md", "# Guide: A\n\n## In short\n"), "wrap-up: quota")[1]
@@ -990,7 +1022,9 @@ class GuideBookTests(unittest.TestCase):
         self.do = apply
         record, _ = self.run_phase("guide_apply")
         (spec,) = self.specs
-        self.assertEqual(set(spec.writable), {str(self.item_dir / f) for f in ("PROGRESS.md", "PLAN.md", "GUIDE.md")})
+        self.assertEqual(set(spec.writable),
+                         {str(self.item_dir / f) for f in ("PROGRESS.md", "PLAN.md", "GUIDE.md", "DESIGN.md")}
+                         | {str(self.item_dir / "design" / "mock.html")})
         self.assertTrue(record["ok"], record["note"])
         self.assertIn("04-05-brief.md", record["note"])
         self.assertTrue((self.item_dir / ".guide" / "old-briefs" / "04-05-brief.md").exists())
@@ -1124,11 +1158,25 @@ class GuideBookTests(unittest.TestCase):
         dest = lab.take_home(self.item_dir, {"slug": "a"}, self.tmp / "home")
         text = (dest / "CLAUDE.md").read_text(encoding="utf-8")
         self.assertTrue(text.startswith("# My rules\nUse tabs.\n\n# Handoff from the idea thinkerer\n"))
+        self.assertNotIn("How it should look", text)
+        # the approved look goes with the app, and its chat is asked to check the real thing against it
+        self.write("DESIGN.md", "# Design: A\n")
+        (self.item_dir / "design").mkdir()
+        (self.item_dir / "design" / "mock-desktop.png").write_bytes(b"png")
+        dest = lab.take_home(self.item_dir, {"slug": "a"}, self.tmp / "home")
+        self.assertEqual((dest / "DESIGN.md").read_text(encoding="utf-8"), "# Design: A\n")
+        self.assertTrue((dest / "design" / "mock-desktop.png").exists())
+        text = (dest / "CLAUDE.md").read_text(encoding="utf-8")
+        self.assertIn("## How it should look", text)
+        self.assertIn("--screenshot=", text)
 
     def test_other_runs_cannot_touch_the_guide(self):
         protected = self.ir.lab_protected(self.item_dir, self.item_dir / "app")
-        for name in ("GUIDE.md", "GUIDE-CHANGE.md", ".guide\\*", "attachments\\*"):
+        for name in ("GUIDE.md", "GUIDE-CHANGE.md", ".guide\\*", "attachments\\*", "DESIGN.md", "design\\*"):
             self.assertIn(str(self.item_dir / name), protected)
+        protected = self.ir.lab_protected(self.item_dir, self.item_dir / "app", design=True)   # guide runs
+        self.assertNotIn(str(self.item_dir / "DESIGN.md"), protected)
+        self.assertIn(str(self.item_dir / "design" / "mock-phone.png"), protected)
         for title, key in (("A: write the guide book", "guide"), ("A: answer your guide change", "guide_review"),
                            ("A: change the plan to match the guide", "guide_apply")):
             self.assertEqual(self.ir.cost_key({"kind": "execute", "title": title}), key)

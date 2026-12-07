@@ -503,6 +503,20 @@ def handoff_text(item_dir: Path, item: dict, dest: Path, day: str | None = None)
                       "from their side.")
     record.append(f"- `{item_dir}\\steps\\`: each step's brief and report. The app's own git history has "
                   "one commit per step.")
+    designed = (item_dir / "DESIGN.md").exists()
+    look = ("""
+## How it should look
+`DESIGN.md` and `design\\` here are the look the user approved with the guide book: the design, a
+mock of the main screen, and pictures of it at laptop and phone size. Idle runs never saw the real
+app, so once it runs, check it:
+1. Take a picture of each page with headless Edge, for example
+   `msedge --headless=new --window-size=1440,900 --screenshot=<file>.png <url>`, and again at
+   390,844 for a phone, and look at them.
+2. Compare them with `DESIGN.md` and the mock pictures. List what differs, worst first, and fix it
+   with the user (the frontend-design skill helps). Take the pictures again after each fix.
+""" if designed else "")
+    if designed:
+        record.append("- `DESIGN.md` and `design\\` (copied here): the look the user approved.")
     return f"""# {item_title(item_dir, item.get('slug', name))}
 
 Built by the idea thinkerer (the idle-quota scheduler in `C:\\Projects\\_claude`) from a proposal
@@ -525,7 +539,7 @@ to a real service. Expect a round of fixes.
    types passwords, keys and logins into the terminal or the app themselves, never into the chat.
 4. Once the tests pass and the user agrees, register the app in `C:\\Projects\\_claude\\projects.toml`
    (`[projects.{name}]`, `path = '{dest}'`), so it gets audits and future ideas can improve it.
-
+{look}
 When the app runs, replace this file with notes on how to work on it.
 """
 
@@ -548,6 +562,10 @@ def take_home(item_dir: Path, item: dict, home: Path) -> Path:
     while dest.exists():
         dest, n = home / f"{name}-{n}", n + 1
     shutil.copytree(item_dir / "app", dest)
+    if (item_dir / "DESIGN.md").exists():                # the approved look goes with it
+        shutil.copy2(item_dir / "DESIGN.md", dest / "DESIGN.md")
+        if (item_dir / "design").is_dir():
+            shutil.copytree(item_dir / "design", dest / "design", dirs_exist_ok=True)
     write_handoff(item_dir, item, dest)
     item["home"] = str(dest)
     return dest

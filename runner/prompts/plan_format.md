@@ -39,6 +39,14 @@ small mismatches it finds. Place one after each group of steps that forms a work
 every 4 to 6 steps, and one before the final handover. Not after every step. Under "Needs from
 you", ask the user to run the tests after each checkpoint, since idle runs can't run anything.
 
+**Screens.** If the product has screens, its look is designed with the guide book, after this
+plan, in `DESIGN.md` (colours, type, pictures, parts, motion), and every brief for a screen step
+reads it. Plan for that: an early step that builds the look's foundation (the shared styles, icons
+and parts) before the first screen; the pictures the subject has (posters, covers, photos) as real
+features, fetched from the source the app already uses, stored once on this PC and shown with a
+placeholder; and, just before the final handover, a step that brings every screen in line with
+`DESIGN.md`. A copy of an existing project keeps its look unless the proposal changes it.
+
 **Write as you go.** Write `PROGRESS.md` first, then `PLAN.md` section by section, saving after
 each one. Don't compose the whole plan in your head before writing anything: a run that thinks
 for a very long time without writing is stopped, and its thinking is lost.

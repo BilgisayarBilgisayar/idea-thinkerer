@@ -27,6 +27,7 @@ import audits                                                          # noqa: E
 import claude_run                                                    # noqa: E402
 import council                                                         # noqa: E402
 import lab                                                             # noqa: E402
+import shots                                                           # noqa: E402
 import status                                                          # noqa: E402
 from common import (IDEAS, LAB, LOGS, NOWIN, PROPOSALS, ROOT, RUNNER, STATE, find_claude,  # noqa: E402
                     local, python_exe, read_json, write_json, write_text)
@@ -258,6 +259,8 @@ def render_prompt(name: str, **values: str) -> str:
     text = (PROMPTS / name).read_text(encoding="utf-8")
     values.setdefault("rules", (PROMPTS / "rules.md").read_text(encoding="utf-8").strip())
     values.setdefault("template", (PROMPTS / "proposal_template.md").read_text(encoding="utf-8").strip())
+    if "{{ui_guide}}" in text:                            # how apps with screens are designed (shots.py)
+        values.setdefault("ui_guide", (PROMPTS / "ui_guide.md").read_text(encoding="utf-8").strip())
     missing = set(re.findall(r"\{\{(\w+)\}\}", text)) - set(values)
     for key in ("rules", "template"):                     # placeholders inside the inserted parts
         if "{{" + key + "}}" in text:
@@ -511,7 +514,7 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     groups_format =(PROMPTS / "brief_groups.md").read_text(encoding="utf-8").strip()
     plan_format = (PROMPTS / "plan_format.md").read_text(encoding="utf-8").strip() + "\n\n" + groups_format
     own_file = {"guide": lab.GUIDE, "guide_apply": lab.GUIDE, "guide_review": lab.GUIDE_CHANGE}.get(phase)
-    protected = lab_protected(item_dir, work, allow=own_file)
+    protected = lab_protected(item_dir, work, allow=own_file, design=phase in DESIGN_PHASES)
     deny = lab.project_deny_rules(project) if project else []
     watch_user = not (opts.force or d.get("keep_going"))
     # Three phases (the user's choice of 2026-12-04): outline the whole project ([models]/[effort]
@@ -583,10 +586,13 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         prompt = render_prompt("execute_report.md", **values, take=take)
         label = "report"
 
+    design = [str(item_dir / shots.DESIGN), str(item_dir / shots.DESIGN_DIR / shots.MOCK)]
     writable = ([str(progress_file), str(item_dir / "PLAN.md")] if phase in ("plan", "outline") else
                 [str(item_dir / "PLAN.md")] if phase == "group" else
-                [str(item_dir / own_file)] if phase in ("guide", "guide_review") else
-                [str(progress_file), str(item_dir / "PLAN.md"), str(item_dir / lab.GUIDE)] if phase == "guide_apply" else
+                [str(item_dir / own_file)] + design if phase == "guide" else
+                [str(item_dir / own_file)] if phase == "guide_review" else
+                [str(progress_file), str(item_dir / "PLAN.md"), str(item_dir / lab.GUIDE)] + design
+                if phase == "guide_apply" else
                 [str(brief), str(progress_file)] if brief else [str(item_dir / "*")])
     spec = claude_run.RunSpec(
         kind="execute", prompt=prompt, cwd=item_dir, tools=PROPOSAL_TOOLS, model=model, effort=effort,
@@ -635,6 +641,8 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     elif phase.startswith("guide"):
         ok, guide_note = settle_guide(phase, item_dir, item, res, stopped_early, guide_before, saved)
         progress = parse_progress(progress_file.read_text(encoding="utf-8")) if progress_file.exists() else None
+        if ok and phase in DESIGN_PHASES:          # pictures of the look, shown beside the guide book
+            guide_note = "; ".join(n for n in (guide_note, shots.design_shots(item_dir)) if n)
     else:
         ok = bool(progress and progress.state == "DONE" and (item_dir / "REPORT.md").exists())
     lab.commit(work, f"{label}{'' if ok else ' (unfinished)'}: {res.run_id}")
@@ -671,15 +679,23 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
             "state": progress.state if progress else None, "stderr": res.stderr[-500:]}
 
 
-def lab_protected(item_dir: Path, work: Path, allow: str | None = None) -> list[str]:
+# The guide runs that may write the design (DESIGN.md and design\mock.html), agreed with the guide book.
+DESIGN_PHASES = ("guide", "guide_apply")
+
+
+def lab_protected(item_dir: Path, work: Path, allow: str | None = None, design: bool = False) -> list[str]:
     """Files in a lab item that no Claude run may change, whatever else it may write. The guide book
     and its discussion belong to the user and the guide runs: allow names the one a guide run writes.
-    The user's attachments are never changed by any run."""
+    The design (DESIGN.md and design\\) is agreed with the guide book: only the guide runs that write
+    it (design=True) may change it, and no run may touch the runner's pictures of it. The user's
+    attachments are never changed by any run."""
     return [str(item_dir / "PROPOSAL.md"), str(item_dir / "item.json"),
             str(item_dir / "patches" / "*"), str(work / ".git" / "*"),
             str(item_dir / council.REVIEW), str(item_dir / ".council" / "*"),
             str(item_dir / lab.GUIDE_DIR / "*"), str(item_dir / attachments.ATTACH / "*")] + \
-        [str(item_dir / f) for f in (lab.GUIDE, lab.GUIDE_CHANGE) if f != allow]
+        [str(item_dir / f) for f in (lab.GUIDE, lab.GUIDE_CHANGE) if f != allow] + \
+        ([str(item_dir / shots.DESIGN_DIR / p) for p in shots.SIZES] if design else
+         [str(item_dir / shots.DESIGN), str(item_dir / shots.DESIGN_DIR / "*")])
 
 
 def guide_prompt(phase: str, item_dir: Path, values: dict) -> str:

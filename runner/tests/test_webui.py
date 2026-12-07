@@ -1145,6 +1145,27 @@ class HttpTests(unittest.TestCase):
         self.assertIn("Needs you", self.request("GET", "/live/home")[3])
         self.assertNotIn("<html", self.request("GET", "/live/home")[3])      # a part, not a page
 
+    def test_pictures_of_the_look_beside_the_guide_book(self):
+        """The user's request of 2026-12-07: approve how an app will look, from pictures, with its guide."""
+        import lab
+        (self.item / "GUIDE.md").write_text("# Guide: T\n", encoding="utf-8")
+        lab.guide_agreed(self.item, approved=False)
+        self.assertNotIn('class="mock"', self.request("GET", "/work/throwaway-test-idea")[3])
+        design = self.item / "design"
+        design.mkdir()
+        png = b"\x89PNG\r\n\x1a\nfake"
+        for name in ("mock-desktop.png", "mock-phone.png"):
+            (design / name).write_bytes(png)
+        (design / "mock.html").write_text("<script>x</script>", encoding="utf-8")
+        (self.item / "DESIGN.md").write_text("# Design: T\n", encoding="utf-8")
+        page = self.request("GET", "/work/throwaway-test-idea")[3]
+        self.assertIn('src="/raw/lab/throwaway-test-idea/design/mock-desktop.png?v=', page)
+        self.assertIn("On a phone", page)
+        self.assertIn('href="/file/lab/throwaway-test-idea/DESIGN.md"', page)
+        self.assertEqual(self.raw("/raw/lab/throwaway-test-idea/design/mock-phone.png")[:2], (200, "image/png"))
+        for path in ("/raw/lab/throwaway-test-idea/design/mock.html", "/raw/lab/throwaway-test-idea/DESIGN.md"):
+            self.assertEqual(self.raw(path)[0], 404, path)                 # only the runner's pictures
+
     def test_next_up_has_one_do_it_now(self):
         page = self.request("GET", "/")[3]
         self.assertIn("Next up", page)
