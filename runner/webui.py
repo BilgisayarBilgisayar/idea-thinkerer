@@ -783,6 +783,11 @@ def next_check(site: Site, now: float, running: bool = False) -> tuple[float | N
     if running:
         return last, next_grid
     due = last + step
+    # A pass of the task (or one it chained) that ran past the due time made the task skip its
+    # triggers until it ended: the next check is the first grid point after that.
+    busy = checks.get("busy_until")
+    if isinstance(busy, (int, float)) and busy > due:
+        due = last + step * -(-(busy - last) // step)
     if now - due > 3 * 60:
         # A wake check since then (logon, unlock, wake from sleep) means the PC was asleep or off, not
         # that the task is off: the 15-minute checks go on from the next point of their grid.

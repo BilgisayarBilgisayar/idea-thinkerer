@@ -148,6 +148,23 @@ def record_check(by: str | None, now: float | None = None, path: Path = CHECKS) 
     write_json(path, data)
 
 
+HOLDS_THE_TASK = (None, "chain")    # passes that keep the 15-minute task busy: its own, and the chained
+                                    # ones it starts (they stay in its job when Windows won't let them out)
+
+
+def record_end(by: str | None, now: float | None = None, path: Path = CHECKS) -> None:
+    """When a pass of the 15-minute task (or one it chained) ended. The task skips its triggers while
+    such a pass runs (MultipleInstances IgnoreNew), so after a long build the next check is the first
+    grid point after this, not overdue (found on 2026-12-07: steps 26-30 ran 10:21-10:54 and the page
+    said the task might be off)."""
+    if by not in HOLDS_THE_TASK:
+        return
+    data = read_json(path, {})
+    data = data if isinstance(data, dict) else {}
+    data["busy_until"] = time.time() if now is None else now
+    write_json(path, data)
+
+
 # ---------- state ----------
 
 def save_state(st: dict) -> None:
@@ -1232,7 +1249,10 @@ def main() -> int:
     if args.calibrate:
         return calibrate(load_config())
     try:
-        return trigger(args)
+        code = trigger(args)
+        if not (args.status or args.dry_run):
+            record_end(args.soon or ("manual" if args.force else None))
+        return code
     except Exception:                                     # noqa: BLE001  (pythonw has no console)
         trace = LOGS / time.strftime("%Y-%m-%d") / f"{time.strftime('%Y%m%d-%H%M%S')}-trigger-crash.txt"
         write_text(trace, traceback.format_exc())

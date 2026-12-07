@@ -434,7 +434,9 @@ idle runs. From the web UI you can instead:
   (logon, unlock, wake from sleep). The UI uses it to show when the last check was, when the next
   is due, and any wake check since. During a run the next check is due at the next 15-minute mark,
   because the task skips triggers while its own pass runs. After sleep, a wake check shows that the
-  PC slept rather than that the task is off.
+  PC slept rather than that the task is off. A pass of the task, or a `chain` pass it started,
+  records its end as "busy_until" (2026-12-07), so after a long build the next check is the first
+  15-minute mark after that end, not "overdue".
 - While a Claude run works, `claude_run` keeps `state\current_run.json`, which names the run, its
   log, model and folder. The UI's "What it's doing now" card reads the live log and shows:
   - the current action, or how long the run has been thinking silently and roughly how many tokens

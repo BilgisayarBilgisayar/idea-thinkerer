@@ -802,6 +802,16 @@ class HttpTests(unittest.TestCase):
         # while a run works, the scheduled task skips its triggers: the next check is the next grid point
         last, due = webui.next_check(self.site, _time.time(), running=True)
         self.assertAlmostEqual(due - last, 45 * 60, delta=1)
+        # 2026-12-07: a long build pass (10:21-10:54) made the task skip 10:36 and 10:51; after it ends
+        # the next check is the first grid point after its end, not "overdue"
+        checks.write_text(json.dumps({"scheduled": now - 33 * 60, "busy_until": now - 2 * 60,
+                                      "last": now - 2 * 60, "last_by": "ui"}), encoding="utf-8")
+        page = self.request("GET", "/work/throwaway-test-idea")[3]
+        self.assertIn(f"the next is due at about {webui.hm(now + 12 * 60)} (in 12 min)", page)
+        self.assertNotIn("overdue", page)
+        # ...but if that grid point passed too, it is overdue after all
+        checks.write_text(json.dumps({"scheduled": now - 60 * 60, "busy_until": now - 35 * 60}), encoding="utf-8")
+        self.assertIn("the next one is overdue", self.request("GET", "/work/throwaway-test-idea")[3])
 
     def test_what_it_is_doing_now(self):
         """The user's request of 2026-12-04: see whether a run is really working, without asking Claude."""

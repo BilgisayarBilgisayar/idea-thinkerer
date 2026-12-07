@@ -189,6 +189,13 @@ class PlanExecuteTests(unittest.TestCase):
             idle_runner.record_check(None, 1900.0, path)
             self.assertEqual(json.loads(path.read_text(encoding="utf-8")),
                              {"last": 1900.0, "last_by": "scheduled", "scheduled": 1900.0})
+            # the end of a pass that keeps the 15-minute task busy: its own and the chained ones
+            idle_runner.record_end(None, 2500.0, path)
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["busy_until"], 2500.0)
+            idle_runner.record_end("chain", 2600.0, path)
+            idle_runner.record_end("ui", 2700.0, path)                         # outside the task: not recorded
+            idle_runner.record_end("wake", 2800.0, path)
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["busy_until"], 2600.0)
 
     def test_the_live_log_summary(self):
         import activity
