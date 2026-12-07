@@ -4,20 +4,52 @@ Pure function of a Snapshot and the config, so every rule in SPEC.md section 4 i
 """
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field, replace
 
 from common import minutes
 from usage import Reading
 
 WEEK = 7 * 24 * 3600
+DAY = 24 * 3600
+MAX_EARLY_END = 12 * 3600       # the pace line never ends more than this before the weekly reset
+
+
+def line_end(q: dict, resets_at: float) -> float:
+    """When the weekly pace line reaches the ceiling: as the night begins if the weekly reset falls in
+    the night hours (quota["night"], local time), otherwise at the reset. The user's request of
+    2026-12-07: they're often offline late at night, so the last points must open while they're still
+    online (a Wednesday 01:00 reset with nights from 23:00: Tuesday 23:00). config.apply_settings
+    always sets quota["night"]; a bare config without it ends the line at the reset."""
+    if not q.get("night"):
+        return resets_at
+    start, end = q["night"]
+    s, e = (int(x[:2]) * 3600 + int(x[3:]) * 60 for x in (start, end))
+    t = time.localtime(resets_at)
+    r = t.tm_hour * 3600 + t.tm_min * 60 + t.tm_sec
+    inside = (r >= s or r < e) if s > e else (s <= r < e)
+    return resets_at - min((r - s) % DAY, MAX_EARLY_END) if inside else resets_at
 
 
 def pace_line(q: dict, resets_at: float, now: float) -> float:
-    """Where weekly usage may be by now: weekly_ceiling times the part of the week gone by, so the week
-    isn't spent early. With weekly_pace off ("use the whole week") it is the ceiling itself."""
+    """Where weekly usage may be by now: it rises evenly from 0 when the week starts to weekly_ceiling at
+    line_end, so the week isn't spent early. With weekly_pace off ("use the whole week") it is the
+    ceiling itself."""
     if not q.get("weekly_pace", True):
         return q["weekly_ceiling"]
-    return q["weekly_ceiling"] * min(1.0, max(0.0, 1 - (resets_at - now) / WEEK))
+    start, end = resets_at - WEEK, line_end(q, resets_at)
+    return q["weekly_ceiling"] * min(1.0, max(0.0, (now - start) / (end - start)))
+
+
+def pace_reaches(q: dict, resets_at: float, p: float) -> float:
+    """When the pace line reaches p% (the inverse of pace_line)."""
+    start, end = resets_at - WEEK, line_end(q, resets_at)
+    return start + (end - start) * min(1.0, max(0.0, p / q["weekly_ceiling"]))
+
+
+def pace_rate(q: dict, resets_at: float) -> float:
+    """How many points an hour the pace line rises."""
+    return q["weekly_ceiling"] / ((line_end(q, resets_at) - (resets_at - WEEK)) / 3600)
 
 
 def pace_name(q: dict) -> str:

@@ -56,9 +56,11 @@ import idle_runner                                                     # noqa: E
 import lab                                                             # noqa: E402
 from common import (NOWIN, ROOT, RUNNER, local, minutes, python_exe, read_json, write_json,  # noqa: E402
                     write_text)
-from config import (CAP_CHOICES, HHMM, WHOLE_WEEK_CEILING, apply_settings,  # noqa: E402
-                    load_config, load_projects, night_hours, period_settings, whole_week_until)
-from decide import WEEK, Snapshot, decide_all, pace_line               # noqa: E402
+from config import (CAP_CHOICES, HHMM, WEEK_CHOICES, WHOLE_WEEK_CEILING,  # noqa: E402
+                    apply_settings, load_config, load_projects, night_hours, period_settings,
+                    whole_week_until)
+from decide import (Snapshot, decide_all, line_end, pace_line, pace_rate,  # noqa: E402
+                    pace_reaches)
 from tasks import (load_inbox, load_proposals, parse_inbox, parse_progress, parse_proposal,  # noqa: E402
                    plan_tasks)
 from usage import from_dict                                            # noqa: E402
@@ -628,6 +630,10 @@ NOTICES = {
     "windows_on": "On: whole-project builds may now start a new 5-hour window when none is active.",
     "windows_off": "Off: whole-project builds now wait for a 5-hour window you started.",
     "night_hours": "Saved: the night choice now applies between the new hours.",
+    "top_90": "Saved: the weekly pace line now ends at 90%, so the last 10% of the week is kept for you.",
+    "top_98": "Saved: the weekly pace line now ends at 98%, so idle runs may use nearly all of the week.",
+    "top_98_now": "Saved: the weekly pace line now ends at 98%, so idle runs may use nearly all of the week. "
+                  "The scheduler is checking right now, so a build that was waiting at the old line goes on.",
     "APPROVED_plan": "Approved, and planning has started. When the steps are ready (Work tab), choose to build "
                      "the whole project or one step at a time.",
     "APPROVED_all": "Approved, and building the whole project has started.",
@@ -819,7 +825,7 @@ def resume_estimate(cfg: dict, reading, now: float, cost: float, own: bool) -> f
         if seven.util >= q["weekly_ceiling"]:
             times.append(seven.resets_at)
         elif seven.util >= pace_line(q, seven.resets_at, now):
-            times.append(seven.resets_at - WEEK * (1 - seven.util / q["weekly_ceiling"]))
+            times.append(pace_reaches(q, seven.resets_at, seven.util))
     return max(times) if times else None
 
 
@@ -1293,7 +1299,8 @@ def usage_card(cfg: dict, reading, activity: float | None, now: float, own: bool
         out.append(meter(seven.util, [(pace, f"pace line now {pace:.0f}%"),
                                       (q["weekly_ceiling"], f"ceiling {q['weekly_ceiling']}%")]))
         out.append(f'<p class="muted small">Resets {local(seven.resets_at, "%a %H:%M")}. The pace line is at '
-                   f"{pace:.0f}% now and reaches {q['weekly_ceiling']}% by the reset.</p>")
+                   f"{pace:.0f}% now and reaches {q['weekly_ceiling']}% at "
+                   f"{local(line_end(q, seven.resets_at), '%a %H:%M')}.</p>")
         if seven.util >= pace:
             out.append('<p class="banner warn">Weekly usage is above the pace line, so idle runs wait.</p>')
     if activity:
@@ -1304,20 +1311,33 @@ def usage_card(cfg: dict, reading, activity: float | None, now: float, own: bool
     return card("Quota", "".join(out))
 
 
-def opens_at(q: dict, resets_at: float, p: float) -> float:
-    """When the pace line reaches p% (it grows evenly to the ceiling at the reset)."""
-    return resets_at - WEEK * (1 - p / q["weekly_ceiling"])
+WEEK_LABELS = {90: "Up to 90%", 98: "Up to 98%"}
 
 
-def week_card(cfg: dict, reading, now: float) -> str:
+def week_choice(site: Site, here: str) -> str:
+    """Where the pace line ends: 98% (the default since the user's request of 2026-12-07: the 10% kept
+    at the end went unused, since it opens late at night) or 90%, which keeps more for you."""
+    s = settings(site)
+    current = s.get("weekly_ceiling") if s.get("weekly_ceiling") in WEEK_CHOICES else None
+    current = current or site.config()["quota"]["weekly_ceiling"]
+    buttons = "".join(
+        f'<form method="post" action="/settings" class="do">'
+        f'{hidden(site, key="weekly_ceiling", value=str(n), back=here)}'
+        f'<button class="btn {"main" if n == current else ""}"{" disabled" if n == current else ""}>'
+        f'{esc(label)}{" ✓" if n == current else ""}</button></form>' for n, label in WEEK_LABELS.items())
+    return ('<p class="small"><b>Where the pace line ends:</b> 98% uses nearly all of the week; 90% keeps the '
+            f'last 10% for you.</p><div class="build">{buttons}</div>')
+
+
+def week_card(cfg: dict, reading, now: float, choice: str = "") -> str:
     """The week as a tall bar, one row per percent from just below your usage up to the ceiling:
     what is used, what idle runs may use now, and when each further percent opens as the pace line
-    rises (the user's request of 2026-12-06)."""
+    rises (the user's request of 2026-12-06). `choice`: week_choice's buttons."""
     q = cfg["quota"]
     seven = reading.seven_day if reading else None
     if not seven or seven.resets_at <= now:
         return card("This week", '<p class="muted">No weekly reading yet. One comes with the next idle run '
-                                 "or probe.</p>")
+                                 "or probe.</p>" + choice)
     ceiling, used = int(q["weekly_ceiling"]), float(seven.util)
     whole = not q.get("weekly_pace", True)
     pace = pace_line(q, seven.resets_at, now)
@@ -1334,7 +1354,7 @@ def week_card(cfg: dict, reading, now: float) -> str:
             cls.append("open")
             label = plain = f"{p}% open now"
         else:
-            label = plain = f"{p}% opens {local(opens_at(q, seven.resets_at, p), '%a %H:%M')}"
+            label = plain = f"{p}% opens {local(pace_reaches(q, seven.resets_at, p), '%a %H:%M')}"
         if not whole and p - 1 < pace <= p:
             cls.append("pace")
             label += f' <em>← pace line now ({pace:.1f}%)</em>'
@@ -1361,18 +1381,21 @@ def week_card(cfg: dict, reading, now: float) -> str:
         summary = (f"<p><b>The whole week is on:</b> idle runs may use the week up to {ceiling}% now, with no pace "
                    "line, until the reset.</p>")
     elif used > pace:
-        resume = opens_at(q, seven.resets_at, used)
+        resume = pace_reaches(q, seven.resets_at, used)
         summary = (f"<p>You're at <b>{used:g}%</b>, above the pace line ({pace:.1f}%). Idle runs wait until the "
                    f"line reaches {used:g}%, at <b>{local(resume, '%a %H:%M')}</b> (in {minutes(resume - now)}).</p>")
     else:
         summary = (f"<p>You're at <b>{used:g}%</b>, under the pace line ({pace:.1f}%), so idle runs may run "
                    "now when the other conditions allow.</p>")
-    side = (summary + f"<p>The pace line rises about {q['weekly_ceiling'] / 168:.2f} points an hour and reaches "
-            f"{ceiling}% at the reset, <b>{local(seven.resets_at, '%a %H:%M')}</b>, when the week starts again at "
-            "0%. Each row is one percent: dark is used, green is open to idle runs now, grey opens at the time "
-            "shown.</p><p class=\"muted small\">Your own Claude use counts toward the week too. A run that is "
-            "already going may finish a point or two past the line; the check is made before each run starts. "
-            f"Measured {local(reading.at, '%a %H:%M')}.</p>")
+    end, reset = line_end(q, seven.resets_at), local(seven.resets_at, '%a %H:%M')
+    when = (f"at the reset, <b>{reset}</b>, when the week starts again at 0%" if end >= seven.resets_at else
+            f"at <b>{local(end, '%a %H:%M')}</b>, as your night begins, so the last points open while you're "
+            f"usually still online. The week starts again at 0% at the reset, {reset}")
+    side = (summary + f"<p>The pace line rises about {pace_rate(q, seven.resets_at):.2f} points an hour and "
+            f"reaches {ceiling}% {when}. Each row is one percent: dark is used, green is open to idle runs now, "
+            "grey opens at the time shown.</p><p class=\"muted small\">Your own Claude use counts toward the week "
+            "too. A run that is already going may finish a point or two past the line; the check is made before "
+            f"each run starts. Measured {local(reading.at, '%a %H:%M')}.</p>" + choice)
     return card("This week", f'<div class="week"><div class="wk{" compact" if compact else ""}">{"".join(rows)}</div>'
                              f'<div class="wkside">{side}</div></div>')
 
@@ -1517,7 +1540,7 @@ def page_home(site: Site) -> View:
     own = idle_runner.is_own_window(st["reading"], st["meta"].get("own_windows", []), now)
     body.append('<div class="grid">' + usage_card(cfg, st["reading"], site.activity(), now, own)
                 + scheduler_card(site, st) + "</div>")
-    body.append(week_card(cfg, st["reading"], now))
+    body.append(week_card(cfg, st["reading"], now, week_choice(site, "/")))
     body.append(card("Recent runs", runs_table(st["runs"])))
     body.append(how_card(cfg))
     return View("Home", "".join(body), "home", refresh=15 if busy(site, st) else 120)
@@ -2043,6 +2066,15 @@ def change_limits(site: Site, form: dict) -> str | None:
                 s["night_own_window_cap"] = own_cap_choice(site, "night")   # what the night goes back to
             s[prefix + "whole_week_until"] = seven.resets_at
             done = f"{prefix}week_on"
+        elif key == "weekly_ceiling":                               # one choice for day and night
+            try:
+                top = int(form.get("value", ""))
+            except ValueError:
+                return None
+            if top not in WEEK_CHOICES:
+                return None
+            s["weekly_ceiling"] = top
+            done = f"top_{top}"
         else:
             start, end = form.get("start", ""), form.get("end", "")
             if not (HHMM.match(start) and HHMM.match(end)) or start == end:
@@ -2052,6 +2084,7 @@ def change_limits(site: Site, form: dict) -> str | None:
         write_json(site.state_dir / "settings.json", s)
     after = site.config()["quota"]
     raised = after["own_window_cap"] > before["own_window_cap"] or \
+        after["weekly_ceiling"] > before["weekly_ceiling"] or \
         (before.get("weekly_pace", True) and not after.get("weekly_pace", True))
     started = raised and kick(site)
     return f"done={done}{'_now' if started and done != 'night_hours' else ''}"
@@ -2214,7 +2247,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/settings":
             if not fresh:
                 return self.redirect(f"{target}?err=stale")
-            if form.get("key") in ("own_window_cap", "whole_week", "night_hours"):
+            if form.get("key") in ("own_window_cap", "whole_week", "night_hours", "weekly_ceiling"):
                 query = change_limits(site, form)
                 return self.send_view(site, None, path) if query is None else self.redirect(f"{target}?{query}")
             if form.get("key") != "start_windows":

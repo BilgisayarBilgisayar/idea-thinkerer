@@ -8,7 +8,9 @@ wrap_up_minutes_before_reset = 10
 kill_minutes_before_reset = 3
 wrap_up_at = 85                    # 5-hour used %: runs stop working and save progress
 hard_stop_at = 88                  # 5-hour used %: the run is killed; the ceiling is 90
-weekly_ceiling = 90                # the pace line is weekly_ceiling * fraction of the week passed
+weekly_ceiling = 98                # the weekly pace line rises evenly to this, reached at the reset, or
+                                   # as the night begins if the reset falls in your night hours (the
+                                   # Home page's "This week" card can switch it to 90)
 user_idle_minutes = 20
 probe_max_age_minutes = 15
 own_window_cap = 30                  # in a 5-hour window idle runs started themselves (whole-project

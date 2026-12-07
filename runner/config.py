@@ -13,7 +13,7 @@ DEFAULTS = {
     "quota": {
         "spend_zone_minutes": 60, "min_minutes_left": 12, "wrap_up_minutes_before_reset": 10,
         "kill_minutes_before_reset": 3, "wrap_up_at": 85, "hard_stop_at": 88,
-        "weekly_ceiling": 90, "user_idle_minutes": 20, "probe_max_age_minutes": 15,
+        "weekly_ceiling": 98, "user_idle_minutes": 20, "probe_max_age_minutes": 15,
         "own_window_cap": 30,      # % of a 5-hour window idle runs may use in a window they started
         "weekly_pace": True,       # keep weekly usage under the pace line (off while "the whole week" is on)
         "period": "day",           # set by apply_settings: whose choice applies now, the day's or the night's
@@ -41,6 +41,8 @@ DEFAULTS = {
 CAP_CHOICES = (30, 80, 100)     # the UI's choice for windows idle runs started (state\settings.json)
 CAP_TOP = 97                     # "100%": runs still wrap up here, so they end cleanly before the limit
 WHOLE_WEEK_CEILING = 98          # "the whole week": runs stop here, so they end cleanly before the weekly limit
+WEEK_CHOICES = (90, 98)          # the UI's choice of where the weekly pace line ends (state\settings.json
+                                 # "weekly_ceiling"); 98 by default since 2026-12-07
 
 
 NIGHT_HOURS = ("23:00", "08:00")  # when the night choice applies, unless you set other hours in the UI
@@ -92,7 +94,11 @@ def apply_settings(cfg: dict, settings: dict | None, now: float | None = None) -
     was turned on in. Then it switches itself off and the cap goes back to the choice above.
 
     The day and the night have a choice each (the user's request of 2026-12-05: 30 or 80% by day,
-    max at night). The one in effect at `now` applies; quota["period"] says which."""
+    max at night). The one in effect at `now` applies; quota["period"] says which.
+
+    "weekly_ceiling" (90 or 98) is where the weekly pace line ends, and quota["night"] carries the
+    night hours, because the line reaches it as the night the weekly reset falls in begins
+    (decide.line_end)."""
     settings = settings if isinstance(settings, dict) else {}
     period = period_at(settings, now)
     chosen = period_settings(settings, period)
@@ -100,6 +106,9 @@ def apply_settings(cfg: dict, settings: dict | None, now: float | None = None) -
     out = copy.deepcopy(cfg)
     q = out["quota"]
     q["period"] = period
+    q["night"] = night_hours(settings)
+    if settings.get("weekly_ceiling") in WEEK_CHOICES:
+        q["weekly_ceiling"] = int(settings["weekly_ceiling"])
     if choice in CAP_CHOICES:
         q["own_window_cap"] = min(int(choice), CAP_TOP)
     if week is not None:

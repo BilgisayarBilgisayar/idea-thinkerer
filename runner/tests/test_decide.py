@@ -6,7 +6,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from config import DEFAULTS                     # noqa: E402
-from decide import WEEK, Snapshot, Task, decide, decide_all  # noqa: E402
+from decide import (WEEK, Snapshot, Task, decide, decide_all, line_end, pace_line,  # noqa: E402
+                    pace_rate, pace_reaches)
 from usage import Reading, Window               # noqa: E402
 
 NOW = 1_800_000_000.0
@@ -47,7 +48,7 @@ class DecideTests(unittest.TestCase):
         self.assertEqual(decide_all(snap(r=early, tasks=[idea]), self.cfg).action, "skip")
         for r, text in ((reading(five=80, five_left=3 * 3600), "headroom"),
                         (reading(five=86, five_left=3 * 3600), "wrap-up"),
-                        (reading(seven=89, week_left=3 * 3600, five_left=3 * 3600), "pace line"),
+                        (reading(seven=97, week_left=3 * 3600, five_left=3 * 3600), "pace line"),  # 96.3%
                         (reading(five_left=5 * MIN), "too close"),
                         (None, "never start")):
             d = decide_all(snap(r=r, tasks=[step]), self.cfg)
@@ -74,7 +75,7 @@ class DecideTests(unittest.TestCase):
         self.assertEqual(d.action, "skip")                                    # only whole-project builds
         d = decide_all(snap(r=night, heartbeat=asleep, tasks=[step], may_start_window=True, probed=True), self.cfg)
         self.assertEqual(d.action, "skip")
-        over = reading(five_left=-3 * 3600, seven=60, week_left=3 * 24 * 3600)   # pace line ~51%
+        over = reading(five_left=-3 * 3600, seven=60, week_left=3 * 24 * 3600)   # pace line 56%
         d = decide_all(snap(r=over, heartbeat=asleep, tasks=[step], may_start_window=True), self.cfg)
         self.assertEqual(d.action, "skip")
         self.assertIn("no new window", " ".join(d.reasons))
@@ -150,21 +151,52 @@ class DecideTests(unittest.TestCase):
         self.check(snap(r=reading(five=84), tasks=tasks), "skip", "cheapest task")
 
     def test_weekly_pace_line(self):
-        # 3 days left of 7: fraction 4/7, pace = 90 * 4/7 = 51.4%
-        self.check(snap(r=reading(seven=52)), "skip", "pace line")
-        self.check(snap(r=reading(seven=50)), "run")
-        d = self.check(snap(r=reading(seven=52), force=True), "run")
+        # 3 days left of 7: fraction 4/7, pace = 98 * 4/7 = 56%
+        self.check(snap(r=reading(seven=57)), "skip", "pace line")
+        self.check(snap(r=reading(seven=55)), "run")
+        d = self.check(snap(r=reading(seven=57), force=True), "run")
         self.assertIn("weekly pace", d.bypassed)
 
     def test_weekly_ceiling_even_when_forced(self):
-        self.check(snap(r=reading(seven=90, week_left=60), force=True), "skip", "ceiling")
+        self.check(snap(r=reading(seven=98, week_left=60), force=True), "skip", "ceiling")
+
+    def test_the_pace_line_ends_as_the_night_of_the_reset_begins(self):
+        """The user's request of 2026-12-07: the line rises to 98% (not 90%) and gets there as the night
+        the weekly reset falls in begins, while they're usually still online (Wed 01:00 -> Tue 23:00)."""
+        import time as _time
+        from config import apply_settings
+        reset = _time.mktime((2026, 12, 9, 1, 0, 0, 0, 0, -1))              # Wednesday 01:00, local time
+        q = apply_settings(self.cfg, {}, reset - 3 * 24 * 3600)["quota"]
+        self.assertEqual((q["night"], q["weekly_ceiling"]), (("23:00", "08:00"), 98))
+        end = reset - 2 * 3600                                               # Tuesday 23:00
+        self.assertEqual(line_end(q, reset), end)
+        self.assertEqual(pace_line(q, reset, end), 98)
+        self.assertEqual(pace_line(q, reset, end + 3600), 98)                # stays there until the reset
+        self.assertEqual(pace_line(q, reset, reset - WEEK), 0)
+        self.assertAlmostEqual(pace_line(q, reset, reset - WEEK + (WEEK - 7200) / 2), 49)
+        self.assertAlmostEqual(pace_reaches(q, reset, 49), reset - WEEK + (WEEK - 7200) / 2)
+        self.assertAlmostEqual(pace_rate(q, reset), 98 / 166)
+        # a reset outside the night hours, or no night hours (a bare config): the line ends at the reset
+        noon = reset + 11 * 3600
+        self.assertEqual(line_end(q, noon), noon)
+        self.assertEqual(line_end(self.cfg["quota"], reset), reset)
+        # night hours within one day, and a very long night: never more than 12 hours early
+        self.assertEqual(line_end({**q, "night": ("00:30", "06:00")}, reset), reset - 1800)
+        self.assertEqual(line_end({**q, "night": ("12:00", "11:00")}, reset), reset - 12 * 3600)
+        # your choice of 90% on the Home page, and the whole week still raises it to 98%
+        q90 = apply_settings(self.cfg, {"weekly_ceiling": 90}, reset)["quota"]
+        self.assertEqual(q90["weekly_ceiling"], 90)
+        self.assertEqual(pace_line(q90, reset, end), 90)
+        week = apply_settings(self.cfg, {"weekly_ceiling": 90, "whole_week_until": reset}, reset - 3600)
+        self.assertEqual(week["quota"]["weekly_ceiling"], 98)
+        self.assertEqual(apply_settings(self.cfg, {"weekly_ceiling": 100}, reset)["quota"]["weekly_ceiling"], 98)
 
     def test_the_whole_week_lifts_the_pace_line_but_keeps_a_ceiling(self):
         """The user's request of 2026-12-05: near the weekly reset, use what's left of the week."""
         from config import apply_settings
         week = apply_settings(self.cfg, {"whole_week_until": NOW + 3 * 24 * 3600}, NOW)
         self.assertEqual((week["quota"]["weekly_pace"], week["quota"]["weekly_ceiling"]), (False, 98))
-        d = decide(snap(r=reading(seven=80)), week)                          # far above the 51% pace line
+        d = decide(snap(r=reading(seven=80)), week)                          # far above the 56% pace line
         self.assertEqual(d.action, "run", d.reasons)
         self.assertIn("weekly ceiling (the whole week is on) 98%", d.reasons[0])
         d = decide(snap(r=reading(seven=98)), week)
@@ -180,9 +212,9 @@ class DecideTests(unittest.TestCase):
         # it ends at the weekly reset it was turned on in
         after = apply_settings(self.cfg, {"whole_week_until": NOW - 1, "own_window_cap": 80}, NOW)
         self.assertEqual((after["quota"]["weekly_pace"], after["quota"]["weekly_ceiling"],
-                          after["quota"]["own_window_cap"]), (True, 90, 80))
+                          after["quota"]["own_window_cap"]), (True, 98, 80))
         self.assertEqual(week["quota"]["own_window_cap"], 97)                  # and it means max windows too
-        self.assertEqual(self.cfg["quota"]["weekly_ceiling"], 90)               # the defaults are untouched
+        self.assertNotIn("night", self.cfg["quota"])                           # the defaults are untouched
 
     def test_missing_seven_day(self):
         r = reading()

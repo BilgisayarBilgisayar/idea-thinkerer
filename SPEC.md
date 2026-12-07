@@ -145,13 +145,13 @@ A run starts only if every gate passes:
 | A 5-hour window is active, and its reset is 12 to 60 minutes away (the "spend zone") | `spend_zone_minutes = 60`, `min_minutes_left = 12` |
 | You haven't used Claude Code for 20 minutes | `user_idle_minutes = 20` |
 | The 5-hour headroom (85%, the wrap-up point, minus current usage) covers the chosen task's cost estimate, so the task can finish before wrap-up | estimates start at 3–10% and are recalibrated from logs |
-| Weekly usage is below the pace line (4.5) and below 90% | |
+| Weekly usage is below the pace line (4.5) and below its ceiling (98%, or 90% if you choose) | `weekly_ceiling = 98` |
 
 ### 4.4 Stopping
 | When | What happens |
 |---|---|
 | 5-hour usage reaches **85%**, or 10 minutes are left before the reset, or the run has gone 45 minutes, or you start using Claude Code | **Wrap-up.** A PreToolUse hook blocks every tool call except saving `PROGRESS.md` and the step report, and tells Claude to stop. |
-| 5-hour usage reaches **88%**, or 3 minutes are left before the reset, or weekly usage reaches 90%, or wrap-up has lasted 5 minutes | **Hard stop.** The runner kills the run. Saved progress stays. |
+| 5-hour usage reaches **88%**, or 3 minutes are left before the reset, or weekly usage reaches the ceiling (98%), or wrap-up has lasted 5 minutes | **Hard stop.** The runner kills the run. Saved progress stays. |
 
 Readings arrive with a short delay, and a step in progress keeps spending briefly after wrap-up
 starts. Stopping new work at 85% and killing the run at 88% keeps the final figure under 90%.
@@ -161,28 +161,39 @@ A run never continues past a reset. Usage after the reset would come out of your
 and could start a new window that you didn't start.
 
 ### 4.5 Weekly pacing
-Let `f` be the fraction of the 7-day window that has passed: 0 right after the weekly reset and 1
-just before it. An idle run may start only if weekly usage is below `90 × f` percent.
+The pace line rises evenly from 0% when the week starts to the ceiling (98%) at the line's end. An
+idle run may start only while weekly usage is below it: `98 × f` percent, where `f` is the part of
+the time from the week's start to the line's end that has passed.
 
-- **Example:** on day 2 of 7 (`f` ≈ 0.29), idle runs start only while weekly usage is under 26%.
-- **What you keep:** you always have at least 10% of the week, plus a proportional share of
-  whatever time is left in it. Idle work never gets ahead of the calendar.
+- **The line's end (your request of 2026-12-07):** if the weekly reset falls in your night hours
+  (5.3, 23:00–08:00 by default), the line ends as that night begins, never more than 12 hours early;
+  otherwise at the reset. A Wednesday 01:00 reset puts it at Tuesday 23:00, so the last points open
+  while you're usually still online. After that the line stays at the ceiling until the reset.
+- **Why 98% and not 90% (your request of 2026-12-07):** the 10% kept at the end of a 90% line
+  opened late on the last night, when you were often offline or at your 5-hour limit, so neither you
+  nor idle runs used it. Ending at 98% spreads those points over the whole week (about 0.59 points an
+  hour instead of 0.54), so catching up never needs more than one 5-hour window. The "This week" card
+  on the Home page can switch back to 90% (`state\settings.json` `weekly_ceiling`: 90 or 98).
+- **Example:** on day 2 of 7 (`f` ≈ 0.29), idle runs start only while weekly usage is under 28%.
+- **What you keep:** at least 2% of the week, plus a proportional share of whatever time is left
+  in it. Idle work never gets ahead of the calendar.
 - **Heavy weeks:** if your own usage is above the line, idle runs pause. That's correct, because
   then the weekly limit is the tighter one, and an unused 5-hour window costs you nothing.
 - **Every mode keeps it,** turbo and max included, except "Max + the whole week" (5.3), which you
   turn on for the last days before the weekly reset. Until that reset it lifts the pace line and
-  raises the ceiling to 98%.
+  keeps the ceiling at 98% (also if you chose 90%).
 
 If a separate model-specific weekly limit shows up in the readings, the same rule applies to it.
 
 **The week at a glance (your request of 2026-12-06).** The home page's "This week" card is a tall
 bar with one row per percent, from just below your usage (or the pace line, whichever is lower) up
 to the ceiling: the used rows, the rows open to idle runs now, and for every other row the time the
-pace line reaches it (`reset − 7 days × (1 − p / ceiling)`). The pace line's row is marked, and the
-side says when runs may go on if you are above it. The part above the ceiling is shown as yours.
-With "the whole week" on, every row up to the ceiling is open. With more than 50 rows (early in a
-week, up to 90) the rows get thinner and only every fifth row, your usage and the pace line keep a
-label; every row's time shows on hover.
+pace line reaches it (`start + (end − start) × p / ceiling`, `decide.pace_reaches`). The pace
+line's row is marked, and the side says when runs may go on if you are above it, and when the line
+reaches the ceiling. The part above the ceiling is shown as yours. Below the bar are the two choices
+of where the line ends, "Up to 90%" and "Up to 98%". With "the whole week" on, every row up to the
+ceiling is open. With more than 50 rows (early in a week, up to 98) the rows get thinner and only
+every fifth row, your usage and the pace line keep a label; every row's time shows on hover.
 
 ## 5. What it works on
 
@@ -404,7 +415,7 @@ idle runs. From the web UI you can instead:
   weekly pace line holds in both. Raising it starts a pass at once, in case a build was waiting at
   the old cap.
 - **Max + the whole week (your request of 2026-12-05),** for the days before the weekly reset: max,
-  and also no weekly pace line, with a weekly ceiling of 98% instead of 90%. It's stored as
+  and also no weekly pace line, with a weekly ceiling of 98%. It's stored as
   `whole_week_until`, the 7-day reset time when you turned it on, so it switches itself off at that
   reset and the cap goes back to your earlier choice. Picking 30, 80 or 100 turns it off sooner. It
   can't be turned on before a weekly reading exists.
@@ -689,7 +700,9 @@ wrap_up_minutes_before_reset = 10
 kill_minutes_before_reset = 3
 wrap_up_at = 85                    # 5-hour used %
 hard_stop_at = 88                  # 5-hour used %; the ceiling is 90
-weekly_ceiling = 90                # the pace line is weekly_ceiling * fraction of the week passed
+weekly_ceiling = 98                # the weekly pace line rises evenly to this, reached at the reset, or
+                                   # as the night begins if the reset falls in your night hours (the
+                                   # Home page's "This week" card can switch it to 90)
 user_idle_minutes = 20
 probe_max_age_minutes = 15
 

@@ -13,6 +13,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
 import webui                                                   # noqa: E402
+from decide import pace_line                                   # noqa: E402
 from tasks import parse_inbox, parse_progress, parse_proposal  # noqa: E402
 
 PROPOSAL = """# Throwaway test idea
@@ -183,8 +184,8 @@ class ResumeEstimateTests(unittest.TestCase):
         from config import DEFAULTS
         from usage import Reading, Window
         now, day = 1_800_000_000.0, 24 * 3600
-        seven = Window(20, now + 5.5 * day)                         # pace now 19.3%: passes 20% in 1.33 h
-        expected_pace = now + 5.5 * day - 7 * day * (1 - 20 / 90)
+        seven = Window(21.5, now + 5.5 * day)                       # pace now 21%: passes 21.5% in 0.86 h
+        expected_pace = now + 5.5 * day - 7 * day * (1 - 21.5 / 98)
         r = Reading(Window(10, now + 2.5 * 3600), seven, now)
         self.assertAlmostEqual(webui.resume_estimate(DEFAULTS, r, now, 10, False), expected_pace, delta=1)
         full = Reading(Window(83, now + 2.5 * 3600), seven, now)    # step doesn't fit: the reset is later
@@ -206,26 +207,47 @@ class WeekCardTests(unittest.TestCase):
 
     def test_above_the_pace_line(self):
         from config import DEFAULTS
-        page = self.card(57)                                  # pace: 90% x 4/7 = 51.4%
+        page = self.card(62)                                  # pace: 98% x 4/7 = 56%
         resets = self.now + 3 * self.day
-        resume = webui.opens_at(DEFAULTS["quota"], resets, 57)
-        self.assertAlmostEqual(resume, resets - webui.WEEK * (1 - 57 / 90))
-        self.assertIn("you are here: 57% used", page)
-        self.assertIn(f"58% opens {webui.local(webui.opens_at(DEFAULTS['quota'], resets, 58), '%a %H:%M')}", page)
+        resume = webui.pace_reaches(DEFAULTS["quota"], resets, 62)
+        self.assertAlmostEqual(resume, resets - 7 * self.day * (1 - 62 / 98))
+        self.assertIn("you are here: 62% used", page)
+        self.assertIn(f"63% opens {webui.local(webui.pace_reaches(DEFAULTS['quota'], resets, 63), '%a %H:%M')}",
+                      page)
         self.assertIn(f"at <b>{webui.local(resume, '%a %H:%M')}</b>", page)
-        self.assertIn("91–100%: idle runs never use this", page)
-        self.assertIn("0–47%: used", page)                    # the bar starts below the pace line
-        self.assertIn("pace line now (51.4%)", page)
+        self.assertIn("99–100%: idle runs never use this", page)
+        self.assertIn("0–52%: used", page)                    # the bar starts below the pace line
+        self.assertIn("pace line now (56.0%)", page)
+        self.assertIn("reaches 98% at the reset", page)
         self.assertNotIn("open now", page)
-        self.assertEqual(len(re.findall(r'class="[^"]*\bused\b', page)), 10 + 1)  # 48-57, and the block below
+        self.assertEqual(len(re.findall(r'class="[^"]*\bused\b', page)), 10 + 1)  # 53-62, and the block below
+
+    def test_the_line_ends_as_the_night_begins_and_your_choice(self):
+        """The user's request of 2026-12-07: up to 98%, reached as the night of the reset begins, and
+        a choice of 90% on the card."""
+        import time as _time
+        from config import DEFAULTS, apply_settings
+        from usage import Reading, Window
+        reset = _time.mktime((2026, 12, 9, 1, 0, 0, 0, 0, -1))              # Wednesday 01:00
+        now = reset - 13 * 3600                                              # Tuesday 12:00
+        reading = Reading(Window(10, now + 3600), Window(80, reset), now)
+        cfg = apply_settings(DEFAULTS, {}, now)                              # nights 23:00-08:00
+        page = webui.week_card(cfg, reading, now)
+        self.assertIn("reaches 98% at <b>Tue 23:00</b>, as your night begins", page)
+        self.assertIn("98% opens Tue 23:00", page)
+        self.assertIn(f"under the pace line ({98 * 155 / 166:.1f}%)", page)  # 155 of the line's 166 hours
+        q = apply_settings(DEFAULTS, {"weekly_ceiling": 90}, now)["quota"]
+        page = webui.week_card({**cfg, "quota": q}, reading, now)
+        self.assertIn("91–100%: idle runs never use this", page)
+        self.assertIn("90% opens Tue 23:00", page)
 
     def test_under_the_pace_line_and_the_whole_week(self):
         from config import DEFAULTS, apply_settings
         page = self.card(40)
         self.assertIn("41% open now", page)
-        self.assertIn("51% open now", page)
-        self.assertIn("pace line now (51.4%)", page)
-        self.assertNotIn("52% open now", page)
+        self.assertIn("56% open now", page)
+        self.assertIn("pace line now (56.0%)", page)
+        self.assertNotIn("57% open now", page)
         week = apply_settings(DEFAULTS, {"whole_week_until": self.now + 3 * self.day}, self.now)
         page = self.card(40, week)
         self.assertIn("98% open now", page)
@@ -237,16 +259,16 @@ class WeekCardTests(unittest.TestCase):
         self.assertIn("No weekly reading yet", webui.week_card(DEFAULTS, None, self.now))
 
     def test_a_new_week(self):
-        """The user asked what the bar does after the reset: all 90 rows, thinner, every fifth labelled."""
+        """The user asked what the bar does after the reset: all 98 rows, thinner, every fifth labelled."""
         from config import DEFAULTS
         from usage import Reading, Window
         reading = Reading(Window(3, self.now + 3600), Window(0.4, self.now + 7 * self.day - 3600), self.now)
         page = webui.week_card(DEFAULTS, reading, self.now)
         self.assertIn('class="wk compact"', page)
-        self.assertEqual(page.count("<b></b>"), 1 + 90 + 1)               # yours above 90, 90 rows, the base
+        self.assertEqual(page.count("<b></b>"), 1 + 98 + 1)               # yours above 98, 98 rows, the base
         self.assertIn("you are here: 0.4% used</strong>, the week has just begun", page)
         self.assertNotIn("0–0%", page)
-        self.assertIn("pace line now (0.5%)", page)                       # an hour into the week
+        self.assertIn("pace line now (0.6%)", page)                       # an hour into the week
         self.assertIn("<span>50% opens ", page)
         self.assertNotIn("<span>51% opens ", page)                        # only on hover
         self.assertIn('title="51% opens ', page)
@@ -566,14 +588,18 @@ class HttpTests(unittest.TestCase):
 
     def test_waiting_reason_on_the_work_pages(self):
         """The user asked why a build stopped (2026-12-03): the pages now say, with a time."""
-        now = self.building(five=83, seven=20)                    # pace line ~19%: above it
+        now = self.building(five=83, seven=0)
+        # just above the pace line (~21% a day and a half into the week; where it ends depends on
+        # whether the reset falls in the night hours, so it's measured rather than assumed)
+        seven = round(pace_line(self.site.config()["quota"], now + 5.5 * 24 * 3600, now) + 0.5, 1)
+        now = self.building(five=83, seven=seven)
         page = self.request("GET", "/work/throwaway-test-idea")[3]
-        self.assertIn("<b>Now:</b> Waiting: 7-day usage is 20%, above the pace line", page)
+        self.assertIn(f"<b>Now:</b> Waiting: 7-day usage is {seven:g}%, above the pace line", page)
         reset = webui.local(now + 2.5 * 3600, "%H:%M")
         self.assertIn(f"It continues after {reset}, the next time you use Claude (starting new windows is "
                       "switched off)", page)
         self.assertIn("Waiting: 7-day usage", self.request("GET", "/work")[3])
-        self.building(five=83, seven=20, start_windows=True)
+        self.building(five=83, seven=seven, start_windows=True)
         self.assertIn(f"It should continue at about {reset}", self.request("GET", "/work/throwaway-test-idea")[3])
         self.building(five=10, seven=5)
         self.assertIn("Ready: the scheduler&#x27;s next check", self.request("GET", "/work/throwaway-test-idea")[3])
@@ -697,6 +723,33 @@ class HttpTests(unittest.TestCase):
         self.request("POST", "/settings", {**form, "key": "own_window_cap", "value": "100"})
         self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"own_window_cap": 100})
         self.assertEqual(self.site.config()["quota"]["weekly_pace"], True)
+
+    def test_where_the_weekly_line_ends(self):
+        """The user's request of 2026-12-07: the pace line ends at 98% by default, with 90% to choose on
+        the Home page's "This week" card."""
+        import time as _time
+        path = self.root / "state" / "settings.json"
+        (self.root / "state").mkdir(exist_ok=True)
+        (self.root / "state" / "usage.json").write_text(json.dumps({
+            "five_hour": None, "seven_day": {"util": 30, "resets_at": _time.time() + 2 * 24 * 3600,
+                                             "status": "allowed"},
+            "at": _time.time(), "source": "test"}), encoding="utf-8")
+        page = self.request("GET", "/")[3]
+        self.assertIn("Up to 98% ✓", page)
+        self.assertIn("99–100%: idle runs never use this", page)
+        form = {"t": self.site.token, "key": "weekly_ceiling", "value": "90", "back": "/"}
+        self.assertEqual(self.request("POST", "/settings", form)[1], "/?done=top_90")
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"weekly_ceiling": 90})
+        self.assertEqual(self.site.config()["quota"]["weekly_ceiling"], 90)
+        page = self.request("GET", "/?done=top_90")[3]
+        self.assertIn("Up to 90% ✓", page)
+        self.assertIn("the last 10% of the week is kept for you", page)
+        self.assertIn("91–100%: idle runs never use this", page)
+        self.assertNotEqual(self.request("POST", "/settings", {**form, "value": "95"})[0], 303)  # not a choice
+        self.assertEqual(self.site.config()["quota"]["weekly_ceiling"], 90)
+        (self.root / "state" / "keep_going.json").write_text('{"throwaway-test-idea": {}}', encoding="utf-8")
+        self.assertEqual(self.request("POST", "/settings", {**form, "value": "98"})[1], "/?done=top_98_now")
+        self.assertEqual(self.launches, [webui.PASS])                          # raised: a waiting build goes on
 
     def test_separate_choices_for_the_day_and_the_night(self):
         """The user's request of 2026-12-05: four choices by day and four at night."""
