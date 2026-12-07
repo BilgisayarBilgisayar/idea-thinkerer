@@ -1218,6 +1218,22 @@ class HttpTests(unittest.TestCase):
         self.set_status("APPROVED")
         self.assertIn("$3.25", self.request("GET", "/idea/throwaway-test-idea")[3])   # its own cost card
 
+    def test_gemini_quota_in_the_side_panel(self):
+        import time as _time
+        (self.root / "state").mkdir(exist_ok=True)
+        now = _time.time()
+        self.assertNotIn("Gemini this week", self.request("GET", "/")[3])      # no reading: nothing shown
+        (self.root / "state" / "gemini_usage.json").write_text(json.dumps({
+            "at": now - 60, "models": "Gemini 4 Neon",
+            "weekly": {"used": 38.0, "resets_at": now + 3 * 86400, "started": True},
+            "five_hour": {"used": 0.0, "resets_at": now + 5 * 3600, "started": False}}), encoding="utf-8")
+        page = self.request("GET", "/")[3]
+        self.assertIn("Gemini this week <b>38%</b>", page)
+        self.assertIn("No 5-hour window running.", page)
+        page = self.request("GET", "/activity")[3]
+        self.assertIn('id="gemini"', page)
+        self.assertIn("Gemini app", page)
+
     def test_home_has_the_new_idea_box(self):
         page = self.request("GET", "/")[3]
         self.assertIn('<form class="compose" method="post" action="/ideas">', page)

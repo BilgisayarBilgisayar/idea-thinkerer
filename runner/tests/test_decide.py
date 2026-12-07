@@ -115,9 +115,14 @@ class DecideTests(unittest.TestCase):
         self.check(snap(r=expired, heartbeat=NOW - 30 * MIN), "probe")
         self.check(snap(r=expired, heartbeat=NOW - 30 * MIN, probed=True), "skip", "no 5-hour reading")
 
-    def test_no_probe_while_you_are_active_unless_forced(self):
-        self.check(snap(r=None, heartbeat=NOW - 5 * MIN), "skip", "you used Claude Code")
-        self.check(snap(r=None, heartbeat=NOW - 5 * MIN, force=True), "probe")
+    def test_while_you_are_active_only_a_probe_for_the_new_window(self):
+        """2026-12-07: the side panel showed no window while the user chatted. Their activity has
+        opened one, so a probe can't start one; it reads the window, and runs still wait."""
+        self.check(snap(r=None, heartbeat=NOW - 5 * MIN), "probe", "after the last known reset")
+        expired = reading(five_left=-60 * MIN)
+        self.check(snap(r=expired, heartbeat=NOW - 5 * MIN), "probe")
+        self.check(snap(r=expired, heartbeat=NOW - 5 * MIN, probed=True), "skip", "no 5-hour reading")
+        self.check(snap(heartbeat=NOW - 5 * MIN), "skip", "you used Claude Code")     # window known: wait
 
     def test_spend_zone(self):
         self.check(snap(r=reading(five_left=2 * 3600)), "skip", "runs start 60 min")

@@ -62,6 +62,40 @@ class UsageTests(unittest.TestCase):
         new = Reading(None, Window(31, 9000), 200, "new")
         self.assertIsNone(merge(old, new).five_hour)
 
+    def test_within_one_window_the_higher_usage_wins(self):
+        """Readings arrive from runs, probes and your chats in any order: an idle chat window's
+        old, lower number must never make the scheduler think less is used."""
+        run = Reading(Window(60, 5000), Window(80, 90000), 300, "run:1")
+        chat = Reading(Window(34, 5030), Window(79, 90000), 400, "chat")       # older numbers, later
+        m = merge(run, chat)
+        self.assertEqual((m.five_hour.util, m.seven_day.util, m.at, m.source), (60, 80, 400, "chat"))
+        later = Reading(Window(2, 23000), None, 500, "chat")                  # the next window: wins
+        self.assertEqual(merge(m, later).five_hour.util, 2)
+        earlier = Reading(Window(90, 1000), None, 600, "chat")                # a window already over
+        self.assertEqual(merge(m, earlier).five_hour.util, 60)
+
+    def test_status_line_saves_your_chats_usage(self):
+        import json
+        import sys
+        import tempfile
+        from pathlib import Path
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hooks"))
+        import statusline
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state" / "usage.json"
+            text = json.dumps({"cwd": "C:/Projects/x", "session_id": "s", "rate_limits": {
+                "five_hour": {"used_percentage": 34.5, "resets_at": 5000},
+                "seven_day": {"used_percentage": 79, "resets_at": 90000}}})
+            line = statusline.main(text, path, now=1000)
+            self.assertIn("5-hour 34.5%", line)
+            self.assertIn("week 79%", line)
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual((saved["five_hour"]["util"], saved["seven_day"]["util"], saved["source"]),
+                             (34.5, 79, "chat"))
+            self.assertNotIn("Projects", path.read_text(encoding="utf-8"))   # nothing but the numbers
+            self.assertEqual(statusline.main(json.dumps({"model": {}}), path, now=1100), "")    # no limits yet
+            self.assertEqual(statusline.main("{}", path, now=1100), "")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -137,8 +137,9 @@ def decide(s: Snapshot, cfg: dict) -> Decision:
         if s.heartbeat and (last_reset is None or s.heartbeat > last_reset) and s.now - s.heartbeat < WINDOW:
             if s.probed:
                 return skip("a probe gave no 5-hour reading")
-            if not relaxed and s.now - s.heartbeat < q["user_idle_minutes"] * 60:
-                return skip(f"you used Claude Code {minutes(s.now - s.heartbeat)} ago")
+            # Even while you're active (the user's request of 2026-12-07: the side panel showed no
+            # window while they chatted): your activity has opened the window, so one tiny probe
+            # can't start one, and it shows the window's usage and reset. Runs still wait (rule 3).
             return Decision("probe", ["you used Claude Code after the last known reset, so a "
                                       "window is active; probing for its reset time"], bypassed=bypassed)
         if s.keep_going and s.may_start_window:

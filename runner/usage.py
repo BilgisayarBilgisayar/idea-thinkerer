@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from pathlib import Path
 
 from common import STATE, read_json, write_json
 
@@ -42,13 +43,30 @@ def parse_event(msg: dict, at: float, source: str) -> Reading | None:
     return Reading(five, seven, at, source)
 
 
+SAME = 120       # seconds: two readings of one window may differ this much in its reset time
+
+
+def _window(old: Window | None, new: Window | None, at: float) -> Window | None:
+    if new is None:
+        return old if old and old.resets_at > at else None
+    if old is None or new.resets_at > old.resets_at + SAME:
+        return new                                          # a later window
+    if old.resets_at > new.resets_at + SAME:
+        return old                                          # the new reading is from an earlier window
+    if new.util >= old.util:                                # one window: its usage only grows, so an
+        return new                                          # older chat's lower number never wins
+    return Window(old.util, new.resets_at, new.status or old.status)
+
+
 def merge(old: Reading | None, new: Reading) -> Reading:
-    """A newer reading wins, but keeps a window it lacks from the older one while still current."""
+    """Two readings combined: per window, a later window wins, and within one window the higher
+    usage wins (readings come from idle runs, probes, and your chats' status line, in any order).
+    A window the new reading lacks is kept while it is still current."""
     if old is None:
         return new
-    five = new.five_hour or (old.five_hour if old.five_hour and old.five_hour.resets_at > new.at else None)
-    seven = new.seven_day or (old.seven_day if old.seven_day and old.seven_day.resets_at > new.at else None)
-    return Reading(five, seven, new.at, new.source)
+    at = max(old.at, new.at)
+    return Reading(_window(old.five_hour, new.five_hour, at), _window(old.seven_day, new.seven_day, at),
+                   at, new.source)
 
 
 def to_dict(r: Reading) -> dict:
@@ -70,5 +88,9 @@ def load_reading() -> Reading | None:
     return from_dict(read_json(USAGE_FILE, None))
 
 
-def save_reading(r: Reading) -> None:
-    write_json(USAGE_FILE, to_dict(r))
+def save_reading(r: Reading, path: Path = USAGE_FILE) -> Reading:
+    """Saves a reading combined with the one already saved (another process may have written it:
+    the status line writes your chats' readings while a run works). Returns what was saved."""
+    r = merge(from_dict(read_json(path, None)), r)
+    write_json(path, to_dict(r))
+    return r

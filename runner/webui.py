@@ -58,6 +58,7 @@ import conversation                                                    # noqa: E
 import costs                                                           # noqa: E402
 import council                                                         # noqa: E402
 import drawings                                                        # noqa: E402
+import gemini                                                          # noqa: E402
 import idle_runner                                                     # noqa: E402
 import lab                                                             # noqa: E402
 import shots                                                           # noqa: E402
@@ -478,6 +479,7 @@ class Site:
     activity: Callable | None = None      # () -> your last Claude Code activity (epoch) or None
     launch: Callable | None = None        # (idle_runner arguments) -> None: starts a run
     chats: costs.Chats | None = None      # your Claude Code transcripts, priced (costs.py)
+    gemini: gemini.Quota | None = None    # your Gemini quota from `agy usage` (gemini.py)
     token: str = field(default_factory=lambda: secrets.token_urlsafe(24))
     launched: float = 0.0                 # when the last "Do it now" run was started
 
@@ -486,9 +488,12 @@ class Site:
         self.problems = self.problems or idle_runner.status_problems
         self.activity = self.activity or claude_run.last_activity
         self.launch = self.launch or launch_run
-        # A copy of the project (the tests' kind) reads no transcripts unless it's given some.
-        self.chats = self.chats or (costs.CHATS if self.root.resolve() == ROOT.resolve()
-                                    else costs.Chats(self.root / "no-transcripts"))
+        # A copy of the project (the tests' kind) reads no transcripts and asks agy nothing unless
+        # it's given them.
+        real = self.root.resolve() == ROOT.resolve()
+        self.chats = self.chats or (costs.CHATS if real else costs.Chats(self.root / "no-transcripts"))
+        self.gemini = self.gemini or gemini.Quota(self.state_dir / "gemini_usage.json",
+                                                  gemini.read_quota if real else lambda: None)
 
     ideas = property(lambda self: self.root / "ideas")
     proposals = property(lambda self: self.root / "ideas" / "proposals")
@@ -1366,14 +1371,34 @@ def choices_line(site: Site) -> str:
             f'</span><span class="chip">Night: {one("night")}</span><span class="chip">{windows}</span></a>')
 
 
+def gemini_mini(site: Site, now: float) -> str:
+    """Your Gemini quota (gemini.py, from `agy usage`): the week's share used and the 5-hour window.
+    Empty until the first reading, or without agy."""
+    q = site.gemini.get(now)
+    if not q:
+        return ""
+    week, five = q.get("weekly") or {}, q.get("five_hour") or {}
+    parts = [f"5-hour window {five.get('used', 0):g}%, resets {when_text(five['resets_at'], now)}."
+             if five.get("started") and float(five.get("resets_at") or 0) > now else "No 5-hour window running."]
+    parts.append(f"The week resets {local(week['resets_at'], '%A %H:%M')}."
+                 if week.get("started") and float(week.get("resets_at") or 0) > now else "Nothing used this week.")
+    if now - float(q.get("at") or 0) > 2 * gemini.QUOTA_EVERY:
+        parts.append(f"Read {when_text(float(q['at']), now)}.")
+    return (f'<div class="lbl">Gemini this week <b>{float(week.get("used", 0)):g}%</b></div>'
+            f'<p class="cap">{" ".join(parts)} <a href="/activity#gemini">About it</a></p>')
+
+
 def cost_mini(site: Site, st: dict, now: float) -> str:
-    """This week's work at API prices: idle runs and your own Claude Code use (costs.py)."""
+    """This week's work at API prices: idle runs, the runner's Gemini reviews, and your own Claude
+    Code use (costs.py, gemini.py)."""
     start, _ = costs.week_bounds(st["reading"], now)
     runs = costs.run_totals(st["runs"], start)["dollars"]
+    reviews = gemini.review_costs(site.lab, start)["dollars"]
     chats = site.chats.totals(start)["dollars"]
-    return (f'<div class="lbl">Cost this week <b>{costs.dollars(runs + chats)}</b></div>'
-            f'<p class="cap">What it would cost through the API: idle runs {costs.dollars(runs)}, your chats with '
-            f'Claude Code {costs.dollars(chats)}. <a href="/activity#cost">Details</a></p>')
+    return (f'<div class="lbl">Cost this week <b>{costs.dollars(runs + reviews + chats)}</b></div>'
+            f'<p class="cap">What it would cost through the API: idle runs {costs.dollars(runs)}'
+            + (f", Gemini reviews {costs.dollars(reviews)}" if reviews else "")
+            + f', your chats with Claude Code {costs.dollars(chats)}. <a href="/activity#cost">Details</a></p>')
 
 
 def run_view(site: Site, run: dict):
@@ -1445,7 +1470,8 @@ def side_live(site: Site, here: str) -> str:
             + '<div class="blk">' + five_mini(cfg, st["reading"], now, own, site.activity, night_hours(settings(site)))
             + "</div>"
             '<div class="blk">' + week_mini(cfg, st["reading"], now) + choices_line(site) + "</div>"
-            '<div class="blk">' + cost_mini(site, st, now) + "</div>"
+            + (f'<div class="blk">{g}</div>' if (g := gemini_mini(site, now)) else "")
+            + '<div class="blk">' + cost_mini(site, st, now) + "</div>"
             '<div class="blk now">' + now_mini(site, st, now) + pause_form(site, here) + "</div>")
 
 
@@ -2131,7 +2157,7 @@ def activity_live(site: Site, here: str) -> str:
         "What it's doing now", f'<p class="muted">Nothing is running. '
                                f'{esc(next_chance(site.config(), st["reading"], time.time()))}</p>')
     return (now_card + scheduler_card(site, st) + cost_card_week(site, st, time.time())
-            + card("Recent runs", runs_table(st["runs"], 20)))
+            + gemini_card(site, time.time()) + card("Recent runs", runs_table(st["runs"], 20)))
 
 
 COST_GROUPS = (("Writing and revising proposals", {"propose", "revise"}),
@@ -2152,17 +2178,21 @@ def cost_card_week(site: Site, st: dict, now: float) -> str:
     start, _ = costs.week_bounds(st["reading"], now)
     weeks = [(start, None), (start - costs.WEEK, start)]
     runs = [costs.run_totals(st["runs"], a, b, key=cost_group) for a, b in weeks]
+    reviews = [gemini.review_costs(site.lab, a, b) for a, b in weeks]
     chats = [site.chats.totals(a, b) for a, b in weeks]
 
     def row(label: str, values: list[float], cls: str = "") -> str:
         cells = "".join(f'<td class="num">{costs.dollars(v) if v else "–"}</td>' for v in values)
         return f'<tr class="{cls}"><td>{label}</td>{cells}</tr>'
 
-    rows = [row("<b>Both together</b>", [r["dollars"] + c["dollars"] for r, c in zip(runs, chats)], "sum"),
+    rows = [row("<b>All together</b>", [r["dollars"] + g["dollars"] + c["dollars"]
+                                        for r, g, c in zip(runs, reviews, chats)], "sum"),
             row(f"Idle runs <small>({runs[0]['runs']} this week)</small>", [r["dollars"] for r in runs], "head")]
     groups = [name for name, _ in COST_GROUPS] + ["Other runs"]
     rows += [row(esc(g), [r["by_kind"].get(g, 0.0) for r in runs], "sub") for g in groups
              if any(r["by_kind"].get(g) for r in runs)]
+    rows.append(row(f"Gemini reviews of plans <small>({reviews[0]['calls']} this week)</small>",
+                    [g["dollars"] for g in reviews], "head"))
     rows.append(row("Your chats with Claude Code", [c["dollars"] for c in chats], "head"))
     places = sorted({p for c in chats for p in c["by_place"]}, key=lambda p: -chats[0]["by_place"].get(p, 0.0))
     rows += [row(esc(p), [c["by_place"].get(p, 0.0) for c in chats], "sub") for p in places]
@@ -2174,9 +2204,11 @@ def cost_card_week(site: Site, st: dict, now: float) -> str:
         slug = costs.item_of(r)
         if slug and isinstance(r.get("cost_usd"), (int, float)):
             items[slug] = items.get(slug, 0.0) + r["cost_usd"]
+    for slug, d in gemini.review_costs(site.lab, 0)["by_item"].items():
+        items[slug] = items.get(slug, 0.0) + d
     top = sorted(items.items(), key=lambda kv: -kv[1])[:6]
     names = {i.slug: i.name for i in load_ideas(site, st)} if top else {}
-    so_far = ("<p class=\"small\"><b>Each item so far</b>, idle runs only: " + ", ".join(
+    so_far = ("<p class=\"small\"><b>Each item so far</b>, idle runs and Gemini reviews: " + ", ".join(
         (f'<a href="/idea/{quote(s)}">{esc(names[s])}</a>' if s in names else esc(s)) + f" {costs.dollars(d)}"
         for s, d in top) + ".</p>") if top else ""
     unpriced = chats[0]["unpriced"] + chats[1]["unpriced"]
@@ -2185,9 +2217,37 @@ def cost_card_week(site: Site, st: dict, now: float) -> str:
             "runs use the cost Claude Code reports for each run. Your chats are priced from each reply's token counts "
             "in Claude Code's transcripts on this PC; the Building_Acc folder is never opened, so its chats are not "
             "counted. Claude Code deletes transcripts after 30 days by default, so older weeks can't be counted."
-            + (f" {unpriced} replies used a model with no price here and are left out." if unpriced else "") + "</p>")
+            + (f" {unpriced} replies used a model with no price here and are left out." if unpriced else "")
+            + f" Gemini reviews are priced from their token counts at Gemini 4 Neon's price, ${gemini.PRICES['gemini-4-neon'][0]:g} "
+            f"per million tokens in and ${gemini.PRICES['gemini-4-neon'][1]:g} out, thinking included (from price lists "
+            f"citing Google's, checked {gemini.PRICES_CHECKED}).</p>")
     return (f'<section class="card" id="cost"><h2>What this would cost through the API</h2>{table}{so_far}{note}'
             "</section>")
+
+
+def gemini_card(site: Site, now: float) -> str:
+    """Your Gemini quota in full, and what it does and doesn't cover."""
+    q = site.gemini.get(now)
+    if q:
+        rows = []
+        for key, label in (("five_hour", "5-hour window"), ("weekly", "This week")):
+            w = q.get(key) or {}
+            started = w.get("started") and float(w.get("resets_at") or 0) > now
+            rows.append(f"<tr><td>{label}</td><td class=\"num\">{float(w.get('used', 0)):g}% used</td><td>"
+                        + (f"resets {local(w['resets_at'], '%a %d %b %H:%M')}" if started else "not started")
+                        + "</td></tr>")
+        top = (f'<div class="table"><table class="costs"><tbody>{"".join(rows)}</tbody></table></div>'
+               f'<p class="small">Read {when_text(float(q.get("at") or 0), now)}, about every '
+               f'{gemini.QUOTA_EVERY // 60} minutes while this page is open. It covers {esc(q.get("models") or "the Gemini models")}.</p>')
+    else:
+        top = ('<p class="muted">No reading yet. It comes from <code>agy usage</code> (the Antigravity CLI), which is '
+               "asked about every 10 minutes while this page is open.</p>")
+    return (f'<section class="card" id="gemini"><h2>Gemini</h2>{top}<p class="muted small">This is your Google AI '
+            "plan's quota for Gemini in Antigravity: the CLI that writes the plan reviews, and the Antigravity app. "
+            "Asking for it sends Google nothing but the request and costs no tokens. The Gemini app "
+            "(gemini.google.com and the phone app) has its own daily limits, which Google doesn't let programs "
+            "read, so they can't be shown here; whether its use also counts in these numbers, Google doesn't "
+            "say.</p></section>")
 
 
 def page_activity(site: Site) -> View:
