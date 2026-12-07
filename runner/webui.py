@@ -73,14 +73,16 @@ PORT = 8710
 APP = "idea-thinkerer"
 IDLE_EXIT = 3 * 3600                 # stop after this long without a page view
 MAX_TEXT = 8000                      # longest note, answer or idea accepted
+MAX_ABOUT = 40000                    # longest "About you" accepted
 DOCS = {"STATUS.md", "SPEC.md", "DESIGN-NOTES.md", "CLAUDE.md", "config.toml", "projects.toml"}
 BROWSABLE = {"ideas", "lab"}         # folders the file viewer may show, besides DOCS
 MAX_BODY = attachments.MAX_UPLOAD + 2 * 1024 * 1024    # an upload form, files and fields together
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
                ".webp": "image/webp", ".bmp": "image/bmp"}
 EDIT_LOCK = threading.Lock()
-CSP = ("default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'; "
-       "frame-ancestors 'none'; base-uri 'none'")
+# The only script is the app's own /static/live.js, and it may only fetch from this app.
+CSP = ("default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; script-src 'self'; "
+       "connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 
 
 # ---------- Markdown ----------
@@ -783,8 +785,8 @@ NOTICES = {
                       "nothing new starts until you resume.",
     "resumed": "Resumed. A run is already working; the scheduler goes on from there.",
     "resumed_now": "Resumed. The scheduler is checking right now and starts whatever is due.",
-    "started": "Started. It usually takes 2 to 10 minutes; Home shows the result under Recent runs, and the "
-               "page refreshes by itself.",
+    "started": "Started. It usually takes 2 to 10 minutes; the side panel shows it under Now.",
+    "about": "Saved. The next proposal reads it.",
     "building": "Building the whole project. Steps follow one after another until it's finished, it has a "
                 "question for you, or you press Stop.",
     "queued": "Building the whole project. It starts as soon as the run that's working now has finished.",
@@ -801,7 +803,7 @@ NOTICES = {
     "top_98": "Saved: the weekly pace line now ends at 98%, so idle runs may use nearly all of the week.",
     "top_98_now": "Saved: the weekly pace line now ends at 98%, so idle runs may use nearly all of the week. "
                   "The scheduler is checking right now, so a build that was waiting at the old line goes on.",
-    "APPROVED_plan": "Approved, and planning has started. When the steps are ready (Work tab), choose to build "
+    "APPROVED_plan": "Approved, and planning has started. When the steps are ready (In development), choose to build "
                      "the whole project or one step at a time.",
     "APPROVED_all": "Approved, and building the whole project has started.",
     "APPROVED_queued": "Approved. Building the whole project starts as soon as the run that's working now "
@@ -915,24 +917,6 @@ DO_NOTE = ("“Do it now” runs the task straight away instead of waiting for t
            "stops at the usual limits.")
 
 
-def do_now_card(site: Site, cfg: dict, st: dict, here: str) -> str:
-    if busy(site, st):
-        return card("Do it now", '<p>A run is working right now. This page refreshes by itself; the buttons come '
-                                 "back when it has finished.</p>")
-    tasks = next_tasks(site, cfg, st)
-    if not tasks:
-        return ""
-    def more(t) -> str:
-        if t.kind != "execute":
-            return ""
-        return (f'<a class="small" href="/proposals/{quote(t.data["proposal"])}">Plan only, one step, or the whole '
-                "project →</a>")
-
-    rows = "".join(f'<li><b>{KIND_NAMES[t.kind]}:</b> {inline(t.title[:160])}{run_button(site, t, here)}{more(t)}</li>'
-                   for t in tasks)
-    return card("Do it now", f'<ul class="list">{rows}</ul><p class="muted small">{esc(DO_NOTE)}</p>')
-
-
 def task_for(tasks: list, kind: str, **data: str):
     return next((t for t in tasks if t.kind == kind and all(t.data.get(k) == v for k, v in data.items())), None)
 
@@ -944,8 +928,8 @@ def whole_note(cfg: dict) -> str:
             f"{q['wrap_up_at']}% of a 5-hour window you started ({q['own_window_cap']}% of one it started itself) "
             + ("and stays under the weekly pace line. " if q.get("weekly_pace", True) else
                f"and under {q['weekly_ceiling']}% of the week (“the whole week” is on). ")
-            + "Whether it may start a new window when none is active, and how much of it it may use, are the "
-            "switches on the Work tab.")
+            + "Whether it may start a new window when none is active, and how much of it it may use, are in "
+            "Settings.")
 
 
 def settings(site: Site) -> dict:
@@ -1001,7 +985,7 @@ def checks_text(site: Site, now: float, running: bool = False) -> str:
                  "or woke the PC")
     if due is None:
         return text + ("; the next one is overdue: the PC may have been asleep, or the scheduled task is "
-                       "off (Home, “How idle runs decide”)")
+                       "off (Settings, “How idle runs decide”)")
     return text + (f"; the next is due at about {hm(due)} (in {minutes(max(0, due - now))})" if due > now
                    else "; the next is due any moment now")
 
@@ -1030,7 +1014,7 @@ def waiting_reason(site: Site, cfg: dict, st: dict, slug: str) -> str:
     scheduler's own decision (decide_all) on the current state."""
     now = time.time()
     if site.pause.exists():
-        return "Waiting: you paused idle runs. Press “Paused: resume” at the top to continue."
+        return "Waiting: you paused idle runs. Press “Paused: resume” in the side panel to continue."
     if busy(site, st):
         return "A step is running right now."
     task = task_for(next_tasks(site, cfg, st), "execute", slug=slug)
@@ -1264,6 +1248,205 @@ def build_controls(site: Site, st: dict, name: str, here: str) -> str:
     return '<div class="build">' + "".join(out) + f'</div><p class="muted small">{esc(whole_note(site.config()))}</p>'
 
 
+# ---------- the side panel: on every page, kept up to date by LIVE_JS ----------
+
+CAP_SHORT = {30: "Normal", 80: "Turbo", 100: "Max"}
+WEEK_ROWS = 8          # the side panel's weekly bar: this many percents above the open part, each with its time
+MENU = (("/", "Home", "home"), ("/ideas", "Ideas", "ideas"), ("/proposals", "Proposals", "proposals"),
+        ("/work", "In development", "work"), ("/projects", "Projects", "projects"))
+
+
+def when_text(ts: float, now: float) -> str:
+    """A time today as "18:40", on another day as "Wed 09:10"."""
+    return hm(ts) if local(ts, "%Y-%m-%d") == local(now, "%Y-%m-%d") else local(ts, "%a %H:%M")
+
+
+def five_mini(cfg: dict, reading, now: float, own: bool, activity: Callable = lambda: None) -> str:
+    """The 5-hour window in a few lines: used, where idle runs stop, the reset, when runs may start.
+    activity: () -> your last Claude Code activity, read only when no window is known to be active."""
+    q = cfg["quota"]
+    five = reading.five_hour if reading else None
+    if not (five and five.resets_at > now):
+        last = activity() if five else None
+        text = (f"The last one ended {hm(five.resets_at)} and you've used Claude since, so a new one has probably "
+                f"started. It's measured once you've been away {q['user_idle_minutes']} minutes."
+                if last and last > five.resets_at else "One starts the next time you use Claude.")
+        return f'<h3>5-hour window <b>none</b></h3><p class="small muted">{text}</p>'
+    stop = q["own_window_cap"] if own else q["wrap_up_at"]
+    start, end = five.resets_at - q["spend_zone_minutes"] * 60, five.resets_at - q["min_minutes_left"] * 60
+    runs = ("a whole-project build started it" if own else "idle runs may start now" if start <= now < end
+            else f"idle runs may start from {hm(start)}" if now < start else "too close to the reset for a run")
+    return (f'<h3>5-hour window <b>{five.util:g}%</b></h3>' + meter(five.util, [(stop, f"idle runs stop at {stop}%")])
+            + f'<p class="small muted">resets {hm(five.resets_at)} · runs stop at {stop}%<br>{runs}</p>')
+
+
+def week_mini(cfg: dict, reading, now: float) -> str:
+    """The week as a short vertical bar (the user's request of 2026-12-07: knowing when the next
+    percentages open is the most useful thing on the page): used, open now, the next few percents
+    with the time each opens, then the top of the line."""
+    q = cfg["quota"]
+    seven = reading.seven_day if reading else None
+    if not (seven and seven.resets_at > now):
+        return '<h3>This week <b>–</b></h3><p class="small muted">No weekly reading yet.</p>'
+    ceiling, used = int(q["weekly_ceiling"]), float(seven.util)
+    whole = not q.get("weekly_pace", True)
+    pace = float(ceiling) if whole else pace_line(q, seven.resets_at, now)
+    rows = [("used", f"<strong>{used:g}% used</strong>")]                    # from the bottom up
+    if pace > used:
+        a, b = int(used) + 1, int(pace)
+        rows.append(("open", (f"{a}–{b}% open now" if b > a else f"{a}% open now" if b == a
+                              else f"open now up to {pace:.1f}%") + (", the whole week" if whole else "")))
+    first = int(max(used, pace)) + 1
+    last = min(ceiling, first + WEEK_ROWS - 1)
+    for p in range(first, last + 1):
+        line = p == first and pace >= used
+        rows.append(("pace" if line else "",
+                     f"{p}% · {when_text(pace_reaches(q, seven.resets_at, p), now)}" + (" ← line" if line else "")))
+    if first <= last < ceiling:
+        if last < ceiling - 1:
+            rows.append(("gap", "⋮"))
+        rows.append(("", f"{ceiling}% · {when_text(line_end(q, seven.resets_at), now)}"))
+    bar = "".join(f'<div class="{cls}"><b></b><span>{label}</span></div>' for cls, label in reversed(rows))
+    notes = []
+    if used >= ceiling:
+        notes.append(f"At the top ({ceiling}%): idle runs wait for the reset.")
+    elif used > pace:
+        notes.append(f"Above the pace line: idle runs wait until "
+                     f"{when_text(pace_reaches(q, seven.resets_at, used), now)}.")
+    elif whole:
+        notes.append("The whole week is on until the reset.")
+    notes.append(f'resets {when_text(seven.resets_at, now)} · <a href="/settings#week">the week ›</a>')
+    return (f'<h3>This week <b>{used:g}%</b></h3><div class="wm" title="Each row is one percent of the week">'
+            f'{bar}</div><p class="small muted">{"<br>".join(notes)}</p>')
+
+
+def choices_line(site: Site) -> str:
+    """The day's and the night's window choice and the new-window switch, in one line (Settings has them)."""
+    s = settings(site)
+
+    def one(period: str) -> str:
+        if whole_week_until(period_settings(s, period)) is not None:
+            return "Max + week"
+        return CAP_SHORT[own_cap_choice(site, period)]
+
+    windows = "on" if s.get("start_windows") else "off"
+    return (f'<p class="small"><a class="quiet" href="/settings" title="Change these in Settings">Day: {one("day")} · '
+            f'Night: {one("night")}<br>Builds may start a window: {windows}</a></p>')
+
+
+def run_view(site: Site, run: dict):
+    """(what the run in progress is doing, from its live log: activity.Activity, and current_run.json),
+    or None while the scheduler is still deciding or probing."""
+    cur = read_json(site.state_dir / "current_run.json", None)
+    if not isinstance(cur, dict) or float(cur.get("started", 0)) < float(run.get("started", 0)) - 5:
+        return None
+    return live.summarize(live.read_events(Path(str(cur.get("log", "")))), str(cur.get("cwd", ""))), cur
+
+
+def now_mini(site: Site, st: dict, now: float) -> str:
+    """What is running, in two lines, or when the next check is."""
+    run = run_in_progress(st)
+    if not run:
+        if site.pause.exists():
+            return '<h3>Now</h3><p class="small">Paused: no idle runs start.</p>'
+        last, due = next_check(site, now)
+        nxt = ("no check recorded yet" if last is None else
+               "the next check is overdue: is the PC asleep?" if due is None else
+               f"next check {hm(due)}" if due > now else "next check any moment")
+        return f'<h3>Now</h3><p class="small">Nothing running · {nxt}</p>'
+    task = str(run.get("task") or "An idle run")
+    seen = run_view(site, run)
+    if seen is None:
+        line = "deciding what to do next"
+    else:
+        a, cur = seen
+        running_for = now - float(cur["started"])
+        if a.finished:
+            line = "finishing"
+        elif running_for - a.elapsed > QUIET_WARN:
+            line = f'<span class="warnt">no sign of life for {minutes(running_for - a.elapsed)}</span>'
+        elif a.thinking:
+            line = f"thinking ({a.thinking:,} tokens)"
+        elif a.actions:
+            _, tool, target = a.actions[-1]
+            line = f"{esc(tool)} <code>{esc(target[-40:])}</code>"
+        else:
+            line = "starting up"
+        line += f" · {minutes(running_for)}"
+    return (f'<h3>Now</h3><p class="small"><b>{esc(task[:100])}</b><br>{line}<br>'
+            '<a href="/activity">Details ›</a></p>')
+
+
+def pause_form(site: Site, here: str) -> str:
+    paused = site.pause.exists()
+    return (f'<form method="post" action="/pause" class="pause">{hidden(site, on="0" if paused else "1", back=here)}'
+            + ('<button class="pill paused" title="Idle runs are paused">Paused: resume</button>' if paused else
+               '<button class="pill" title="Stop idle runs from starting until you resume">Pause idle runs</button>')
+            + "</form>")
+
+
+def side_live(site: Site, here: str) -> str:
+    """The part of the side panel that changes by itself: the budget, Now, and Pause."""
+    cfg, st, now = site.config(), site.state(), time.time()
+    own = idle_runner.is_own_window(st["reading"], st["meta"].get("own_windows", []), now)
+    return ('<div class="sec">' + five_mini(cfg, st["reading"], now, own, site.activity) + "</div>"
+            '<div class="sec">' + week_mini(cfg, st["reading"], now) + choices_line(site) + "</div>"
+            '<div class="sec">' + now_mini(site, st, now) + pause_form(site, here) + "</div>")
+
+
+def side_panel(site: Site, here: str, active: str) -> str:
+    try:
+        cfg, st = site.config(), site.state()
+        proposals = load_proposals(site.proposals)
+        needs = len(needs_list(site, cfg, st, proposals, idle_runner.work_items(proposals, site.lab)))
+        waiting = sum(1 for p in proposals if p.status == "PROPOSED")
+    except OSError:
+        needs = waiting = 0
+    counts = {"home": needs, "proposals": waiting}
+
+    def link(href: str, label: str, key: str) -> str:
+        n = counts.get(key)
+        return (f'<a href="{href}"' + (' class="on"' if key == active else "") + f"><span>{label}</span>"
+                + (f'<span class="count">{n}</span>' if n else "") + "</a>")
+
+    menu = "".join(link(*m) for m in MENU)
+    minor = link("/activity", "Activity", "activity") + link("/settings", "Settings", "settings")
+    return (f'<a class="brand" href="/">💡 Idea thinkerer</a><nav class="menu">{menu}'
+            f'<div class="minor">{minor}</div></nav>'
+            '<div class="banner warn small offline-note">Not connected, so this page stopped updating. The app '
+            "closes after 3 hours unused: start it again from the desktop shortcut.</div>"
+            f'<div data-live="side">{side_live(site, here)}</div>')
+
+
+# Keeps the parts of a page marked data-live up to date without reloading it, so nothing you are typing
+# is lost (agreed 2026-12-07). It talks only to this app: the Content-Security-Policy allows nothing else.
+LIVE_JS = """(function () {
+  var parts = document.querySelectorAll("[data-live]");
+  if (!parts.length) return;
+  function typing(el) {
+    var a = document.activeElement;
+    return a && el.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName);
+  }
+  function tick() {
+    if (document.hidden) return;
+    parts.forEach(function (el) {
+      if (typing(el)) return;
+      fetch("/live/" + el.getAttribute("data-live") + "?here=" + encodeURIComponent(location.pathname),
+            {cache: "no-store"})
+        .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.text(); })
+        .then(function (html) {
+          document.body.classList.remove("offline");
+          if (html !== el._last) { el.innerHTML = html; el._last = html; }
+        })
+        .catch(function () { document.body.classList.add("offline"); });
+    });
+  }
+  setInterval(tick, %d);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) tick(); });
+})();
+""" % (10 * 1000)
+
+
 CSS = """
 :root{--bg:#f5f6f8;--card:#fff;--text:#1c2230;--muted:#5f6878;--line:#e1e4ea;--accent:#2f56d0;
 --accent-soft:#e7ecfb;--ok:#1d7a4c;--ok-soft:#e2f3e9;--warn:#985800;--warn-soft:#fcf0da;--bad:#b3261e;
@@ -1274,14 +1457,33 @@ CSS = """
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 a{color:var(--accent)}
-header{background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
-.bar{max-width:1000px;margin:0 auto;padding:8px 16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-.brand{font-weight:700;color:var(--text);text-decoration:none;margin-right:8px;white-space:nowrap}
-nav{display:flex;gap:2px;flex-wrap:wrap;flex:1}
-nav a{color:var(--muted);text-decoration:none;padding:6px 10px;border-radius:8px;white-space:nowrap}
-nav a.on,nav a:hover{background:var(--accent-soft);color:var(--accent)}
+.app{display:grid;grid-template-columns:264px minmax(0,1fr);min-height:100vh}
+aside.side{position:sticky;top:0;height:100vh;overflow-y:auto;background:var(--card);border-right:1px solid var(--line);padding:16px 14px 20px}
+.brand{display:block;font-weight:700;font-size:16px;color:var(--text);text-decoration:none;padding:0 8px 12px;white-space:nowrap}
+nav.menu{display:flex;flex-direction:column;gap:1px}
+nav.menu a{display:flex;justify-content:space-between;align-items:center;color:var(--text);text-decoration:none;padding:6px 10px;border-radius:8px;white-space:nowrap}
+nav.menu a.on,nav.menu a:hover{background:var(--accent-soft);color:var(--accent)}
+nav.menu .minor{display:flex;gap:2px;margin-top:4px} nav.menu .minor a{color:var(--muted);font-size:14px}
 .count{display:inline-block;background:var(--accent);color:#fff;border-radius:10px;padding:0 7px;font-size:12px;margin-left:5px;line-height:18px}
-main{max-width:1000px;margin:0 auto;padding:18px 16px 64px}
+.side .sec{border-top:1px solid var(--line);margin-top:12px;padding:12px 8px 0}
+.side h3{display:flex;justify-content:space-between;align-items:baseline;margin:0 0 4px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.side h3 b{font-size:16px;letter-spacing:0;color:var(--text)}
+.side p{margin:4px 0} .side .meter{margin:6px 0}
+.side code{font-size:12px} a.quiet{color:inherit;text-decoration:none} a.quiet:hover{color:var(--accent)}
+.warnt{color:var(--warn);font-weight:600}
+.wm{margin:8px 0 6px}
+.wm>div{display:flex;align-items:center;gap:8px;min-height:15px;font-size:12px;line-height:14px;color:var(--muted)}
+.wm>div>b{flex:0 0 26px;align-self:stretch;background:var(--code);border-bottom:1px solid var(--card)}
+.wm>div.used{min-height:30px;color:var(--text)} .wm>div.used>b{background:var(--accent)}
+.wm>div.open{min-height:20px;color:var(--ok)} .wm>div.open>b{background:var(--ok)}
+.wm>div.pace{color:var(--text)} .wm>div.pace>b{box-shadow:inset 0 -3px 0 var(--warn)}
+.wm>div.gap>b{background:repeating-linear-gradient(180deg,var(--code) 0 3px,var(--card) 3px 5px)}
+.wm>div:first-child>b{border-radius:6px 6px 0 0} .wm>div:last-child>b{border-radius:0 0 6px 6px}
+.offline-note{display:none;margin:12px 0 0} body.offline .offline-note{display:block}
+main{padding:22px 28px 64px;max-width:1240px;width:100%}
+@media (max-width:860px){.app{display:block} aside.side{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}
+nav.menu{flex-direction:row;flex-wrap:wrap} nav.menu .minor{margin-top:0} .wm{display:none} main{padding:16px 14px 48px}
+[data-live=side]{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 16px}}
 h1{font-size:24px;line-height:1.25;margin:4px 0 10px}
 h2{font-size:17px;margin:0 0 10px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:0 0 16px;overflow-wrap:anywhere}
@@ -1354,6 +1556,9 @@ label.check{font-weight:400;display:flex;gap:8px;align-items:center;margin:12px 
 label.check input{width:auto;margin:0}
 .build{display:flex;gap:4px 14px;flex-wrap:wrap;align-items:center}
 ul.list>li{margin:0 0 12px}
+ol.queue{margin:0;padding-left:22px} ol.queue>li{margin:0 0 8px} ol.queue form.do{margin:6px 0 2px}
+ul.plain{list-style:none;margin:0;padding:0} ul.plain li{margin:3px 0}
+h2.part{font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin:28px 0 10px}
 .pill{font:inherit;font-size:13px;font-weight:600;border-radius:999px;padding:4px 12px;cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--muted);white-space:nowrap}
 .pill.paused{background:var(--warn-soft);color:var(--warn);border-color:var(--warn)}
 .crumbs{margin:0;color:var(--muted);font-size:14px}
@@ -1369,29 +1574,15 @@ input[type=file]{font:inherit;max-width:100%}
 
 
 def render(site: Site, view: View, here: str = "/", notice: str = "", error: str = "") -> str:
-    """The full page: header with navigation and the pause switch, then the view's body."""
-    paused = site.pause.exists()
-    try:
-        waiting = sum(1 for p in load_proposals(site.proposals) if p.status == "PROPOSED")
-    except OSError:
-        waiting = 0
-    nav = []
-    for href, label, key in (("/", "Home", "home"), ("/proposals", "Proposals", "proposals"),
-                             ("/ideas", "Ideas", "ideas"), ("/work", "Work", "work"),
-                             ("/projects", "Projects", "projects"), ("/profile", "Profile", "profile")):
-        count = f'<span class="count">{waiting}</span>' if key == "proposals" and waiting else ""
-        nav.append(f'<a href="{href}"' + (' class="on"' if key == view.active else "") + f">{label}{count}</a>")
-    pause = (f'<form method="post" action="/pause" class="pause">{hidden(site, on="0" if paused else "1", back=here)}'
-             + (f'<button class="pill paused" title="Idle runs are paused">Paused: resume</button>' if paused else
-                '<button class="pill" title="Stop idle runs from starting until you resume">Pause idle runs</button>')
-             + "</form>")
+    """The full page: the side panel (menu, budget, Now, Pause), then the view's body."""
     banners = (f'<div class="banner ok">{esc(NOTICES[notice])}</div>' if notice in NOTICES else "") + error_box(error)
     refresh = f'<meta http-equiv="refresh" content="{view.refresh}">' if view.refresh else ""
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width,initial-scale=1">{refresh}'
-            f"<title>{esc(view.title)} · Idea thinkerer</title><style>{CSS}</style></head><body>"
-            f'<header><div class="bar"><a class="brand" href="/">💡 Idea thinkerer</a><nav>{"".join(nav)}</nav>'
-            f"{pause}</div></header><main>{banners}{view.body}</main></body></html>")
+            f"<title>{esc(view.title)} · Idea thinkerer</title><style>{CSS}</style>"
+            '<script src="/static/live.js" defer></script></head><body><div class="app">'
+            f'<aside class="side">{side_panel(site, here, view.active)}</aside>'
+            f"<main>{banners}{view.body}</main></div></body></html>")
 
 
 # ---------- pages ----------
@@ -1415,14 +1606,16 @@ def next_chance(cfg: dict, reading, now: float) -> str:
             "Claude.")
 
 
-def needs_card(site: Site, cfg: dict, st: dict, proposals: list, work: list[dict]) -> str:
+def needs_list(site: Site, cfg: dict, st: dict, proposals: list, work: list[dict]) -> list[tuple[str, str]]:
+    """What needs you, as (class, HTML) pairs: problems first, then decisions, answers and results."""
     needs: list[tuple[str, str]] = [("bad", inline(p)) for p in site.problems(st, st["runs"])]
     for p in proposals:
         if p.status == "PROPOSED":
-            needs.append(("", f'Proposal waiting for your review: <a href="/proposals/{quote(p.name)}">'
-                              f"<b>{esc(p.title)}</b></a>"))
+            needs.append(("", f'Proposal waiting for your review: <a href="/proposals/{quote(p.name)}" '
+                              f'title="{esc(p.title)}"><b>{esc(short_task(p.title, "propose"))}</b></a>'))
     for w in work:
-        link = f'<a href="/work/{quote(w["slug"])}"><b>{esc(w["title"])}</b></a>'
+        link = (f'<a href="/work/{quote(w["slug"])}" title="{esc(w["title"])}">'
+                f'<b>{esc(short_task(w["title"], "propose"))}</b></a>')
         if w["state"] == "BLOCKED":
             needs.append(("warn", f"{link} is blocked and needs your answer: "
                                   f"{inline(w['question'][:300] or 'see the item')}"))
@@ -1447,67 +1640,15 @@ def needs_card(site: Site, cfg: dict, st: dict, proposals: list, work: list[dict
     if any(r.get("sandbox_enabled") for r in st["runs"][-5:]):
         needs.append(("warn", "Claude Code now reports a working sandbox. Allowing a shell in idle runs "
                               "is your decision (SPEC.md section 6)."))
+    return needs
+
+
+def needs_card(site: Site, cfg: dict, st: dict, proposals: list, work: list[dict]) -> str:
+    needs = needs_list(site, cfg, st, proposals, work)
     if not needs:
         return card("Needs you", '<p class="muted">Nothing right now.</p>')
     items = "".join(f'<li class="{cls}">{text}</li>' for cls, text in needs)
     return card("Needs you", f'<ul class="needs">{items}</ul>')
-
-
-def usage_card(cfg: dict, reading, activity: float | None, now: float, own: bool = False) -> str:
-    q = cfg["quota"]
-    out = []
-    five = reading.five_hour if reading else None
-    if five and five.resets_at > now:
-        start = five.resets_at - q["spend_zone_minutes"] * 60
-        end = five.resets_at - q["min_minutes_left"] * 60
-        out.append(f'<div class="metric"><span>5-hour window</span><b>{five.util:g}%</b></div>')
-        marks = [(q["own_window_cap"], f"idle runs stop at {q['own_window_cap']}% here")] if own else \
-            [(q["wrap_up_at"], f"runs wrap up at {q['wrap_up_at']}%"), (q["hard_stop_at"], f"hard stop at {q['hard_stop_at']}%")]
-        out.append(meter(five.util, marks))
-        out.append(f'<p class="muted small">Resets at {hm(five.resets_at)}, in {minutes(five.resets_at - now)}.</p>')
-        if own:
-            out.append(f"<p>A whole-project build started this window, so idle runs stop at {q['own_window_cap']}% "
-                       "of it. The rest is yours.</p>")
-        if now < end:
-            when = (f"Idle runs may start between <b>{hm(start)}</b> and <b>{hm(end)}</b>" if now < start
-                    else f"Idle runs may start <b>now</b>, until {hm(end)}")
-            out.append(f"<p>{when}, if you've been away from Claude Code for {q['user_idle_minutes']} minutes "
-                       f"and the window is under {q['wrap_up_at']}%.</p>")
-        else:
-            out.append("<p>Too close to the reset for a new run.</p>")
-    else:
-        out.append('<div class="metric"><span>5-hour window</span><b>none active</b></div>')
-        if five and activity and activity > five.resets_at:
-            out.append(f"<p>The last measured window ended at {hm(five.resets_at)}, and you've used Claude "
-                       "since, so a new one has probably started. The scheduler measures it with a tiny "
-                       f"probe once you've been away for {q['user_idle_minutes']} minutes.</p>")
-        else:
-            out.append("<p>A window starts the next time you use Claude. Idle runs never start one.</p>")
-    seven = reading.seven_day if reading else None
-    if seven and seven.resets_at > now and not q.get("weekly_pace", True):
-        out.append(f'<div class="metric"><span>7-day window</span><b>{seven.util:g}%</b></div>')
-        out.append(meter(seven.util, [(q["weekly_ceiling"], f"idle runs stop at {q['weekly_ceiling']}%")]))
-        out.append(f'<p class="muted small">Resets {local(seven.resets_at, "%a %H:%M")}.</p>'
-                   f"<p><b>The whole week is on:</b> no pace line until the reset; idle runs may use the week up to "
-                   f"{q['weekly_ceiling']}%.</p>")
-        if seven.util >= q["weekly_ceiling"]:
-            out.append('<p class="banner warn">Weekly usage is at the ceiling, so idle runs wait for the reset.</p>')
-    elif seven and seven.resets_at > now:
-        pace = pace_line(q, seven.resets_at, now)
-        out.append(f'<div class="metric"><span>7-day window</span><b>{seven.util:g}%</b></div>')
-        out.append(meter(seven.util, [(pace, f"pace line now {pace:.0f}%"),
-                                      (q["weekly_ceiling"], f"ceiling {q['weekly_ceiling']}%")]))
-        out.append(f'<p class="muted small">Resets {local(seven.resets_at, "%a %H:%M")}. The pace line is at '
-                   f"{pace:.0f}% now and reaches {q['weekly_ceiling']}% at "
-                   f"{local(line_end(q, seven.resets_at), '%a %H:%M')}.</p>")
-        if seven.util >= pace:
-            out.append('<p class="banner warn">Weekly usage is above the pace line, so idle runs wait.</p>')
-    if activity:
-        out.append(f'<p class="muted small">Your last Claude Code activity: {local(activity, "%a %H:%M")} '
-                   f"({minutes(now - activity)} ago).</p>")
-    out.append(f'<p class="muted small">Measured {local(reading.at, "%a %H:%M")}; readings update during idle '
-               "runs and probes.</p>" if reading else '<p class="muted">No reading yet.</p>')
-    return card("Quota", "".join(out))
 
 
 WEEK_LABELS = {90: "Up to 90%", 98: "Up to 98%"}
@@ -1602,7 +1743,7 @@ def week_card(cfg: dict, reading, now: float, choice: str = "") -> str:
 QUIET_WARN = 3 * 60        # no event at all for this long: say it may be stuck
 
 
-def activity_card(site: Site, st: dict, here: str) -> str:
+def activity_card(site: Site, st: dict) -> str:
     """While an idle run works: what it is doing now, read from its live log. Answers "is it really
     working?" without asking Claude. Empty when nothing runs."""
     run = run_in_progress(st)
@@ -1610,14 +1751,13 @@ def activity_card(site: Site, st: dict, here: str) -> str:
         return ""
     now = time.time()
     task = str(run.get("task") or "")
-    cur = read_json(site.state_dir / "current_run.json", None)
-    again = f'<p><a class="btn" href="{esc(here)}">Check again</a> <span class="muted small">This page also ' \
-            "refreshes by itself while a run works.</span></p>"
-    if not isinstance(cur, dict) or float(cur.get("started", 0)) < float(run.get("started", 0)) - 5:
+    again = '<p class="muted small">This updates by itself every few seconds.</p>'
+    seen = run_view(site, run)
+    if seen is None:
         body = ("<p>The scheduler is deciding what to do next, or measuring usage with a tiny probe. "
                 "This takes a few seconds.</p>")
         return card("What it's doing now", body + again)
-    a = live.summarize(live.read_events(Path(str(cur.get("log", "")))), str(cur.get("cwd", "")))
+    a, cur = seen
     started = float(cur["started"])
     running_for = now - started
     quiet = max(0.0, running_for - a.elapsed)
@@ -1630,8 +1770,8 @@ def activity_card(site: Site, st: dict, here: str) -> str:
         out.append('<p class="banner ok"><b>Finishing.</b> Claude is done; the runner is saving the results.</p>')
     elif quiet > QUIET_WARN:
         out.append(f'<p class="banner warn"><b>No sign of life for {minutes(quiet)}.</b> A working run reports '
-                   "something every few seconds, even while it thinks. If this goes on, “Pause” at the top "
-                   "stops it.</p>")
+                   "something every few seconds, even while it thinks. If this goes on, “Pause idle runs” in "
+                   "the side panel stops it.</p>")
     elif a.thinking:
         warn = (f" It is stopped automatically at {limit:,} tokens without an action."
                 if a.thinking >= limit // 2 else "")
@@ -1690,8 +1830,9 @@ def runs_table(runs: list[dict], n: int = 8) -> str:
         used = f"{before:g}% → {after:g}%" if before is not None and after is not None else "–"
         took = minutes(r["ended"] - r["started"]) if r.get("ended") and r.get("started") else ""
         result = badge("ok") if r.get("ok") else '<span class="badge s-failed">failed</span>'
+        kind = str(r.get("kind", ""))
         rows.append(f"<tr><td>{local(r.get('started'), '%m-%d %H:%M')}</td>"
-                    f"<td>{esc(r.get('kind', ''))}: {esc(str(r.get('title', ''))[:70])}</td>"
+                    f"<td>{esc(RUN_KINDS.get(kind, kind))}: {esc(short_task(r.get('title', ''), kind))}</td>"
                     f"<td>{result} <span class='muted small'>{esc(r.get('stop', ''))}</span></td>"
                     f"<td>{used}</td><td>{took}</td></tr>")
     return ('<div class="table"><table><thead><tr><th>Started</th><th>Task</th><th>Result</th>'
@@ -1724,25 +1865,128 @@ def how_card(cfg: dict) -> str:
             "</ul></details>")
 
 
-def page_home(site: Site) -> View:
-    cfg, st, now = site.config(), site.state(), time.time()
+RUN_KINDS = {"execute": "Build", "propose": "Proposal", "revise": "Revision", "audit": "Audit",
+             "suggest": "Suggestions", "probe": "Usage probe"}
+
+
+def clip(text: str, n: int) -> str:
+    """text cut to about n characters at a word boundary."""
+    return text if len(text) <= n else text[:n].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+
+
+def short_task(title: str, kind: str) -> str:
+    """A task's or run's title in a few words: "Watch Companion · step 31" from "Watch Companion:
+    <its description>: step 31"; an idea or proposal by its name, the part before its first colon."""
+    parts = str(title).split(": ")
+    if kind == "execute" and len(parts) >= 3:
+        return f"{clip(parts[0], 80)} · {clip(parts[-1], 60)}"
+    return clip(parts[0] if len(parts) > 1 else str(title), 120)
+
+
+def next_up_card(site: Site, cfg: dict, st: dict, here: str) -> str:
+    """The scheduler's queue in its own order, with "Do it now" on the first task. This replaces the
+    separate "Do it now" cards of Home, Ideas and the proposal pages (PRODUCT.md 3F)."""
+    tasks = next_tasks(site, cfg, st)
+    if not tasks:
+        return card("Next up", '<p class="muted">Nothing waiting. Add an idea below, or approve a proposal.</p>')
+    working = busy(site, st)
+    rows = []
+    for i, t in enumerate(tasks[:6]):
+        go = (run_button(site, t, here) if i == 0 and not working else
+              f'<span class="muted small"> · about {t.cost:g}% of a 5-hour window</span>')
+        rows.append(f'<li><b>{KIND_NAMES[t.kind]}:</b> <span title="{esc(t.title)}">'
+                    f"{esc(short_task(t.title, t.kind))}</span>{go}</li>")
+    note = ("A run is working right now; “Do it now” comes back when it has finished." if working else
+            f"{next_chance(cfg, st['reading'], time.time())} {DO_NOTE}")
+    return card("Next up", f'<ol class="queue">{"".join(rows)}</ol><p class="muted small">{esc(note)}</p>')
+
+
+def recent_lines(runs: list[dict], n: int = 3) -> str:
+    if not runs:
+        return '<p class="muted">No runs yet.</p>'
+    items = []
+    for r in reversed(runs[-n:]):
+        failed = "" if r.get("ok") else ' <span class="badge s-failed">failed</span>'
+        kind = str(r.get("kind", ""))
+        items.append(f'<li><span class="muted">{local(r.get("started"), "%a %H:%M")}</span> '
+                     f'{esc(RUN_KINDS.get(kind, kind))}: {esc(short_task(r.get("title", ""), kind))}{failed}</li>')
+    return f'<ul class="plain">{"".join(items)}</ul><p class="small"><a href="/activity">All activity ›</a></p>'
+
+
+def home_live(site: Site, here: str) -> str:
+    """Home's changing part: Paused, Needs you, Next up, Recently."""
+    cfg, st = site.config(), site.state()
     proposals = load_proposals(site.proposals)
     work = idle_runner.work_items(proposals, site.lab)
-    body = []
-    body.append(activity_card(site, st, "/"))
-    if site.pause.exists():
-        body.append('<div class="banner warn"><b>Paused.</b> No idle runs start until you press '
-                    "“Paused: resume” at the top.</div>")
-    body.append(needs_card(site, cfg, st, proposals, work))
-    body.append(do_now_card(site, cfg, st, "/"))
-    body.append(windows_switch(site, "/"))
-    own = idle_runner.is_own_window(st["reading"], st["meta"].get("own_windows", []), now)
-    body.append('<div class="grid">' + usage_card(cfg, st["reading"], site.activity(), now, own)
-                + scheduler_card(site, st) + "</div>")
-    body.append(week_card(cfg, st["reading"], now, week_choice(site, "/")))
-    body.append(card("Recent runs", runs_table(st["runs"])))
-    body.append(how_card(cfg))
-    return View("Home", "".join(body), "home", refresh=15 if busy(site, st) else 120)
+    paused = ('<div class="banner warn"><b>Paused.</b> No idle runs start until you press “Paused: resume” in the '
+              "side panel.</div>" if site.pause.exists() else "")
+    return (paused + needs_card(site, cfg, st, proposals, work) + next_up_card(site, cfg, st, here)
+            + card("Recently", recent_lines(st["runs"])))
+
+
+def page_home(site: Site) -> View:
+    form = (f'<form method="post" action="/ideas">{hidden(site)}'
+            '<textarea name="idea" placeholder="Plant watering reminder: an app that ..." style="min-height:70px">'
+            '</textarea><div class="buttons"><button class="btn main">Add</button><span class="muted small">A rough '
+            'line is enough, in Turkish or English. To tie it to one of your projects or attach files, use '
+            '<a href="/ideas">Ideas</a>.</span></div></form>')
+    return View("Home", f'<h1>Home</h1><div data-live="home">{home_live(site, "/")}</div>'
+                + card("New idea", form), "home")
+
+
+def activity_live(site: Site, here: str) -> str:
+    """The Activity page: the run in progress, the scheduler's checks, and recent runs."""
+    st = site.state()
+    now_card = activity_card(site, st) or card(
+        "What it's doing now", f'<p class="muted">Nothing is running. '
+                               f'{esc(next_chance(site.config(), st["reading"], time.time()))}</p>')
+    return now_card + scheduler_card(site, st) + card("Recent runs", runs_table(st["runs"], 20))
+
+
+def page_activity(site: Site) -> View:
+    return View("Activity", f'<h1>Activity</h1><div data-live="activity">{activity_live(site, "/activity")}</div>',
+                "activity")
+
+
+def about_card(site: Site, error: str = "", text: str | None = None) -> str:
+    """About you (ideas\\about-me.md): what proposals know about you, editable here (PRODUCT.md 3H)."""
+    path = site.ideas / "about-me.md"
+    current = read_doc(path)[0] if path.exists() else ""
+    return card("About you",
+                '<p class="muted small">Every proposal reads this: your background, tools, and what you like to '
+                "build. Change it whenever it's out of date.</p>" + error_box(error)
+                + f'<form method="post" action="/settings">{hidden(site, key="about", h=text_hash(current))}'
+                f'<textarea name="text" style="min-height:220px">{esc(current if text is None else text)}</textarea>'
+                '<div class="buttons"><button class="btn main">Save</button></div></form>')
+
+
+def models_card(cfg: dict) -> str:
+    names = {"proposal": "Proposals", "plan": "Planning", "brief": "Step briefs", "guide": "Guide book",
+             "execute": "Coding a step", "execute_retry": "Retrying a failed step", "audit": "Audits",
+             "probe": "Usage probe"}
+    models, effort = cfg.get("models", {}), cfg.get("effort", {})
+    rows = "".join(f"<tr><td>{label}</td><td>{esc(str(models.get(k, '')))}</td>"
+                   f"<td>{esc(str(effort.get(k, '')))}</td></tr>" for k, label in names.items() if k in models)
+    home = cfg["runs"].get("apps_home") or ""
+    where = (f"<p>A finished new app is copied to <code>{esc(home)}</code>, into a folder of its own, with a "
+             "<code>CLAUDE.md</code> for the chat that gets it running.</p>" if home else
+             "<p>Finished new apps stay in the build folder.</p>")
+    return card("Models and folders",
+                where + '<div class="table"><table><thead><tr><th>Work</th><th>Model</th><th>Effort</th></tr></thead>'
+                f'<tbody>{rows}</tbody></table></div><p class="muted small">Set in <code>config.toml</code>.</p>')
+
+
+def page_settings(site: Site, error: str = "", about: str | None = None, status: int = 200) -> View:
+    cfg, st, now = site.config(), site.state(), time.time()
+    out = ["<h1>Settings</h1>", '<h2 class="part">Budget</h2>', windows_switch(site, "/settings"),
+           f'<div id="week">{week_card(cfg, st["reading"], now, week_choice(site, "/settings"))}</div>',
+           '<h2 class="part" id="you">You</h2>', about_card(site, error, about)]
+    learned = site.ideas / "learned.md"
+    if learned.exists():
+        text = re.sub(r"\A\s*# [^\n]*\n", "", read_doc(learned)[0])     # the card has its own heading
+        out.append(card("What it learned from your decisions", f'<div class="md">{md(text, "ideas")}</div>'))
+    out += ['<h2 class="part" id="help">How it works</h2>', models_card(cfg), how_card(cfg)]
+    return View("Settings", "".join(out), "settings", status)
 
 
 GROUPS = [("Waiting for your review", ("PROPOSED",)), ("Being revised", ("REVISE",)),
@@ -1907,12 +2151,12 @@ def page_ideas(site: Site, error: str = "", idea: str = "", project: str = "", s
     return View("Ideas", "".join(out), "ideas", status)
 
 
-def page_work(site: Site) -> View:
+def work_live(site: Site, here: str) -> str:
+    """The In development list: each approved idea with its progress."""
     proposals = load_proposals(site.proposals)
     work = idle_runner.work_items(proposals, site.lab)
     if not work:
-        return View("Work", "<h1>Work</h1>" + card("", '<p class="muted">Nothing approved yet. Approved proposals '
-                                                     "are built here, one at a time.</p>"), "work")
+        return card("", '<p class="muted">Nothing approved yet. Approved proposals are built here, one at a time.</p>')
     rows, whole, st, cfg = [], keep_going(site), site.state(), site.config()
     for w in work:
         progress = meter(100 * w["done"] / w["total"]) if w["total"] else ""
@@ -1924,9 +2168,12 @@ def page_work(site: Site) -> View:
         rows.append(f'<li><a class="title" href="/work/{quote(w["slug"])}">{esc(w["title"])}</a> {badge(w["state"])}{flag}'
                     f'<br><span class="muted small">{w["done"]} of {w["total"]} steps · {esc(w["where"])}</span>'
                     f"{progress}</li>")
-    return View("Work", "<h1>Work</h1>" + activity_card(site, st, "/work")
-                + card("", f'<ul class="list">{"".join(rows)}</ul>') + windows_switch(site, "/work"), "work",
-                refresh=15 if busy(site, st) else 0)
+    return card("", f'<ul class="list">{"".join(rows)}</ul>')
+
+
+def page_work(site: Site) -> View:
+    return View("In development", f'<h1>In development</h1><div data-live="work">{work_live(site, "/work")}</div>',
+                "work")
 
 
 GUIDE_STATES = {
@@ -2117,7 +2364,7 @@ def page_work_item(site: Site, slug: str, error: str = "", answer: str = "", sta
     where = (f"Works on a copy of <b>{esc(meta['project'])}</b>; your real project is never changed. Changes come out "
              f"as patches in <code>lab\\{esc(slug)}\\patches\\</code>." if meta.get("project")
              else f"A new app in <code>lab\\{esc(slug)}\\app\\</code>.")
-    out = ['<p class="crumbs"><a href="/work">Work</a> /</p>',
+    out = ['<p class="crumbs"><a href="/work">In development</a> /</p>',
            f"<h1>{esc(title)} {badge(progress.state if progress else None)}</h1>",
            f'<p class="muted">{where}</p>', error_box(error)]
     if steps:
@@ -2127,8 +2374,8 @@ def page_work_item(site: Site, slug: str, error: str = "", answer: str = "", sta
     st = site.state()
     working = busy(site, st)
     if working:
-        out.append(activity_card(site, st, f"/work/{slug}")
-                   or '<div class="banner info">A run is working right now; this page refreshes by itself.</div>')
+        out.append('<div class="banner info">A run is working right now; the side panel shows what it is doing '
+                   '(<a href="/activity">details</a>). This page refreshes by itself.</div>')
     if prop and prop.status == "APPROVED":
         controls = build_controls(site, st, prop.name, f"/work/{slug}")
         if controls:
@@ -2194,18 +2441,6 @@ def page_projects(site: Site) -> View:
             "except audit files under <code>.claude_audits\\</code>. Work on a project happens in a copy under "
             "<code>lab\\</code>.</p>")
     return View("Projects", "<h1>Projects</h1>" + card("", table + note), "projects")
-
-
-def page_profile(site: Site) -> View:
-    out = ["<h1>Profile</h1>",
-           '<p class="muted">What proposals know about you, and what they learned from your decisions. Edit the '
-           "files directly to change them.</p>"]
-    for name, label in (("learned.md", "What idle runs learned from your decisions"), ("about-me.md", "About you")):
-        path = site.ideas / name
-        if path.exists():
-            out.append(card(esc(label), f'<div class="md">{md(read_doc(path)[0], "ideas")}</div>'
-                                        f'<p class="muted small">File: <code>{esc(str(path))}</code></p>'))
-    return View("Profile", "".join(out), "profile")
 
 
 def page_file(site: Site, rel: str) -> View | None:
@@ -2500,6 +2735,12 @@ def start_plan(site: Site, name: str) -> bool:
         return True
 
 
+# The parts of pages that LIVE_JS keeps up to date: /live/<name>?here=<the page's path> returns the
+# part's HTML, made as when the page was loaded.
+LIVE: dict[str, Callable[[Site, str], str]] = {"side": side_live, "home": home_live, "activity": activity_live,
+                                               "work": work_live}
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "IdeaThinkerer/1"
 
@@ -2605,9 +2846,18 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/health":
             return self.send_bytes(200, json.dumps({"app": APP}).encode(), "application/json")
         pages = {"/": page_home, "/proposals": page_proposals, "/ideas": page_ideas, "/work": page_work,
-                 "/projects": page_projects, "/profile": page_profile}
+                 "/projects": page_projects, "/activity": page_activity, "/settings": page_settings}
         if path in pages:
             return self.send_view(site, pages[path](site), path, query)
+        if path == "/profile":                                 # the old Profile tab is part of Settings now
+            return self.redirect("/settings#you")
+        if path == "/static/live.js":
+            return self.send_bytes(200, LIVE_JS.encode("utf-8"), "text/javascript; charset=utf-8")
+        m = re.fullmatch(r"/live/([a-z]+)", path)
+        if m and m.group(1) in LIVE:
+            here = query.get("here", "/")
+            here = here if here.startswith("/") and not here.startswith("//") else "/"
+            return self.send_bytes(200, LIVE[m.group(1)](site, here).encode("utf-8"), "text/html; charset=utf-8")
         m = re.fullmatch(r"/work/([^/]+)/guide", path)
         if m:
             return self.send_view(site, page_guide_edit(site, m.group(1)), path, query)
@@ -2632,6 +2882,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/run":
             return self.redirect(f"{target}?{self.start_run(site, form, fresh)}")
         if path == "/settings":
+            if form.get("key") == "about":
+                return self.post_about(site, form, fresh)
             if not fresh:
                 return self.redirect(f"{target}?err=stale")
             if form.get("key") in ("own_window_cap", "whole_week", "night_hours", "weekly_ceiling"):
@@ -2690,6 +2942,29 @@ class Handler(BaseHTTPRequestHandler):
         if m:
             return self.post_attach(site, m.group(1), m.group(2), form, fresh)
         return self.send_view(site, None, path)
+
+    def post_about(self, site: Site, form: dict, fresh: bool) -> None:
+        """Saves "About you" (ideas\\about-me.md), unless it changed since the page was opened."""
+        text = form.get("text", "").replace("\r\n", "\n")
+
+        def again(error: str, status: int) -> None:
+            self.send_view(site, page_settings(site, error, text, status), "/settings")
+
+        if not fresh:
+            return again(STALE, 403)
+        if len(text) > MAX_ABOUT:
+            return again(f"That's longer than {MAX_ABOUT:,} characters. Shorten it a little.", 400)
+        path = site.ideas / "about-me.md"
+        with EDIT_LOCK:
+            current, newline = read_doc(path) if path.exists() else ("", "\n")
+            if form.get("h") != text_hash(current):
+                return again("About you changed after you opened this page. Your text is kept below; save it "
+                             "again to replace the newer version.", 409)
+            try:
+                write_doc(path, text.rstrip() + "\n", newline)
+            except EditError as e:
+                return again(str(e), 500)
+        self.redirect("/settings?done=about#you")
 
     def post_attach(self, site: Site, kind: str, key: str, form: dict, fresh: bool) -> None:
         place = attach_place(site, kind, key)

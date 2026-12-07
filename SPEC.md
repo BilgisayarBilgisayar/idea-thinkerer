@@ -50,11 +50,11 @@ weekly limit, and it stays out of your way while you're using Claude.
 |---|---|
 | Add an idea | Add a line to `ideas\inbox.md`, in Turkish or English. One rough line is enough. |
 | Give an idea, a proposal or approved work files | In the web UI, press 📎 under the idea (or on the proposal's or the work's page). Upload files or copy a folder from this PC, with a comment on each (5.6). |
-| See what's going on | Open `STATUS.md`. Anything waiting on you is listed under **Needs you**. |
+| See what's going on | Open the web UI (the "Idea thinkerer" desktop shortcut). Home lists what needs you; the side panel always shows the 5-hour and weekly budget and what's running (5.7). `STATUS.md` has the same as text. |
 | Approve or reject a proposal | In `ideas\proposals\<idea>.md`, set `Status:` to `APPROVED` or `REJECTED`. When you reject one, write the reason under "Your notes". |
 | Ask for changes to a proposal | Set `Status: REVISE` and write what to change under "Your notes". |
 | Order approved work | Set `Priority:` in the proposals (1 goes first). |
-| Take a finished result | On the item's Work page, "Take the result": a new app has already been copied to `C:\Projects\<name>` with a `CLAUDE.md`. Open it in VS Code with the button and paste the line shown into a new chat. For an existing project, the line has the chat apply `patches\all.patch` on a branch (5.3). |
+| Take a finished result | On the item's page (In development), "Take the result": a new app has already been copied to `C:\Projects\<name>` with a `CLAUDE.md`. Open it in VS Code with the button and paste the line shown into a new chat. For an existing project, the line has the chat apply `patches\all.patch` on a branch (5.3). |
 | Pause everything | Create an empty file named `PAUSE` in `C:\Projects\_claude\`. Delete it to resume. |
 | Change limits or models | Edit `config.toml` (defaults are in appendix A). |
 
@@ -175,7 +175,7 @@ the time from the week's start to the line's end that has passed.
   opened late on the last night, when you were often offline or at your 5-hour limit, so neither you
   nor idle runs used it. Ending at 98% spreads those points over the whole week (about 0.59 points an
   hour instead of 0.54), so catching up never needs more than one 5-hour window. The "This week" card
-  on the Home page can switch back to 90% (`state\settings.json` `weekly_ceiling`: 90 or 98).
+  in Settings can switch back to 90% (`state\settings.json` `weekly_ceiling`: 90 or 98).
 - **Example:** on day 2 of 7 (`f` ≈ 0.29), idle runs start only while weekly usage is under 28%.
 - **What you keep:** at least 2% of the week, plus a proportional share of whatever time is left
   in it. Idle work never gets ahead of the calendar.
@@ -187,7 +187,7 @@ the time from the week's start to the line's end that has passed.
 
 If a separate model-specific weekly limit shows up in the readings, the same rule applies to it.
 
-**The week at a glance (your request of 2026-12-06).** The home page's "This week" card is a tall
+**The week at a glance (your request of 2026-12-06).** The "This week" card in Settings is a tall
 bar with one row per percent, from just below your usage (or the pace line, whichever is lower) up
 to the ceiling: the used rows, the rows open to idle runs now, and for every other row the time the
 pace line reaches it (`start + (end − start) × p / ceiling`, `decide.pace_reaches`). The pace
@@ -195,7 +195,8 @@ line's row is marked, and the side says when runs may go on if you are above it,
 reaches the ceiling. The part above the ceiling is shown as yours. Below the bar are the two choices
 of where the line ends, "Up to 90%" and "Up to 98%". With "the whole week" on, every row up to the
 ceiling is open. With more than 50 rows (early in a week, up to 98) the rows get thinner and only
-every fifth row, your usage and the pace line keep a label; every row's time shows on hover.
+every fifth row, your usage and the pace line keep a label; every row's time shows on hover. A short
+version of it is always in the side panel (5.7).
 
 ## 5. What it works on
 
@@ -608,6 +609,29 @@ what it is and what to take from it (`runner\attachments.py`).
   downloads, and is never shown as a page.
 - **Not supported:** video, and anything not on this PC (such as links).
 
+### 5.7 The web UI
+`runner\webui.py` serves the page at `http://127.0.0.1:8710` (this PC only). The redesign agreed
+on 2026-12-07 is in `PRODUCT.md`. It is built in four parts; part 1, the frame, is done:
+- **The side panel,** on every page:
+  - the menu: Home (with the Needs-you count), Ideas, Proposals, In development, Projects,
+    Activity, Settings
+  - the 5-hour window: used, where idle runs stop, the reset, when runs may start
+  - **the week as a short vertical bar** (your request of 2026-12-07): used, open now, the next 8
+    percents with the time each opens, then the ceiling with the time the line reaches it
+  - the day's and the night's window choice, and whether builds may start a window
+  - Now: what is running (from its live log) or when the next check is, and Pause
+- **It updates itself** every 10 seconds through `/static/live.js`, the app's only script. The
+  script fetches `/live/<part>` (side, home, activity, work) and replaces that part of the page. It
+  skips a part while you type in it, and stops while the tab is hidden. The Content-Security-Policy
+  allows scripts and fetches from this app only. There is no whole-page refresh on these pages.
+- **Home:** Needs you, Next up (the scheduler's queue in its own order, with "Do it now" on the
+  first task), Recently, and a New idea box.
+- **Activity:** what the run in progress is doing, the scheduler's checks, and the last 20 runs.
+- **Settings:** the budget (new windows, day and night choices, night hours, the week at a glance
+  with 90/98%), About you (editable: `ideas\about-me.md`, with a check that it didn't change since
+  the page was opened), what it learned, the models in use, and how idle runs decide. `/profile`
+  redirects here.
+
 ## 6. Sandbox and permissions
 
 Every idle run is started like this. The flags were checked against the installed CLI, 2.1.333.
@@ -789,7 +813,7 @@ wrap_up_at = 85                    # 5-hour used %
 hard_stop_at = 88                  # 5-hour used %; the ceiling is 90
 weekly_ceiling = 98                # the weekly pace line rises evenly to this, reached at the reset, or
                                    # as the night begins if the reset falls in your night hours (the
-                                   # Home page's "This week" card can switch it to 90)
+                                   # "This week" card in Settings can switch it to 90)
 user_idle_minutes = 20
 probe_max_age_minutes = 15
 

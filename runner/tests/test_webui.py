@@ -276,6 +276,54 @@ class WeekCardTests(unittest.TestCase):
         self.assertNotIn('class="wk compact"', self.card(57))             # later in the week: full rows
 
 
+class WeekMiniTests(unittest.TestCase):
+    """The side panel's weekly bar (the user's request of 2026-12-07): used, open now, the next few
+    percents with the time each opens, then the top."""
+    now, day = 1_800_000_000.0, 24 * 3600
+
+    def mini(self, used, cfg=None):
+        from config import DEFAULTS
+        from usage import Reading, Window
+        reading = Reading(Window(10, self.now + 3600), Window(used, self.now + 3 * self.day), self.now)
+        return webui.week_mini(cfg or DEFAULTS, reading, self.now)
+
+    def opens(self, p):
+        from config import DEFAULTS
+        resets = self.now + 3 * self.day
+        return webui.when_text(webui.pace_reaches(DEFAULTS["quota"], resets, p), self.now)
+
+    def test_under_the_line(self):
+        page = self.mini(40)                                   # pace: 98% x 4/7 = 56%
+        self.assertIn("<strong>40% used</strong>", page)
+        self.assertIn("41–56% open now", page)
+        self.assertIn(f"57% · {self.opens(57)} ← line", page)
+        self.assertIn(f"64% · {self.opens(64)}<", page)        # eight percents with their times
+        self.assertNotIn("65% ·", page)
+        self.assertIn('class="gap"', page)
+        self.assertIn("98% · ", page)
+        self.assertLess(page.index("98% · "), page.index("57% · "))     # the top first
+
+    def test_above_the_line(self):
+        page = self.mini(62)
+        self.assertNotIn("open now", page)
+        self.assertNotIn("← line", page)
+        self.assertIn(f"63% · {self.opens(63)}", page)
+        self.assertIn(f"Above the pace line: idle runs wait until {self.opens(62)}", page)
+
+    def test_near_the_top_and_the_whole_week(self):
+        from config import DEFAULTS, apply_settings
+        page = self.mini(97.5)
+        self.assertIn("98% · ", page)
+        self.assertEqual(page.count("98% · "), 1)
+        self.assertNotIn('class="gap"', page)
+        week = apply_settings(DEFAULTS, {"whole_week_until": self.now + 3 * self.day}, self.now)
+        page = self.mini(40, week)
+        self.assertIn("41–98% open now, the whole week", page)
+        self.assertNotIn("99% ·", page)
+        self.assertIn("The whole week is on until the reset.", page)
+        self.assertIn("No weekly reading yet", webui.week_mini(DEFAULTS, None, self.now))
+
+
 class TargetTests(unittest.TestCase):
     def test_task_targets(self):
         import idle_runner
@@ -378,9 +426,10 @@ class HttpTests(unittest.TestCase):
         self.assertIn("Throwaway test idea", page)
         self.assertIn("<strong>Alert:</strong> test alert", page)
         self.assertIn("needs your answer", page)
-        for path in ("/proposals", "/ideas", "/work", "/work/throwaway-test-idea", "/profile", "/projects",
-                     "/file/ideas", "/file/ideas/inbox.md"):
+        for path in ("/proposals", "/ideas", "/work", "/work/throwaway-test-idea", "/projects", "/activity",
+                     "/settings", "/file/ideas", "/file/ideas/inbox.md"):
             self.assertEqual(self.request("GET", path)[0], 200, path)
+        self.assertEqual(self.request("GET", "/profile")[:2], (303, "/settings#you"))   # the old Profile tab
         page = self.request("GET", "/proposals/throwaway-test-idea.md")[3]
         self.assertIn("A &lt;b&gt;test&lt;/b&gt;", page)
         self.assertIn('href="/file/ideas/inbox.md"', page)
@@ -818,11 +867,13 @@ class HttpTests(unittest.TestCase):
 
     def test_start_windows_switch(self):
         path = self.root / "state" / "settings.json"
-        self.assertIn("Turn on", self.request("GET", "/work")[3])
+        self.assertIn("Turn on", self.request("GET", "/settings")[3])
+        self.assertIn("Builds may start a window: off", self.request("GET", "/")[3])   # side panel
         form = {"t": self.site.token, "key": "start_windows", "on": "1", "back": "/work"}
         self.assertEqual(self.request("POST", "/settings", form)[1], "/work?done=windows_on")
         self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"start_windows": True})
-        self.assertIn("Turn off", self.request("GET", "/")[3])
+        self.assertIn("Turn off", self.request("GET", "/settings")[3])
+        self.assertIn("Builds may start a window: on", self.request("GET", "/")[3])
         self.request("POST", "/settings", {**form, "on": "0"})
         self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"start_windows": False})
         self.assertEqual(self.request("POST", "/settings", {**form, "key": "other"})[0], 404)
@@ -831,13 +882,14 @@ class HttpTests(unittest.TestCase):
     def test_turbo_choice_for_windows_a_build_started(self):
         """The user's request of 2026-12-04: 30% normal, 80% turbo or all of a window a build started."""
         path = self.root / "state" / "settings.json"
-        page = self.request("GET", "/work")[3]
+        page = self.request("GET", "/settings")[3]
         self.assertIn("Normal: 30% ✓", page)
+        self.assertIn("Day: Normal · Night: Normal", page)                     # the side panel's summary
         form = {"t": self.site.token, "key": "own_window_cap", "value": "80", "back": "/work"}
         self.assertEqual(self.request("POST", "/settings", form)[1], "/work?done=cap_80")
         self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"own_window_cap": 80})
         self.assertEqual(self.site.config()["quota"]["own_window_cap"], 80)
-        self.assertIn("Turbo: 80% ✓", self.request("GET", "/work")[3])
+        self.assertIn("Turbo: 80% ✓", self.request("GET", "/settings")[3])
         self.request("POST", "/settings", {**form, "value": "100"})
         self.assertEqual(self.site.config()["quota"]["own_window_cap"], 97)     # ends cleanly before the limit
         self.assertEqual(self.request("POST", "/settings", {**form, "value": "55"})[0], 404)
@@ -869,10 +921,13 @@ class HttpTests(unittest.TestCase):
                          {"own_window_cap": 80, "whole_week_until": resets})
         q = self.site.config()["quota"]
         self.assertEqual((q["own_window_cap"], q["weekly_pace"], q["weekly_ceiling"]), (97, False, 98))
-        page = self.request("GET", "/work")[3]
+        page = self.request("GET", "/settings")[3]
         self.assertIn("Max + the whole week ✓", page)
         self.assertIn("goes back to Turbo: 80%", page)
-        self.assertIn("The whole week is on:", self.request("GET", "/")[3])
+        self.assertIn("The whole week is on:", page)
+        page = self.request("GET", "/")[3]                                    # the side panel
+        self.assertIn("Day: Max + week", page)
+        self.assertIn("open now, the whole week", page)
         # picking a window size ends it
         self.request("POST", "/settings", {**form, "key": "own_window_cap", "value": "100"})
         self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"own_window_cap": 100})
@@ -888,14 +943,14 @@ class HttpTests(unittest.TestCase):
             "five_hour": None, "seven_day": {"util": 30, "resets_at": _time.time() + 2 * 24 * 3600,
                                              "status": "allowed"},
             "at": _time.time(), "source": "test"}), encoding="utf-8")
-        page = self.request("GET", "/")[3]
+        page = self.request("GET", "/settings")[3]
         self.assertIn("Up to 98% ✓", page)
         self.assertIn("99–100%: idle runs never use this", page)
         form = {"t": self.site.token, "key": "weekly_ceiling", "value": "90", "back": "/"}
         self.assertEqual(self.request("POST", "/settings", form)[1], "/?done=top_90")
         self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"weekly_ceiling": 90})
         self.assertEqual(self.site.config()["quota"]["weekly_ceiling"], 90)
-        page = self.request("GET", "/?done=top_90")[3]
+        page = self.request("GET", "/settings?done=top_90")[3]
         self.assertIn("Up to 90% ✓", page)
         self.assertIn("the last 10% of the week is kept for you", page)
         self.assertIn("91–100%: idle runs never use this", page)
@@ -910,7 +965,7 @@ class HttpTests(unittest.TestCase):
         path = self.root / "state" / "settings.json"
         (self.root / "state").mkdir(exist_ok=True)
         path.write_text(json.dumps({"start_windows": True, "own_window_cap": 100}), encoding="utf-8")
-        page = self.request("GET", "/work")[3]
+        page = self.request("GET", "/settings")[3]
         self.assertIn("<b>By day (08:00–23:00)", page)
         self.assertIn("<b>At night (23:00–08:00)", page)
         self.assertIn("the same as by day until you pick one for the night", page)
@@ -920,7 +975,7 @@ class HttpTests(unittest.TestCase):
                          "/work?done=night_cap_100")
         self.assertEqual(json.loads(path.read_text(encoding="utf-8")),
                          {"start_windows": True, "own_window_cap": 30, "night_own_window_cap": 100})
-        page = self.request("GET", "/work?done=night_cap_100")[3]
+        page = self.request("GET", "/settings?done=night_cap_100")[3]
         self.assertIn("At night, max: in a window a whole-project build started", page)
         self.assertNotIn("the same as by day", page)
         self.assertEqual(page.count("Max: all of it ✓"), 1)
@@ -928,7 +983,7 @@ class HttpTests(unittest.TestCase):
         # the night hours
         hours = {"t": self.site.token, "key": "night_hours", "start": "00:30", "end": "07:00", "back": "/work"}
         self.assertEqual(self.request("POST", "/settings", hours)[1], "/work?done=night_hours")
-        self.assertIn("<b>At night (00:30–07:00)", self.request("GET", "/work")[3])
+        self.assertIn("<b>At night (00:30–07:00)", self.request("GET", "/settings")[3])
         self.assertEqual(self.request("POST", "/settings", {**hours, "end": "00:30"})[1], "/work?err=night_hours")
         self.assertEqual(self.request("POST", "/settings", {**hours, "start": "7pm"})[1], "/work?err=night_hours")
         self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["night_start"], "00:30")
@@ -942,7 +997,8 @@ class HttpTests(unittest.TestCase):
         page = self.request("GET", "/work/throwaway-test-idea")[3]
         self.assertIn(f"the last check was at {webui.hm(now - 7 * 60)} (7 min ago)", page)
         self.assertIn(f"the next is due at about {webui.hm(now + 8 * 60)} (in 8 min)", page)
-        self.assertIn("Every 15 minutes:", self.request("GET", "/")[3])
+        self.assertIn("Every 15 minutes:", self.request("GET", "/activity")[3])
+        self.assertIn(f"next check {webui.hm(now + 8 * 60)}", self.request("GET", "/")[3])   # side panel
         checks.write_text(json.dumps({"scheduled": now - 40 * 60}), encoding="utf-8")
         self.assertIn("the next one is overdue", self.request("GET", "/work/throwaway-test-idea")[3])
         # the PC slept; unlocking it ran a wake check, so the 15-minute grid is simply going on
@@ -973,11 +1029,12 @@ class HttpTests(unittest.TestCase):
         import time as _time
         state = self.root / "state"
         state.mkdir(exist_ok=True)
-        self.assertNotIn("s doing now</h2>", self.request("GET", "/")[3])
+        self.assertIn("Nothing is running.", self.request("GET", "/activity")[3])
+        self.assertIn("Nothing running · ", self.request("GET", "/activity")[3])        # side panel
         started = _time.time() - 300
         (state / "lock.json").write_text(json.dumps({"pid": os.getpid(), "started": started - 5,
                                                      "task": "Throwaway: brief for step 02"}), encoding="utf-8")
-        self.assertIn("deciding what to do next", self.request("GET", "/")[3])
+        self.assertIn("deciding what to do next", self.request("GET", "/activity")[3])
         log = self.root / "logs" / "run.jsonl"
         log.parent.mkdir()
         cwd = str(self.item)
@@ -998,7 +1055,7 @@ class HttpTests(unittest.TestCase):
         (state / "current_run.json").write_text(json.dumps({
             "log": str(log), "started": started, "cwd": cwd, "model": "opus", "effort": "high",
             "max_thinking_tokens": 60000}), encoding="utf-8")
-        page = self.request("GET", "/")[3]
+        page = self.request("GET", "/activity")[3]
         self.assertIn("Throwaway: brief for step 02", page)
         self.assertIn("<b>Thinking:</b> about 35,000 tokens", page)
         self.assertIn("stopped automatically at 60,000", page)               # past half the limit
@@ -1007,16 +1064,21 @@ class HttpTests(unittest.TestCase):
         self.assertIn("<code>PLAN.md</code>", page)
         self.assertIn("5-hour usage at its last reading: 12%", page)
         self.assertNotIn("SECRET CONTENT", page)                              # never file contents
-        self.assertIn("s doing now</h2>", self.request("GET", "/work/throwaway-test-idea")[3])
-        self.assertIn("s doing now</h2>", self.request("GET", "/work")[3])
+        side = self.request("GET", "/work")[3]                              # the side panel, on every page
+        self.assertIn("thinking (35,000 tokens)", side)
+        self.assertIn("Throwaway: brief for step 02", side)
+        live = self.request("GET", "/live/side?here=/work")[3]               # what the script fetches
+        self.assertIn("thinking (35,000 tokens)", live)
+        self.assertIn('name="back" value="/work"', live)
+        self.assertIn("A run is working right now", self.request("GET", "/work/throwaway-test-idea")[3])
         (state / "current_run.json").write_text(json.dumps({
             "log": str(log), "started": _time.time() - 900, "cwd": cwd}), encoding="utf-8")
-        self.assertIn("deciding what to do next", self.request("GET", "/")[3])   # left over from an old run
+        self.assertIn("deciding what to do next", self.request("GET", "/activity")[3])   # left over from an old run
         (state / "current_run.json").write_text(json.dumps({
             "log": str(log), "started": started - 400, "cwd": cwd}), encoding="utf-8")
         (state / "lock.json").write_text(json.dumps({"pid": os.getpid(), "started": started - 405}),
                                          encoding="utf-8")
-        self.assertIn("No sign of life for", self.request("GET", "/")[3])      # last event long ago
+        self.assertIn("No sign of life for", self.request("GET", "/activity")[3])      # last event long ago
 
     def test_only_approved_proposals_can_be_built_whole(self):
         form = {"t": self.site.token, "slug": "throwaway-test-idea", "on": "1"}
@@ -1057,6 +1119,51 @@ class HttpTests(unittest.TestCase):
         self.site.launched = 0
         self.assertEqual(self.request("POST", "/pause", {"t": "x", "on": "1"})[1], "/?err=stale")
         self.assertFalse((self.root / "PAUSE").exists())
+
+    def test_live_parts(self):
+        """The side panel and the changing parts of a page update through the app's own small script
+        (agreed 2026-12-07); nothing else may run or be fetched."""
+        status, _, csp, page = self.request("GET", "/")
+        self.assertIn('<script src="/static/live.js" defer></script>', page)
+        self.assertIn("script-src 'self'", csp)
+        self.assertIn("connect-src 'self'", csp)
+        self.assertNotIn("<script>", page)                                   # no inline script
+        self.assertNotIn('http-equiv="refresh"', page)                       # nothing wipes what you type
+        for part in ('data-live="side"', 'data-live="home"'):
+            self.assertIn(part, page)
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn.request("GET", "/static/live.js")
+        r = conn.getresponse()
+        self.assertEqual((r.status, r.getheader("Content-Type")), (200, "text/javascript; charset=utf-8"))
+        self.assertIn('fetch("/live/"', r.read().decode("utf-8"))
+        conn.close()
+        for name in ("side", "home", "activity", "work"):
+            self.assertEqual(self.request("GET", f"/live/{name}?here=/x")[0], 200, name)
+        self.assertEqual(self.request("GET", "/live/nope")[0], 404)
+        side = self.request("GET", "/live/side?here=//evil.example")[3]
+        self.assertIn('name="back" value="/"', side)                         # only this app's pages
+        self.assertIn("Needs you", self.request("GET", "/live/home")[3])
+        self.assertNotIn("<html", self.request("GET", "/live/home")[3])      # a part, not a page
+
+    def test_next_up_has_one_do_it_now(self):
+        page = self.request("GET", "/")[3]
+        self.assertIn("Next up", page)
+        self.assertEqual(page.count('action="/run"'), 1)                     # on the first task only
+        self.assertIn("Write this proposal now", page)
+
+    def test_about_you(self):
+        """About you moved from the Profile tab into Settings, and can be edited there."""
+        about = self.root / "ideas" / "about-me.md"
+        page = self.request("GET", "/settings")[3]
+        h = re.search(r'name="key" value="about"><input type="hidden" name="h" value="([0-9a-f]+)"', page).group(1)
+        form = {"t": self.site.token, "key": "about", "h": h, "text": "I study engineering.\r\nI like Python."}
+        self.assertEqual(self.request("POST", "/settings", form)[1], "/settings?done=about#you")
+        self.assertEqual(about.read_text(encoding="utf-8"), "I study engineering.\nI like Python.\n")
+        status, _, _, page = self.request("POST", "/settings", {**form, "text": "Newer text"})
+        self.assertEqual(status, 409)                                         # changed since: refused
+        self.assertIn("Newer text", page)                                     # and the text is kept
+        self.assertEqual(self.request("POST", "/settings", {**form, "t": "old", "text": "Kept"})[0], 403)
+        self.assertEqual(about.read_text(encoding="utf-8"), "I study engineering.\nI like Python.\n")
 
 
 if __name__ == "__main__":
