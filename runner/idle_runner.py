@@ -644,6 +644,12 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         note = guide_note
     if copy_failed:
         note = "the step couldn't start as a copy of its base conversation; the next run starts fresh"
+    home = cfg["runs"].get("apps_home")
+    if phase == "report" and ok and not repo and home and not item.get("home"):
+        try:                               # its own folder, with a CLAUDE.md for the chat that runs it
+            note = f"the app was copied to {lab.take_home(item_dir, item, Path(home))}"
+        except Exception as e:             # noqa: BLE001  (the report is done either way)
+            note = f"the app couldn't be copied to {home}: {e}"
     if not ok and stopped_early and not res.stop.startswith(claude_run.UNREACHED):  # that one did nothing
         lab.append_note(progress_file, f"{time.strftime('%Y-%m-%d %H:%M')}: run {res.run_id} was stopped "
                                        f"({res.stop}) during {label}. Check the files before continuing.")

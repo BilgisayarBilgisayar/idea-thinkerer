@@ -877,6 +877,7 @@ class GuideBookTests(unittest.TestCase):
         return self.cr.RunResult(f"r{len(self.specs)}", stop, started, time.time(), exit_code=0, session_id="s")
 
     def run_phase(self, phase, attempts=None):
+        import copy
         from types import SimpleNamespace
         from decide import Task
         task = Task("execute", f"A: {phase}", 6, {"slug": "a", "proposal": "a.md", "phase": phase, "step": 0,
@@ -884,7 +885,9 @@ class GuideBookTests(unittest.TestCase):
         opts = SimpleNamespace(model=None, effort=None, force=True, test_wrap_up_after=None,
                                test_kill_after=None, projects=str(self.tmp / "projects.toml"))
         st = {"attempts": attempts or {}, "meta": {}}
-        return self.ir.run_execute(task, DEFAULTS, st, None, opts), st
+        cfg = copy.deepcopy(DEFAULTS)
+        cfg["runs"]["apps_home"] = str(self.tmp / "home")            # never the real C:\Projects
+        return self.ir.run_execute(task, cfg, st, None, opts), st
 
     def write(self, name, text):
         (self.item_dir / name).write_text(text, encoding="utf-8")
@@ -1083,6 +1086,44 @@ class GuideBookTests(unittest.TestCase):
         self.assertEqual((self.lab_dir / "b" / "attachments" / "code.py").read_bytes(), b"x = 1\n")
         self.assertIn("my start", (self.lab_dir / "b" / "attachments" / "NOTES.md").read_text(encoding="utf-8"))
         self.assertTrue((ideas / "attachments" / "b" / "code.py").exists())
+
+    def test_a_finished_app_goes_to_its_own_folder(self):
+        """The user's request of 2026-12-07: copy it home with a CLAUDE.md for the next chat."""
+        (self.item_dir / "app" / "main.py").write_text("print('hi')\n", encoding="utf-8")
+        lab.commit(self.item_dir / "app", "step 01")
+        (self.tmp / "home" / "plant-pal").mkdir(parents=True)                # taken: the next name is used
+
+        def report(spec):
+            self.write("REPORT.md", "# Final report: A\nFolder name: `plant-pal`\n\n## 1. Summary\n")
+            self.write("PROGRESS.md", (self.item_dir / "PROGRESS.md").read_text(encoding="utf-8")
+                       .replace("State: ACTIVE", "State: DONE"))
+        self.do = report
+        record, _ = self.run_phase("report")
+        self.assertIn("`Folder name: <name>`", self.specs[0].prompt)
+        dest = self.tmp / "home" / "plant-pal-2"
+        self.assertTrue(record["ok"])
+        self.assertEqual(record["note"], f"the app was copied to {dest}")
+        self.assertEqual((dest / "main.py").read_text(encoding="utf-8"), "print('hi')\n")
+        log = lab.git(dest, "log", "--oneline").stdout.decode()
+        self.assertIn("step 01", log)                                         # with its history
+        handoff = (dest / "CLAUDE.md").read_text(encoding="utf-8")
+        self.assertTrue(handoff.startswith("# A\n"))
+        self.assertIn(f"`{self.item_dir}\\REPORT.md`", handoff)
+        self.assertIn("never into the chat", handoff)
+        self.assertIn(f"`[projects.plant-pal-2]`, `path = '{dest}'`", handoff)
+        self.assertEqual(lab.load_item(self.item_dir)["home"], str(dest))
+
+    def test_folder_names_and_an_app_with_its_own_claude_md(self):
+        self.assertEqual(lab.home_name(self.item_dir, "movie-and-series-companion-app-linked-to-my-stremi"),
+                         "movie-and-series-companion-app")
+        self.write("REPORT.md", "# R\nFolder name: Watch-Companion\n")
+        self.assertEqual(lab.home_name(self.item_dir, "x"), "watch-companion")
+        self.write("REPORT.md", "# R\nFolder name: ../evil\n")
+        self.assertEqual(lab.home_name(self.item_dir, "plain-name"), "plain-name")
+        (self.item_dir / "app" / "CLAUDE.md").write_text("# My rules\nUse tabs.\n", encoding="utf-8")
+        dest = lab.take_home(self.item_dir, {"slug": "a"}, self.tmp / "home")
+        text = (dest / "CLAUDE.md").read_text(encoding="utf-8")
+        self.assertTrue(text.startswith("# My rules\nUse tabs.\n\n# Handoff from the idea thinkerer\n"))
 
     def test_other_runs_cannot_touch_the_guide(self):
         protected = self.ir.lab_protected(self.item_dir, self.item_dir / "app")

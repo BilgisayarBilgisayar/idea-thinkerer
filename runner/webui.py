@@ -2068,6 +2068,38 @@ def guide_action(site: Site, item_dir: Path, form: dict) -> str:
     raise EditError("Unknown action.")
 
 
+def vscode_link(folder: str) -> str:
+    """Opens the folder in VS Code (its vscode:// link; the browser asks first)."""
+    return "vscode://file/" + quote(folder.replace("\\", "/"), safe="/:")
+
+
+def take_card(meta: dict, item_dir: Path, title: str, progress) -> str:
+    """For finished work: where the result is, and how to start the chat that gets it running."""
+    if not (progress and progress.state == "DONE"):
+        return ""
+    if meta.get("project"):
+        where = meta.get("project_path", "")
+        intro = (f"Its changes are a patch for <b>{esc(meta['project'])}</b>; your project itself hasn't been "
+                 "changed. Open the project in VS Code, start a new Claude chat there, and paste:")
+        prompt = (f"The idea thinkerer finished “{title}” for this project as a patch, never run yet. Read "
+                  f"{item_dir}\\REPORT.md first (read-only: {item_dir}). Then apply {item_dir}\\patches\\all.patch "
+                  f"on a new branch (it is based on commit {meta.get('base_commit', '')[:10]}), run the tests "
+                  "and fix what fails. I type any passwords or keys myself.")
+    elif meta.get("home"):
+        where = meta["home"]
+        intro = (f"The app was copied to <code>{esc(where)}</code> with its history, and a <code>CLAUDE.md</code> "
+                 "there tells a new chat everything it needs. Open the folder in VS Code, start a new Claude chat "
+                 "there, and paste:")
+        prompt = f"Let's get {title} running for the first time. Read CLAUDE.md and follow its first steps."
+    else:
+        return card("Take the result", f"<p>The app is in <code>{esc(str(item_dir / 'app'))}</code>. The final "
+                                       "report below says how to take it.</p>")
+    return card("Take the result",
+                f"<p>{intro}</p><textarea readonly rows=\"3\">{esc(prompt)}</textarea>"
+                f'<div class="buttons"><a class="btn main" href="{esc(vscode_link(where))}">Open '
+                f"{esc(Path(where).name)} in VS Code</a></div>")
+
+
 def page_work_item(site: Site, slug: str, error: str = "", answer: str = "", status: int = 200) -> View | None:
     item_dir = valid_item(site, slug)
     if item_dir is None:
@@ -2113,6 +2145,7 @@ def page_work_item(site: Site, slug: str, error: str = "", answer: str = "", sta
                         '</textarea><div class="buttons"><button class="btn ok">Send answer and continue</button></div>'
                         '<p class="muted small">Your answer goes into PROGRESS.md, and the item becomes active again.'
                         "</p></form>"))
+    out.append(take_card(meta, item_dir, title, progress))
     report = item_dir / "REPORT.md"
     if report.exists():
         out.append(card("Final report", f'<div class="md">{md(read_doc(report)[0], base)}</div>'))

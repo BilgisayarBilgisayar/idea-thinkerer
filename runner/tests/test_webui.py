@@ -424,6 +424,20 @@ class HttpTests(unittest.TestCase):
         self.assertIn(("your idea", "Added: one"), inbox)
         self.assertEqual(self.request("POST", "/ideas", {"t": self.site.token, "idea": "Added: one"})[0], 400)
 
+    def test_finished_work_says_how_to_take_it(self):
+        (self.item / "PROGRESS.md").write_text(PROGRESS.replace("State: BLOCKED", "State: DONE"), encoding="utf-8")
+        meta = json.loads((self.item / "item.json").read_text(encoding="utf-8"))
+        (self.item / "item.json").write_text(json.dumps({**meta, "home": "C:\\Projects\\plant pal"}), encoding="utf-8")
+        page = self.request("GET", "/work/throwaway-test-idea")[3]
+        self.assertIn('href="vscode://file/C:/Projects/plant%20pal"', page)
+        self.assertIn("Read CLAUDE.md and follow its first steps.", page)
+        (self.item / "item.json").write_text(json.dumps({**meta, "kind": "repo", "project": "piano-practice",
+                                                         "project_path": "C:\\Projects\\piano-practice",
+                                                         "base_commit": "abcdef1234567"}), encoding="utf-8")
+        page = self.request("GET", "/work/throwaway-test-idea")[3]
+        self.assertIn('href="vscode://file/C:/Projects/piano-practice"', page)
+        self.assertIn("patches\\all.patch on a new branch (it is based on commit abcdef1234)", page)
+
     # --- attachments (the user's request of 2026-12-07) ---
 
     PNG = b"\x89PNG\r\n\x1a\n\0\0\r\n--x\r\n\xff"

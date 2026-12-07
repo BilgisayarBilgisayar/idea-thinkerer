@@ -27,6 +27,7 @@ DEFAULTS = {
         "base_conversation": True,      # steps of a group start as copies of one run that read their brief
         "base_idle_minutes": 55,        # build a new base after this long unused (the cache keeps it 60)
         "base_keep_warm_hours": 4,      # keep a waiting base's cache alive this long after its last step
+        "apps_home": "C:\\Projects",    # a finished new app is copied to <this>\<its folder name> ("" = don't)
     },
     "models": {"proposal": "opus", "plan": "opus", "brief": "opus", "guide": "opus", "execute": "sonnet",
                "execute_retry": "opus", "audit": "sonnet", "probe": "haiku"},

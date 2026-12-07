@@ -460,6 +460,99 @@ def finished_steps_kept(before: dict[int, str], after: dict[int, str]) -> bool:
     return all(after.get(n, "").split("\n", 1)[0] == line for n, line in done.items())
 
 
+# ---------- taking a finished new app home ----------
+# The user's request of 2026-12-07: what was done by hand for the movie app (copy app\ to its own
+# folder under C:\Projects with its history, and leave the next chat what it needs) happens by itself.
+# A chat opened in that folder loads its CLAUDE.md, not this scheduler's notes, so that's where the
+# handoff goes.
+
+FOLDER_RE = re.compile(r"^Folder name:\s*`?([a-z0-9][a-z0-9-]{1,48})`?\s*$", re.MULTILINE | re.IGNORECASE)
+
+
+def home_name(item_dir: Path, slug: str) -> str:
+    """The folder name the report chose for a new app, or the slug cut to about 30 characters."""
+    report = item_dir / "REPORT.md"
+    m = FOLDER_RE.search(report.read_text(encoding="utf-8")) if report.exists() else None
+    if m and m.group(1).strip("-"):
+        return m.group(1).lower().strip("-")
+    name = ""
+    for word in slug.split("-"):
+        if name and len(name) + len(word) + 1 > 30:
+            break
+        name = f"{name}-{word}" if name else word
+    return name[:40] or "app"
+
+
+def item_title(item_dir: Path, fallback: str) -> str:
+    proposal = item_dir / "PROPOSAL.md"
+    text = proposal.read_text(encoding="utf-8") if proposal.exists() else ""
+    m = re.search(r"^#\s+(.+)$", text, re.MULTILINE)
+    return m.group(1).strip() if m else fallback
+
+
+def handoff_text(item_dir: Path, item: dict, dest: Path, day: str | None = None) -> str:
+    """CLAUDE.md for a finished new app's own folder: where it came from, that it has never run,
+    and the first steps for the chat that gets it running."""
+    name = dest.name
+    record = [f"- `{item_dir}\\REPORT.md`: the final report. Read its definition of done (the "
+              "\"needs you:\" lines), how to take the result, and what is untested or weak, before "
+              "changing anything.",
+              f"- `{item_dir}\\PROPOSAL.md`: what the user approved, with their notes."]
+    if (item_dir / GUIDE).exists():
+        record.append(f"- `{item_dir}\\{GUIDE}`: the guide book the user approved: the finished app "
+                      "from their side.")
+    record.append(f"- `{item_dir}\\steps\\`: each step's brief and report. The app's own git history has "
+                  "one commit per step.")
+    return f"""# {item_title(item_dir, item.get('slug', name))}
+
+Built by the idea thinkerer (the idle-quota scheduler in `C:\\Projects\\_claude`) from a proposal
+the user approved, then copied here on {day or time.strftime('%Y-%m-%d')} with its git history.
+
+## Where its story is
+{chr(10).join(record)}
+
+That folder is the scheduler's record: read it, never change it.
+
+## Status: never run
+Idle runs have no shell, so nothing in this app has ever been run: no install, no test, no call
+to a real service. Expect a round of fixes.
+
+## First steps, with the user
+1. Check what is installed (for Python, `py -0`) and set the app up as the report's "How to take
+   the result" says, adapting versions to what this PC has.
+2. Run its tests and fix what fails, a few at a time. Commit the fixes.
+3. Then the real services and the report's "needs you:" checks, together with the user. The user
+   types passwords, keys and logins into the terminal or the app themselves, never into the chat.
+4. Once the tests pass and the user agrees, register the app in `C:\\Projects\\_claude\\projects.toml`
+   (`[projects.{name}]`, `path = '{dest}'`), so it gets audits and future ideas can improve it.
+
+When the app runs, replace this file with notes on how to work on it.
+"""
+
+
+def write_handoff(item_dir: Path, item: dict, dest: Path) -> None:
+    """Write the handoff as dest\\CLAUDE.md, or add it to one the app already has."""
+    text = handoff_text(item_dir, item, dest)
+    claude_md = dest / "CLAUDE.md"
+    if claude_md.exists():
+        own = claude_md.read_text(encoding="utf-8").rstrip("\n")
+        text = own + "\n\n" + re.sub(r"^# .*", "# Handoff from the idea thinkerer", text, count=1)
+    write_text(claude_md, text)
+
+
+def take_home(item_dir: Path, item: dict, home: Path) -> Path:
+    """Copy a finished new app to home\\<its folder name> (never over an existing folder), with its
+    git history and the handoff CLAUDE.md. Records and returns the new folder."""
+    name = home_name(item_dir, item["slug"])
+    dest, n = home / name, 2
+    while dest.exists():
+        dest, n = home / f"{name}-{n}", n + 1
+    shutil.copytree(item_dir / "app", dest)
+    write_handoff(item_dir, item, dest)
+    item["home"] = str(dest)
+    return dest
+
+
 def remove_item(slug: str, lab: Path = LAB) -> None:
     shutil.rmtree(lab / slug, ignore_errors=True)
 

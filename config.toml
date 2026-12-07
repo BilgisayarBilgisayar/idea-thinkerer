@@ -35,6 +35,8 @@ base_keep_warm_hours = 4           # while its group waits (pace line, your use)
 max_thinking_tokens = 60000        # a run that thinks this long in one go without writing or reading
                                    # anything is stopped and counts as a failed try (a runaway; 60k
                                    # Opus thinking tokens is about 7% of a window)
+apps_home = 'C:\Projects'          # a finished new app is copied here, into a folder of its own, with a
+                                   # CLAUDE.md for the chat that gets it running ("" = leave it in lab\)
 
 # Approved work runs in three phases (your choice of 2026-12-04):
 #   1. plan:  sees the whole project, writes the step outline (PLAN.md, PROGRESS.md)

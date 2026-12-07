@@ -3,7 +3,9 @@
 Today is {{date}}. You are in `lab\{{slug}}\`. Every step in `PROGRESS.md` is ticked. Read
 `PROGRESS.md`, `PROPOSAL.md`, the reports in `steps\`, and as much of `{{workdir}}\` as you need.
 
-Write `REPORT.md` with these sections:
+Write `REPORT.md` with these sections. If the work is a new app (in `app\`), put one line right
+under the title: `Folder name: <name>`, a short lowercase name for the folder it will live in,
+like `watch-companion` (letters, digits and hyphens).
 
 1. **Summary**: one paragraph on what was built.
 2. **Definition of done**: every item from `PROPOSAL.md`, as a checklist. Tick an item only if a

@@ -54,7 +54,7 @@ weekly limit, and it stays out of your way while you're using Claude.
 | Approve or reject a proposal | In `ideas\proposals\<idea>.md`, set `Status:` to `APPROVED` or `REJECTED`. When you reject one, write the reason under "Your notes". |
 | Ask for changes to a proposal | Set `Status: REVISE` and write what to change under "Your notes". |
 | Order approved work | Set `Priority:` in the proposals (1 goes first). |
-| Take a finished result | Read `lab\<idea>\REPORT.md`, then apply `lab\<idea>\patches\all.patch` to your repo or copy the app folder. |
+| Take a finished result | On the item's Work page, "Take the result": a new app has already been copied to `C:\Projects\<name>` with a `CLAUDE.md`. Open it in VS Code with the button and paste the line shown into a new chat. For an existing project, the line has the chat apply `patches\all.patch` on a branch (5.3). |
 | Pause everything | Create an empty file named `PAUSE` in `C:\Projects\_claude\`. Delete it to resume. |
 | Change limits or models | Edit `config.toml` (defaults are in appendix A). |
 
@@ -483,6 +483,28 @@ lab\<slug>\
    evidence for each line, how to apply the result, and what is still untested. **Needs you**
    then lists the item as ready for review. Taking the result is up to you: run `git apply` on
    the patch in the real repo (the report names the commit it's based on), or copy the app.
+7. **Taking it home (runner, added 2026-12-07 at your request).** For a new app, the report run
+   names a folder (`Folder name:` under REPORT.md's title). Once the report is done, the runner
+   copies `app\`, with its git history, to `[runs] apps_home` (default `C:\Projects`), into
+   `<apps_home>\<name>`, or `<name>-2` if that folder is taken. It also writes a `CLAUDE.md` there.
+   A chat opened in that folder loads that file automatically. The scheduler's own memory notes
+   don't load in that folder.
+
+   The `CLAUDE.md` says:
+   - where the report, the proposal, the guide book and the step reports are
+   - that nothing has ever been run
+   - the first steps: set it up, run the tests and fix them, then the real services, with you
+     typing any password or key yourself
+   - to register the app in `projects.toml` once its tests pass and you agree
+
+   If the app already has a `CLAUDE.md`, the handoff is added to the end of it. The item's Work
+   page then shows a "Take the result" card with:
+   - an "Open in VS Code" button (a `vscode://` link)
+   - the line to paste into a new chat there
+
+   For work on an existing project, nothing is copied: your project stays untouched. The card's
+   line has the chat apply `patches\all.patch` on a new branch, run the tests and fix them. Set
+   `apps_home = ""` to leave new apps in `lab\`.
 
 `PROGRESS.md` format:
 
@@ -779,6 +801,7 @@ max_open_proposals = 5
 claude_suggestions_per_week = 1
 max_alternatives_per_step = 2
 run_on_battery = true              # false: the scheduled task only starts on AC power
+apps_home = 'C:\Projects'          # finished new apps are copied here, with a CLAUDE.md (5.3)
 
 [models]
 proposal = "opus"
