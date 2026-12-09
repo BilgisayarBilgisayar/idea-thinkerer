@@ -916,15 +916,12 @@ class GuideBookTests(unittest.TestCase):
         record, _ = self.run_phase("guide")
         (spec,) = self.specs
         self.assertEqual((spec.model, spec.effort), ("opus", "high"))
-        self.assertEqual(spec.writable, [str(self.item_dir / "GUIDE.md"), str(self.item_dir / "DESIGN.md"),
-                                         str(self.item_dir / "design" / "mock.html")])
+        self.assertEqual(spec.writable, [str(self.item_dir / "GUIDE.md")])   # the look comes after your OK
         self.assertNotIn(str(self.item_dir / "GUIDE.md"), spec.protected)
-        self.assertNotIn(str(self.item_dir / "DESIGN.md"), spec.protected)
-        self.assertIn(str(self.item_dir / "design" / "mock-desktop.png"), spec.protected)   # the runner's
+        self.assertIn(str(self.item_dir / "DESIGN.md"), spec.protected)
         self.assertIn(str(self.item_dir / "GUIDE-CHANGE.md"), spec.protected)
         self.assertIn("What you'll have", spec.prompt)
-        self.assertIn("## How it looks", spec.prompt)
-        self.assertIn("### The mock:", spec.prompt)                          # prompts/ui_guide.md
+        self.assertNotIn("### The mock:", spec.prompt)                       # prompts/ui_guide.md
         self.assertTrue(record["ok"])
         self.assertEqual(self.state(), "unapproved")
         self.assertEqual((self.item_dir / ".guide" / "agreed.md").read_text(encoding="utf-8"), GUIDE_TEXT)
@@ -935,32 +932,86 @@ class GuideBookTests(unittest.TestCase):
         (self.item_dir / "GUIDE.md").write_bytes((GUIDE_TEXT.replace("\n", " \r\n") + "\r\n").encode())
         self.assertEqual(self.state(), "ok")                             # spacing alone isn't an edit
 
-    def test_the_look_is_designed_with_the_guide(self):
-        """The user's request of 2026-12-07: apps looked plain, so a product with screens gets DESIGN.md
-        and a mock of its main screen with the guide book, and the runner takes pictures of the mock."""
+    def test_the_look_waits_for_the_guide_book(self):
+        """The user's choices of 2026-12-07 and 2026-12-09: three looks from the app's own subject, and only
+        once the guide book has settled what it does; building waits for the pick and the user's OK."""
+        steps = parse_progress("State: ACTIVE\n- [x] 01 a\n- [ ] 02 b\n")
+        task = lambda design, progress=steps: plan_execute(         # noqa: E731
+            [prop("a.md", "APPROVED")],
+            {"a": Item("a", progress, briefs={2: "02-brief.md"}, guide="ok", design=design)}, {}, {}, DEFAULTS)
+        self.assertEqual((task("looks").data["phase"], task("looks").cost), ("looks", DEFAULTS["costs"]["looks"]))
+        self.assertIsNone(task("pick"))                                  # waits for your pick
+        self.assertEqual(task("design").data["phase"], "design")
+        self.assertIsNone(task("unapproved"))                            # waits for your OK
+        self.assertEqual(task("ok").data["phase"], "step")
+        done = parse_progress("State: ACTIVE\n- [x] 01 a\n")
+        self.assertEqual(task("looks", done).data["phase"], "report")    # built already: no look now
+        self.assertEqual(lab.design_state(self.item_dir), "looks")
+
+    def test_three_looks_then_the_design_from_your_pick(self):
         calls = []
         saved = self.ir.shots.design_shots
-        self.ir.shots.design_shots = lambda item_dir: calls.append(item_dir) or "pictures of the look were taken"
+        self.ir.shots.design_shots = lambda item_dir: calls.append(item_dir) or "pictures of the 3 looks were taken"
+        design = self.item_dir / "design"
         try:
-            def write(spec):
-                self.write("GUIDE.md", GUIDE_TEXT)
-                self.write("DESIGN.md", "# Design: A\n")
-                (self.item_dir / "design").mkdir(exist_ok=True)
-                (self.item_dir / "design" / "mock.html").write_text("<p>mock</p>", encoding="utf-8")
-            self.do = write
-            record, _ = self.run_phase("guide")
+            def looks(spec):
+                design.mkdir(exist_ok=True)
+                (design / "looks.md").write_text("# Looks: A\n\n## Look 1: Track\nFast.\n", encoding="utf-8")
+                for n in (1, 2, 3):
+                    (design / f"look-{n}.html").write_text(f"<p>{n}</p>", encoding="utf-8")
+            self.do = looks
+            record, _ = self.run_phase("looks")
+            spec = self.specs[-1]
+            self.assertEqual((spec.model, spec.effort), ("opus", "high"))
+            self.assertIn(str(design / "look-2.html"), spec.writable)
+            self.assertIn(str(design / "look-2-phone.png"), spec.protected)   # the runner's pictures
+            self.assertIn("### Three looks to choose from", spec.prompt)
             self.assertTrue(record["ok"])
-            self.assertEqual(calls, [self.item_dir])
-            self.assertEqual(record["note"], "the guide book is written and waits for your OK; "
-                                             "pictures of the look were taken")
-            self.write("GUIDE.md", GUIDE_TEXT + "\nDarker, please.\n")
-            self.do = lambda spec: None
-            self.run_phase("guide_review")                                 # answering an edit: no pictures
-            self.assertEqual(len(calls), 1)
-            self.assertNotIn(str(self.item_dir / "DESIGN.md"), self.specs[-1].writable)
-            self.assertIn(str(self.item_dir / "DESIGN.md"), self.specs[-1].protected)
+            self.assertEqual(record["note"], "3 looks wait for your pick; pictures of the 3 looks were taken")
+            self.assertEqual((lab.design_state(self.item_dir), lab.looks_offered(self.item_dir)), ("pick", [1, 2, 3]))
+
+            lab.pick_look(self.item_dir, 2, "With the colours of look 3.")
+            self.assertEqual(lab.design_state(self.item_dir), "design")
+            self.do = lambda spec: (self.write("DESIGN.md", "# Design: A\n"),
+                                    (design / "mock.html").write_text("<p>m</p>", encoding="utf-8"))[1] and None
+            record, _ = self.run_phase("design")
+            spec = self.specs[-1]
+            self.assertIn("picked **look 2**", spec.prompt)
+            self.assertIn("> With the colours of look 3.", spec.prompt)
+            self.assertEqual(spec.writable, [str(self.item_dir / "DESIGN.md"), str(design / "mock.html")])
+            self.assertTrue(record["ok"])
+            self.assertEqual(lab.design_state(self.item_dir), "unapproved")
+            self.assertEqual(len(calls), 2)
+
+            lab.ask_design_change(self.item_dir, "Bigger numbers.")
+            self.assertEqual(lab.design_state(self.item_dir), "design")
+            self.run_phase("design")
+            self.assertIn("asks for these changes:\n\n> Bigger numbers.", self.specs[-1].prompt)
+            lab.approve_design(self.item_dir)
+            self.assertEqual(lab.design_state(self.item_dir), "ok")
         finally:
             self.ir.shots.design_shots = saved
+
+    def test_no_screens_or_a_cut_short_look_run(self):
+        self.do = lambda spec: ((self.item_dir / "DESIGN.md").write_text("# Design: A\n\n## Looks", encoding="utf-8"),
+                                "wrap-up: quota")[1]
+        record, _ = self.run_phase("looks")
+        self.assertFalse(record["ok"])
+        self.assertEqual(lab.design_state(self.item_dir), "looks")       # a half design isn't one
+        self.assertTrue((self.item_dir / ".guide" / "draft-design.md").exists())
+        self.do = lambda spec: self.write("DESIGN.md", "# Design: A\n\n## No screens\nIt writes files.\n")
+        record, _ = self.run_phase("looks")
+        self.assertEqual((record["ok"], record["note"]), (True, "no screens, so there is no look to pick"))
+        self.assertEqual(lab.design_state(self.item_dir), "ok")
+
+    def test_answering_a_guide_edit_never_touches_the_design(self):
+        self.write("GUIDE.md", GUIDE_TEXT)
+        lab.guide_agreed(self.item_dir, approved=True)
+        self.write("GUIDE.md", GUIDE_TEXT + "\nDarker, please.\n")
+        self.do = lambda spec: None
+        self.run_phase("guide_review")
+        self.assertNotIn(str(self.item_dir / "DESIGN.md"), self.specs[-1].writable)
+        self.assertIn(str(self.item_dir / "DESIGN.md"), self.specs[-1].protected)
 
     def test_a_guide_cut_short_is_a_draft_not_a_guide_to_approve(self):
         self.do = lambda spec: (self.write("GUIDE.md", "# Guide: A\n\n## In short\n"), "wrap-up: quota")[1]

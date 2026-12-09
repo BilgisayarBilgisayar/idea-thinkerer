@@ -396,26 +396,40 @@ leaves. It is the agreement between you and the build (`lab.guide_state`):
 round), `agreed.md` and past discussions (`change-<time>.md`). No run may write the guide files
 except the one guide run that owns each, and no run may write `.guide\`.
 
-**The look (your request of 2026-12-07: apps looked plain, no step ever looked at them).** For a
-product with screens, the guide run also designs it, following `prompts\ui_guide.md`: the look
-taken from the subject, real pictures (posters, covers) as features, motion, and a floor (phone to
-desktop, light and dark, contrast, empty and error states). It writes:
-- a "How it looks" section in `GUIDE.md`
-- `DESIGN.md`: colour, type, space, pictures, parts, motion, the screens, and rules for the coder
-- `design\mock.html`: the main screen as the finished app will look, self-contained, no scripts
+**The look (your requests of 2026-12-07: apps looked plain, no step ever looked at them; one look
+doesn't suit every app; and of 2026-12-09: design once the functions are settled).** The look is
+designed after you approve the guide book, so it covers every screen and function the guide
+describes. It follows `prompts\ui_guide.md`: the look taken from the subject, real pictures
+(posters, covers) as features, motion, and a floor (phone to desktop, light and dark, contrast,
+empty and error states). The guide run itself designs nothing. Before any step is built
+(`lab.design_state`, in `.guide\design.json`):
+1. **looks** (an Opus run, `prompts\execute_looks.md`): for a new app with screens, three looks to
+   choose from, each a different answer from the app's own subject and the people it's for (a
+   training app might get a stopwatch look, a coach's-notebook look and a gym-floor look; another
+   app gets other ones): `design\looks.md` (a name and a few sentences each) and
+   `design\look-1.html` to `look-3.html`, the same main screen with the same sample content. A copy
+   of a project keeps its own look: the run writes `DESIGN.md` and the mock straight away, for your
+   OK. A product with no screens gets `## No screens` in `DESIGN.md`, and building goes on.
+2. **pick** (you): on the Guide book tab, pick a look, with a note if you like ("look 2 with look
+   3's colours").
+3. **design** (an Opus run, `prompts\execute_design.md`): `DESIGN.md` (colour, type, space,
+   pictures, parts, motion, the screens, rules for the coder) and `design\mock.html` (the main
+   screen as the finished app will look, self-contained, no scripts), from the pick and your note.
+4. **unapproved** (you): approve the design, ask for changes (the design run goes again with them),
+   or pick another look. Then building starts.
 
-A product with no screens gets `## No screens` in `DESIGN.md` and no mock. The guide_apply run
-updates both when an agreed change touches the look; the guide_review run reads them. No other run
-may write them.
+A look run cut short never counts: a half-written `DESIGN.md` moves to `.guide\draft-design.md`.
+Only the looks and design runs, and the guide_apply run when an agreed change touches the look,
+may write the design; the looks run alone writes the looks.
 
-After a guide or guide_apply run, the runner (`shots.py`) photographs the mock with headless Edge
-(or Chrome) at laptop size (1440×900) and phone size (390×844, drawn at 2× so it's sharp), as
-`design\mock-desktop.png` and `design\mock-phone.png`. What it opens is a copy of the mock in a
-throwaway folder and browser profile: a Content-Security-Policy is added at its top that allows no
-script and nothing from outside, the page sits in a sandboxed frame of exactly the size wanted, and
-the network is unreachable (a dead proxy, every host name unresolvable). The frame is needed
-because headless Edge won't make a window narrower than about 500 px. No run may write the pictures.
-The item's page shows them beside the guide book, so approving the guide approves the look.
+After each of those runs, the runner (`shots.py`) photographs every design page that is new or
+changed since its pictures (the looks and the mock) with headless Edge (or Chrome) at laptop size
+(1440×900) and phone size (390×844, drawn at 2× so it's sharp), as `design\<page>-desktop.png` and
+`design\<page>-phone.png`. What it opens is a copy of the page in a throwaway folder and browser
+profile: a Content-Security-Policy is added at its top that allows no script and nothing from
+outside, the page sits in a sandboxed frame of exactly the size wanted, and the network is
+unreachable (a dead proxy, every host name unresolvable). The frame is needed because headless
+Edge won't make a window narrower than about 500 px. No run may write the pictures.
 
 Briefs read `DESIGN.md` and the pictures for steps you'll see. Plans for products with screens
 (`prompts\plan_format.md`) start with a foundation step (colours, type, the shared parts),
@@ -482,8 +496,10 @@ lab\<slug>\
   GUIDE.md           the guide book: the finished product from your side, approved by you
   GUIDE-CHANGE.md    the discussion of your edit of the guide, while there is one
   DESIGN.md          the look, for products with screens
-  design\            mock.html (by the guide run), mock-desktop.png and mock-phone.png (by the runner)
-  .guide\            the runner's records of the guide (agreed version, state, past discussions)
+  design\            looks.md and look-1..3.html (the looks run), mock.html (the design run), and the
+                     runner's pictures of each, <page>-desktop.png and <page>-phone.png
+  .guide\            the runner's records of the guide (agreed version, state, past discussions) and
+                     of the look (design.json)
   attachments\       files you attached, with NOTES.md (5.6); no run may change them
   REPORT.md          written when the item is finished
   repo\  or  app\    the work itself
@@ -690,8 +706,17 @@ per stage and one page per idea) are done:
   with 90/98%), Appearance, About you (editable: `ideas\about-me.md`, with a check that it didn't change since
   the page was opened), what it learned, the models in use, and how idle runs decide. `/profile`
   redirects here.
-- **The look of an item** (5.3): its pictures appear on the idea's Guide book tab, with a link to
-  `DESIGN.md`. `/raw/lab/<slug>/design/` serves only the two picture names.
+- **The look of an item** (5.3): on the idea's Guide book tab, under the guide book: the three
+  looks with their pictures and descriptions to pick from (a note is optional), then the design
+  written from the pick with Approve and Ask for changes, then its pictures and a link to
+  `DESIGN.md`. A pick or a design waiting is listed under Needs you. `/raw/lab/<slug>/design/`
+  serves only the runner's picture names (`shots.PICTURES`), never the pages.
+- **Your chats' usage and Gemini** (the user's request of 2026-12-07): a Claude Code `statusLine`
+  (`runner\hooks\statusline.py`) saves the 5-hour and weekly readings while you chat (the higher
+  reading within one window wins), and the runner probes when a new window starts while you're
+  active. The side panel and Activity show the Antigravity quota (`agy usage --json`, free, read at
+  most every 10 minutes) and the runner's Gemini reviews priced at API rates (`gemini.py`). The
+  Gemini app's own usage can't be read.
 
 ## 6. Sandbox and permissions
 

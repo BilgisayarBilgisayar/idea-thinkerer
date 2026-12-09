@@ -130,6 +130,8 @@ class Item:
     needs_groups: bool = False     # PLAN.md has no "Brief groups" yet: a "group" run adds them first
     guide: str = ""                # GUIDE.md (lab.guide_state): "missing", "unapproved", "review",
                                    # "waiting_you", "apply", "ok"; "" before the plan exists
+    design: str = ""               # the look (lab.design_state): "looks", "pick", "design", "unapproved",
+                                   # "ok"; counts once the guide book is approved
 
     def group_of(self, n: int) -> tuple[int, int]:
         """The steps that share a brief with step n: its group from PLAN.md, or just n."""
@@ -251,6 +253,14 @@ def plan_execute(proposals: list[Proposal], items: dict[str, Item], seen: dict, 
             phase, cost, step, label = "guide_review", costs["guide_review"], 0, "answer your guide change"
         elif item.guide == "apply":
             phase, cost, step, label = "guide_apply", costs["guide_apply"], 0, "change the plan to match the guide"
+        # The look (the user's choice of 2026-12-09): designed once the guide book has settled what the
+        # app does, so it covers all of it; building waits for the user's pick and OK.
+        elif item.design == "looks" and any(not s.done for s in progress.steps):
+            phase, cost, step, label = "looks", costs["looks"], 0, "design three looks"
+        elif item.design == "design":
+            phase, cost, step, label = "design", costs["design"], 0, "write the design from the look you picked"
+        elif item.design in ("pick", "unapproved"):
+            continue                               # waits for you to pick a look, or approve the design
         else:
             nxt = next((s for s in progress.steps if not s.done), None)
             unticked = sum(not s.done for s in progress.steps)

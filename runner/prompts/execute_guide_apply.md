@@ -16,9 +16,9 @@ I'd do it", as changed by the user's last reply, which wins where they differ). 
    the last finished step without gaps, each with its "(about N% of a window)" estimate.
 4. Update `GUIDE.md` so it describes the agreed result, keeping the user's wording where it stands,
    and remove the open questions that are now answered.
-5. If the change touches how it looks (a new screen, other colours, other pictures), update
-   `DESIGN.md` and `design\mock.html` to match, as "How it looks" below describes. If the product
-   has screens and has no `DESIGN.md` yet, write both.
+5. If `DESIGN.md` exists and the change touches how it looks (a new screen, other colours, other
+   pictures), update `DESIGN.md` and `design\mock.html` to match, as "How it looks" below
+   describes. If there is no `DESIGN.md` yet, don't write one: the look is designed later.
 6. Under "## Notes for the next run" in `PROGRESS.md`, add one line saying what changed and why.
 7. Reply with one sentence.
 

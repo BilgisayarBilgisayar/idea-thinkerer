@@ -2,8 +2,9 @@
 
 The user judges an app in its first second, the way they'd judge a product from a good studio.
 Apps built here used to look like plain forms: a film app listed titles with no posters. So every
-product with screens gets a design, agreed together with the guide book, which every screen step
-then follows.
+product with screens gets a design, made once the user has approved the guide book (so it covers
+every screen and function the guide describes), which every screen step then follows. First the
+user is offered three looks and picks one; then the design is written from that pick.
 
 ### Take the look from the subject
 - Ask what this would be if a good studio made it for this user, and take the colours, lettering,
@@ -51,6 +52,31 @@ own all the time. All of it turns off under `prefers-reduced-motion`.
 - A desktop app (WPF, Qt, Tk and so on) follows the same ideas in its own toolkit: one theme
   resource with the colours, type and spacing, used by every window.
 
+### Three looks to choose from
+For a new app with screens, the first design run offers three looks, and the user picks one.
+- Each look is a different answer to "what would a good studio make of this, for this user?",
+  taken from the app's own subject, audience and use. A training app might get one from the track
+  and the stopwatch (bold numbers, energy), one from a coach's notebook (calm, handwritten
+  notes), and one from the gym floor (chalk, iron, heavy type). A different app gets different
+  looks: never reuse a set of styles from one app to the next.
+- They differ in what matters: the idea, colour, type, density and layout, and the one memorable
+  thing. Three palettes on one layout aren't three looks. All three must be good: no decoy.
+- Each is `design\look-1.html`, `look-2.html` or `look-3.html`, made like the mock below: the same
+  main screen with the same sample content in all three, so the user compares looks, not content.
+- `design\looks.md` introduces them, in this format:
+
+```markdown
+# Looks: <the product's name>
+
+## Look 1: <a short name for its idea>
+Two to four plain sentences: where the look comes from, its colours and type, its one memorable
+thing, and why it suits this app and this user.
+
+## Look 2: ...
+
+## Look 3: ...
+```
+
 ### `DESIGN.md`, in this format
 
 ```markdown
@@ -96,9 +122,10 @@ nothing from the internet, nothing from other files. The runner takes two pictur
 1440×900 and at 390×844, and only the first screen of each, so put what matters there. It shows
 the design; it isn't code for the app.
 
-- **A copy of an existing project:** read its styles first. `DESIGN.md` starts from the look it
+- **A copy of an existing project:** no looks to choose from: it keeps its own. Read its styles
+  first and write `DESIGN.md` and the mock straight away. `DESIGN.md` starts from the look it
   already has, keeps what works, and changes only what the proposal touches or what clearly fails
   the floor. The mock shows the screen the proposal changes most, in that look.
 - **A product with no screens** (a command-line tool, a library, a background service): write
   `DESIGN.md` with only `## No screens` and what the user sees instead (messages, files, reports),
-  and no mock.
+  and no looks or mock.

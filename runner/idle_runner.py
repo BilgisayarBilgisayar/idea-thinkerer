@@ -317,6 +317,8 @@ def cost_key(record: dict) -> str:
                 else "guide" if title.endswith("write the guide book")
                 else "guide_review" if title.endswith("answer your guide change")
                 else "guide_apply" if title.endswith("change the plan to match the guide")
+                else "looks" if title.endswith("design three looks")
+                else "design" if title.endswith("write the design from the look you picked")
                 else "report" if title.endswith("final report") else "step")
     return {"audit_propose": "propose"}.get(kind, kind)
 
@@ -477,6 +479,10 @@ ATTACH_USE = {
     "guide": "Where one shapes what the user gets (a screen they drew, their own code reused), say so in "
              "the guide.",
     "guide_apply": "In PLAN.md, name in each step's outline the attachments that step uses.",
+    "looks": "Where one shows a look, a screen or an app the user likes, let it shape the looks, and say in "
+             "`design\\looks.md` which look takes what from it.",
+    "design": "Where one shows a look, a screen or an app the user likes, keep what the picked look took "
+              "from it.",
     "brief": "List the attachments these steps use under the brief's “Read first”, each with what to take "
              "from it.",
 }
@@ -521,7 +527,7 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     # "plan": Opus, xhigh), brief each group of steps just before it ("brief": Opus), write the code
     # ("execute": Sonnet). Planning runs may write only their own files, never the code.
     role = ("plan" if phase in ("plan", "outline", "council_revise") else "brief" if phase in ("brief", "group")
-            else "guide" if phase.startswith("guide") else "execute")
+            else "guide" if phase.startswith("guide") or phase in LOOK_PHASES else "execute")
     tries = st["attempts"].get(key, 0)
     model = opts.model or execute_model(cfg, role, tries)
     effort = opts.effort or cfg["effort"].get(role)
@@ -546,6 +552,9 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         guide_before = lab.plan_steps(item_dir)
         saved = {f: (item_dir / f).read_text(encoding="utf-8") for f in ("PLAN.md", "PROGRESS.md", lab.GUIDE)
                  if (item_dir / f).exists()}
+    elif phase in LOOK_PHASES:
+        prompt, label = look_prompt(phase, item_dir, values), phase
+        had_design = (item_dir / shots.DESIGN).exists()
     elif phase == "brief":
         last = int(d.get("last") or step)
         brief = lab.brief_path(item_dir, step, last)
@@ -587,12 +596,14 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         label = "report"
 
     design = [str(item_dir / shots.DESIGN), str(item_dir / shots.DESIGN_DIR / shots.MOCK)]
+    looks = [str(item_dir / shots.DESIGN_DIR / p) for p in (shots.LOOKS_NOTE, *shots.LOOK_PAGES)]
     writable = ([str(progress_file), str(item_dir / "PLAN.md")] if phase in ("plan", "outline") else
                 [str(item_dir / "PLAN.md")] if phase == "group" else
-                [str(item_dir / own_file)] + design if phase == "guide" else
-                [str(item_dir / own_file)] if phase == "guide_review" else
+                [str(item_dir / own_file)] if phase in ("guide", "guide_review") else
                 [str(progress_file), str(item_dir / "PLAN.md"), str(item_dir / lab.GUIDE)] + design
                 if phase == "guide_apply" else
+                design + looks if phase == "looks" else
+                design if phase == "design" else
                 [str(brief), str(progress_file)] if brief else [str(item_dir / "*")])
     spec = claude_run.RunSpec(
         kind="execute", prompt=prompt, cwd=item_dir, tools=PROPOSAL_TOOLS, model=model, effort=effort,
@@ -638,17 +649,18 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     elif phase == "step":
         ok = bool(progress and (progress.state == "BLOCKED"
                                 or any(s.n == step and s.done for s in progress.steps)))
-    elif phase.startswith("guide"):
-        ok, guide_note = settle_guide(phase, item_dir, item, res, stopped_early, guide_before, saved)
+    elif phase.startswith("guide") or phase in LOOK_PHASES:
+        ok, guide_note = (settle_guide(phase, item_dir, item, res, stopped_early, guide_before, saved)
+                          if phase.startswith("guide") else settle_look(phase, item_dir, res, stopped_early, had_design))
         progress = parse_progress(progress_file.read_text(encoding="utf-8")) if progress_file.exists() else None
-        if ok and phase in DESIGN_PHASES:          # pictures of the look, shown beside the guide book
+        if ok and phase in DESIGN_PHASES:          # pictures of the looks, shown on the Guide book tab
             guide_note = "; ".join(n for n in (guide_note, shots.design_shots(item_dir)) if n)
     else:
         ok = bool(progress and progress.state == "DONE" and (item_dir / "REPORT.md").exists())
     lab.commit(work, f"{label}{'' if ok else ' (unfinished)'}: {res.run_id}")
     patches = lab.export_patches(item_dir, item, step if phase == "step" else None)
     note = "" if ok else f"{label} not finished"
-    if phase.startswith("guide") and guide_note:
+    if (phase.startswith("guide") or phase in LOOK_PHASES) and guide_note:
         note = guide_note
     if copy_failed:
         note = "the step couldn't start as a copy of its base conversation; the next run starts fresh"
@@ -679,22 +691,24 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
             "state": progress.state if progress else None, "stderr": res.stderr[-500:]}
 
 
-# The guide runs that may write the design (DESIGN.md and design\mock.html), agreed with the guide book.
-DESIGN_PHASES = ("guide", "guide_apply")
+# The runs that design the look once the guide book is approved (lab.design_state), and every run
+# that may write the design (DESIGN.md and design\): those two, and a guide change you agreed to.
+LOOK_PHASES = ("looks", "design")
+DESIGN_PHASES = LOOK_PHASES + ("guide_apply",)
 
 
 def lab_protected(item_dir: Path, work: Path, allow: str | None = None, design: bool = False) -> list[str]:
     """Files in a lab item that no Claude run may change, whatever else it may write. The guide book
     and its discussion belong to the user and the guide runs: allow names the one a guide run writes.
-    The design (DESIGN.md and design\\) is agreed with the guide book: only the guide runs that write
-    it (design=True) may change it, and no run may touch the runner's pictures of it. The user's
+    The design (DESIGN.md and design\\) is agreed with the user: only the runs that write it
+    (design=True) may change it, and no run may touch the runner's pictures of it. The user's
     attachments are never changed by any run."""
     return [str(item_dir / "PROPOSAL.md"), str(item_dir / "item.json"),
             str(item_dir / "patches" / "*"), str(work / ".git" / "*"),
             str(item_dir / council.REVIEW), str(item_dir / ".council" / "*"),
             str(item_dir / lab.GUIDE_DIR / "*"), str(item_dir / attachments.ATTACH / "*")] + \
         [str(item_dir / f) for f in (lab.GUIDE, lab.GUIDE_CHANGE) if f != allow] + \
-        ([str(item_dir / shots.DESIGN_DIR / p) for p in shots.SIZES] if design else
+        ([str(item_dir / shots.DESIGN_DIR / p) for p in sorted(shots.PICTURES)] if design else
          [str(item_dir / shots.DESIGN), str(item_dir / shots.DESIGN_DIR / "*")])
 
 
@@ -733,6 +747,70 @@ def guide_prompt(phase: str, item_dir: Path, values: dict) -> str:
             round_note="" if n == 1 else (f", adding a `## Round {n}: my answer` section at the end and "
                                           "keeping the earlier rounds as they are"))
     return render_prompt("execute_guide_apply.md", **values)
+
+
+def look_prompt(phase: str, item_dir: Path, values: dict) -> str:
+    """The prompt of a look run: design three looks, or write the design from the one you picked."""
+    folder = item_dir / shots.DESIGN_DIR
+    if phase == "looks":
+        started = [p for p in (shots.LOOKS_NOTE, *shots.LOOK_PAGES) if (folder / p).exists()]
+        return render_prompt("execute_looks.md", **values, looks_draft=(
+            "\n**An earlier run started the looks and was cut short.** It left "
+            + ", ".join(f"`design\\{p}`" for p in started) + ": read them, keep what works and finish the "
+            "rest.\n" if started else ""))
+    d = lab.design_record(item_dir)
+    n = int(d.get("pick") or 0)
+
+    def quoted(text) -> str:
+        return "\n".join("> " + line.strip() for line in str(text or "").strip()[:3000].splitlines())
+
+    if d.get("change"):
+        task = ("You wrote `DESIGN.md` and `design\\mock.html` earlier. The user looked at the pictures of the "
+                f"mock and asks for these changes:\n\n{quoted(d['change'])}\n\nChange both to match, keeping "
+                "the rest of the design as it is.")
+    else:
+        task = (f"The user picked **look {n}** (`design\\look-{n}.html`)"
+                + (f", and wrote:\n\n{quoted(d.get('note'))}\n\nDo what the note asks; where it takes something "
+                   "from another look, read that look too." if str(d.get("note") or "").strip() else ".")
+                + f"\n\nWrite `DESIGN.md` and `design\\mock.html` from it, starting the mock from a copy of "
+                  f"`design\\look-{n}.html`.")
+    return render_prompt("execute_design.md", **values, task=task)
+
+
+def settle_look(phase: str, item_dir: Path, res, stopped_early: bool, had_design: bool) -> tuple[bool, str]:
+    """After a look run: record what it settled. Returns (ok, note)."""
+    folder, design = item_dir / shots.DESIGN_DIR, item_dir / shots.DESIGN
+    d = lab.design_record(item_dir)
+
+    def fresh(p: Path) -> bool:
+        return p.is_file() and p.stat().st_size > 0 and p.stat().st_mtime >= res.started - 1
+
+    if phase == "design":
+        if not stopped_early and design.is_file() and (folder / shots.MOCK).is_file() and \
+                (fresh(design) or fresh(folder / shots.MOCK)):
+            d["written"] = time.time()
+            lab.save_design_record(item_dir, d)
+            return True, "the design is written from your pick and waits for your OK"
+        return False, ""
+    pages = [folder / p for p in (shots.LOOKS_NOTE, *shots.LOOK_PAGES)]
+    if not stopped_early and all(p.is_file() and p.stat().st_size > 0 for p in pages):
+        if fresh(design) and not had_design:     # the design is written from your pick, not before it
+            design.unlink()
+        d["offered"] = time.time()
+        lab.save_design_record(item_dir, d)
+        return True, f"{shots.LOOKS} looks wait for your pick"
+    if not stopped_early and fresh(design):
+        if "## No screens" in design.read_text(encoding="utf-8"):
+            d["approved"] = time.time()           # nothing to look at: building goes on
+            lab.save_design_record(item_dir, d)
+            return True, "no screens, so there is no look to pick"
+        d["written"] = time.time()                # a copy of a project, in its own look: for your OK
+        lab.save_design_record(item_dir, d)
+        return True, "the design is written in the project's own look and waits for your OK"
+    if fresh(design) and not had_design:          # cut short: a half-written design must not count
+        (item_dir / lab.GUIDE_DIR).mkdir(parents=True, exist_ok=True)
+        os.replace(design, item_dir / lab.GUIDE_DIR / "draft-design.md")
+    return False, ""
 
 
 def attached_note(item_dir: Path, pending: list[str]) -> str:
@@ -1118,7 +1196,7 @@ def work_items(proposals: list, lab_dir: Path = LAB) -> list[dict]:
                      "done": sum(s.done for s in steps), "total": len(steps),
                      "question": it.progress.question if it.progress else "",
                      "where": f"copy of {meta['project']}" if meta.get("project") else "new app",
-                     "guide": it.guide})
+                     "guide": it.guide, "design": it.design if it.guide == "ok" else ""})
     return work
 
 

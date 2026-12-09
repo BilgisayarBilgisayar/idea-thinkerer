@@ -9,6 +9,8 @@ All of this is the runner's own deterministic code; Claude never runs git. Layou
                                    written by a brief run; NN-report.md after each step
   lab\\<slug>\\GUIDE.md      the guide book: the finished product from the user's side
   lab\\<slug>\\GUIDE-CHANGE.md, .guide\\   the discussion of the user's edit; the runner's guide records
+  lab\\<slug>\\DESIGN.md, design\\   the look: three looks offered, the mock written from the pick, and
+                                   the runner's pictures of them (shots.py)
   lab\\<slug>\\attachments\\  files you attached, with NOTES.md (attachments.py); never changed by runs
   lab\\<slug>\\repo\\ or app\\  the work, its own git repo with a baseline commit
   lab\\<slug>\\patches\\, alt-1\\, alt-2\\, REPORT.md
@@ -29,6 +31,7 @@ from pathlib import Path
 
 import attachments
 import council
+import shots
 from common import LAB, NOWIN, read_json, write_json, write_text
 from tasks import STEP_RE, Item, parse_groups, parse_progress
 
@@ -183,7 +186,8 @@ def load_items(lab: Path = LAB) -> dict[str, Item]:
         items[item_dir.name] = Item(item_dir.name, progress, interrupted, needs_outline, review,
                                     briefs_written(item_dir), groups or (),
                                     needs_groups=plan_file.exists() and groups is None,
-                                    guide=guide_state(item_dir) if plan_file.exists() else "")
+                                    guide=guide_state(item_dir) if plan_file.exists() else "",
+                                    design=design_state(item_dir) if plan_file.exists() else "")
     return items
 
 
@@ -406,6 +410,70 @@ def unattach_pending(item_dir: Path, name: str) -> None:
         if unchanged and (g.get("change") or {}).get("state") == "review" and not (item_dir / GUIDE_CHANGE).exists():
             g["change"] = None
     save_guide_record(item_dir, g)
+
+
+# ---------- the look (the user's choices of 2026-12-07 and 2026-12-09; SPEC.md 5.3) ----------
+#
+# The look is designed once the guide book is approved, so it covers every function the user
+# agreed to. A run designs three looks, each from the app's own subject and audience (shots.LOOKS);
+# the user picks one, with a note if they like; a run writes DESIGN.md and the mock from the pick; and
+# building starts once the user approves that, or asks for changes first. A copy of a project keeps
+# its own look: the run writes the design and its mock straight away, for the user's OK. .guide\
+# design.json holds the record: "offered", "picked", "written", "approved" (times), "pick" (the look's
+# number), "note" (the user's note with the pick), "change" (changes the user asked for).
+
+def design_record(item_dir: Path) -> dict:
+    data = read_json(item_dir / GUIDE_DIR / "design.json", {})
+    return data if isinstance(data, dict) else {}
+
+
+def save_design_record(item_dir: Path, data: dict) -> None:
+    write_json(item_dir / GUIDE_DIR / "design.json", data)
+
+
+def design_state(item_dir: Path) -> str:
+    """"looks" (three looks are designed next), "pick" (they wait for your choice), "design" (you
+    picked: the design is written from it next), "unapproved" (written: waits for your OK) or "ok"
+    (approved; also a product with no screens, a copy of a project that keeps its own look, or a
+    design approved with the guide book before looks were offered). Only counts once the guide book
+    is approved."""
+    d = design_record(item_dir)
+    if d.get("approved"):
+        return "ok"
+    if d.get("written"):
+        return "unapproved"
+    if d.get("pick") or d.get("change"):
+        return "design"
+    if d.get("offered"):
+        return "pick"
+    design = item_dir / shots.DESIGN
+    return "ok" if design.exists() and design.read_text(encoding="utf-8").strip() else "looks"
+
+
+def looks_offered(item_dir: Path) -> list[int]:
+    """The numbers of the looks whose pages exist."""
+    folder = item_dir / shots.DESIGN_DIR
+    return [n for n, page in enumerate(shots.LOOK_PAGES, 1) if (folder / page).is_file()]
+
+
+def pick_look(item_dir: Path, n: int, note: str) -> None:
+    """You picked look n (again, or another one): the design is written (again) from it."""
+    d = design_record(item_dir)
+    d.update(pick=n, note=note, picked=time.time(), written=None, approved=None, change=None)
+    save_design_record(item_dir, d)
+
+
+def ask_design_change(item_dir: Path, note: str) -> None:
+    """You looked at the design written for you and want changes: it is written again with them."""
+    d = design_record(item_dir)
+    d.update(change=note, asked=time.time(), written=None, approved=None)
+    save_design_record(item_dir, d)
+
+
+def approve_design(item_dir: Path) -> None:
+    d = design_record(item_dir)
+    d["approved"] = time.time()
+    save_design_record(item_dir, d)
 
 
 def archive_guide_change(item_dir: Path) -> None:

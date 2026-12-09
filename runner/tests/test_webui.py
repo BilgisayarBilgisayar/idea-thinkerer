@@ -696,6 +696,53 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.request("POST", action, agree)[1], "/idea/throwaway-test-idea?done=guide_agreed")
         self.assertEqual(lab.guide_state(self.item), "apply")
 
+    def test_picking_a_look(self):
+        """The user's choices of 2026-12-07 and 2026-12-09: once the guide book is approved, three looks
+        to pick from (with a note), then the design written from the pick, approved or changed."""
+        import lab
+        self.set_status("APPROVED")
+        (self.item / "PROGRESS.md").write_text(PROGRESS.replace("State: BLOCKED", "State: ACTIVE"), encoding="utf-8")
+        (self.item / "GUIDE.md").write_text("# Guide: T\n", encoding="utf-8")
+        lab.guide_agreed(self.item, approved=True)
+        work, action = "/idea/throwaway-test-idea?tab=guide", "/work/throwaway-test-idea/guide"
+        self.assertIn("Claude designs three looks for it", self.request("GET", work)[3])
+        design = self.item / "design"
+        design.mkdir()
+        (design / "looks.md").write_text("# Looks: T\n\n## Look 1: Stopwatch\nBold numbers.\n\n## Look 2: Notebook\n"
+                                         "Calm.\n\n## Look 3: Chalk\nHeavy.\n", encoding="utf-8")
+        for n in (1, 2, 3):
+            (design / f"look-{n}.html").write_text("<p>x</p>", encoding="utf-8")
+            (design / f"look-{n}-desktop.png").write_bytes(b"\x89PNG")
+        lab.save_design_record(self.item, {"offered": 1})
+        page = self.request("GET", work)[3]
+        self.assertIn("Look 2: Notebook", page)
+        self.assertIn('src="/raw/lab/throwaway-test-idea/design/look-2-desktop.png', page)
+        self.assertIsNotNone(webui.raw_file(self.site, "lab/throwaway-test-idea/design/look-2-desktop.png"))
+        self.assertIsNone(webui.raw_file(self.site, "lab/throwaway-test-idea/design/look-2.html"))   # not the page
+        self.assertIn("Pick one of the three looks", self.request("GET", "/")[3])
+        pick = {"t": self.site.token, "action": "pick", "note": "With look 3's colours"}
+        self.assertEqual(self.request("POST", action, pick)[0], 409)                 # no look chosen
+        self.assertEqual(self.request("POST", action, {**pick, "look": "4"})[0], 409)  # not offered
+        location = self.request("POST", action, {**pick, "look": "2"})[1]
+        self.assertEqual(location, "/idea/throwaway-test-idea?tab=guide&done=design_picked")
+        self.assertEqual((lab.design_state(self.item), lab.design_record(self.item)["note"]),
+                         ("design", "With look 3's colours"))
+        ok = {"t": self.site.token, "action": "design_ok"}
+        self.assertEqual(self.request("POST", action, ok)[0], 409)                   # nothing written yet
+        d = lab.design_record(self.item)
+        d["written"] = 2
+        lab.save_design_record(self.item, d)
+        self.assertIn("Approve: build it in this look", self.request("GET", work)[3])
+        change = {"t": self.site.token, "action": "design_change", "note": ""}
+        self.assertEqual(self.request("POST", action, change)[0], 409)               # say what first
+        self.request("POST", action, {**change, "note": "Bigger numbers"})
+        self.assertEqual(lab.design_state(self.item), "design")
+        d = lab.design_record(self.item)
+        d["written"] = 3
+        lab.save_design_record(self.item, d)
+        self.assertEqual(self.request("POST", action, ok)[1], "/idea/throwaway-test-idea?tab=guide&done=design_approved")
+        self.assertEqual(lab.design_state(self.item), "ok")
+
     def test_undoing_a_guide_edit(self):
         import lab
         (self.item / "GUIDE.md").write_text("# Guide: T\n\nAgreed.\n", encoding="utf-8")
@@ -751,6 +798,8 @@ class HttpTests(unittest.TestCase):
         lab.guide_agreed(self.item, approved=False)
         self.assertNotIn("Do just", self.request("GET", "/idea/throwaway-test-idea")[3])   # waits for your OK
         lab.guide_agreed(self.item, approved=True)
+        self.assertIn("Design the three looks now", self.request("GET", "/idea/throwaway-test-idea")[3])  # the look
+        (self.item / "DESIGN.md").write_text("# Design: T\n\n## No screens\n", encoding="utf-8")
         page = self.request("GET", "/idea/throwaway-test-idea")[3]
         self.assertIn("Write the brief for step 02 now", page)               # then the brief
         self.assertIn("Build the rest", page)

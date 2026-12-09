@@ -1,5 +1,6 @@
 """Pictures of a design mock (shots.py): the user's request of 2026-12-07 to see how an app will look
 before it is built."""
+import os
 import shutil
 import sys
 import tempfile
@@ -48,10 +49,34 @@ class ShotsTests(unittest.TestCase):
         self.assertTrue(self.calls[1][-1].endswith("/_frame.html"))            # in a frame of its own size
         for name in ("mock-desktop.png", "mock-phone.png"):
             self.assertTrue((self.item / "design" / name).exists())
+        # unchanged since its pictures: not taken again
+        self.assertEqual(shots.design_shots(self.item, Path("edge.exe"), self.fake_run()), "")
+        self.assertEqual(len(self.calls), 2)
         # a failed retake never leaves an old picture of a design that has since changed
+        self.changed("mock.html")
         note = shots.design_shots(self.item, Path("edge.exe"), self.fake_run(works=False))
         self.assertEqual(note, "the pictures of the look couldn't be taken")
         self.assertFalse((self.item / "design" / "mock-desktop.png").exists())
+
+    def changed(self, page):
+        path = self.item / "design" / page
+        t = path.stat().st_mtime + 60
+        os.utime(path, (t, t))
+
+    def test_pictures_of_the_three_looks(self):
+        for n in (1, 2, 3):
+            (self.item / "design" / f"look-{n}.html").write_text(f"<p>Look {n}</p>", encoding="utf-8")
+        self.assertEqual(shots.design_shots(self.item, Path("edge.exe"), self.fake_run()),
+                         "pictures of the 3 looks were taken")
+        self.assertEqual(len(self.calls), 6)
+        self.assertTrue((self.item / "design" / "look-2-phone.png").exists())
+        # the design written from the pick: only the mock is photographed
+        (self.item / "design" / "mock.html").write_text("<p>Picks</p>", encoding="utf-8")
+        self.assertEqual(shots.design_shots(self.item, Path("edge.exe"), self.fake_run()),
+                         "pictures of the look were taken")
+        self.assertEqual(len(self.calls), 8)
+        self.assertIn("look-3-desktop.png", shots.PICTURES)
+        self.assertIn("mock-phone.png", shots.PICTURES)
 
     def test_no_browser(self):
         (self.item / "design" / "mock.html").write_text("<p>Picks</p>", encoding="utf-8")
@@ -76,7 +101,7 @@ class ShotsTests(unittest.TestCase):
                         "<body><h1>Picks</h1><script>document.documentElement.style.background='#ff0000';"
                         "document.body.style.background='#ff0000'</script></body></html>", encoding="utf-8")
         out = self.item / "design" / "mock-phone.png"
-        self.assertTrue(shots.take(page, out, shots.SIZES["mock-phone.png"], shots.find_browser()))
+        self.assertTrue(shots.take(page, out, shots.SIZES["phone"], shots.find_browser()))
         size, pixel = png_facts(out.read_bytes())
         self.assertEqual(size, (780, 1688))
         self.assertEqual(pixel, (0x00, 0xaa, 0x44))   # laid out phone-wide, and the script didn't run

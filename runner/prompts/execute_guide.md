@@ -28,12 +28,7 @@ Two or three sentences: what it is and what it does for you.
 ## What you'll have
 Each part you'll use (for example a program on the laptop, a page on the phone, a browser
 extension) and where it runs. Say plainly whether there is a phone app, and if not, how the phone
-is used.
-
-## How it looks
-(Only for a product with screens.) In a few plain sentences: the idea the look comes from, its
-colours, the pictures you'll see (posters, covers, photos, charts) and what moves. The pictures of
-the mock are shown beside this guide.
+is used. For each part with screens, list its screens and what each one is for.
 
 ## Setting it up (once)
 Numbered, in order: what you install, sign up for, or type in. Say what costs money (if anything).
@@ -59,13 +54,10 @@ The likely problems and what you'll see and do.
 Each decision or detail the plan leaves open, as a question. You answer them by editing this guide.
 ```
 
-5. **If the product has screens, design them** as "How it looks" below describes: write
-   `DESIGN.md` and `design\mock.html` after `GUIDE.md`, and keep the guide's "How it looks"
-   section true to them. The user approves the look together with the guide.
-6. Write each file early and improve it, saving as you go. Change no other file than
-   `GUIDE.md`, `DESIGN.md` and `design\mock.html`.
+5. This guide settles what the product does. How it looks is designed after the user approves it,
+   so it can cover everything the guide describes: don't write about colours or styling, and don't
+   design anything.
+6. Write `GUIDE.md` early and improve it, saving as you go. Change no other file.
 7. Reply with one sentence.
-
-{{ui_guide}}
 
 {{rules}}

@@ -35,7 +35,7 @@ DEFAULTS = {
                "audit": "medium"},
     "costs": {"propose": 4, "revise": 3, "suggest": 4, "plan": 8, "outline": 8, "group": 3, "brief": 6,
               "brief_per_extra_step": 1.0, "council_revise": 6, "guide": 6, "guide_review": 6,
-              "guide_apply": 6, "step": 5, "report": 3, "audit": 3, "audit_setup": 10},
+              "guide_apply": 6, "looks": 6, "design": 4, "step": 5, "report": 3, "audit": 3, "audit_setup": 10},
 }
 
 

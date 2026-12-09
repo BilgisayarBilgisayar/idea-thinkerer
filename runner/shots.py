@@ -1,10 +1,11 @@
-"""Pictures of an app's design mock, so the user can approve how it will look before it's built.
+"""Pictures of an app's design, so the user can choose and approve how it will look before it's built.
 
-The guide run of a product with screens writes lab\\<slug>\\design\\mock.html: the main screen as the
-finished app will look (prompts\\ui_guide.md). This module photographs it with headless Edge (or
-Chrome) at laptop and phone size, as design\\mock-desktop.png and design\\mock-phone.png, which the
-web UI shows beside the guide book. The user's request of 2026-12-07: apps looked plain because
-no step ever looked at them.
+The guide run of a new app with screens writes three looks to choose from, lab\\<slug>\\design\\
+look-1.html to look-3.html (prompts\\ui_guide.md); once the user picks one, a run writes
+design\\mock.html from it: the main screen as the finished app will look. This module photographs
+each page with headless Edge (or Chrome) at laptop and phone size, as <page>-desktop.png and
+<page>-phone.png, which the web UI shows beside the guide book. The user's request of 2026-12-07:
+apps looked plain because no step ever looked at them.
 
 The page is a static file a Claude run wrote. What is opened is a copy with a Content-Security-Policy
 added at its top that allows no script and nothing from outside the page, with the network also
@@ -30,7 +31,20 @@ from urllib.parse import quote
 from common import NOWIN
 
 DESIGN, DESIGN_DIR, MOCK = "DESIGN.md", "design", "mock.html"
-SIZES = {"mock-desktop.png": (1440, 900, 1), "mock-phone.png": (390, 844, 2)}   # page width, height, zoom
+# A new app is first offered three looks, each from its own subject and audience, and the user picks
+# one before DESIGN.md and the mock are written from it (the user's choice of 2026-12-07).
+LOOKS, LOOKS_NOTE = 3, "looks.md"
+LOOK_PAGES = tuple(f"look-{n}.html" for n in range(1, LOOKS + 1))
+PAGES = (MOCK,) + LOOK_PAGES
+SIZES = {"desktop": (1440, 900, 1), "phone": (390, 844, 2)}   # page width, height, zoom
+
+
+def picture(page: str, size: str) -> str:
+    """The name of a page's picture at one size: mock-desktop.png, look-2-phone.png."""
+    return f"{Path(page).stem}-{size}.png"
+
+
+PICTURES = frozenset(picture(p, s) for p in PAGES for s in SIZES)   # the runner's pictures, never a run's
 TIMEOUT = 60
 FRAME = ("<!doctype html><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; "
          "frame-src file:; style-src 'unsafe-inline'\"><style>html,body{{margin:0;overflow:hidden}}"
@@ -87,18 +101,30 @@ def take(page: Path, out: Path, size: tuple[int, int, int], browser: Path, run: 
     return out.is_file() and out.stat().st_size > 0
 
 
+def stale(item_dir: Path, page: str) -> bool:
+    """Whether a page has no pictures yet, or one older than the page."""
+    folder = item_dir / DESIGN_DIR
+    when = (folder / page).stat().st_mtime
+    return any(not (folder / picture(page, s)).is_file() or (folder / picture(page, s)).stat().st_mtime < when
+               for s in SIZES)
+
+
 def design_shots(item_dir: Path, browser: Path | None = None, run: Callable = subprocess.run) -> str:
-    """Pictures of the item's mock, if it has one. Returns a note for the run record ("" when the item
-    has no mock, for example a product with no screens). Never raises."""
-    page = item_dir / DESIGN_DIR / MOCK
-    if not page.is_file():
+    """Pictures of the item's mock and of the looks offered, those that are new or changed since their
+    pictures. Returns a note for the run record ("" when there was nothing to photograph, for example a
+    product with no screens). Never raises."""
+    todo = [p for p in PAGES if (item_dir / DESIGN_DIR / p).is_file() and stale(item_dir, p)]
+    if not todo:
         return ""
+    what = "the look" if len(todo) == 1 else f"the {len(todo)} looks"
     browser = browser or find_browser()
     if browser is None:
-        return "no Edge or Chrome was found, so the look has no pictures yet"
+        return f"no Edge or Chrome was found, so {what} {'has' if len(todo) == 1 else 'have'} no pictures yet"
+    folder = item_dir / DESIGN_DIR
     try:
-        taken = [name for name, size in SIZES.items() if take(page, item_dir / DESIGN_DIR / name, size, browser, run)]
+        taken = [1 for p in todo for s, size in SIZES.items()
+                 if take(folder / p, folder / picture(p, s), size, browser, run)]
     except OSError as e:
-        return f"the pictures of the look couldn't be taken: {e}"
-    return ("pictures of the look were taken" if len(taken) == len(SIZES) else
-            "the pictures of the look couldn't be taken")
+        return f"the pictures of {what} couldn't be taken: {e}"
+    return (f"pictures of {what} were taken" if len(taken) == len(todo) * len(SIZES) else
+            f"the pictures of {what} couldn't be taken")

@@ -787,7 +787,11 @@ NOTICES = {
     "attach_removed": "Removed.",
     "answer": "Answer saved, and the item is active again. The next idle run continues from it.",
     "answer_now": "Answer saved. The build continues right now from where it stopped.",
-    "guide_approved": "Guide book approved. Building continues when the limits allow.",
+    "guide_approved": "Guide book approved. For an app with screens, Claude designs three looks for you to pick "
+                      "from next; then building starts.",
+    "design_picked": "Look picked. The next run writes the design from it, for your OK.",
+    "design_approved": "Design approved. Building starts when the limits allow.",
+    "design_change": "Saved. The next run changes the design as you asked, for your OK.",
     "guide_saved": "Your change is saved and building is paused. The next run checks it against what's built and "
                    "the plan, and answers you on this page.",
     "guide_same": "Saved. Nothing differs from the agreed guide book, so nothing changes.",
@@ -1044,6 +1048,11 @@ def waiting_reason(site: Site, cfg: dict, st: dict, slug: str) -> str:
             return "Waiting for you: read the guide book (below) and approve it, or edit it."
         if guide == "waiting_you":
             return "Waiting for you: Claude answered your change to the guide book (below)."
+        design = lab.design_state(item_dir) if guide == "ok" else ""
+        if design == "pick":
+            return "Waiting for you: pick one of the three looks (Guide book tab)."
+        if design == "unapproved":
+            return "Waiting for you: approve the design written from your pick, or ask for changes (Guide book tab)."
         review = ((lab.load_item(item_dir) or {}).get("council") or {}).get("state") if item_dir else None
         if review in ("warn", "blocked") and slug in council.wanted(site.lab):
             return ("Waiting for you: the privacy check flagged something before sending the plan to Gemini "
@@ -1258,6 +1267,7 @@ def build_controls(site: Site, st: dict, name: str, here: str) -> str:
                      "group": "Group the steps for their briefs now",
                      "guide": "Write the guide book now", "guide_review": "Answer my guide change now",
                      "guide_apply": "Change the plan to match the guide now",
+                     "looks": "Design the three looks now", "design": "Write the design from my pick now",
                      "brief": f"Write the brief for {steps} now"}.get(
                 task.data["phase"], f"Do just step {first:02d}")
             out.append(run_button(site, task, here, label))
@@ -1675,6 +1685,12 @@ details>summary{cursor:pointer}details.card>summary{font-weight:600}
 .mock figure{margin:0} .mock figure.desk{flex:1 1 460px;max-width:820px} .mock figure.phone{flex:0 0 190px}
 .mock img{display:block;width:100%;border:1px solid var(--line);border-radius:14px}
 .mock figcaption{font-size:13px;color:var(--mist);margin-top:4px}
+label.look{display:block;border:1px solid var(--line);border-radius:14px;padding:12px 14px 4px;margin:0 0 12px;cursor:pointer;font-weight:400}
+.look .mock{flex-wrap:nowrap;gap:10px;margin:8px 0 4px} .look .mock figure.desk{flex:1 1 auto;min-width:0} .look .mock figure.phone{flex:0 0 22%}
+.look .md{display:block;font-size:15px}
+label.look:has(input:checked){border-color:var(--lamp);box-shadow:0 0 0 1px var(--lamp)}
+.look-head{display:flex;gap:8px;align-items:center;font-size:17px}
+.look-head input{width:20px;height:20px;margin:0}
 input[type=file]{font:inherit;max-width:100%}
 /* a new idea */
 .compose{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,200px) auto;gap:10px;align-items:center;margin:0 0 8px;
@@ -1843,6 +1859,11 @@ def needs_list(site: Site, cfg: dict, st: dict, proposals: list, work: list[dict
         elif w.get("guide") == "waiting_you":
             needs.append(("warn", f"Claude answered your change to {link}'s guide book. Reply, agree or undo; "
                                   "building waits."))
+        elif w.get("design") == "pick":
+            needs.append(("warn", f"Pick one of the three looks for {link}. Building waits for the look."))
+        elif w.get("design") == "unapproved":
+            needs.append(("warn", f"The design for {link} is written from your pick. Approve it or ask for "
+                                  "changes; building waits."))
         review = ((lab.load_item(site.lab / w["slug"]) or {}).get("council") or {}).get("state")
         if review in ("warn", "blocked") and w["slug"] in council.wanted(site.lab):
             needs.append(("warn", f"The Gemini review of {link}'s plan is waiting for your OK: the privacy "
@@ -2163,6 +2184,7 @@ def activity_live(site: Site, here: str) -> str:
 COST_GROUPS = (("Writing and revising proposals", {"propose", "revise"}),
                ("Planning and step briefs", {"plan", "outline", "group", "brief", "base", "warm", "council_revise"}),
                ("Guide books", {"guide", "guide_review", "guide_apply"}),
+               ("Looks and designs", {"looks", "design"}),
                ("Building steps and reports", {"step", "report"}),
                ("Audits", {"audit"}), ("Usage checks", {"probe"}))
 
@@ -2268,7 +2290,7 @@ def about_card(site: Site, error: str = "", text: str | None = None) -> str:
 
 
 def models_card(cfg: dict) -> str:
-    names = {"proposal": "Proposals", "plan": "Planning", "brief": "Step briefs", "guide": "Guide book",
+    names = {"proposal": "Proposals", "plan": "Planning", "brief": "Step briefs", "guide": "Guide book and look",
              "execute": "Coding a step", "execute_retry": "Retrying a failed step", "audit": "Audits",
              "probe": "Usage probe"}
     models, effort = cfg.get("models", {}), cfg.get("effort", {})
@@ -2342,6 +2364,7 @@ class Idea:
     item_dir: Path | None = None   # lab\<slug>, once approved and set up
     progress: object = None        # tasks.Progress, once planned
     guide: str = ""                # lab.guide_state, once planned
+    design: str = ""               # lab.design_state, once the guide book is approved and while it's built
     meta: dict = field(default_factory=dict)        # lab\<slug>\item.json
     queue: str = ""                # not yet written: "next", "waiting" or "failed"
     since: float = 0.0             # when its proposal's status last changed
@@ -2395,6 +2418,9 @@ class Idea:
                  "waiting_you": "Claude answered your change", "apply": "changing the plan as you agreed"}.get(self.guide)
         if guide:
             return guide
+        design = DESIGN_SHORT.get(self.design)
+        if design:
+            return design
         if not self.done:
             return f"planned in {self.total} steps" + (": the guide book comes next" if self.guide == "missing" else "")
         return f"building: {self.done} of {self.total} steps"
@@ -2412,6 +2438,10 @@ def idea_of(site: Site, st: dict, p) -> Idea:
         f = item_dir / "PROGRESS.md"
         i.progress = parse_progress(read_doc(f)[0]) if f.exists() else None
         i.guide = lab.guide_state(item_dir) if (item_dir / "PLAN.md").exists() else ""
+        if i.guide == "ok" and i.progress and i.progress.state != "DONE":
+            i.design = lab.design_state(item_dir)
+            if i.design == "looks" and all(s.done for s in i.progress.steps):
+                i.design = ""                      # built already: no look is designed for it now
     return i
 
 
@@ -2737,7 +2767,7 @@ def status_card(site: Site, cfg: dict, st: dict, i: Idea, here: str) -> str:
         return card("A question for you", '<p>Building waits for your answer.</p><div class="stack">'
                                           '<a class="btn lamp" href="?tab=conversation#reply">Answer it</a></div>')
     if i.guide == "unapproved":
-        return card("Ready for you", "<p>Read the guide book and look at the pictures. Nothing more is built until "
+        return card("Ready for you", "<p>Read the guide book. Nothing more is built until "
                                      'you approve it.</p><div class="stack"><a class="btn lamp" href="?tab=guide">'
                                      "Read the guide book</a></div>")
     if i.guide == "waiting_you":
@@ -2746,6 +2776,14 @@ def status_card(site: Site, cfg: dict, st: dict, i: Idea, here: str) -> str:
                                      '<a class="btn" href="?tab=guide">The guide book</a></div>')
     if i.guide in ("review", "apply"):
         return card("Your change", f"<p>{GUIDE_STATES[i.guide]}</p>")
+    if i.design in ("pick", "unapproved"):
+        text, button = (("Three looks for it are ready. Pick the one you like.", "See the three looks")
+                        if i.design == "pick" else
+                        ("The design is written from your pick. Approve it or ask for changes.", "See the design"))
+        return card("Ready for you", f"<p>{text} Nothing is built until the look is settled.</p>"
+                                     f'<div class="stack"><a class="btn lamp" href="?tab=guide#look">{button}</a></div>')
+    if i.design in ("looks", "design"):
+        return card("The look", f"<p>{DESIGN_STATES[i.design]}</p>")
     return card("Building", f"<p>{i.done} of {i.total} steps done.</p>" + meter(100 * i.done / i.total if i.total else 0))
 
 
@@ -2853,7 +2891,8 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
                          f"{decision_form(site, i, ptext, note, priority)}</details>")
             out.append(card(esc(title), head + f'<div class="md">{md(body, "ideas/proposals")}</div>'))
     elif tab == "guide":
-        out.append(guide_card(site, i.item_dir, i.slug, reply) if i.item_dir and (i.item_dir / "PLAN.md").exists()
+        out.append(guide_card(site, i.item_dir, i.slug, reply) + design_card(site, i)
+                   if i.item_dir and (i.item_dir / "PLAN.md").exists()
                    else card("", f'<p class="muted">{GUIDE_STATES["missing"]}</p>'))
     elif tab == "progress":
         report = i.item_dir / "REPORT.md" if i.item_dir else None
@@ -2882,7 +2921,8 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
                             + (f"{len(attached)} attached" if attached else "Attach files") + "</a></p>"))
     out.append("</div></div></div>")
     # Never reload a page while it may hold something you're typing.
-    typing = (i.status == "PROPOSED" or i.guide == "waiting_you" or bool(i.progress and i.progress.state == "BLOCKED")
+    typing = (i.status == "PROPOSED" or i.guide == "waiting_you" or i.design in ("pick", "design", "unapproved")
+              or bool(i.progress and i.progress.state == "BLOCKED")
               or (tab == "proposal" and bool(i.proposal)))
     refresh = 0 if typing else 20 if working else 60 if i.slug in keep_going(site) else 0
     active = "projects" if i.finished else "work" if i.status == "APPROVED" else "ideas"
@@ -2891,12 +2931,12 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
 
 GUIDE_STATES = {
     "missing": "The guide book is written by the next run on this item, before anything more is built. It "
-               "describes the finished product from your side: what you'll have, where it runs, how you use it, "
-               "and, for an app with screens, how it looks, with pictures.",
-    "unapproved": "Read the guide book below and look at the pictures of how it will look. <b>Nothing more is "
-                  "built until you approve it.</b> If something isn't what you want, edit it (the look too, under "
-                  "“How it looks”): Claude then checks your change against what's already built and the "
-                  "plan, says if it sees a better way, and the plan only changes once you both agree.",
+               "describes the finished product from your side: what you'll have, where it runs, how you use it. "
+               "Once you approve it, the look is designed.",
+    "unapproved": "Read the guide book below. <b>Nothing more is built until you approve it.</b> If something "
+                  "isn't what you want, edit it: Claude then checks your change against what's already built and "
+                  "the plan, says if it sees a better way, and the plan only changes once you both agree. Once "
+                  "you approve it, Claude designs three looks for everything it describes, and you pick one.",
     "review": "You changed the guide book (or attached files to this work), so building is paused. The next run "
               "checks your change against the finished steps and the plan and answers you here.",
     "waiting_you": "Claude answered your change (below). Reply to discuss it further, agree to have the plan "
@@ -2942,29 +2982,112 @@ def guide_card(site: Site, item_dir: Path, slug: str, reply: str = "") -> str:
                    '<button class="btn warn" name="action" value="undo">Undo my edit</button></div></form>')
     elif state in ("ok", "waiting_you"):
         out.append(f'<div class="buttons"><a class="btn" href="{action}">Edit the guide book</a></div>')
-    out.append(mock_pictures(item_dir, slug))
     if text:
         opened = " open" if state == "unapproved" else ""
         out.append(f'<details{opened}><summary>The guide book</summary><div class="md">{md(text, base)}</div></details>')
     return card("Guide book", "".join(out))
 
 
-def mock_pictures(item_dir: Path, slug: str) -> str:
-    """The runner's pictures of the planned look (shots.py), at laptop and phone size."""
+def mock_pictures(item_dir: Path, slug: str, page: str = shots.MOCK, link: bool = True) -> str:
+    """The runner's pictures of one design page (shots.py), at laptop and phone size. link: each opens
+    full size (not inside a choice, where a click picks)."""
     shots_dir = item_dir / shots.DESIGN_DIR
     figures = []
-    for name, label, cls in (("mock-desktop.png", "On a laptop", "desk"), ("mock-phone.png", "On a phone", "phone")):
-        path = shots_dir / name
+    for size, label, cls in (("desktop", "On a laptop", "desk"), ("phone", "On a phone", "phone")):
+        path = shots_dir / shots.picture(page, size)
         if path.is_file():
-            src = f"/raw/lab/{quote(slug)}/{shots.DESIGN_DIR}/{name}?v={int(path.stat().st_mtime)}"
-            figures.append(f'<figure class="{cls}"><a href="{src}"><img src="{src}" alt="{label}: how the main '
-                           f'screen will look" loading="lazy"></a><figcaption>{label}</figcaption></figure>')
-    if not figures:
-        return ""
-    design = (f' <a href="/file/lab/{quote(slug)}/{shots.DESIGN}">The design in detail</a>'
-              if (item_dir / shots.DESIGN).exists() else "")
-    return (f'<p class="small"><b>How it will look</b>: a mock of the main screen, with sample content.{design}</p>'
-            f'<div class="mock">{"".join(figures)}</div>')
+            src = f"/raw/lab/{quote(slug)}/{shots.DESIGN_DIR}/{path.name}?v={int(path.stat().st_mtime)}"
+            img = f'<img src="{src}" alt="{label}: how the main screen would look" loading="lazy">'
+            cap = label if link else f'<a href="{src}" target="_blank">{label}, full size</a>'
+            pic = f'<a href="{src}">{img}</a>' if link else img
+            figures.append(f'<figure class="{cls}">{pic}<figcaption>{cap}</figcaption></figure>')
+    return f'<div class="mock">{"".join(figures)}</div>' if figures else ""
+
+
+DESIGN_STATES = {
+    "looks": "Next, Claude designs three looks for it, each from the app's own subject and the people it's "
+             "for, covering everything the guide book describes. You pick one; nothing is built before that.",
+    "design": "Claude writes the full design from your pick next: the rulebook every screen follows and a "
+              "mock of the main screen. Then you approve it, or ask for changes.",
+}
+DESIGN_SHORT = {"looks": "the look is designed next", "pick": "three looks wait for your pick",
+                "design": "writing the design from your pick", "unapproved": "the design waits for your OK"}
+LOOK_RE = re.compile(r"^##\s+Look\s+(\d+)\s*[:.\-–—]?\s*(.*?)\s*$", re.MULTILINE)
+
+
+def parse_looks(text: str) -> dict[int, tuple[str, str]]:
+    """design\\looks.md: {number: (name, description)}, from its "## Look N: name" sections."""
+    found = list(LOOK_RE.finditer(text))
+    return {int(m.group(1)): (m.group(2), text[m.end():found[k + 1].start() if k + 1 < len(found) else len(text)].strip())
+            for k, m in enumerate(found)}
+
+
+def looks_picker(site: Site, i, chosen: int = 0, note: str = "") -> str:
+    """The three looks, with their pictures, to pick one (with a note) or pick again."""
+    item_dir, slug = i.item_dir, i.slug
+    note_file = item_dir / shots.DESIGN_DIR / shots.LOOKS_NOTE
+    looks = parse_looks(read_doc(note_file)[0]) if note_file.exists() else {}
+    rows = []
+    for n in lab.looks_offered(item_dir):
+        name, about = looks.get(n, ("", ""))
+        rows.append(f'<label class="look"><span class="look-head"><input type="radio" name="look" value="{n}"'
+                    f'{" checked" if n == chosen else ""} required> <b>Look {n}{": " + esc(name) if name else ""}</b>'
+                    f'</span>{mock_pictures(item_dir, slug, shots.LOOK_PAGES[n - 1], link=False)}'
+                    f'<span class="md">{md(about, f"lab/{slug}")}</span></label>')
+    return (f'<form method="post" action="/work/{quote(slug)}/guide">{hidden(site)}{"".join(rows)}'
+            '<label for="look-note">Anything to change or mix in (optional)</label>'
+            f'<textarea id="look-note" name="note" rows="3" placeholder="For example: look 2, with the colours '
+            f'of look 3">{esc(note)}</textarea><div class="buttons">'
+            '<button class="btn ok" name="action" value="pick">Use this look</button></div></form>')
+
+
+def design_card(site: Site, i) -> str:
+    """The look on an item's Guide book tab, once the guide book is approved: the three looks to pick
+    from, then the design written from the pick, for your OK (lab.design_state)."""
+    item_dir, slug, state = i.item_dir, i.slug, i.design
+    d = lab.design_record(item_dir)
+    action = f"/work/{quote(slug)}/guide"
+    details = (f'<p class="small"><a href="/file/lab/{quote(slug)}/{shots.DESIGN}">The design in detail</a></p>'
+               if (item_dir / shots.DESIGN).exists() else "")
+    pick, note = int(d.get("pick") or 0), str(d.get("note") or "")
+    picked = (f"<p>You picked <b>look {pick}</b>" + (f", with your note: “{esc(note)}”" if note.strip() else "")
+              + ".</p>" if pick else "")
+    out = []
+    if not state:
+        if i.guide in ("unapproved", "review", "waiting_you", "apply") and not (item_dir / shots.DESIGN).exists():
+            return ""                                   # the guide card says the look comes next
+        pictures = mock_pictures(item_dir, slug)
+        if not pictures:
+            return ""
+        out += ['<p class="small">A mock of the main screen, with sample content.</p>', pictures, details]
+    elif state in ("looks", "design"):
+        out += [picked, f"<p>{DESIGN_STATES[state]}</p>"]
+        if state == "design" and lab.looks_offered(item_dir):
+            out.append(f"<details><summary>Pick another look</summary>{looks_picker(site, i, pick, note)}</details>")
+    elif state == "pick":
+        out += ["<p>Three looks for it, each from the app's own subject and the people it's for. Pick the one you "
+                "like; you can ask for changes, or to mix in parts of another, in the note. <b>Nothing is built "
+                "before the look is settled.</b></p>", looks_picker(site, i)]
+    elif state == "unapproved":
+        asked = str(d.get("change") or "").strip()
+        out += [picked, (f"<p>You asked for: “{esc(asked)}”</p>" if asked else ""),
+                "<p>Here is the design written from it, as a mock of the main screen with sample content. Approve "
+                "it and building starts, or say what to change.</p>",
+                mock_pictures(item_dir, slug), details,
+                f'<form method="post" action="{action}">{hidden(site)}<div class="buttons">'
+                '<button class="btn ok" name="action" value="design_ok">Approve: build it in this look</button>'
+                f'</div></form><form method="post" action="{action}">{hidden(site)}'
+                '<label for="design-change">What to change</label>'
+                '<textarea id="design-change" name="note" rows="3"></textarea><div class="buttons">'
+                '<button class="btn" name="action" value="design_change">Ask for changes</button></div></form>']
+        if lab.looks_offered(item_dir):
+            out.append(f"<details><summary>Pick another look</summary>{looks_picker(site, i, pick)}</details>")
+    else:                                                # ok
+        out += [mock_pictures(item_dir, slug), details]
+        if lab.looks_offered(item_dir) and pick:
+            out.append(f'<p class="small">Built in look {pick}, which you picked from three. To change the look '
+                       "now, edit the guide book.</p>")
+    return f'<div id="look">{card("How it looks", "".join(out))}</div>'
 
 
 def page_guide_edit(site: Site, slug: str, error: str = "", text: str | None = None, status: int = 200) -> View | None:
@@ -2984,6 +3107,32 @@ def page_guide_edit(site: Site, slug: str, error: str = "", text: str | None = N
                      '</textarea><div class="buttons"><button class="btn ok" name="action" value="save">Save my '
                      f'changes</button><a class="btn" href="/idea/{quote(slug)}?tab=guide">Cancel</a></div></form>')]
     return View("Edit the guide book", "".join(body), "work", status)
+
+
+def design_action(item_dir: Path, action: str, form: dict, guide: str) -> str:
+    """Pick a look, approve the design written from it, or ask for changes. Returns the notice key."""
+    design = lab.design_state(item_dir) if guide == "ok" else ""
+    note = form.get("note", "").replace("\r\n", "\n").strip()[:3000]
+    if action == "pick":
+        if design not in ("pick", "design", "unapproved"):
+            raise EditError("There are no looks to pick from right now.")
+        try:
+            n = int(form.get("look", ""))
+        except ValueError:
+            raise EditError("Pick one of the looks first.") from None
+        if n not in lab.looks_offered(item_dir):
+            raise EditError("Pick one of the looks first.")
+        lab.pick_look(item_dir, n, note)
+        return "design_picked"
+    if design != "unapproved":
+        raise EditError("There is no design waiting for your OK right now.")
+    if action == "design_ok":
+        lab.approve_design(item_dir)
+        return "design_approved"
+    if not note:
+        raise EditError("Write what to change first.")
+    lab.ask_design_change(item_dir, note)
+    return "design_change"
 
 
 def guide_action(site: Site, item_dir: Path, form: dict) -> str:
@@ -3016,6 +3165,8 @@ def guide_action(site: Site, item_dir: Path, form: dict) -> str:
         g["approved"], g["approved_at"] = True, time.time()
         lab.save_guide_record(item_dir, g)
         return "guide_approved"
+    if action in ("pick", "design_ok", "design_change"):
+        return design_action(item_dir, action, form, state)
     if action in ("reply", "agree", "undo"):
         if state != "waiting_you" and not (action == "undo" and state == "review"):
             raise EditError("There is no answer from Claude waiting for you right now.")
@@ -3167,7 +3318,7 @@ def raw_file(site: Site, rel: str) -> Path | None:
     parts = path.relative_to(site.root.resolve()).parts
     if len(parts) >= 4 and (parts[:2] == ("ideas", ATTACH) or (parts[0] == "lab" and parts[2] == ATTACH)):
         return path
-    if len(parts) == 4 and parts[0] == "lab" and parts[2] == shots.DESIGN_DIR and parts[3] in shots.SIZES:
+    if len(parts) == 4 and parts[0] == "lab" and parts[2] == shots.DESIGN_DIR and parts[3] in shots.PICTURES:
         return path                                       # the runner's pictures of a planned look
     return None
 
@@ -3748,7 +3899,9 @@ class Handler(BaseHTTPRequestHandler):
         def again(error: str, status: int) -> None:
             if form.get("action") == "save":
                 return self.send_view(site, page_guide_edit(site, slug, error, form.get("text", ""), status), here)
-            self.send_view(site, page_idea(site, slug, "", error, reply=form.get("reply", ""), status=status), here)
+            looks = form.get("action") in ("pick", "design_ok", "design_change")
+            self.send_view(site, page_idea(site, slug, "guide" if looks else "", error, reply=form.get("reply", ""),
+                                           status=status), here)
 
         if not fresh:
             return again(STALE, 403)
@@ -3757,9 +3910,12 @@ class Handler(BaseHTTPRequestHandler):
                 notice = guide_action(site, item_dir, form)
             except EditError as e:
                 return again(str(e), 409)
-        if notice in ("guide_saved", "guide_approved", "guide_replied", "guide_agreed", "guide_undone"):
+        if notice in ("guide_saved", "guide_approved", "guide_replied", "guide_agreed", "guide_undone",
+                      "design_picked", "design_approved", "design_change"):
             kick(site, slug)
-        self.redirect(f"/idea/{quote(slug)}?" + ("tab=guide&" if notice in ("guide_saved", "guide_same", "guide_approved") else "") + f"done={notice}")
+        on_guide = notice in ("guide_saved", "guide_same", "guide_approved", "design_picked", "design_approved",
+                              "design_change")
+        self.redirect(f"/idea/{quote(slug)}?" + ("tab=guide&" if on_guide else "") + f"done={notice}")
 
     def post_idea(self, site: Site, form: dict, fresh: bool, here: str) -> None:
         idea, project = form.get("idea", ""), form.get("project", "")
