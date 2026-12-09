@@ -75,8 +75,10 @@ ideas\
   attachments\         files you attached to an idea (idea-<hash>\) or a proposal (<slug>\) (5.6)
 lab\<slug>\            one sandbox per approved item (layout in 5.3)
 runner\                scheduler code, prompts, hook scripts, tests
-state\                 machine-written: usage cache, heartbeat, lock, proposal states
+state\                 machine-written: usage cache, heartbeat, lock, proposal states,
+                       ubuntu.json (whether Ubuntu is ready for build steps, section 6)
 logs\<date>\           full stream log and decision record of every trigger and run
+SANDBOX-PLAN.md        the plan for build steps in Ubuntu and rules per project (parts 3 to 7 to do)
 ```
 
 ## 4. When it runs
@@ -793,6 +795,54 @@ So:
   exactly those command shapes and refuses everything else, including redirection, chaining,
   pipes, `--output`, `-c` and `--ext-diff`.
 - **Setup steps** (`init`, `layout` and `install-hooks`) are run by the runner, not by Claude.
+
+### Build steps inside Ubuntu (built 2026-12-09, off until `SANDBOX-PLAN.md` part 4)
+
+Claude Code's sandbox works inside Ubuntu (WSL2), so a build step started there may run commands:
+tests, package installs, the app itself. Phase 0 tests 8 and 10 checked everything below with real
+runs.
+
+**When.** Only build steps, with their shared start and its keep-warm copies. Only while
+`[ubuntu] build_steps` is on (a manual `--force --ubuntu` run can try it before then), and only while
+Ubuntu is ready.
+- `wsl.py` decides whether Ubuntu is ready, and caches the answer in `state\ubuntu.json`. It checks
+  for Claude Code, bubblewrap and socat, python3, and a login.
+- When Ubuntu isn't ready, steps run on Windows without commands, as before. While `build_steps` is
+  on, "Needs you" says why and what to do.
+
+**How.**
+- The runner starts `wsl.exe -d Ubuntu-24.04 --cd /mnt/c/.../lab/<slug> -e ~/.local/bin/claude` with
+  the usual flags plus Bash. The run's folder is the same lab folder.
+- The run's settings add:
+  - `sandbox`: `enabled`, `failIfUnavailable`, `allowUnsandboxedCommands: false` and
+    `autoAllowBashIfSandboxed`.
+  - The internet rule: `allowedDomains ["*"]`, or PyPI and npm only with `strictAllowlist` for a
+    strict-privacy project.
+  - `filesystem.denyWrite`: the run's protected paths, whether they exist yet or not.
+  - `permissions.blockReadsOutsideWorkingDirectories` and `blockWritesOutsideWorkingDirectories`.
+- So commands can write in the app, `PROGRESS.md` and `steps\`, but never in the runner's files.
+  They see nothing outside the run's folder and can't start Windows programs.
+- The gate runs under Ubuntu's python3 and reads `/mnt/c` paths as their Windows names. Its
+  `"shell": "sandboxed"` lets Bash through, except during a wrap-up. PowerShell stays refused.
+
+**Guards.**
+- If a run with Bash reports anything but `sandbox_enabled: true`, the runner stops it at once.
+- A stop also ends the run's processes inside Ubuntu.
+- If the run's login has expired, the stop is "error: the run never reached Claude: Claude Code's
+  login in Ubuntu has expired". That isn't a failed try. Ubuntu counts as not ready until you log
+  in again.
+
+**Shared starts.**
+- A shared start is made on the side its steps run on, with the same tools and sandbox settings, so
+  the steps' copies read it from the cache. Only the gate differs: the start itself runs no
+  commands.
+- `item.json` records the start's side and internet rule. A start from the other side isn't copied.
+- Shared starts made in Ubuntu are kept in Ubuntu's `~/.claude/projects`, which the runner reaches
+  as `\\wsl.localhost\Ubuntu-24.04\...`.
+
+**Installed packages.** Every lab copy's own `.git\info\exclude` lists installed packages and
+caches (`lab.PACKAGE_EXCLUDES`: `.venv`, `node_modules`, `__pycache__` and the like), so they
+never reach the history or the patches. The project's `.gitignore` isn't touched.
 
 **Privacy.** This is strict for Building_Acc. Everything an idle run reads goes to Anthropic as
 part of its context, the same as in your normal sessions, so the deny rules are what keep the

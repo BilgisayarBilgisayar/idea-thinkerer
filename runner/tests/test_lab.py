@@ -660,15 +660,46 @@ class BaseConversationTests(unittest.TestCase):
         (self.tmp / "projects.toml").write_text("", encoding="utf-8")
         self.specs, self.saved, self.dropped, self.base_stop = [], set(), [], "finished"
         self.saved_attrs = (idle_runner.LAB, claude_run.run, claude_run.saved_transcripts,
-                            claude_run.drop_transcript)
+                            claude_run.drop_transcript, idle_runner.step_ubuntu)
         idle_runner.LAB = self.lab_dir
         claude_run.run = self.fake_run
         claude_run.saved_transcripts = lambda sid, root=None: [Path(sid)] if sid in self.saved else []
         claude_run.drop_transcript = lambda sid, root=None: (self.dropped.append(sid), self.saved.discard(sid))
 
     def tearDown(self):
-        self.ir.LAB, self.cr.run, self.cr.saved_transcripts, self.cr.drop_transcript = self.saved_attrs
+        (self.ir.LAB, self.cr.run, self.cr.saved_transcripts, self.cr.drop_transcript,
+         self.ir.step_ubuntu) = self.saved_attrs
         subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(self.tmp)], capture_output=True)
+
+    def in_ubuntu(self):
+        """From here on, build steps go to Ubuntu's sandbox (as with --force --ubuntu, Ubuntu ready)."""
+        self.ir.step_ubuntu = lambda cfg, opts: {"ready": True, "distro": "Ubuntu-24.04",
+                                                 "claude": "/home/u/.local/bin/claude"}
+
+    def test_a_step_in_ubuntu_gets_commands_and_its_base_the_same_settings(self):
+        """SANDBOX-PLAN.md part 2: the step's copy reads the base from the cache only if both have the same
+        tools and sandbox settings; only the base's gate keeps commands off (it just reads)."""
+        import wsl
+        self.in_ubuntu()
+        record, _ = self.step(2)
+        base, copy = self.specs
+        self.assertEqual((base.ubuntu, base.shell, copy.ubuntu, copy.shell), (True, False, True, True))
+        self.assertIn("Bash", copy.tools)
+        self.assertEqual((base.tools, base.network, base.protected), (copy.tools, copy.network, copy.protected))
+        self.assertEqual(copy.network, wsl.NETWORK_OPEN)                 # not a strict-privacy project
+        saved = lab.load_item(self.item_dir)["base_session"]
+        self.assertEqual((saved["ubuntu"], saved["network"]), (True, wsl.NETWORK_OPEN))
+        self.step(3)
+        self.assertEqual(self.specs[2].resume, saved["id"])               # copied again, no new base
+
+    def test_a_base_made_on_the_other_side_is_not_copied(self):
+        self.step(2)                                                     # base and step on Windows
+        self.assertFalse(self.specs[0].ubuntu or "Bash" in self.specs[1].tools)
+        self.in_ubuntu()
+        self.step(3)                                                     # its transcript is on Windows
+        self.assertTrue(self.specs[2].persist and self.specs[2].ubuntu)  # so: a new base, in Ubuntu
+        self.assertIn("base-1", self.dropped)
+        self.assertEqual(self.specs[3].resume, "base-3")
 
     def fake_run(self, spec, cfg, reading, **kw):
         import time
@@ -764,7 +795,7 @@ class BaseConversationTests(unittest.TestCase):
         (spec,) = self.specs
         self.assertIsNone(spec.resume)
 
-    def warm(self, used_ago, five=30.0, resets_in=3600, last_step_ago=None, session="ping-1"):
+    def warm(self, used_ago, five=30.0, resets_in=3600, last_step_ago=None, session="ping-1", **extra):
         """One keep_bases_warm pass with a saved base last used `used_ago` seconds ago."""
         import time
         from types import SimpleNamespace
@@ -774,13 +805,20 @@ class BaseConversationTests(unittest.TestCase):
         item["base_session"] = {"id": "base-9", "brief": self.brief.name, "model": "sonnet", "effort": "high",
                                 "commit": lab.head(self.item_dir / "app"), "created": now - 7200,
                                 "used": now - used_ago, "last_step": now - (last_step_ago or used_ago),
-                                "steps": [], "pings": 0}
+                                "steps": [], "pings": 0, **extra}
         lab.save_item(self.item_dir, item)
         self.saved.add("base-9")
         self.fake_session = session
         reading = Reading(Window(five, now + resets_in), Window(50.0, now + 86400), now)
         opts = SimpleNamespace(projects=str(self.tmp / "projects.toml"))
         return self.ir.keep_bases_warm(DEFAULTS, reading, opts, {"a.md": "A"}, now=now, lab_dir=self.lab_dir)
+
+    def test_a_base_made_in_ubuntu_is_kept_warm_there_with_its_settings(self):
+        net = {"allowedDomains": ["pypi.org"], "strictAllowlist": True}
+        self.warm(used_ago=45 * 60, ubuntu=True, network=net)
+        (spec,) = self.specs
+        self.assertEqual((spec.ubuntu, spec.shell, spec.network), (True, False, net))
+        self.assertIn("Bash", spec.tools)
 
     def test_a_waiting_base_is_kept_warm_before_its_cache_expires(self):
         """The user's choice of 2026-12-06: on the night before, the pace line's 2-hour pauses made the app

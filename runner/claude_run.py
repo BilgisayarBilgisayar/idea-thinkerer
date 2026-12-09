@@ -12,6 +12,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import wsl
 from common import LAB, LOGS, NOWIN, ROOT, RUNNER, STATE, child_env, find_claude, minutes, python_exe, write_json
 from usage import Reading, merge, parse_event, save_reading
 
@@ -49,6 +50,12 @@ class RunSpec:
     # leaves the base as it was and saves no transcript of its own.
     persist: bool = False
     resume: str | None = None
+    # Ubuntu (wsl.py, SANDBOX-PLAN.md): the run starts inside Ubuntu, in Claude Code's sandbox, which
+    # also refuses commands' writes to everything in `protected`. shell: the gate lets Bash commands
+    # through (the sandbox is their guard). network: the sandbox's internet rule (wsl.network_for).
+    ubuntu: bool = False
+    shell: bool = False
+    network: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -67,6 +74,7 @@ class RunResult:
     cost_usd: float | None = None
     stderr: str = ""
     session_id: str = ""            # empty if the run never started a conversation
+    ubuntu: bool = False
 
 
 def rule_path(path: Path | str) -> str:
@@ -75,14 +83,42 @@ def rule_path(path: Path | str) -> str:
     return "//" + p[0].lower() + p[2:] if len(p) > 1 and p[1] == ":" else p
 
 
+def sandbox_deny_write(protected: list[str]) -> list[str]:
+    """The run's protected paths as the sandbox's write denials, in Ubuntu's form. A trailing wildcard
+    stands for its folder. Paths that don't exist yet are listed too: the sandbox then refuses to
+    create them (checked 2026-12-09, phase0\\FINDINGS.md test 8, variant "writes")."""
+    out = []
+    for pat in protected:
+        p = pat[:-2] if pat.endswith(("\\*", "/*")) else pat
+        if "*" not in p and "?" not in p:
+            out.append(wsl.to_linux(Path(p)))
+    return out
+
+
 def run_settings(spec: RunSpec) -> dict:
-    return {
+    if spec.ubuntu:      # the hook runs in Ubuntu too, outside the sandbox: Ubuntu's python3, /mnt/c paths
+        hook = {"type": "command", "command": "python3",
+                "args": [wsl.to_linux(RUNNER / "hooks" / "gate.py"), wsl.to_linux(GATE_FILE)], "timeout": 10}
+    else:
+        hook = {"type": "command", "command": python_exe(),
+                "args": [str(RUNNER / "hooks" / "gate.py"), str(GATE_FILE)], "timeout": 10}
+    settings = {
         "permissions": {"deny": spec.deny, "allow": spec.allow},
         "autoMemoryEnabled": False,
-        "hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{
-            "type": "command", "command": python_exe(),
-            "args": [str(RUNNER / "hooks" / "gate.py"), str(GATE_FILE)], "timeout": 10}]}]},
+        "hooks": {"PreToolUse": [{"matcher": "*", "hooks": [hook]}]},
     }
+    if spec.ubuntu:
+        # Test 8: the run sees only its own folder (shell and file tools), can't start Windows
+        # programs, and reaches only the sites of its network rule.
+        settings["permissions"]["blockReadsOutsideWorkingDirectories"] = True
+        settings["permissions"]["blockWritesOutsideWorkingDirectories"] = True
+        settings["sandbox"] = {
+            "enabled": True, "failIfUnavailable": True, "allowUnsandboxedCommands": False,
+            "autoAllowBashIfSandboxed": True,
+            "network": spec.network or {"allowedDomains": [], "strictAllowlist": True},
+            "filesystem": {"denyWrite": sandbox_deny_write(spec.protected)},
+        }
+    return settings
 
 
 def read_heartbeat() -> float | None:
@@ -102,11 +138,21 @@ def transcript_folder(cwd: Path | str) -> str:
     return re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
 
 
-IDLE_FOLDERS = transcript_folder(LAB) + "-"     # lab\<slug>\: base conversations of idle runs
+# lab\<slug>\: base conversations of idle runs, as Windows names the folder and as Ubuntu does
+# (/mnt/c/Projects/_claude/lab/<slug> -> -mnt-c-Projects--claude-lab-<slug>)
+IDLE_FOLDERS = (transcript_folder(LAB) + "-", transcript_folder(wsl.to_linux(LAB)) + "-")
 
 
 def is_idle_folder(name: str) -> bool:
-    return name.lower().startswith(IDLE_FOLDERS.lower())
+    return name.lower().startswith(tuple(f.lower() for f in IDLE_FOLDERS))
+
+
+def transcript_roots(root: Path | None = None) -> list[Path]:
+    """Where saved base conversations can be: Windows' ~/.claude/projects, and Ubuntu's once known."""
+    if root is not None:
+        return [root]
+    ubuntu = wsl.transcripts_root()
+    return [TRANSCRIPTS] + ([ubuntu] if ubuntu else [])
 
 
 def newest_transcript(root: Path | None = None) -> float | None:
@@ -142,9 +188,14 @@ def saved_transcripts(session_id: str, root: Path | None = None) -> list[Path]:
     """The saved transcript of an idle run's base conversation (only lab\\<slug>\\ folders are searched)."""
     if not SESSION_RE.match(session_id or ""):
         return []
-    root = root or TRANSCRIPTS
-    folders = [p for p in root.iterdir() if p.is_dir() and is_idle_folder(p.name)] if root.exists() else []
-    return [f / f"{session_id}.jsonl" for f in folders if (f / f"{session_id}.jsonl").exists()]
+    found = []
+    for r in transcript_roots(root):
+        try:
+            folders = [p for p in r.iterdir() if p.is_dir() and is_idle_folder(p.name)] if r.exists() else []
+        except OSError:                      # Ubuntu not reachable right now
+            continue
+        found += [f / f"{session_id}.jsonl" for f in folders if (f / f"{session_id}.jsonl").exists()]
+    return found
 
 
 def drop_transcript(session_id: str, root: Path | None = None) -> None:
@@ -179,20 +230,27 @@ def fresh(window, now: float):
     return window if window and window.resets_at > now else None
 
 
-def command(claude: Path | str, spec: RunSpec) -> list[str]:
-    """The claude command line for a run (the prompt goes in on stdin)."""
+def command(claude: Path | str, spec: RunSpec, ubuntu: dict | None = None) -> list[str]:
+    """The claude command line for a run (the prompt goes in on stdin). ubuntu: wsl.status() for a
+    run that starts inside Ubuntu, whose paths are then given in Ubuntu's form."""
+    path = wsl.to_linux if spec.ubuntu else str
     flags = [f for f in BASE_FLAGS if not (spec.persist and f == "--no-session-persistence")]
-    cmd = [str(claude), "-p", *flags, "--permission-mode", "acceptEdits",
-           "--settings", str(SETTINGS_FILE), "--tools", ",".join(spec.tools), "--model", spec.model]
+    args = ["-p", *flags, "--permission-mode", "acceptEdits",
+            "--settings", path(SETTINGS_FILE), "--tools", ",".join(spec.tools), "--model", spec.model]
     if spec.effort:
-        cmd += ["--effort", spec.effort]
+        args += ["--effort", spec.effort]
     for d in spec.add_dirs:
-        cmd += ["--add-dir", str(d)]
+        args += ["--add-dir", path(d)]
     if spec.plugin_dir:
-        cmd += ["--plugin-dir", str(spec.plugin_dir)]
+        args += ["--plugin-dir", path(spec.plugin_dir)]
     if spec.resume:
-        cmd += ["--resume", spec.resume, "--fork-session"]
-    return cmd
+        args += ["--resume", spec.resume, "--fork-session"]
+    if spec.ubuntu:
+        return wsl.command(ubuntu or {}, spec.cwd, args)
+    return [str(claude), *args]
+
+
+NO_SANDBOX = "the sandbox didn't start, so the run was stopped before it could use commands"
 
 
 # Without internet (the user's nights, 2026-12-06) a run ends on its own with an error. That is never
@@ -241,9 +299,13 @@ def run(spec: RunSpec, cfg: dict, before: Reading | None, watch_user: bool = Tru
     q, r = cfg["quota"], cfg["runs"]
     started = time.time()
     run_id = time.strftime("%Y%m%d-%H%M%S", time.localtime(started)) + "-" + spec.kind
-    claude = find_claude()
     five_before = before.five_hour.util if before and before.five_hour else None
-    if claude is None:
+    ubuntu = wsl.status(cfg) if spec.ubuntu else None
+    claude = None if spec.ubuntu else find_claude()
+    if spec.ubuntu and not ubuntu.get("ready"):
+        return RunResult(run_id, f"{UNREACHED}: Ubuntu isn't ready ({ubuntu.get('why')})", started, time.time(),
+                         usage_before=five_before, ubuntu=True)
+    if not spec.ubuntu and claude is None:
         return RunResult(run_id, "error: no claude.exe under .vscode\\extensions", started, time.time(),
                          usage_before=five_before)
     log_path = LOGS / time.strftime("%Y-%m-%d", time.localtime(started)) / f"{run_id}.jsonl"
@@ -252,9 +314,11 @@ def run(spec: RunSpec, cfg: dict, before: Reading | None, watch_user: bool = Tru
     gate = {"mode": "open", "writable": spec.writable, "wrap_up_writable": spec.wrap_up_writable,
             "protected": spec.protected, "shell_allow": spec.shell_allow,
             "wrap_up_message": spec.wrap_up_message}
+    if spec.shell:
+        gate["shell"] = "sandboxed"
     write_json(GATE_FILE, gate)
 
-    cmd = command(claude, spec)
+    cmd = command(claude, spec, ubuntu)
 
     proc = subprocess.Popen(cmd, cwd=spec.cwd, env=child_env(), stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NOWIN)
@@ -296,6 +360,10 @@ def run(spec: RunSpec, cfg: dict, before: Reading | None, watch_user: bool = Tru
                 elif msg.get("subtype") == "init":
                     shared["sandbox"] = msg.get("sandbox_enabled")
                     shared["session"] = msg.get("session_id") or ""
+                    # The Phase 0 rule: commands only with a sandbox. failIfUnavailable already
+                    # stops such a run at startup; this is the second guard.
+                    if spec.ubuntu and "Bash" in spec.tools and msg.get("sandbox_enabled") is not True:
+                        shared["no_sandbox"] = True
                 elif msg.get("type") == "result":
                     shared["result"] = msg
                 with lock:
@@ -319,7 +387,9 @@ def run(spec: RunSpec, cfg: dict, before: Reading | None, watch_user: bool = Tru
         seven = fresh(reading.seven_day if reading else None, now)
 
         kill = None
-        if thinking >= r["max_thinking_tokens"]:
+        if shared.get("no_sandbox"):
+            kill = NO_SANDBOX
+        elif thinking >= r["max_thinking_tokens"]:
             kill = f"{RUNAWAY} thought about {thinking:,} tokens in one go without doing anything"
         elif five and five.resets_at - now <= q["kill_minutes_before_reset"] * 60:
             kill = f"the 5-hour window resets in {minutes(max(0, five.resets_at - now))}"
@@ -333,6 +403,8 @@ def run(spec: RunSpec, cfg: dict, before: Reading | None, watch_user: bool = Tru
             kill = f"test: forced kill after {test_kill_after:g} s"
         if kill:
             _kill_tree(proc.pid)
+            if spec.ubuntu:
+                wsl.stop_runs(ubuntu, wsl.to_linux(SETTINGS_FILE))
             stop = "killed: " + kill
             break
 
@@ -362,6 +434,9 @@ def run(spec: RunSpec, cfg: dict, before: Reading | None, watch_user: bool = Tru
     CURRENT.unlink(missing_ok=True)
     result = shared["result"] or {}
     stderr = shared["stderr"].decode("utf-8", "replace")
+    if spec.ubuntu and stop == "finished" and logged_out(proc.returncode, result, stderr):
+        wsl.login_failed()                   # Ubuntu counts as not ready until you log in again
+        stop = f"{UNREACHED}: Claude Code's login in Ubuntu has expired. {wsl.LOGIN_HELP}"
     stop = net_stop(stop, bool(shared.get("reached")), proc.returncode, result, stderr)
     after = shared["reading"]
     # The run's own first report is a truer "before" than the decision's reading, which can be
@@ -372,7 +447,14 @@ def run(spec: RunSpec, cfg: dict, before: Reading | None, watch_user: bool = Tru
         after.five_hour.util if after and after.five_hour else None,
         str(result.get("result") or ""), result.get("permission_denials") or [], str(log_path),
         shared["sandbox"], result.get("total_cost_usd"), stderr[-2000:],
-        str(result.get("session_id") or shared.get("session") or ""))
+        str(result.get("session_id") or shared.get("session") or ""), spec.ubuntu)
+
+
+def logged_out(returncode: int | None, result: dict, stderr: str) -> bool:
+    """Whether a run failed because Claude Code isn't logged in (or its login expired)."""
+    if returncode in (0, None) and not result.get("is_error"):
+        return False
+    return bool(wsl.LOGIN_ERROR.search(str(result.get("result") or "")) or wsl.LOGIN_ERROR.search(stderr[-2000:]))
 
 
 def probe(cfg: dict) -> tuple[Reading | None, str]:

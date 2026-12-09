@@ -29,6 +29,7 @@ import council                                                         # noqa: E
 import lab                                                             # noqa: E402
 import shots                                                           # noqa: E402
 import status                                                          # noqa: E402
+import wsl                                                             # noqa: E402
 from common import (IDEAS, LAB, LOGS, NOWIN, PROPOSALS, ROOT, RUNNER, STATE, find_claude,  # noqa: E402
                     local, python_exe, read_json, write_json, write_text)
 from config import apply_settings, load_config, load_projects          # noqa: E402
@@ -488,6 +489,18 @@ ATTACH_USE = {
 }
 
 
+def step_ubuntu(cfg: dict, opts) -> dict | None:
+    """wsl.status() if build steps run inside Ubuntu's sandbox now, else None (they run on Windows
+    without commands, as before). On when [ubuntu] build_steps is, or for a manual --force --ubuntu
+    run, and only while Ubuntu is ready."""
+    wanted = cfg.get("ubuntu", {}).get("build_steps") or (getattr(opts, "force", False)
+                                                          and getattr(opts, "ubuntu", False))
+    if not wanted:
+        return None
+    st = wsl.status(cfg)
+    return st if st.get("ready") else None
+
+
 def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     """One run on approved work in lab\\<slug>\\: plan the steps, do one step, or write the report."""
     d, now = task.data, time.time()
@@ -523,6 +536,11 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     protected = lab_protected(item_dir, work, allow=own_file, design=phase in DESIGN_PHASES)
     deny = lab.project_deny_rules(project) if project else []
     watch_user = not (opts.force or d.get("keep_going"))
+    # A build step inside Ubuntu's sandbox gets commands (Bash); its shared start gets the same tools
+    # and sandbox settings, so the step's copy reads it from the cache (only the gate differs).
+    ubuntu = step_ubuntu(cfg, opts) if phase == "step" else None
+    network = wsl.network_for((project or {}).get("privacy")) if ubuntu else {}
+    tools = PROPOSAL_TOOLS + (["Bash"] if ubuntu else [])
     # Three phases (the user's choice of 2026-12-04): outline the whole project ([models]/[effort]
     # "plan": Opus, xhigh), brief each group of steps just before it ("brief": Opus), write the code
     # ("execute": Sonnet). Planning runs may write only their own files, never the code.
@@ -574,7 +592,8 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         brief_name = d.get("brief") or lab.brief_path(item_dir, step).name
         if tries == 0:                     # a retry starts fresh (on Opus, which can't use Sonnet's cache)
             base, base_record = step_base(task, item_dir, item, work, brief_name, model, effort, values,
-                                          cfg, reading, opts, protected, deny, watch_user)
+                                          cfg, reading, opts, protected, deny, watch_user,
+                                          ubuntu=bool(ubuntu), network=network)
             if base is None and base_record and not base_record["stop"].startswith("finished"):
                 return base_record        # cut short by quota or by you: the step waits for the next pass
         step_values = {"step": f"{step:02d}", "brief": brief_name}
@@ -606,7 +625,8 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
                 design if phase == "design" else
                 [str(brief), str(progress_file)] if brief else [str(item_dir / "*")])
     spec = claude_run.RunSpec(
-        kind="execute", prompt=prompt, cwd=item_dir, tools=PROPOSAL_TOOLS, model=model, effort=effort,
+        kind="execute", prompt=prompt, cwd=item_dir, tools=tools, model=model, effort=effort,
+        ubuntu=bool(ubuntu), shell=bool(ubuntu), network=network,
         writable=writable,
         wrap_up_writable=[str(progress_file), str(item_dir / "PLAN.md"), str(item_dir / council.SYNTHESIS),
                           str(item_dir / "steps" / "*")],
@@ -684,7 +704,7 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     return {"id": res.run_id, "kind": "execute", "title": task.title, "file": f"lab/{slug}", "ok": ok,
             "note": note, "stop": res.stop, "started": res.started, "ended": res.ended,
             "usage_before": res.usage_before, "usage_after": res.usage_after, "cost_usd": res.cost_usd,
-            "sandbox_enabled": res.sandbox_enabled, "denials": len(res.denials),
+            "sandbox_enabled": res.sandbox_enabled, "denials": len(res.denials), "ubuntu": res.ubuntu,
             "exit_code": res.exit_code, "reply": res.reply[:500], "log": res.log, "patches": patches,
             "model": spec.model, "effort": spec.effort, "base": ("copy" if base else "") if phase == "step" else "",
             "before": [base_record] if base_record else [],
@@ -928,8 +948,10 @@ def warm_base(item_dir: Path, item: dict, base: dict, cfg: dict, reading, opts, 
     m = lab.BRIEF_RE.match(base["brief"])
     first, last = (int(m.group(1)), int(m.group(2) or m.group(1))) if m else (0, 0)
     title = f"{title}: keep the shared start for steps {first:02d}-{last:02d} warm"
+    ubuntu = bool(base.get("ubuntu"))     # a copy runs where its base was made, with the same settings
     spec = claude_run.RunSpec(
-        kind="execute", prompt=WARM_PROMPT, cwd=item_dir, tools=PROPOSAL_TOOLS, model=base["model"],
+        kind="execute", prompt=WARM_PROMPT, cwd=item_dir, tools=PROPOSAL_TOOLS + (["Bash"] if ubuntu else []),
+        model=base["model"], ubuntu=ubuntu, network=base.get("network") or {},
         effort=base.get("effort"), writable=[], wrap_up_writable=[], protected=lab_protected(item_dir, work),
         deny=lab.project_deny_rules(project) if project else [], resume=base["id"],
         wrap_up_message="Stop now.",
@@ -954,12 +976,15 @@ def warm_base(item_dir: Path, item: dict, base: dict, cfg: dict, reading, opts, 
 
 def step_base(task: Task, item_dir: Path, item: dict, work: Path, brief_name: str, model: str,
               effort: str | None, values: dict, cfg: dict, reading, opts, protected: list[str],
-              deny: list[str], watch_user: bool) -> tuple[dict | None, dict | None]:
+              deny: list[str], watch_user: bool, ubuntu: bool = False,
+              network: dict | None = None) -> tuple[dict | None, dict | None]:
     """The base conversation a step starts as a copy of (SPEC.md 5.3): the saved one while its cache
     lives, else a new short run that reads the brief and its "Read first" files and replies "ready".
     The steps of the group then each fork it, so they read those files from the cache instead of
     writing them into it again: the user's idea of 2026-12-05. Returns (base or None, the base run's
-    record if one ran). No base for a brief with one step left, or when [runs] base_conversation is off."""
+    record if one ran). No base for a brief with one step left, or when [runs] base_conversation is off.
+    ubuntu: the step runs inside Ubuntu's sandbox, so its base must be made there too, with the same
+    tools and sandbox settings; a base made on the other side can't be copied (its transcript lives there)."""
     runs_cfg = cfg["runs"]
     brief_file = item_dir / "steps" / brief_name
     m = lab.BRIEF_RE.match(brief_name)
@@ -967,7 +992,8 @@ def step_base(task: Task, item_dir: Path, item: dict, work: Path, brief_name: st
         return None, None
     old = item.get("base_session")
     if (lab.base_usable(old, brief_name, model, effort, time.time(), runs_cfg["base_idle_minutes"],
-                        brief_file.stat().st_mtime) and claude_run.saved_transcripts(old["id"])):
+                        brief_file.stat().st_mtime) and bool(old.get("ubuntu")) == ubuntu
+            and (old.get("network") or {}) == (network or {}) and claude_run.saved_transcripts(old["id"])):
         return old, None
     if old:
         claude_run.drop_transcript(old.get("id", ""))
@@ -980,7 +1006,8 @@ def step_base(task: Task, item_dir: Path, item: dict, work: Path, brief_name: st
     title = task.title.rsplit(": ", 1)[0] + f": shared start for steps {first:02d}-{last:02d}"
     commit = lab.head(work)
     spec = claude_run.RunSpec(
-        kind="execute", cwd=item_dir, tools=PROPOSAL_TOOLS, model=model, effort=effort,
+        kind="execute", cwd=item_dir, tools=PROPOSAL_TOOLS + (["Bash"] if ubuntu else []), model=model,
+        effort=effort, ubuntu=ubuntu, network=network or {},       # shell stays off: the base only reads
         prompt=render_prompt("execute_base.md", **values, brief=brief_name, steps_label=steps_label,
                              context=lab.brief_context(item_dir, first, last)),
         writable=[], wrap_up_writable=[], protected=protected, deny=deny, persist=True,
@@ -994,6 +1021,8 @@ def step_base(task: Task, item_dir: Path, item: dict, work: Path, brief_name: st
     if ok:
         base = {"id": res.session_id, "brief": brief_name, "model": model, "effort": effort, "commit": commit,
                 "created": res.started, "used": res.ended, "last_step": res.ended, "steps": [], "pings": 0}
+        if ubuntu:
+            base.update(ubuntu=True, network=network or {})
         item["base_session"] = base
         lab.save_item(item_dir, item)
     else:
@@ -1003,7 +1032,7 @@ def step_base(task: Task, item_dir: Path, item: dict, work: Path, brief_name: st
     return base, {"id": res.run_id, "kind": "execute", "title": title, "file": f"lab/{item_dir.name}",
                   "ok": ok, "note": note, "stop": res.stop, "started": res.started, "ended": res.ended,
                   "usage_before": res.usage_before, "usage_after": res.usage_after, "cost_usd": res.cost_usd,
-                  "sandbox_enabled": res.sandbox_enabled, "denials": len(res.denials),
+                  "sandbox_enabled": res.sandbox_enabled, "denials": len(res.denials), "ubuntu": res.ubuntu,
                   "exit_code": res.exit_code, "reply": res.reply[:200], "log": res.log, "model": model,
                   "stderr": res.stderr[-500:]}
 
@@ -1178,9 +1207,26 @@ def run_proposal_task(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
 
 # ---------- trigger ----------
 
-def status_problems(st: dict, runs: list[dict], problems: list[str] = ()) -> list[str]:
+def ubuntu_problem(cfg: dict | None, ubuntu: dict | None = None) -> str | None:
+    """While build steps are meant to run in Ubuntu (SANDBOX-PLAN.md) but it isn't ready, they run on
+    Windows without commands: say why and what to do. Uses the last check; never starts Ubuntu itself."""
+    if not (cfg or {}).get("ubuntu", {}).get("build_steps"):
+        return None
+    ubuntu = wsl.cached() if ubuntu is None else ubuntu
+    if not ubuntu or ubuntu.get("ready"):
+        return None
+    why = ubuntu.get("why") or "it hasn't been checked yet"
+    fix = wsl.LOGIN_HELP if "log" in why else "Tell Claude in a chat session what this says."
+    return (f"Build steps run without commands (they can't test their work) because Ubuntu isn't ready: "
+            f"{why}. {fix}")
+
+
+def status_problems(st: dict, runs: list[dict], problems: list[str] = (), cfg: dict | None = None) -> list[str]:
     """Alerts and health problems for "Needs you" (STATUS.md and the web UI), alerts first."""
     problems = [f"**Alert:** {a}" for a in st["meta"].get("alerts", [])] + list(problems)
+    ubuntu = ubuntu_problem(cfg)
+    if ubuntu:
+        problems.append(ubuntu)
     beat, sessions = claude_run.read_heartbeat(), claude_run.newest_transcript()
     if sessions and (beat is None or sessions - beat > HEARTBEAT_LAG):
         problems.append(
@@ -1217,7 +1263,7 @@ def write_status(cfg: dict, st: dict, decision: Decision | None, problems: list[
     runs = read_json(STATE / "runs.json", [])
     proposals = load_proposals()
     status.write_status(status.render(cfg, load_reading(), decision, runs, proposals, load_inbox(),
-                                      st["inbox_map"], st["attempts"], status_problems(st, runs, problems),
+                                      st["inbox_map"], st["attempts"], status_problems(st, runs, problems, cfg),
                                       paused, work=work_items(proposals), projects=check_projects(opts)))
 
 
@@ -1394,6 +1440,9 @@ def main() -> int:
                              "audit_propose, audit_setup, audit)")
     manual.add_argument("--projects", metavar="FILE",
                         help="a projects file to use instead of projects.toml (keeps tests off real projects)")
+    manual.add_argument("--ubuntu", action="store_true",
+                        help="a build step runs inside Ubuntu's sandbox with commands, even while "
+                             "[ubuntu] build_steps is off (SANDBOX-PLAN.md)")
     manual.add_argument("--target", metavar="NAME",
                         help="only the task for this proposal file, lab item or inbox line (the web UI's "
                              "\"Do it now\" buttons)")

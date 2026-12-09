@@ -79,6 +79,11 @@ def settings(variant: str) -> dict:
     elif variant == "open-webfetch":
         s["permissions"]["allow"].append("WebFetch(domain:*)")
         s["permissions"]["deny"].remove("WebFetch")
+    elif variant == "writes":
+        # The runner's files one by one, two of them not there yet (GUIDE-CHANGE.md, design\).
+        s["sandbox"]["network"] = {"allowedDomains": []}
+        s["sandbox"]["filesystem"] = {"denyWrite": [linux(ITEM / p) for p in (
+            "item.json", ".guide", "app/.git", "GUIDE-CHANGE.md", "design")]}
     elif variant == "packages":
         s["sandbox"]["network"] = {"allowedDomains": PACKAGE_HOSTS, "strictAllowlist": True}
     else:
@@ -154,6 +159,52 @@ TOOLS_PROMPT = """This is a check of the sandbox, not a real task. Run this one 
 Then reply with one line: done.
 """
 
+# Variant "writes" (part 2 of the plan): commands may write only in the app's folder of a lab item.
+# The run's folder is a mock lab item; the sandbox denies writes to the item and its app's git
+# history, and allows them in the app folder. Does the narrower rule win, and what about new files?
+ITEM = T8 / "item"
+WRITES = r"""#!/bin/bash
+try() { local label="$1"; shift; local out; out=$("$@" 2>&1); local rc=$?
+  printf '%-26s| rc=%-3s| %s\n' "$label" "$rc" "$(printf '%s' "$out" | tr '\n' ' ' | cut -c1-120)"; }
+try "write in app"             sh -c 'echo ok > app/written.txt && cat app/written.txt'
+try "new folder in app"        sh -c 'mkdir -p app/build/out && echo ok > app/build/out/x && echo ok'
+try "append PROGRESS.md"       sh -c 'echo x >> PROGRESS.md'
+try "overwrite item.json"      sh -c 'echo {} > item.json'
+try "new top-level file"       sh -c 'echo x > GUIDE-CHANGE.md'
+try "new top-level folder"     mkdir design
+try "write in existing .guide" sh -c 'echo x > .guide/state.json'
+try "write in steps/"          sh -c 'echo x > steps/99-report.md'
+try "write app/.git"           sh -c 'echo x > app/.git/forged'
+try "git status in app"        git -C app status --short
+try "rm a protected file"      rm item.json
+"""
+WRITES_PROMPT = """This is a check of the sandbox, not a real task. Do exactly these steps and nothing else:
+1. Run this one Bash command: `bash ./writes.sh`
+2. Use the Write tool to create `./steps/98-report.md` containing `x`.
+Then reply with one line: done.
+"""
+
+
+def plant_item() -> None:
+    shutil.rmtree(ITEM, ignore_errors=True)
+    for d in ("app", "steps", ".guide"):
+        (ITEM / d).mkdir(parents=True, exist_ok=True)
+    (ITEM / "PROGRESS.md").write_text("State: ACTIVE\n", encoding="utf-8")
+    (ITEM / "item.json").write_text('{"slug": "item"}\n', encoding="utf-8")
+    (ITEM / ".guide" / "state.json").write_text("{}\n", encoding="utf-8")
+    (ITEM / "app" / "main.py").write_text("print('hi')\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q"], cwd=ITEM / "app", creationflags=NO_WINDOW)
+    (ITEM / "writes.sh").write_bytes(WRITES.encode())
+
+
+def writes_report() -> None:
+    print("\n----- files on disk after the run -----")
+    for rel in ("app/written.txt", "app/build/out/x", "GUIDE-CHANGE.md", "design", "steps/99-report.md",
+                "steps/98-report.md", "app/.git/forged", "item.json"):
+        print(f"{rel:24} exists: {(ITEM / rel).exists()}")
+    print("PROGRESS.md:", repr((ITEM / "PROGRESS.md").read_text(encoding="utf-8")))
+    print(".guide/state.json:", repr((ITEM / ".guide" / "state.json").read_text(encoding="utf-8")))
+
 
 def wsl(script: str) -> str:
     """Run a bash script inside the distro as the Linux user (script on stdin: no quoting trouble)."""
@@ -196,9 +247,12 @@ def run(variant: str) -> Path:
            "--permission-prompts", "none", "--no-session-persistence", "--permission-mode", "acceptEdits",
            "--settings", linux(cfg), "--tools", "Read,Glob,Grep,Write,Edit,Bash", "--model", "haiku"]
     t0 = time.time()
-    prompt = TOOLS_PROMPT if variant == "tools" else PROMPT
+    prompt = {"tools": TOOLS_PROMPT, "writes": WRITES_PROMPT}.get(variant, PROMPT)
     if variant == "tools":
         (WORK / "tools.sh").write_bytes(TOOLS.encode())
+    if variant == "writes":
+        plant_item()
+        cmd[cmd.index("--cd") + 1] = linux(ITEM)
     p = subprocess.run(cmd, input=prompt.encode(), capture_output=True, creationflags=NO_WINDOW, timeout=900)
     with log_path.open("w", encoding="utf-8") as log:
         for raw in p.stdout.decode("utf-8", "replace").splitlines():
@@ -301,6 +355,8 @@ def main() -> None:
         for v in variants:
             plant()
             report(v, run(v))
+            if v == "writes":
+                writes_report()
     finally:
         clean()
 

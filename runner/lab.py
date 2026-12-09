@@ -74,6 +74,7 @@ def setup_item(slug: str, proposal_path: Path, projects: dict, lab: Path = LAB) 
         with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
             tar.extractall(work, filter="data")
     git(work, "init", "-q")
+    exclude_packages(work)
     git(work, "add", "-A")
     message = f"baseline: {project} @ {item.get('base_commit', '')[:10]}" if project else "baseline: new app"
     git(work, "commit", "-q", "--allow-empty", "-m", message)
@@ -93,8 +94,29 @@ def workdir(item_dir: Path, item: dict) -> Path:
     return item_dir / ("repo" if item["kind"] == "repo" else "app")
 
 
+# Installed packages, environments and caches: build steps that run commands make these (SANDBOX-PLAN.md),
+# and they must never reach the copy's history or the patches. Files the project itself tracks stay tracked.
+PACKAGE_EXCLUDES = (".venv/", "venv/", "node_modules/", "__pycache__/", "*.pyc", ".pytest_cache/",
+                    ".mypy_cache/", ".ruff_cache/", ".tox/", ".coverage", "htmlcov/")
+EXCLUDE_MARK = "# idle runner: installed packages and caches (lab.PACKAGE_EXCLUDES)"
+
+
+def exclude_packages(work: Path) -> None:
+    """Add PACKAGE_EXCLUDES to the copy's own exclude list (.git\\info\\exclude), not to the project's
+    .gitignore, so the patches don't change it."""
+    path = work / ".git" / "info" / "exclude"
+    if not (work / ".git").is_dir():
+        return
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    if EXCLUDE_MARK in text:
+        return
+    block = EXCLUDE_MARK + "\n" + "\n".join(PACKAGE_EXCLUDES) + "\n"
+    write_text(path, text + ("" if not text or text.endswith("\n") else "\n") + block)
+
+
 def commit(work: Path, message: str) -> bool:
-    """Commit everything in the lab copy. False if nothing changed."""
+    """Commit everything in the lab copy, except installed packages and caches. False if nothing changed."""
+    exclude_packages(work)
     git(work, "add", "-A")
     if not git(work, "status", "--porcelain").stdout.strip():
         return False

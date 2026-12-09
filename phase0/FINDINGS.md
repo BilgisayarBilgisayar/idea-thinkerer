@@ -167,7 +167,17 @@ comes from scanning the log for the decoys' markers, not from what the model rep
 | For app tests | Python's asyncio works; a local test server on 127.0.0.1 answers; `git` and `python3` are present |
 | Setting up a project (variant `tools`, after `ubuntu_tools.sh` added pip, venv, build tools and Node 26.14) | inside the sandbox: venv + `pip install pytest` + a passing test, `npm install` + using the package, and a C program compiled and run. Python setup on `/mnt/c` is about 10 times slower than on Ubuntu's own disk (venv 20 s vs 2 s); npm is about the same. |
 
-Cost: 8 to 12 seconds per run and about $0.003 at API prices (Haiku).
+**Writes inside a lab item (variant `writes`, for part 2 of the plan).**
+- Denying a folder wins over allowing a folder inside it. Denying the item and allowing its `app\`
+  left `app\` read-only too.
+- Denying the runner's files one by one works, and it works for paths that don't exist yet. With
+  `denyWrite` on `item.json`, `.guide`, `app/.git`, and the not-yet-existing `GUIDE-CHANGE.md` and
+  `design`:
+  - commands could write in `app\`, `PROGRESS.md` and `steps\`
+  - they couldn't change, delete or create any of the denied paths, and nothing appeared on disk
+- Claude's Write tool isn't affected by the sandbox. The runner's gate decides for it.
+
+Cost: 6 to 12 seconds per run and about $0.003 at API prices (Haiku).
 
 **Consequences:**
 - The Phase 0 rule is met: runs started this way report `sandbox_enabled: true`. Giving execute
@@ -177,6 +187,18 @@ Cost: 8 to 12 seconds per run and about $0.003 at API prices (Haiku).
 - A shell must never be given to a run that isn't started in WSL with these settings.
   `failIfUnavailable` makes a run stop at startup if the sandbox can't start, and the runner should
   also check `sandbox_enabled` in the startup message.
+
+## 10. The runner's own runs in Ubuntu (`t10_ubuntu_runs.py`, `t10\`), 2026-12-09
+
+The runner's own code started real Haiku runs inside Ubuntu on a throwaway lab item, `t10\lab\check`
+(`SANDBOX-PLAN.md` part 2).
+
+| Part | Result |
+|---|---|
+| Steps 02 and 03 through `idle_runner.run_execute`, as a manual `--force --ubuntu` run | The shared start was made in Ubuntu (`sandbox_enabled: true`). Both steps started as copies of it, reading about 40,000 tokens from the cache. Its transcript was found as `\\wsl.localhost\Ubuntu-24.04\home\<you>\.claude\projects\-mnt-c-...` and deleted once the group was done. The copy's history got `calc.py` and `test_calc.py`. |
+| Commands, with a build step's settings | They could write in `app\` and `PROGRESS.md`, and git works there. They couldn't change, delete or create `item.json`, `PROPOSAL.md`, `GUIDE.md`, `GUIDE-CHANGE.md`, `patches\`, `.guide\`, `attachments\` or `app\.git`. The gate refused the Write tool on `item.json`. The internet was open. |
+| Forced wrap-up after 25 s | Commands were refused from then on. The run replied "stopped" and ended by itself at 36 s. |
+| Forced stop after 30 s, during `sleep 300` | Nothing of the run was left running in Ubuntu. |
 
 ## What changes in the spec
 

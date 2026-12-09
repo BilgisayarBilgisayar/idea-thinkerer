@@ -157,15 +157,22 @@ Each part ends with a check, and with you seeing it before the next part starts.
    - This costs time, not tokens: Claude waits for the command.
    - It's paid once per project, because the venv stays in the project folder between runs.
    - So the lab stays on C: for now.
-2. **The runner can start runs in Ubuntu.** Start, watch, wrap up and stop; the gate reads Ubuntu
-   paths; the sandbox protects the scheduler's own files; the fallback; and "Needs you" when the
-   Ubuntu login has expired. Installed packages and caches (`.venv`, `node_modules`,
-   `__pycache__` and the like) are kept out of the copy's git history and the patches, through
-   the copy's own exclude list, without touching the project's `.gitignore`. Without this, the
-   runner's `git add -A` after each run would commit thousands of package files into your
-   patches. Check (test 10): a throwaway lab item, end to end, including a forced
-   wrap-up, a forced stop and a step started as a copy of its shared start. No real item gets
-   commands yet.
+2. **The runner can start runs in Ubuntu. Done 2026-12-09, now in `SPEC.md` section 6.**
+   - Built: `runner\wsl.py`, plus changes to `claude_run.py`, `gate.py`, `lab.py` and
+     `idle_runner.py`.
+   - Off for real items: `[ubuntu] build_steps = false`.
+   - Test 10 (`phase0\t10_ubuntu_runs.py`, real Haiku runs), all four parts passed:
+     - Steps 02 and 03 of a throwaway item started as copies of one shared start made in Ubuntu,
+       reading about 40,000 tokens from the cache. The start was found in Ubuntu's home and
+       deleted when the group was done.
+     - Commands could write in the app but not in any of the runner's files, existing or not.
+     - The gate refused the Write tool on `item.json`.
+     - A forced wrap-up ended the run by itself in 36 s.
+     - A forced stop left nothing running.
+   - Installed packages and caches stay out of the copy's history and the patches.
+   - Changed from the plan: the sandbox's write rule couldn't be "the app folder only". Denying a
+     folder also denies the folders inside it, so the runner's files are denied one by one instead
+     (test 8, variant `writes`). That works even for files that don't exist yet.
 3. **Rules.** Defaults, project settings, idea changes and fixed limits; the Rules section on the
    page with Change buttons; each run records its rules. Unit tests for every rule and limit.
 4. **Build steps get commands.** The prompt section, and reports that say what ran. First on one
@@ -178,8 +185,6 @@ Each part ends with a check, and with you seeing it before the next part starts.
 
 ## 6. Things I'll find out while building (no decision needed now)
 
-- Whether stopping `wsl.exe` on Windows also stops the run inside Ubuntu. If not, the runner stops
-  it inside Ubuntu as well.
 - Whether Python setup on the C: drive (about 10 times slower, part 1) hurts real projects with
   big packages. If it does, I'll propose keeping just the venv on Ubuntu's own disk.
 - Whether one file (MATLAB's license) can be opened to the sandbox while the rest of the home stays

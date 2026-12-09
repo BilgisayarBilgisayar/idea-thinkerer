@@ -3,24 +3,40 @@
 Usage (from the run settings, exec form): python gate.py <state\\gate.json>
 gate.json: {"mode": "open" | "wrap_up", "writable": [globs], "wrap_up_writable": [globs],
             "protected": [globs, never writable], "shell_allow": [regexes for whole Bash commands],
+            "shell": "sandboxed" (optional: any Bash command, for runs inside Ubuntu's sandbox),
             "wrap_up_message": str}
 Fails closed: if gate.json can't be read, only reading tools are allowed.
+
+Runs on Windows (python.exe) and inside Ubuntu (python3, for runs in its sandbox). gate.json holds
+Windows paths; a run in Ubuntu names the same files /mnt/c/..., so both are compared in one form.
 """
 from __future__ import annotations
 
 import fnmatch
 import json
 import os
+import posixpath
 import re
 import sys
 
 READ_TOOLS = {"Read", "Glob", "Grep"}
 WRITE_TOOLS = {"Write", "Edit", "NotebookEdit", "MultiEdit"}
 SHELL_TOOLS = {"Bash", "PowerShell"}
+DRIVE = re.compile(r"^([A-Za-z]):(/.*)?$")
+MOUNT = re.compile(r"^/mnt/([A-Za-z])(/.*)?$")
 
 
 def norm(path: str) -> str:
-    return os.path.normcase(os.path.abspath(path)).replace("\\", "/")
+    """One form for C:\\a\\B and /mnt/c/a/B: c:/a/b (Windows drives ignore case)."""
+    p = path.replace("\\", "/")
+    if not (DRIVE.match(p) or p.startswith("/")):            # relative: to the run's folder
+        p = os.getcwd().replace("\\", "/").rstrip("/") + "/" + p
+    m = MOUNT.match(p)
+    if m:
+        p = f"{m.group(1)}:{m.group(2) or '/'}"
+    if DRIVE.match(p):
+        return posixpath.normpath(p).lower()
+    return posixpath.normpath(p)
 
 
 def matches(path: str, patterns: list[str]) -> bool:
@@ -70,6 +86,8 @@ def check(state: dict | None, tool: str, tool_input: dict) -> str | None:
     if tool in SHELL_TOOLS:
         if wrap_up:
             return state.get("wrap_up_message") or "Quota wrap-up: save your progress and stop."
+        if state.get("shell") == "sandboxed":       # a run inside Ubuntu's sandbox, which guards it
+            return None if tool == "Bash" else "Use the Bash tool; PowerShell is not available here."
         return check_shell(state, tool, str(tool_input.get("command", "")))
     if wrap_up:
         return state.get("wrap_up_message") or "Quota wrap-up: save your progress and stop."
