@@ -403,17 +403,18 @@ tidy screens (one shared stylesheet, markup named by role, every state usable; p
 posters are functions and are built then too), and ends with **Look steps** (text starting with
 `Look:`, `tasks.is_look_step`): the shared styles first, then one per group of screens, then a
 polish pass. They change only how things look. A brief never covers both kinds. A copy of a
-project keeps its look and gets no Look steps unless the proposal changes it. The guide run
-designs nothing. Before the first Look step (`lab.look_gate`, recorded in `.guide\design.json`):
+project keeps its look and gets no Look steps unless the proposal or you ask for a new one. Asking
+for a new look in the conversation or the guide book always means this stage: the answering run
+designs nothing and says so, and the run applying what you agreed adds the Look steps
+(`prompts\execute_guide_review.md`, `execute_guide_apply.md`). The guide run designs nothing. Before the first Look step (`lab.look_gate`, recorded in `.guide\design.json`):
 0. **try** (you): every function is built. You try the app; if something is missing, you tell
    Claude in the conversation (it's added before the Look steps); if it has everything, you say so.
-1. **looks** (an Opus run, `prompts\execute_looks.md`), reading the real screens: for a new app with screens, three looks to
-   choose from, each a different answer from the app's own subject and the people it's for (a
+1. **looks** (an Opus run, `prompts\execute_looks.md`), reading the real screens: for a product with screens (a new app, or a copy that
+   was asked for a new look), three looks to choose from, each a different answer from the app's own subject and the people it's for (a
    training app might get a stopwatch look, a coach's-notebook look and a gym-floor look; another
    app gets other ones): `design\looks.md` (a name and a few sentences each) and
-   `design\look-1.html` to `look-3.html`, the same main screen with the same sample content. A copy
-   of a project keeps its own look: the run writes `DESIGN.md` and the mock straight away, for your
-   OK. A product with no screens gets `## No screens` in `DESIGN.md`, and building goes on.
+   `design\look-1.html` to `look-3.html`, the same main screen with the same sample content. For a copy,
+   all three are new directions that keep what its users rely on. A product with no screens gets `## No screens` in `DESIGN.md`, and building goes on.
 2. **pick** (you): on the Guide book tab, pick a look, with a note if you like ("look 2 with look
    3's colours").
 3. **design** (an Opus run, `prompts\execute_design.md`): `DESIGN.md` (colour, type, space,

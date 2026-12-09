@@ -54,7 +54,7 @@ last `Look: polish every screen against the design`. They form brief groups of t
 built only after the user has tried the working app, picked one of three looks and approved the
 design (`DESIGN.md`), and they change only how things look, never what they do. A copy of an
 existing project keeps its look: its screens follow the project's existing styles as they are
-built, and it gets no Look steps unless the proposal changes the look.
+built, and it gets no Look steps unless the proposal or the user asks for a new look.
 
 **Write as you go.** Write `PROGRESS.md` first, then `PLAN.md` section by section, saving after
 each one. Don't compose the whole plan in your head before writing anything: a run that thinks

@@ -1022,6 +1022,22 @@ class GuideBookTests(unittest.TestCase):
         self.assertEqual((record["ok"], record["note"]), (True, "no screens, so there is no look to pick"))
         self.assertEqual(lab.design_state(self.item_dir), "ok")
 
+    def test_asking_for_a_new_look_means_the_look_stage(self):
+        """The user's question of 2026-12-09: "design new looks" in the chat should follow the look stage
+        without explaining it each time, also for a copy of an existing project."""
+        self.write("GUIDE.md", GUIDE_TEXT)
+        lab.guide_agreed(self.item_dir, approved=True)
+        lab.discuss(self.item_dir, "Give it a new look.", [], "2026-12-09")
+        self.do = lambda spec: None
+        self.run_phase("guide_review")
+        self.assertIn("If the user asks for a new look or design", self.specs[-1].prompt)
+        self.assertIn("Give it a new look", (self.item_dir / "GUIDE-CHANGE.md").read_text(encoding="utf-8"))
+        self.run_phase("guide_apply")
+        self.assertIn("`Look: the shared styles, icons and parts`", self.specs[-1].prompt)
+        lab.mark_tried(self.item_dir)
+        self.run_phase("looks")
+        self.assertIn("a copy of an existing project whose plan has Look", self.specs[-1].prompt)
+
     def test_answering_a_guide_edit_never_touches_the_design(self):
         self.write("GUIDE.md", GUIDE_TEXT)
         lab.guide_agreed(self.item_dir, approved=True)

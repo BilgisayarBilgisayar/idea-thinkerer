@@ -444,7 +444,7 @@ def unattach_pending(item_dir: Path, name: str) -> None:
 # looks for its real screens, each from the app's own subject and audience (shots.LOOKS); the user
 # picks one, with a note if they like; a run writes DESIGN.md and the mock from the pick; and the
 # Look steps are built once the user approves that, or asks for changes first. A copy of a project
-# keeps its own look: the run writes the design and its mock straight away, for the user's OK.
+# keeps its own look and has no Look steps, unless a new look was asked for: then it goes the same way.
 # .guide\design.json holds the record: "tried", "offered", "picked", "written", "approved" (times),
 # "pick" (the look's number), "note" (the user's note with the pick), "change" (changes asked for).
 

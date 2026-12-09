@@ -123,10 +123,9 @@ nothing from the internet, nothing from other files. The runner takes two pictur
 1440×900 and at 390×844, and only the first screen of each, so put what matters there. It shows
 the design; it isn't code for the app.
 
-- **A copy of an existing project:** no looks to choose from: it keeps its own. Read its styles
-  first and write `DESIGN.md` and the mock straight away. `DESIGN.md` starts from the look it
-  already has, keeps what works, and changes only what the proposal touches or what clearly fails
-  the floor. The mock shows the screen the proposal changes most, in that look.
+- **A copy of an existing project** keeps its own look while it is built, unless the proposal or
+  the user asks for a new one. Then it gets Look steps and three looks like a new app: new
+  directions, which keep what its users rely on (where things are, the shortcuts they know).
 - **A product with no screens** (a command-line tool, a library, a background service): write
   `DESIGN.md` with only `## No screens` and what the user sees instead (messages, files, reports),
   and no looks or mock.

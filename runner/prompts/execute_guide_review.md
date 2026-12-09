@@ -26,6 +26,13 @@ The user's edit (the agreed guide against the guide now):
    the proposal, or reusing what's built? Say so and why. Say plainly if a change is risky,
    costly, conflicts with the proposal's scope, constraints or privacy rules, or can't be done.
    If the change is good as it is, say that too, briefly.
+   **If the user asks for a new look or design** ("design new looks", "make it look better"), that
+   means the look stage this build already has: design nothing now. Under "How I'd do it", say the
+   plan gets Look steps at the end (the shared styles, then one per group of screens, then a polish
+   pass); that once every function is built, the user tries the app, picks one of three looks made
+   from the app's own subject and the people it's for (with a note if they like), and approves the
+   design written from the pick; and that the Look steps then style every screen, changing only how
+   things look. If the plan already has Look steps, say the new look takes their place.
 5. Write `GUIDE-CHANGE.md` in the format below{{round_note}}. Keep it short and concrete: the user
    reads it to decide. Change no other file. If the user only asked a question and wants nothing
    changed, answer it plainly under `### Your question` instead of the other sections, and say
