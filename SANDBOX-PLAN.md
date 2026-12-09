@@ -185,6 +185,11 @@ Each part ends with a check, and with you seeing it before the next part starts.
    - 32 new unit tests (303 in all), every rule and limit.
 4. **Build steps get commands.** The prompt section, and reports that say what ran. First on one
    small item you pick, which we watch together, then on all.
+   - Code done 2026-12-09, now in `SPEC.md` section 6 ("What a step with commands is told"): the
+     commands section (`runner\prompts\commands.md`), reports that list what ran, outlines that
+     plan checkpoints which run their tests, the runner's own record of the commands each run ran
+     (from its log), shown on the page. The copy of a finished app leaves installed packages behind.
+   - Still to do: the trial step with you, then `[ubuntu] build_steps = true`.
 5. **Rule changes from the conversation.** The rule-change block, the Apply / No card, and
    "Apply to all work on <project>".
 6. **MATLAB.** Installed, activated by you, the license checks, test 9, Building_Acc's rules, and

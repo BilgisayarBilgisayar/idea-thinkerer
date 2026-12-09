@@ -490,16 +490,59 @@ ATTACH_USE = {
 }
 
 
+def ubuntu_wanted(cfg: dict, opts) -> bool:
+    """Build steps are to run inside Ubuntu's sandbox: [ubuntu] build_steps is on, or this is a manual
+    --force --ubuntu run."""
+    return bool(cfg.get("ubuntu", {}).get("build_steps") or (getattr(opts, "force", False)
+                                                             and getattr(opts, "ubuntu", False)))
+
+
 def step_ubuntu(cfg: dict, opts) -> dict | None:
     """wsl.status() if build steps run inside Ubuntu's sandbox now, else None (they run on Windows
-    without commands, as before). On when [ubuntu] build_steps is, or for a manual --force --ubuntu
-    run, and only while Ubuntu is ready."""
-    wanted = cfg.get("ubuntu", {}).get("build_steps") or (getattr(opts, "force", False)
-                                                          and getattr(opts, "ubuntu", False))
-    if not wanted:
+    without commands, as before). Only while Ubuntu is ready."""
+    if not ubuntu_wanted(cfg, opts):
         return None
     st = wsl.status(cfg)
     return st if st.get("ready") else None
+
+
+# What a run is told about commands (SANDBOX-PLAN.md part 4). A build step with commands gets
+# prompts\commands.md in place of the "no shell" rule, and reports what it ran; the outline plans
+# checkpoints that run their tests when this idea's steps will have commands.
+NO_SHELL_RULE = re.compile(r"^- You have no shell.*?(?=^- )", re.S | re.M)
+REPORT_RAN = ("what changed (file by file); what you ran (installs, tests and the app, each with its result, "
+              "such as `pytest -q`: 14 passed); what still fails or couldn't be run here; and what the next "
+              "step needs to know.")
+REPORT_UNRUN = ("what changed (file by file), how you checked it without running anything, what is untested, "
+                "and what the next step needs to know.")
+CHECKPOINT_UNRUN = ('Under "Needs from you", ask the user to run the tests after each checkpoint, since idle runs '
+                    "can't run anything.")
+CHECKPOINT_RUN = ("Build steps run their tests in a sandbox in Ubuntu (Linux), so a checkpoint runs the tests it "
+                  'writes and fixes what fails. Under "Needs from you", list only what can\'t run there: parts '
+                  "that need Windows, hardware or real accounts.")
+INTERNET_WORDS = {
+    "open": "open: any site, for packages and for trying the app's real services where no key is needed. Never "
+            "send the project's files or data anywhere.",
+    "packages": "package downloads only (PyPI and npm){sites}. Other sites are refused, so test network code "
+                "with fakes.",
+    "none": "none{sites}. Use what is already installed, and test network code with fakes.",
+}
+
+
+def commands_rule(eff: rules.Effective, workdir: str) -> str:
+    """The rules about commands for a build step that has them, from the idea's rules."""
+    v = eff.values
+    sites = f", plus {', '.join(v['sites'])}" if v["sites"] else ""
+    internet = INTERNET_WORDS[v["internet"]].replace("{sites}", sites)
+    tools = "".join(f"\n- Extra tool: {rules.TOOLS[t]['use']}" for t in v["tools"])
+    text = (PROMPTS / "commands.md").read_text(encoding="utf-8").strip()
+    return text.replace("{{workdir}}", workdir).replace("{{internet}}", internet).replace("{{tools}}", tools)
+
+
+def exec_rules(commands: str | None = None) -> str:
+    """rules_exec.md, with the "no shell" rule replaced by `commands` for a run that has them."""
+    text = (PROMPTS / "rules_exec.md").read_text(encoding="utf-8").strip()
+    return NO_SHELL_RULE.sub(lambda _: commands.rstrip() + "\n", text) if commands else text
 
 
 def item_rules(item_dir: Path, item: dict, projects: dict) -> rules.Effective:
@@ -532,27 +575,29 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     if phase == "council":
         return run_council_review(task, item_dir, item, st, key, cfg, eff.values["privacy"])
     progress_file = item_dir / "PROGRESS.md"
+    # A build step inside Ubuntu's sandbox gets commands (Bash), if this idea's rules allow them; its
+    # shared start gets the same tools, sandbox settings and rules text, so the step's copy reads it
+    # from the cache (only the gate differs). The idea's rules (rules.py) set its internet and the
+    # files no run reads, on top of the project's deny rules.
+    ubuntu = step_ubuntu(cfg, opts) if phase == "step" and eff.values["commands"] else None
+    network = rules.network(eff) if ubuntu else {}
+    deny = rules.deny_rules(eff, commands=bool(ubuntu))
+    tools = PROPOSAL_TOOLS + (["Bash"] if ubuntu else [])
     values = {
         "date": time.strftime("%Y-%m-%d"), "slug": slug, "workdir": work.name,
         "workdir_note": (f" (a copy of {item['project']} at commit {item['base_commit'][:10]}, tracked "
                          "files only)" if repo else " (a new app)"),
-        "rules": (PROMPTS / "rules_exec.md").read_text(encoding="utf-8").strip(),
+        "rules": exec_rules(commands_rule(eff, work.name) if ubuntu else None),
         "attachments": attachments.prompt_note(item_dir / attachments.ATTACH, attachments.ATTACH,
                                                ATTACH_USE[phase]) if phase in ATTACH_USE else "",
     }
     groups_format =(PROMPTS / "brief_groups.md").read_text(encoding="utf-8").strip()
     plan_format = (PROMPTS / "plan_format.md").read_text(encoding="utf-8").strip() + "\n\n" + groups_format
+    if eff.values["commands"] and ubuntu_wanted(cfg, opts):     # its steps will run their tests
+        plan_format = plan_format.replace(CHECKPOINT_UNRUN, CHECKPOINT_RUN)
     own_file = {"guide": lab.GUIDE, "guide_apply": lab.GUIDE, "guide_review": lab.GUIDE_CHANGE}.get(phase)
     protected = lab_protected(item_dir, work, allow=own_file, design=phase in DESIGN_PHASES)
     watch_user = not (opts.force or d.get("keep_going"))
-    # A build step inside Ubuntu's sandbox gets commands (Bash), if this idea's rules allow them; its
-    # shared start gets the same tools and sandbox settings, so the step's copy reads it from the
-    # cache (only the gate differs). The idea's rules (rules.py) set its internet and the files no
-    # run reads, on top of the project's deny rules.
-    ubuntu = step_ubuntu(cfg, opts) if phase == "step" and eff.values["commands"] else None
-    network = rules.network(eff) if ubuntu else {}
-    deny = rules.deny_rules(eff, commands=bool(ubuntu))
-    tools = PROPOSAL_TOOLS + (["Bash"] if ubuntu else [])
     # Three phases (the user's choice of 2026-12-04): outline the whole project ([models]/[effort]
     # "plan": Opus, xhigh), brief each group of steps just before it ("brief": Opus), write the code
     # ("execute": Sonnet). Planning runs may write only their own files, never the code.
@@ -617,7 +662,7 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
             read_first = render_prompt("step_read.md", **step_values)
         prompt = render_prompt("execute_step.md", **values, **step_values, step_text=d["step_text"],
                                read_first=read_first, max_alt=str(cfg["runs"]["max_alternatives_per_step"]),
-                               interrupted=interrupted)
+                               interrupted=interrupted, report_checks=REPORT_RAN if ubuntu else REPORT_UNRUN)
         label = f"step {step:02d}"
     else:
         take = (f"apply `patches\\all.patch` in `{item['project_path']}` with `git apply`. It is based on "
@@ -717,7 +762,7 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
             "note": note, "stop": res.stop, "started": res.started, "ended": res.ended,
             "usage_before": res.usage_before, "usage_after": res.usage_after, "cost_usd": res.cost_usd,
             "sandbox_enabled": res.sandbox_enabled, "denials": len(res.denials), "ubuntu": res.ubuntu,
-            "rules": rules.summary(eff, bool(ubuntu)),
+            "rules": rules.summary(eff, bool(ubuntu)), "commands": claude_run.command_record(res.commands),
             "exit_code": res.exit_code, "reply": res.reply[:500], "log": res.log, "patches": patches,
             "model": spec.model, "effort": spec.effort, "base": ("copy" if base else "") if phase == "step" else "",
             "before": [base_record] if base_record else [],

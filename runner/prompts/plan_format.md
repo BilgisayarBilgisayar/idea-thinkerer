@@ -36,8 +36,8 @@ isn't ticked, numbered as in `PROGRESS.md`, then the `## Brief groups` section d
 `- [ ] 07 Checkpoint: end-to-end tests for import, matching and picks`. A checkpoint writes tests
 that use the pieces of the steps before it together (fakes instead of the network) and fixes the
 small mismatches it finds. Place one after each group of steps that forms a working piece, usually
-every 4 to 6 steps, and one before the final handover. Not after every step. Under "Needs from
-you", ask the user to run the tests after each checkpoint, since idle runs can't run anything.
+every 4 to 6 steps, and one before the final handover. Not after every step.
+Under "Needs from you", ask the user to run the tests after each checkpoint, since idle runs can't run anything.
 
 **Screens: functions first, the look last** (the user's choice). If the product has screens, plan
 every function first, with plain, tidy screens: one shared stylesheet, consistent markup with

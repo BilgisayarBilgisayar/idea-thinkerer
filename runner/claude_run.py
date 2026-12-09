@@ -75,6 +75,7 @@ class RunResult:
     stderr: str = ""
     session_id: str = ""            # empty if the run never started a conversation
     ubuntu: bool = False
+    commands: list = field(default_factory=list)    # bash_commands(): what it actually ran
 
 
 def rule_path(path: Path | str) -> str:
@@ -447,7 +448,46 @@ def run(spec: RunSpec, cfg: dict, before: Reading | None, watch_user: bool = Tru
         after.five_hour.util if after and after.five_hour else None,
         str(result.get("result") or ""), result.get("permission_denials") or [], str(log_path),
         shared["sandbox"], result.get("total_cost_usd"), stderr[-2000:],
-        str(result.get("session_id") or shared.get("session") or ""), spec.ubuntu)
+        str(result.get("session_id") or shared.get("session") or ""), spec.ubuntu,
+        bash_commands(log_path) if "Bash" in spec.tools else [])
+
+
+def command_record(commands: list[dict], keep: int = 30, width: int = 200) -> dict | None:
+    """What a run record keeps of the commands: how many ran, how many ended with an error (a failing
+    test counts), and the last `keep` of them, each cut to `width` characters."""
+    if not commands:
+        return None
+    clip = lambda s: s if len(s) <= width else s[:width - 1] + "…"          # noqa: E731
+    return {"ran": len(commands), "failed": sum(c.get("ok") is False for c in commands),
+            "last": [{"cmd": clip(c.get("cmd", "")), "ok": c.get("ok")} for c in commands[-keep:]]}
+
+
+def bash_commands(log_path: Path | str) -> list[dict]:
+    """The Bash commands a run ran, in order, from its log rather than from what it says it ran:
+    {"cmd": the command, "ok": True if it ended without an error (exit code 0), False if it failed or
+    was refused, None if it never finished}."""
+    try:
+        lines = Path(log_path).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    uses, out = {}, []
+    for line in lines:
+        try:
+            msg = json.loads(line).get("msg")
+        except (ValueError, AttributeError):
+            continue
+        body = msg.get("message") if isinstance(msg, dict) else None
+        content = body.get("content") if isinstance(body, dict) else None
+        for block in content if isinstance(content, list) else []:
+            if not isinstance(block, dict):
+                continue
+            if block.get("type") == "tool_use" and block.get("name") == "Bash":
+                entry = {"cmd": str((block.get("input") or {}).get("command", "")), "ok": None}
+                uses[block.get("id")] = entry
+                out.append(entry)
+            elif block.get("type") == "tool_result" and block.get("tool_use_id") in uses:
+                uses[block["tool_use_id"]]["ok"] = not block.get("is_error")
+    return out
 
 
 def logged_out(returncode: int | None, result: dict, stderr: str) -> bool:

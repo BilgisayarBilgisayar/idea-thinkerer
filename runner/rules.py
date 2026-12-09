@@ -37,7 +37,9 @@ PACKAGE_HOSTS = ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org"]
 # Tools in Ubuntu a project may use. A tool brings the sites it needs (its license check, its add-ons).
 TOOLS = {
     "matlab": {"label": "MATLAB", "sites": ["mathworks.com", "*.mathworks.com"],
-               "about": "MATLAB for Linux inside Ubuntu, under your license"},
+               "about": "MATLAB for Linux inside Ubuntu, under your license",
+               "use": "MATLAB for Linux, run as `matlab -batch \"<code>\"`. Check `command -v matlab` first; if "
+                      "it isn't there, write the MATLAB code untested and say so."},
 }
 
 # Runs have none of your keys or logins, so they can't publish; these refuse the commands as well.

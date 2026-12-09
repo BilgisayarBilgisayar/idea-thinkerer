@@ -780,16 +780,18 @@ What each flag does here:
 
 **Always denied:** WebFetch, WebSearch, MCP tools, subagents (to keep spending predictable),
 installs (pip, npm, winget and similar), `git push`, `git remote`, `git clone`, and anything
-outside the run's folder.
+outside the run's folder. The one exception: build steps inside Ubuntu's sandbox (below) install
+packages into their own project folder.
 
-**There is no shell sandbox here, so execute runs get no shell for now.** Allowing `python` or a
+**There is no shell sandbox on Windows, so runs there get no shell.** Allowing `python` or a
 test runner effectively allows any code, because a script can do anything your user account can
 do. Phase 0 found two things:
 - Claude Code's Windows sandbox isn't active on this machine ("feature gate off").
 - With the sandbox setting turned on anyway, Bash still ran commands unsandboxed.
 
 So:
-- **Execute runs** write code and tests, mark them untested in the report, and you run them.
+- **Execute runs on Windows** write code and tests, mark them untested in the report, and you run
+  them. Build steps inside Ubuntu run them themselves (below).
 - **Watching for a sandbox.** The runner logs `sandbox_enabled` from every run. If it ever reports
   `true`, `STATUS.md` says so, and enabling a sandboxed shell is your decision.
 - **Audit runs** get only the fixed commands their skill names: `audit_status.py status`, and
@@ -798,7 +800,7 @@ So:
   pipes, `--output`, `-c` and `--ext-diff`.
 - **Setup steps** (`init`, `layout` and `install-hooks`) are run by the runner, not by Claude.
 
-### Build steps inside Ubuntu (built 2026-12-09, off until `SANDBOX-PLAN.md` part 4)
+### Build steps inside Ubuntu (built 2026-12-09, off until the trial step of `SANDBOX-PLAN.md` part 4)
 
 Claude Code's sandbox works inside Ubuntu (WSL2), so a build step started there may run commands:
 tests, package installs, the app itself. Phase 0 tests 8 and 10 checked everything below with real
@@ -845,7 +847,29 @@ Ubuntu is ready.
 
 **Installed packages.** Every lab copy's own `.git\info\exclude` lists installed packages and
 caches (`lab.PACKAGE_EXCLUDES`: `.venv`, `node_modules`, `__pycache__` and the like), so they
-never reach the history or the patches. The project's `.gitignore` isn't touched.
+never reach the history or the patches. The project's `.gitignore` isn't touched. The copy of a
+finished app in your Projects folder leaves them behind too: they're Linux ones.
+
+**What a step with commands is told** (part 4 of the plan, built 2026-12-09):
+- `prompts\commands.md` replaces the "no shell" rule of `rules_exec.md`, in the step and in its
+  shared start alike (so the copy still reads the start from the cache). It says:
+  - install, test, run the app, and fix what fails; the step is done when its tests pass
+  - packages go into the project (`.venv`, `npm install`), and each dependency into the project's
+    own requirements file
+  - the internet as the idea's rules set it, and the extra tools
+  - every command must end by itself, with a longer timeout for big installs, and short output
+  - what it can't do (Windows programs, `sudo`, other sites, other folders, publishing)
+  - parts that need Windows or hardware are tested as far as they can be, and the report says
+    what couldn't run
+- The step report lists what it ran and the results (`idle_runner.REPORT_RAN`) instead of "how you
+  checked it without running anything".
+- When an idea's steps will have commands, its outline plans checkpoints that run their tests
+  (`CHECKPOINT_RUN`), and "Needs from you" keeps only what can't run in Ubuntu. Proposals are told
+  that build steps may run tests on Linux, but not Windows-only programs, hardware or real accounts.
+- The runner reads the Bash commands a run ran from its log (`claude_run.bash_commands`), with
+  whether each ended without an error. The run record keeps `commands` (how many, how many ended
+  with an error, the last 30). The run lists show the count, and the Progress tab lists the
+  commands of the last build step that had any.
 
 **Privacy.** This is strict for Building_Acc. Everything an idle run reads goes to Anthropic as
 part of its context, the same as in your normal sessions, so the deny rules are what keep the

@@ -594,7 +594,8 @@ class BriefGroupTests(unittest.TestCase):
                 read_first = idle_runner.render_prompt(name, step="03", brief="02-03-brief.md", **extra)
                 step = idle_runner.render_prompt("execute_step.md", date="d", slug="a", workdir="app",
                                                  workdir_note="", step="03", step_text="c", brief="02-03-brief.md",
-                                                 max_alt="2", interrupted="", read_first=read_first)
+                                                 max_alt="2", interrupted="", read_first=read_first,
+                                                 report_checks=idle_runner.REPORT_UNRUN)
                 self.assertNotIn("{{", step)
                 self.assertIn("`steps\\02-03-brief.md`", step)
                 self.assertIn("`## Step 03` section", step)
@@ -859,6 +860,55 @@ class BaseConversationTests(unittest.TestCase):
         self.assertFalse(spec.ubuntu or "Bash" in spec.tools or "Bash(git push *)" in spec.deny)
         self.assertEqual((spec.network, record["rules"]["commands"], record["rules"]["internet"]), ({}, False, "none"))
         self.assertIn("Read(old/**)", spec.deny)                  # files never read hold without commands too
+
+    def test_a_step_with_commands_is_told_how_to_use_them_and_reports_what_ran(self):
+        """SANDBOX-PLAN.md part 4: the commands section replaces "no shell", in the base and the step alike."""
+        import rules
+        rules.change(self.item_dir, "internet", "packages", rules.effective(None, {}))
+        rules.change(self.item_dir, "sites", "data.example.org", rules.effective(None, rules.load(self.item_dir)))
+        self.in_ubuntu()
+        record, _ = self.step(2)
+        base, copy = self.specs
+        for text in (base.prompt, ):
+            self.assertIn("You have **commands**", text)
+            self.assertNotIn("You have no shell", text)
+            self.assertIn("`app/.venv`", text)
+            self.assertIn("package downloads only (PyPI and npm), plus data.example.org.", text)
+            self.assertIn("run no commands", text)                       # the base itself only reads
+        self.assertIn("The rules for every idle run, above, still apply.", copy.prompt)   # the copy has them
+        self.assertIn("what you ran (installs, tests and the app", copy.prompt)
+        self.assertNotIn("without running anything", copy.prompt)
+        self.assertIsNone(record["commands"])                            # the fake run ran none
+
+    def outline(self, ubuntu):
+        from types import SimpleNamespace
+        from decide import Task
+        task = Task("execute", "A: outline", 5, {"slug": "a", "proposal": "a.md", "phase": "outline", "step": 0,
+                                                 "keep_going": False})
+        opts = SimpleNamespace(model=None, effort=None, force=True, ubuntu=ubuntu, test_wrap_up_after=None,
+                               test_kill_after=None, projects=str(self.tmp / "projects.toml"))
+        self.ir.run_execute(task, DEFAULTS, {"attempts": {}, "meta": {}}, None, opts)
+        return self.specs[-1]
+
+    def test_the_outline_plans_checkpoints_that_run_their_tests_when_steps_will_have_commands(self):
+        import rules
+        spec = self.outline(ubuntu=False)
+        self.assertIn(self.ir.CHECKPOINT_UNRUN, spec.prompt)
+        self.assertFalse(spec.ubuntu or "Bash" in spec.tools)            # planning never gets commands
+        spec = self.outline(ubuntu=True)
+        self.assertIn(self.ir.CHECKPOINT_RUN, spec.prompt)
+        self.assertNotIn(self.ir.CHECKPOINT_UNRUN, spec.prompt)
+        self.assertIn("You have no shell", spec.prompt)                  # the outline itself has none
+        self.assertFalse(spec.ubuntu or "Bash" in spec.tools)
+        rules.change(self.item_dir, "commands", "off", rules.effective(None, {}))
+        self.assertIn(self.ir.CHECKPOINT_UNRUN, self.outline(ubuntu=True).prompt)
+
+    def test_a_step_without_commands_keeps_the_no_shell_rule(self):
+        self.step(2)
+        base, copy = self.specs
+        self.assertIn("You have no shell", base.prompt)
+        self.assertNotIn("You have **commands**", base.prompt)
+        self.assertIn("how you checked it without running anything", copy.prompt)
 
     def test_the_rules_file_is_protected_from_runs(self):
         self.step(2)
@@ -1375,6 +1425,16 @@ class GuideBookTests(unittest.TestCase):
         text = (dest / "CLAUDE.md").read_text(encoding="utf-8")
         self.assertIn("## How it should look", text)
         self.assertIn("--screenshot=", text)
+
+    def test_the_home_copy_leaves_installed_packages_behind(self):
+        """Build steps with commands install Linux packages into the app; Windows has no use for them."""
+        for rel in (".venv/bin/python", "node_modules/x/index.js", "pkg/__pycache__/m.pyc", "pkg/m.py"):
+            (self.item_dir / "app" / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.item_dir / "app" / rel).write_text("x", encoding="utf-8")
+        dest = lab.take_home(self.item_dir, {"slug": "a"}, self.tmp / "home")
+        self.assertTrue((dest / "pkg" / "m.py").exists())
+        for rel in (".venv", "node_modules", "pkg/__pycache__"):
+            self.assertFalse((dest / rel).exists(), rel)
 
     def test_other_runs_cannot_touch_the_guide(self):
         protected = self.ir.lab_protected(self.item_dir, self.item_dir / "app")

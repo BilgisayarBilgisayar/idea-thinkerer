@@ -5,7 +5,7 @@ in `{{workdir}}\`{{workdir_note}}.
 
 This run only reads. It is the shared start for {{steps_label}}: each of the next runs does one of
 those steps and begins as a copy of this conversation, so it already knows everything you read
-here and doesn't pay to read it again. Write nothing, and don't start a step.
+here and doesn't pay to read it again. Write nothing, run no commands, and don't start a step.
 
 1. Read `steps\{{brief}}`: the instructions for these steps.
 2. Read the existing files it lists under "Read first", for every step it covers, each once. Skip

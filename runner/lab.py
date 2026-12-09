@@ -724,12 +724,13 @@ def write_handoff(item_dir: Path, item: dict, dest: Path) -> None:
 
 def take_home(item_dir: Path, item: dict, home: Path) -> Path:
     """Copy a finished new app to home\\<its folder name> (never over an existing folder), with its
-    git history and the handoff CLAUDE.md. Records and returns the new folder."""
+    git history and the handoff CLAUDE.md. Records and returns the new folder. Installed packages and
+    caches stay behind: the build steps' are Linux ones, of no use on Windows."""
     name = home_name(item_dir, item["slug"])
     dest, n = home / name, 2
     while dest.exists():
         dest, n = home / f"{name}-{n}", n + 1
-    shutil.copytree(item_dir / "app", dest)
+    shutil.copytree(item_dir / "app", dest, ignore=shutil.ignore_patterns(*(p.rstrip("/") for p in PACKAGE_EXCLUDES)))
     if (item_dir / "DESIGN.md").exists():                # the approved look goes with it
         shutil.copy2(item_dir / "DESIGN.md", dest / "DESIGN.md")
         if (item_dir / "design").is_dir():

@@ -19,8 +19,7 @@ Do **step {{step}} only**: "{{step_text}}"
 - Save as you go, so that after each meaningful change the files on disk are something the next
   run can continue from.
 - When the step is done:
-  1. Write `steps\{{step}}-report.md` covering: what changed (file by file), how you checked it
-     without running anything, what is untested, and what the next step needs to know.
+  1. Write `steps\{{step}}-report.md` covering: {{report_checks}}
   2. In `PROGRESS.md`, tick the step's box (`- [ ]` becomes `- [x]`) and add the date at the
      **end** of the line, keeping the number right after the box:
      `- [x] {{step}} <step text unchanged> done {{date}}`.

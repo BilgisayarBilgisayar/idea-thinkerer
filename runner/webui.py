@@ -2074,6 +2074,32 @@ def scheduler_card(site: Site, st: dict) -> str:
     return card("Scheduler", "".join(out))
 
 
+def commands_text(rec) -> str:
+    """"12 commands, 2 ended with an error" for a run that had commands."""
+    if not isinstance(rec, dict) or not rec.get("ran"):
+        return ""
+    n, bad = int(rec["ran"]), int(rec.get("failed") or 0)
+    return f"{n} command{'s' if n != 1 else ''}" + (f", {bad} ended with an error" if bad else "")
+
+
+def commands_card(runs: list[dict]) -> str:
+    """The commands of the last build step that had any, as the runner saw them in its log."""
+    r = next((r for r in reversed(runs) if isinstance(r.get("commands"), dict) and r["commands"].get("last")), None)
+    if not r:
+        return ""
+    rec = r["commands"]
+    mark = {True: ("✓", "ok"), False: ("✗", "ended with an error"), None: ("·", "didn't finish")}
+    rows = "".join(f'<li><span title="{mark[c.get("ok")][1]}">{mark[c.get("ok")][0]}</span> '
+                   f"<code>{esc(c.get('cmd', ''))}</code></li>" for c in rec["last"] if c.get("ok") in mark)
+    more = (f'<p class="muted small">The last {len(rec["last"])} of {rec["ran"]}.</p>'
+            if rec["ran"] > len(rec["last"]) else "")
+    return card("Commands its last build step ran",
+                f'<p class="small">{esc(short_task(r.get("title", ""), "execute"))}, '
+                f'{local(r.get("started"), "%d %b %H:%M")}: {esc(commands_text(rec))}. From the run\'s log, not '
+                "from what it says it did. An error is often a failing test it then fixed.</p>"
+                f'<ul class="cmds">{rows}</ul>{more}')
+
+
 def runs_table(runs: list[dict], n: int = 8) -> str:
     if not runs:
         return '<p class="muted">No runs yet.</p>'
@@ -2084,7 +2110,7 @@ def runs_table(runs: list[dict], n: int = 8) -> str:
         took = minutes(r["ended"] - r["started"]) if r.get("ended") and r.get("started") else ""
         result = badge("ok") if r.get("ok") else '<span class="badge s-failed">failed</span>'
         kind = str(r.get("kind", ""))
-        ran = rules.summary_text(r.get("rules"))
+        ran = "; ".join(t for t in (rules.summary_text(r.get("rules")), commands_text(r.get("commands"))) if t)
         rows.append(f"<tr><td>{local(r.get('started'), '%m-%d %H:%M')}</td>"
                     f"<td>{esc(RUN_KINDS.get(kind, kind))}: {esc(short_task(r.get('title', ''), kind))}"
                     + (f"<br><span class='muted small'>{esc(ran)}</span>" if ran else "") + "</td>"
@@ -3151,6 +3177,7 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
         if report and report.exists():
             out.append(card("Final report", f'<div class="md">{md(read_doc(report)[0], base)}</div>'))
         progress = i.item_dir / "PROGRESS.md" if i.item_dir else None
+        out.append(commands_card(runs))
         if progress and progress.exists():
             out.append(card("Progress", f'<div class="md">{md(split_head(read_doc(progress)[0])[2], base)}</div>'))
         elif not (report and report.exists()):
