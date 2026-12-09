@@ -860,6 +860,25 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(post(rule="color", action="change", value="x")[0], 409)
         self.assertEqual(self.request("POST", "/work/nope/rules", {"t": self.site.token, "rule": "commands"})[0], 404)
 
+    def test_a_guide_being_written_says_so(self):
+        """2026-12-09: during Piano Practice's guide run, the page read as if the guide were ready (the
+        plan's date on the "Guide book" stage) while its tab said a later run would write it."""
+        import os
+        import time
+        self.set_status("APPROVED")
+        (self.item / "PROGRESS.md").write_text("State: ACTIVE\n- [ ] 01 a\n", encoding="utf-8")
+        state = self.root / "state"
+        state.mkdir(exist_ok=True)
+        (state / "lock.json").write_text(json.dumps({"pid": os.getpid(), "started": time.time()}), encoding="utf-8")
+        (state / "current_run.json").write_text(json.dumps({"slug": "throwaway-test-idea", "phase": "guide"}),
+                                                encoding="utf-8")
+        page = self.request("GET", "/idea/throwaway-test-idea?tab=guide")[3]
+        self.assertIn("being written right now", page)
+        (state / "current_run.json").write_text(json.dumps({"slug": "other", "phase": "guide"}), encoding="utf-8")
+        page = self.request("GET", "/idea/throwaway-test-idea?tab=guide")[3]
+        self.assertNotIn("being written right now", page)
+        self.assertIn("written by the next run", page)
+
     def test_a_strict_projects_rules(self):
         (self.root / "projects.toml").write_text("[projects.Private]\npath = 'C:/nowhere'\nprivacy = 'strict'\n"
                                                  "extra_deny = ['Read(**/*.mat)']\n", encoding="utf-8")

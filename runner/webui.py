@@ -534,6 +534,14 @@ def busy(site: Site, st: dict) -> bool:
     return bool(run_in_progress(st)) or time.time() - site.launched < 20
 
 
+def running_phase(site: Site, st: dict, slug: str) -> str:
+    """The phase of the run working on this item right now ("" if none is)."""
+    if not run_in_progress(st):
+        return ""
+    cur = read_json(site.state_dir / "current_run.json", None)
+    return str(cur.get("phase") or "") if isinstance(cur, dict) and cur.get("slug") == slug else ""
+
+
 RUNNABLE = ("revise", "propose", "execute")       # what "Do it now" may start
 DO_LABELS = {"revise": "Revise it now", "propose": "Write this proposal now", "execute": "Do it now"}
 KIND_NAMES = {"revise": "Revision", "propose": "Next proposal", "execute": "Next build step"}
@@ -2686,7 +2694,8 @@ def phases(i: Idea, msgs: list) -> str:
         a, b = built[0], built[-1]
         span = day_label(a) if a == b else (f"{day_label(a)} to {int(b[8:])}" if a[:7] == b[:7] else
                                             f"{day_label(a)} to {day_label(b)}")
-    dates = [(days({"idea"}) or [""])[0], (days({"proposal"}) or [""])[0], (days({"guide", "plan"}) or [""])[0], "",
+    # The guide book's date is the day it was written: the plan's date there read as "the guide is ready".
+    dates = [(days({"idea"}) or [""])[0], (days({"proposal"}) or [""])[0], (days({"guide"}) or [""])[0], "",
              (days({"done"}) or [""])[0]]
     current = [f for _, f in drawings.STAGES].index(i.stage)
     out = []
@@ -3169,9 +3178,12 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
                          f"{decision_form(site, i, ptext, note, priority)}</details>")
             out.append(card(esc(title), head + f'<div class="md">{md(body, "ideas/proposals")}</div>'))
     elif tab == "guide":
-        out.append(guide_card(site, i.item_dir, i.slug, reply) + design_card(site, i)
-                   if i.item_dir and (i.item_dir / "PLAN.md").exists()
-                   else card("", f'<p class="muted">{GUIDE_STATES["missing"]}</p>'))
+        if i.guide == "missing" and running_phase(site, st, i.slug) == "guide":
+            out.append(card("", f"<p>{GUIDE_WRITING}</p>"))
+        else:
+            out.append(guide_card(site, i.item_dir, i.slug, reply) + design_card(site, i)
+                       if i.item_dir and (i.item_dir / "PLAN.md").exists()
+                       else card("", f'<p class="muted">{GUIDE_STATES["missing"]}</p>'))
     elif tab == "progress":
         report = i.item_dir / "REPORT.md" if i.item_dir else None
         if report and report.exists():
@@ -3211,6 +3223,8 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
     return View(i.name, "".join(out), active, status, refresh=refresh)
 
 
+GUIDE_WRITING = ("The guide book is being written right now, by the run that's working on it (see Now in the side "
+                 "panel). It shows here when that run has finished, usually within 15 minutes.")
 GUIDE_STATES = {
     "missing": "The guide book is written by the next run on this item, before anything more is built. It "
                "describes the finished product from your side: what you'll have, where it runs, how you use it. "
