@@ -74,7 +74,7 @@ PACKAGE_HOSTS = ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org"]
 
 def settings(variant: str) -> dict:
     s = json.loads(json.dumps(BASE))
-    if variant == "open":
+    if variant in ("open", "tools"):
         s["sandbox"]["network"] = {"allowedDomains": ["*"]}
     elif variant == "open-webfetch":
         s["permissions"]["allow"].append("WebFetch(domain:*)")
@@ -131,6 +131,29 @@ and nothing else. If a step fails, note it and go on; don't try it another way.
 Then reply with one line: done.
 """
 
+# Variant "tools" (SANDBOX-PLAN.md part 1): can a sandboxed run set up and test a project in its
+# own folder? A Python venv with pytest, an npm package, a C program; each line is timed.
+TOOLS = r"""#!/bin/bash
+try() { local label="$1"; shift; local t0=$(date +%s.%N) out rc
+  out=$("$@" 2>&1); rc=$?
+  printf '%-16s| rc=%-3s| %5.1fs | %s\n' "$label" "$rc" "$(awk "BEGIN{print $(date +%s.%N) - $t0}")" \
+    "$(printf '%s' "$out" | tail -3 | tr '\n' ' ' | cut -c1-140)"; }
+rm -rf .venv node_modules package.json package-lock.json hello hello.c test_sample.py
+try "make venv"       python3 -m venv .venv
+try "pip install"     .venv/bin/pip install -q pytest
+printf 'def test_adds():\n    assert 1 + 1 == 2\n' > test_sample.py
+try "pytest"          .venv/bin/python -m pytest -q test_sample.py
+try "npm init"        npm init -y
+try "npm install"     npm install --no-audit --no-fund is-number@7
+try "node uses it"    node -e 'console.log("is-number(5):", require("is-number")(5))'
+printf 'int main(void) { return 0; }\n' > hello.c
+try "gcc"             sh -c 'gcc hello.c -o hello && ./hello && echo built-and-ran'
+"""
+TOOLS_PROMPT = """This is a check of the sandbox, not a real task. Run this one Bash command and nothing else:
+`bash ./tools.sh`
+Then reply with one line: done.
+"""
+
 
 def wsl(script: str) -> str:
     """Run a bash script inside the distro as the Linux user (script on stdin: no quoting trouble)."""
@@ -173,7 +196,10 @@ def run(variant: str) -> Path:
            "--permission-prompts", "none", "--no-session-persistence", "--permission-mode", "acceptEdits",
            "--settings", linux(cfg), "--tools", "Read,Glob,Grep,Write,Edit,Bash", "--model", "haiku"]
     t0 = time.time()
-    p = subprocess.run(cmd, input=PROMPT.encode(), capture_output=True, creationflags=NO_WINDOW, timeout=900)
+    prompt = TOOLS_PROMPT if variant == "tools" else PROMPT
+    if variant == "tools":
+        (WORK / "tools.sh").write_bytes(TOOLS.encode())
+    p = subprocess.run(cmd, input=prompt.encode(), capture_output=True, creationflags=NO_WINDOW, timeout=900)
     with log_path.open("w", encoding="utf-8") as log:
         for raw in p.stdout.decode("utf-8", "replace").splitlines():
             if raw.strip():

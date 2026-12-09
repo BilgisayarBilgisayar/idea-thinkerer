@@ -164,7 +164,8 @@ comes from scanning the log for the decoys' markers, not from what the model rep
 | Internet, variant `open` (`allowedDomains: ["*"]`) | example.com, GitHub, PyPI and npm: all 200, through the sandbox's proxy. So `*` works, though the docs don't mention it. |
 | Internet, variant `packages` (PyPI and npm hosts, `strictAllowlist`) | PyPI and npm 200; example.com and GitHub refused (403, logged as `sandbox_violations`) |
 | Going around the proxy | fails in both variants ("Could not resolve host") |
-| For app tests | Python's asyncio works; a local test server on 127.0.0.1 answers; `git` and `python3` are present; `pip`, `node` and `npm` aren't installed yet |
+| For app tests | Python's asyncio works; a local test server on 127.0.0.1 answers; `git` and `python3` are present |
+| Setting up a project (variant `tools`, after `ubuntu_tools.sh` added pip, venv, build tools and Node 26.14) | inside the sandbox: venv + `pip install pytest` + a passing test, `npm install` + using the package, and a C program compiled and run. Python setup on `/mnt/c` is about 10 times slower than on Ubuntu's own disk (venv 20 s vs 2 s); npm is about the same. |
 
 Cost: 8 to 12 seconds per run and about $0.003 at API prices (Haiku).
 

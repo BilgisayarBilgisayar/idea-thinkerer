@@ -146,11 +146,24 @@ on made-up sample data**.
 
 Each part ends with a check, and with you seeing it before the next part starts.
 
-1. **Ubuntu tools.** pip, venv, Node LTS and the build tools, installed as root. Check: a
-   sandboxed run makes a venv, installs a package and runs a test.
+1. **Ubuntu tools. Done 2026-12-09.** `phase0\ubuntu_tools.sh` (as root, safe to run again)
+   installed pip, venv, the C/C++ build tools, and Node 26.14 LTS from nodejs.org with its
+   checksum checked. Check (`t8_wsl_sandbox.py tools`): inside the sandbox, a run made a venv,
+   pip-installed pytest and ran a test, npm-installed a package and used it, and compiled and ran a
+   C program. Speed on the C: drive:
+   - Python is about 10 times slower than on Ubuntu's own disk: 20 s to make a venv (2 s on
+     Ubuntu's disk), 25 s to install pytest (1.4 s).
+   - npm is about the same on both.
+   - This costs time, not tokens: Claude waits for the command.
+   - It's paid once per project, because the venv stays in the project folder between runs.
+   - So the lab stays on C: for now.
 2. **The runner can start runs in Ubuntu.** Start, watch, wrap up and stop; the gate reads Ubuntu
    paths; the sandbox protects the scheduler's own files; the fallback; and "Needs you" when the
-   Ubuntu login has expired. Check (test 10): a throwaway lab item, end to end, including a forced
+   Ubuntu login has expired. Installed packages and caches (`.venv`, `node_modules`,
+   `__pycache__` and the like) are kept out of the copy's git history and the patches, through
+   the copy's own exclude list, without touching the project's `.gitignore`. Without this, the
+   runner's `git add -A` after each run would commit thousands of package files into your
+   patches. Check (test 10): a throwaway lab item, end to end, including a forced
    wrap-up, a forced stop and a step started as a copy of its shared start. No real item gets
    commands yet.
 3. **Rules.** Defaults, project settings, idea changes and fixed limits; the Rules section on the
@@ -167,7 +180,7 @@ Each part ends with a check, and with you seeing it before the next part starts.
 
 - Whether stopping `wsl.exe` on Windows also stops the run inside Ubuntu. If not, the runner stops
   it inside Ubuntu as well.
-- How fast package installs are on the C: drive from Ubuntu. If they're painfully slow, I'll
-  propose a faster spot for them.
+- Whether Python setup on the C: drive (about 10 times slower, part 1) hurts real projects with
+  big packages. If it does, I'll propose keeping just the venv on Ubuntu's own disk.
 - Whether one file (MATLAB's license) can be opened to the sandbox while the rest of the home stays
   hidden.
