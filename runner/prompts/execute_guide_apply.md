@@ -21,10 +21,13 @@ I'd do it", as changed by the user's last reply, which wins where they differ). 
    describes. If there is no `DESIGN.md` yet, don't write one: the look is designed later. New
    function steps go before the Look steps (those whose text starts with `Look:`), which stay last
    and must cover every screen. **If the agreed change asks for a new look** and the plan has no
-   Look steps, add them at the end, before the final report, in a brief group of their own:
-   `Look: the shared styles, icons and parts`, then one `Look: style the … screens` per group of
-   related screens, then `Look: polish every screen against the design`. Don't design anything:
-   the user picks one of three looks once the functions are built.
+   Look steps (or all of them are ticked: a look was already applied), add them at the end, before
+   the final report, in a brief group of their own: `Look: the shared styles, icons and parts`,
+   then one `Look: style the … screens` per group of related screens, then
+   `Look: polish every screen against the design`. Unticked Look steps already there are replaced
+   by these. Don't design anything, and don't change `DESIGN.md` or the mock: when the discussion
+   ends with `New look: yes`, the runner puts the old design aside, and the user picks one of three
+   new looks once the functions are built.
 6. Under "## Notes for the next run" in `PROGRESS.md`, add one line saying what changed and why.
 7. Reply with one sentence.
 

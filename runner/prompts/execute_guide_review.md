@@ -32,7 +32,10 @@ The user's edit (the agreed guide against the guide now):
    pass); that once every function is built, the user tries the app, picks one of three looks made
    from the app's own subject and the people it's for (with a note if they like), and approves the
    design written from the pick; and that the Look steps then style every screen, changing only how
-   things look. If the plan already has Look steps, say the new look takes their place.
+   things look. If the plan already has Look steps, say the new look takes their place; if a look
+   was already designed, say it is put aside for three new ones. End "How I'd do it" with the line
+   `New look: yes`. Only for a new look: a change to the current look (other colours, a bigger
+   font, a screen styled like the others) is a change to `DESIGN.md` and a Look step, without it.
 5. Write `GUIDE-CHANGE.md` in the format below{{round_note}}. Keep it short and concrete: the user
    reads it to decide. Change no other file. If the user only asked a question and wants nothing
    changed, answer it plainly under `### Your question` instead of the other sections, and say

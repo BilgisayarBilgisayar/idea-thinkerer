@@ -504,6 +504,41 @@ def pick_look(item_dir: Path, n: int, note: str) -> None:
     save_design_record(item_dir, d)
 
 
+NEW_LOOK_RE = re.compile(r"^\W*New look:\W*yes\b", re.IGNORECASE | re.MULTILINE)
+
+
+def asks_new_look(item_dir: Path) -> bool:
+    """Whether Claude's last answer in the discussion you agreed to settles on a new look: it ends its
+    plan with the line "New look: yes" (prompts\\execute_guide_review.md)."""
+    path = item_dir / GUIDE_CHANGE
+    if not path.exists():
+        return False
+    answers = [body for heading, body in md_sections(path.read_text(encoding="utf-8"))
+               if re.search(r"my answer", heading, re.IGNORECASE)]
+    return bool(answers and NEW_LOOK_RE.search(answers[-1]))
+
+
+def new_look(item_dir: Path, keep_tried: bool) -> str:
+    """You agreed to a new look (the user's request of 2026-12-09): the design so far, its looks and
+    their pictures are put aside in .guide\\old-looks\\<time>\\, and the look stage starts again with
+    three new looks. keep_tried: the change added no functions, so you needn't try the app again.
+    Returns the folder they went to ("" if there was nothing to put aside)."""
+    old = design_record(item_dir)
+    dest = item_dir / GUIDE_DIR / "old-looks" / time.strftime("%Y%m%d-%H%M%S")
+    folder = item_dir / shots.DESIGN_DIR
+    files = [item_dir / shots.DESIGN] + (sorted(folder.iterdir()) if folder.is_dir() else [])
+    for p in files:
+        if p.is_file():
+            dest.mkdir(parents=True, exist_ok=True)
+            os.replace(p, dest / p.name)
+    earlier = [*(old.get("earlier") or []), {k: v for k, v in old.items() if k != "earlier"}] if old else []
+    record = {"earlier": earlier} if earlier else {}
+    if keep_tried and old.get("tried"):
+        record["tried"] = old["tried"]
+    save_design_record(item_dir, record)
+    return str(dest) if dest.exists() else ""
+
+
 def ask_design_change(item_dir: Path, note: str) -> None:
     """You looked at the design written for you and want changes: it is written again with them."""
     d = design_record(item_dir)

@@ -1038,6 +1038,45 @@ class GuideBookTests(unittest.TestCase):
         self.run_phase("looks")
         self.assertIn("a copy of an existing project whose plan has Look", self.specs[-1].prompt)
 
+    def test_a_second_new_look(self):
+        """The user's request of 2026-12-09: after a look was designed and applied, asking for a new one
+        puts it aside and starts the look stage again, with three new looks."""
+        self.write("GUIDE.md", GUIDE_TEXT)
+        lab.guide_agreed(self.item_dir, approved=True)
+        design = self.item_dir / "design"
+        design.mkdir()
+        self.write("DESIGN.md", "# Design: A\n")
+        for name in ("looks.md", "look-1.html", "look-1-desktop.png", "mock.html", "mock-desktop.png"):
+            (design / name).write_text("x", encoding="utf-8")
+        lab.save_design_record(self.item_dir, {"tried": 1, "offered": 2, "pick": 1, "written": 3, "approved": 4})
+        self.assertEqual(lab.design_state(self.item_dir), "ok")
+        self.write("GUIDE-CHANGE.md", "# Guide change\n\n## Your message (2026-12-09)\n\nA new look, please.\n\n"
+                                      "## Round 1: my answer\n### How I'd do it\nThree new looks.\n\nNew look: yes\n")
+        g = lab.guide_record(self.item_dir)
+        g["change"] = {"state": "apply", "round": 1}
+        lab.save_guide_record(self.item_dir, g)
+        built = "State: ACTIVE\n" + "".join(f"- [x] 0{n} {t}\n" for n, t in enumerate("abcde", 1)) + \
+                "- [x] 06 Look: the shared styles, icons and parts\n"
+        self.write("PROGRESS.md", built)
+        self.do = lambda spec: self.write("PROGRESS.md", built + "- [ ] 07 Look: the shared styles, icons and parts\n")
+        record, _ = self.run_phase("guide_apply")
+        self.assertTrue(record["ok"])
+        self.assertIn("the look starts again: three new looks next", record["note"])
+        self.assertFalse((self.item_dir / "DESIGN.md").exists())
+        self.assertEqual(list(design.iterdir()), [])
+        (old,) = (self.item_dir / ".guide" / "old-looks").iterdir()
+        self.assertTrue((old / "mock-desktop.png").exists() and (old / "DESIGN.md").exists())
+        self.assertEqual(lab.design_record(self.item_dir)["earlier"][0]["pick"], 1)
+        self.assertEqual(lab.load_items(self.lab_dir)["a"].design, "looks")   # no new functions: no new try
+
+    def test_only_the_last_answer_settles_a_new_look(self):
+        self.assertFalse(lab.asks_new_look(self.item_dir))
+        self.write("GUIDE-CHANGE.md", "## Round 1: my answer\nNew look: yes\n\n## Round 1: your reply (2026-12-09)\n"
+                                      "Just bigger buttons.\n\n## Round 2: my answer\nA change to the design.\n")
+        self.assertFalse(lab.asks_new_look(self.item_dir))
+        self.write("GUIDE-CHANGE.md", "## Round 1: my answer\n### How I'd do it\n- Look steps.\n\n**New look: yes**\n")
+        self.assertTrue(lab.asks_new_look(self.item_dir))
+
     def test_answering_a_guide_edit_never_touches_the_design(self):
         self.write("GUIDE.md", GUIDE_TEXT)
         lab.guide_agreed(self.item_dir, approved=True)

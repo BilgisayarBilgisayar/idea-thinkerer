@@ -33,8 +33,8 @@ from common import (IDEAS, LAB, LOGS, NOWIN, PROPOSALS, ROOT, RUNNER, STATE, fin
                     local, python_exe, read_json, write_json, write_text)
 from config import apply_settings, load_config, load_projects          # noqa: E402
 from decide import WEEK, Decision, Snapshot, Task, decide_all          # noqa: E402
-from tasks import (detect_decisions, group_effort, load_inbox, load_proposals, load_state,  # noqa: E402
-                   parse_groups, parse_progress, parse_proposal, plan_tasks, slugify, unique_slug)
+from tasks import (detect_decisions, group_effort, is_look_step, load_inbox, load_proposals,  # noqa: E402
+                   load_state, parse_groups, parse_progress, parse_proposal, plan_tasks, slugify, unique_slug)
 from usage import load_reading, merge, save_reading                    # noqa: E402
 
 LOCK = STATE / "lock.json"                 # {"pid", "started"}, plus "task" and "task_started" during a run
@@ -857,6 +857,7 @@ def settle_guide(phase: str, item_dir: Path, item: dict, res, stopped_early: boo
     progress = item_dir / "PROGRESS.md"
     steps = parse_progress(progress.read_text(encoding="utf-8")).steps if progress.exists() else []
     if not stopped_early and steps and lab.finished_steps_kept(before, after):
+        new_look = lab.asks_new_look(item_dir)    # read before the discussion is archived
         moved = lab.drop_stale_briefs(item_dir, before)
         base = item.get("base_session")
         if base and base.get("brief") in moved:
@@ -865,7 +866,13 @@ def settle_guide(phase: str, item_dir: Path, item: dict, res, stopped_early: boo
         # A guide you had approved stays approved; a first guide you edited before approving waits
         # for your OK again, since the run rewords it to match what you agreed.
         lab.guide_agreed(item_dir, approved=bool(lab.guide_record(item_dir).get("approved")))
-        return True, "plan changed to match the guide" + (f"; briefs to rewrite: {', '.join(moved)}" if moved else "")
+        note = "plan changed to match the guide" + (f"; briefs to rewrite: {', '.join(moved)}" if moved else "")
+        if new_look:                              # you agreed to a new look: three new ones, as the first time
+            functions = any(not s.done and not is_look_step(s.text) for s in steps)
+            lab.new_look(item_dir, keep_tried=not functions)
+            note += "; the look starts again: three new looks " + (
+                "once the new functions are built and you've tried them" if functions else "next")
+        return True, note
     for name, text in saved.items():                          # cut short or broke a finished step: undo
         write_text(item_dir / name, text)
     return False, ("the plan change would have altered finished steps, so it was undone"

@@ -406,7 +406,12 @@ polish pass. They change only how things look. A brief never covers both kinds. 
 project keeps its look and gets no Look steps unless the proposal or you ask for a new one. Asking
 for a new look in the conversation or the guide book always means this stage: the answering run
 designs nothing and says so, and the run applying what you agreed adds the Look steps
-(`prompts\execute_guide_review.md`, `execute_guide_apply.md`). The guide run designs nothing. Before the first Look step (`lab.look_gate`, recorded in `.guide\design.json`):
+(`prompts\execute_guide_review.md`, `execute_guide_apply.md`). Its answer ends with the line
+`New look: yes` (only for a new look, not a change to the current one). Once the change you agreed
+to is applied, the runner sees that line in the last answer (`lab.asks_new_look`) and, if a look was
+already designed, puts it aside (`DESIGN.md` and `design\` to `.guide\old-looks\<time>\`, its record
+kept under "earlier") so the stage starts again with three new looks; you try the app again first
+only if the change also added functions (`lab.new_look`). The guide run designs nothing. Before the first Look step (`lab.look_gate`, recorded in `.guide\design.json`):
 0. **try** (you): every function is built. You try the app; if something is missing, you tell
    Claude in the conversation (it's added before the Look steps); if it has everything, you say so.
 1. **looks** (an Opus run, `prompts\execute_looks.md`), reading the real screens: for a product with screens (a new app, or a copy that
