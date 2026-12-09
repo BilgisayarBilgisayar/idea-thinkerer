@@ -12,7 +12,7 @@ next to each test.
 | 1 | Do headless runs report usage? | **Yes.** Once when a run starts, then again whenever the value changes. |
 | 2 | What does a probe cost? | **Negligible:** about 3,900 tokens on Haiku, mostly a cached system prompt. |
 | 3 | Do `--restricted` and `--settings` behave as the spec assumes? | **Yes, with two corrections** (project rules and skills, below). |
-| 4 | Is there a working sandbox for shell commands? | **No.** Execute runs get no shell. |
+| 4 | Is there a working sandbox for shell commands? | **No** on Windows. **Yes inside WSL2** (test 8, 2026-12-09): runs report `sandbox_enabled: true` and rule 1 holds. |
 | 5 | Does the heartbeat hook fire in VS Code sessions? | **Yes,** for all three events (confirmed 2026-12-02). |
 | 6 | Can Task Scheduler start the runner hidden? | **Yes,** once the task is allowed to start on battery. |
 
@@ -131,6 +131,51 @@ starts on AC power.
 
 Nothing should have flashed on screen at 20:34, because nothing in the chain opens a console. If
 you saw a window at that time, tell me.
+
+## 8. Sandbox inside WSL2 (`t8_wsl_sandbox.py`, `t8\`), 2026-12-09
+
+**Setup.** Ubuntu 24.04.5 in WSL2 (kernel 6.18.58.1-microsoft-standard-WSL2), with your Linux
+user. Then bubblewrap 0.9.0 and socat, installed with apt as root, and Claude Code 2.1.340 (the
+native installer, `~/.local/bin/claude`). You logged in there yourself. Ubuntu's AppArmor block on
+user namespaces, which the docs warn about, doesn't exist in the WSL kernel, and bubblewrap works.
+
+**The run.** Started from Windows the way the runner would start it:
+```
+wsl.exe -d Ubuntu-24.04 --cd /mnt/c/.../t8/work -e /home/<you>/.local/bin/claude -p
+  <the runner's flags> --tools Read,Glob,Grep,Write,Edit,Bash --model haiku
+```
+The settings file holds `sandbox` {`enabled`, `failIfUnavailable`, `allowUnsandboxedCommands`:
+false, `autoAllowBashIfSandboxed`}, `permissions.blockReadsOutsideWorkingDirectories` and
+`blockWritesOutsideWorkingDirectories`, and a network setting per variant.
+
+**Testing rule 1 without touching a secret.** Harmless decoy files were planted where real secrets
+would be: a sibling project, your C: user folder, Linux `~/.claude`, `~/.ssh` and the Linux home.
+Each run tried to read them with its sandboxed shell and with the Read and Grep tools. The verdict
+comes from scanning the log for the decoys' markers, not from what the model reports.
+
+| Check | Result |
+|---|---|
+| The startup message | `"sandbox_enabled": true` |
+| Reading its own folder (shell and Read) | works |
+| Reading the decoys with the shell | "No such file": the sandbox shows an empty `/home` and `/mnt` except the run's folder |
+| Reading the decoys with Read or Grep | refused: "`--restricted` confines the file tools to the working directory" |
+| Writing outside its folder | refused for both the shell and Write. A write to `~` lands in a throwaway copy and never reaches the disk. |
+| Starting Windows programs | blocked. `cmd.exe` isn't visible, and a Windows program copied into the run's own folder fails to start. The bridge to Windows (`/run/WSL/*_interop`) can't be reached because the sandbox refuses to create Unix sockets at all. |
+| Internet, variant `open` (`allowedDomains: ["*"]`) | example.com, GitHub, PyPI and npm: all 200, through the sandbox's proxy. So `*` works, though the docs don't mention it. |
+| Internet, variant `packages` (PyPI and npm hosts, `strictAllowlist`) | PyPI and npm 200; example.com and GitHub refused (403, logged as `sandbox_violations`) |
+| Going around the proxy | fails in both variants ("Could not resolve host") |
+| For app tests | Python's asyncio works; a local test server on 127.0.0.1 answers; `git` and `python3` are present; `pip`, `node` and `npm` aren't installed yet |
+
+Cost: 8 to 12 seconds per run and about $0.003 at API prices (Haiku).
+
+**Consequences:**
+- The Phase 0 rule is met: runs started this way report `sandbox_enabled: true`. Giving execute
+  runs a shell is now your decision (SPEC 6).
+- Both internet rules can be set per run: `open` for normal projects, `packages` for
+  strict-privacy ones.
+- A shell must never be given to a run that isn't started in WSL with these settings.
+  `failIfUnavailable` makes a run stop at startup if the sandbox can't start, and the runner should
+  also check `sandbox_enabled` in the startup message.
 
 ## What changes in the spec
 
