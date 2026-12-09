@@ -736,16 +736,21 @@ def guide_prompt(phase: str, item_dir: Path, values: dict) -> str:
             lab.save_guide_record(item_dir, g)
         n = int(change.get("round") or 1)
         pending = lab.pending_attachments(item_dir)
-        diff = lab.guide_diff(item_dir) or ("(no line differs: the change is the files the user attached, below)"
-                                            if pending else "(no line differs: the user may only have changed spacing)")
+        written = (item_dir / lab.GUIDE_CHANGE).exists()   # the user's messages, or earlier rounds
+        diff = lab.guide_diff(item_dir) or (
+            "(no line differs: the change is what the user wrote to you in `GUIDE-CHANGE.md`"
+            + (" and the files they attached, below)" if pending else ")") if written else
+            "(no line differs: the change is the files the user attached, below)" if pending else
+            "(no line differs: the user may only have changed spacing)")
         return render_prompt(
             "execute_guide_review.md", **values, diff=diff[:30000], round=str(n),
             attached=attached_note(item_dir, pending),
-            discussion_note=("" if n == 1 else
-                             f"\nThis is round {n}. `GUIDE-CHANGE.md` holds your earlier answers and the "
-                             "user's replies: read it first, and answer each point of their last reply.\n"),
-            round_note="" if n == 1 else (f", adding a `## Round {n}: my answer` section at the end and "
-                                          "keeping the earlier rounds as they are"))
+            discussion_note=("" if not written else
+                             ("\n" if n == 1 else f"\nThis is round {n}. ") + "`GUIDE-CHANGE.md` holds what the user wrote to you"
+                             + (" and your earlier answers" if n > 1 else "")
+                             + ": read it first, and answer each point of their latest message or reply.\n"),
+            round_note="" if not written else (f", adding a `## Round {n}: my answer` section at the end and "
+                                               "keeping everything above it as it is"))
     return render_prompt("execute_guide_apply.md", **values)
 
 

@@ -796,6 +796,8 @@ NOTICES = {
                    "the plan, and answers you on this page.",
     "guide_same": "Saved. Nothing differs from the agreed guide book, so nothing changes.",
     "guide_replied": "Reply sent. The next run answers it on this page.",
+    "chat_sent": "Sent. Claude answers here in the next run on it. Building waits until you agree on a change or "
+                 "close the discussion.",
     "guide_agreed": "Agreed. The next run changes the plan to match the guide book, then building continues.",
     "guide_undone": "Your edit is undone: the guide book is back to the agreed version.",
     "windows_on_now": "On, and the scheduler is checking right now, so a waiting whole-project build can start "
@@ -2712,16 +2714,69 @@ def decision_form(site: Site, i: Idea, text: str, note: str, priority: str) -> s
             + "</div></form>")
 
 
-def guide_reply(site: Site, i: Idea, reply: str) -> str:
-    """Your answer when Claude has answered your change to the guide book."""
+def chat_card(site: Site, i: Idea, text: str = "") -> str:
+    """The box at the end of an approved item's conversation (the user's request of 2026-12-09): write
+    to Claude about it, with files. It goes into the same discussion as an edit of the guide book: the
+    next run answers here, and the plan changes only once you agree."""
+    if not i.item_dir or i.status != "APPROVED" or i.finished or (i.progress and i.progress.state == "BLOCKED"):
+        return ""                        # finished: its own folder; a question: the answer form
+    if i.guide in ("", "missing"):
+        return ('<p class="muted small" id="chat">You can write to Claude about it here once its guide book is '
+                "written, by the next run on it.</p>")
+    if i.guide == "apply":
+        return ('<p class="muted small" id="chat">The plan is being changed as you agreed. You can write again '
+                "once that's done.</p>")
     change = i.item_dir / lab.GUIDE_CHANGE
     ctext = read_doc(change)[0] if change.exists() else ""
-    return (f'<form method="post" action="/work/{quote(i.slug)}/guide">{hidden(site, h=text_hash(ctext))}'
-            f'<label for="reply">Your reply (needed to discuss more; optional when you agree)</label>'
-            f'<textarea id="reply" name="reply" rows="6">{esc(reply)}</textarea><div class="buttons">'
-            '<button class="btn" name="action" value="reply">Reply: discuss more</button>'
-            '<button class="btn ok" name="action" value="agree">Agree: change the plan</button>'
-            '<button class="btn warn" name="action" value="undo">Undo my edit</button></div></form>')
+    guide = i.item_dir / lab.GUIDE
+    edited = (lab.guide_hash(read_doc(guide)[0]) != lab.guide_record(i.item_dir).get("agreed")
+              or bool(lab.pending_attachments(i.item_dir)))
+    note = {"waiting_you": "Reply to discuss it further, agree to have the plan changed, or close it.",
+            "review": "Claude answers in the next run on it. You can add to what you said meanwhile.",
+            }.get(i.guide, "Ask about it, or ask for a change, with files if they help. Claude answers here in the "
+                           "next run on it; building pauses until you agree on a change or close the discussion.")
+    buttons = '<button class="btn ok" name="action" value="send">Send</button>'
+    if i.guide == "waiting_you":
+        buttons = ('<button class="btn" name="action" value="send">Send: discuss more</button>'
+                   '<button class="btn ok" name="action" value="agree">Agree: change the plan</button>'
+                   f'<button class="btn warn" name="action" value="undo">'
+                   f'{"Undo my change" if edited else "Close: no change"}</button>')
+    return (f'<section class="card reply" id="chat"><h2>Write to Claude</h2><p class="small">{note}</p>'
+            f'<form method="post" action="/work/{quote(i.slug)}/chat" enctype="multipart/form-data">'
+            f'{hidden(site, h=text_hash(ctext))}<label for="chat-text">Your message</label>'
+            f'<textarea id="chat-text" name="text" rows="5">{esc(text)}</textarea>'
+            '<label for="chat-files" class="small">Files (optional: pictures, documents, code)</label>'
+            '<input type="file" id="chat-files" name="files" multiple>'
+            f'<div class="buttons">{buttons}</div></form></section>')
+
+
+def chat_action(site: Site, item_dir: Path, form: dict, files: list) -> str:
+    """A message from the conversation's box, under EDIT_LOCK. Returns the notice key, or raises
+    EditError (or AttachError for files)."""
+    action, state = form.get("action", "send"), lab.guide_state(item_dir)
+    text = form.get("text", "").replace("\r\n", "\n").strip()
+    uploads = [(f, d) for field_, f, d in files if field_ == "files" and f]
+    if action in ("agree", "undo"):
+        if uploads:
+            raise EditError("Files go with a message: press Send to send them.")
+        return guide_action(site, item_dir, {"action": action, "h": form.get("h", ""), "reply": text})
+    if action != "send":
+        raise EditError("Unknown action.")
+    if state == "missing":
+        raise EditError("You can write here once the guide book is written.")
+    if state == "apply":
+        raise EditError("The plan is being changed as you agreed. Write again once that's done; your message is kept.")
+    if not text:
+        raise EditError("Write your message first" + (": say what the files are for." if uploads else "."))
+    if len(text) > MAX_TEXT:
+        raise EditError(f"That's longer than {MAX_TEXT} characters. Shorten it, or attach it as a file.")
+    if state == "waiting_you":
+        change = item_dir / lab.GUIDE_CHANGE
+        if form.get("h") != text_hash(read_doc(change)[0] if change.exists() else ""):
+            raise EditError("Claude's answer changed after you opened this page. Read it again; your message is kept.")
+    names = attachments.add_files(item_dir / ATTACH, uploads, text, today()) if uploads else []
+    lab.discuss(item_dir, text, names, today())
+    return "chat_sent"
 
 
 def answer_form(site: Site, i: Idea, answer: str) -> str:
@@ -2834,7 +2889,7 @@ def attach_of(site: Site, i: Idea) -> tuple[AttachPlace | None, list[dict]]:
 
 
 def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str = "", priority: str = "",
-              answer: str = "", reply: str = "", status: int = 200) -> View | None:
+              answer: str = "", reply: str = "", status: int = 200, chat: str = "") -> View | None:
     st, cfg = site.state(), site.config()
     i = find_idea(site, st, slug)
     if i is None:
@@ -2878,10 +2933,10 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
         if i.status == "PROPOSED" or (i.proposal and (error or note) and not answer and not reply):
             out.append(f'<section class="card reply" id="reply"><h2>Your decision</h2>'
                        f"{decision_form(site, i, ptext, note, priority)}</section>")
-        elif i.item_dir and i.guide == "waiting_you":
-            out.append(f'<section class="card reply" id="reply"><h2>Your reply</h2>{guide_reply(site, i, reply)}</section>')
         elif i.progress and i.progress.state == "BLOCKED":
             out.append(f'<section class="card reply" id="reply"><h2>Your answer</h2>{answer_form(site, i, answer)}</section>')
+        else:
+            out.append(chat_card(site, i, chat or reply))
     elif tab == "proposal":
         if not ptext:
             out.append(card("", "<p class=\"muted\">The proposal isn't written yet. It says what would be built, why it "
@@ -2926,7 +2981,8 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
                             + (f"{len(attached)} attached" if attached else "Attach files") + "</a></p>"))
     out.append("</div></div></div>")
     # Never reload a page while it may hold something you're typing.
-    typing = (i.status == "PROPOSED" or i.guide == "waiting_you" or i.design in ("pick", "design", "unapproved")
+    typing = (i.status == "PROPOSED" or i.guide == "waiting_you" or i.design in ("try", "pick", "design", "unapproved")
+              or (tab == "conversation" and i.status == "APPROVED" and not i.finished)
               or bool(i.progress and i.progress.state == "BLOCKED")
               or (tab == "proposal" and bool(i.proposal)))
     refresh = 0 if typing else 20 if working else 60 if i.slug in keep_going(site) else 0
@@ -2942,8 +2998,9 @@ GUIDE_STATES = {
                   "isn't what you want, edit it: Claude then checks your change against what's already built and "
                   "the plan, says if it sees a better way, and the plan only changes once you both agree. How it "
                   "looks comes last: once every function is built and you've tried it, you pick one of three looks.",
-    "review": "You changed the guide book (or attached files to this work), so building is paused. The next run "
-              "checks your change against the finished steps and the plan and answers you here.",
+    "review": "You changed the guide book (or attached files to this work, or wrote to Claude about it), so building "
+              "is paused. The next run checks your change against the finished steps and the plan and answers you "
+              "here and in the conversation.",
     "waiting_you": "Claude answered your change (below). Reply to discuss it further, agree to have the plan "
                    "changed, or undo your edit (which also removes the files you attached for it). Building waits "
                    "until then.",
@@ -3802,6 +3859,9 @@ class Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/work/([^/]+)/guide", path)
         if m:
             return self.post_guide(site, m.group(1), form, fresh, path)
+        m = re.fullmatch(r"/work/([^/]+)/chat", path)
+        if m:
+            return self.post_chat(site, m.group(1), form, fresh, path)
         m = re.fullmatch(r"/work/([^/]+)", path)
         if m:
             return self.post_answer(site, m.group(1), form, fresh, path)
@@ -3918,6 +3978,29 @@ class Handler(BaseHTTPRequestHandler):
             except EditError as e:
                 return again(str(e), 400)
         self.redirect(f"/idea/{quote(slug)}?done=" + ("answer_now" if kick(site, slug) else "answer"))
+
+    def post_chat(self, site: Site, slug: str, form: dict, fresh: bool, here: str) -> None:
+        item_dir = valid_item(site, slug)
+        if item_dir is None or not (item_dir / lab.GUIDE).exists():
+            return self.send_view(site, None, here)
+
+        def again(error: str, status: int) -> None:
+            self.send_view(site, page_idea(site, slug, "conversation", error, chat=form.get("text", ""),
+                                           status=status), here)
+
+        if form.get("_too_large"):
+            return again(ERRORS["attach_big"], 413)
+        if not fresh:
+            return again(STALE, 403)
+        with EDIT_LOCK:
+            try:
+                notice = chat_action(site, item_dir, form, self.files)
+            except EditError as e:
+                return again(str(e), 409)
+            except AttachError as e:
+                return again(ERRORS.get(str(e), str(e)), 400)
+        kick(site, slug)
+        self.redirect(f"/idea/{quote(slug)}?done={notice}#chat")
 
     def post_guide(self, site: Site, slug: str, form: dict, fresh: bool, here: str) -> None:
         item_dir = valid_item(site, slug)

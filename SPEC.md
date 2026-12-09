@@ -717,6 +717,15 @@ per stage and one page per idea) are done:
   changes, then its pictures and a link to `DESIGN.md`. Trying, picking and approving are listed
   under Needs you. `/raw/lab/<slug>/design/`
   serves only the runner's picture names (`shots.PICTURES`), never the pages.
+- **Writing to Claude about a project** (the user's request of 2026-12-09): at the end of an approved
+  item's Conversation tab, once its guide book is written, a box for a message and files
+  (`/work/<slug>/chat`). It joins the same discussion as an edit of the guide book
+  (`lab.discuss`, `GUIDE-CHANGE.md`): building pauses, the next guide_review run answers in the
+  conversation (a question gets an answer and "nothing needs to change"), and the box then offers
+  Send (discuss more), Agree (the plan changes, as for a guide edit) and Close (or Undo my change,
+  when the guide was edited or files came with it, which removes them). The files are attachments
+  with the message as their comment. Not for a finished project: it lives in its own folder, and a
+  chat there changes it. Not while a question waits: its answer form is shown instead.
 - **Your chats' usage and Gemini** (the user's request of 2026-12-07): a Claude Code `statusLine`
   (`runner\hooks\statusline.py`) saves the 5-hour and weekly readings while you chat (the higher
   reading within one window wins), and the runner probes when a new window starts while you're

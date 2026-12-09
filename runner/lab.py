@@ -396,6 +396,30 @@ def attach_pending(item_dir: Path, names: list[str], day: str) -> None:
     save_guide_record(item_dir, g)
 
 
+def discuss(item_dir: Path, text: str, names: list[str], day: str) -> None:
+    """You wrote to Claude about planned work, from the box on its Conversation tab, maybe with files
+    (the user's request of 2026-12-09). Like an edit of the guide book: the next run answers you in
+    GUIDE-CHANGE.md, and the plan changes only once you agree. While Claude's answer waits for you,
+    your message is your reply; while Claude hasn't answered yet, it adds to what you said."""
+    g = guide_record(item_dir)
+    change = g.get("change") or {}
+    path = item_dir / GUIDE_CHANGE
+    old = path.read_text(encoding="utf-8").rstrip("\n") if path.exists() else ""
+    files = ("\n\nI attached " + ", ".join(f"`attachments\\{n}`" for n in names)
+             + " (my comments are in `attachments\\NOTES.md`).") if names else ""
+    if change.get("state") == "waiting_you":
+        n = int(change.get("round") or 1)
+        write_text(path, f"{old}\n\n## Round {n}: your reply ({day})\n\n{text}{files}\n")
+        g["change"] = {"state": "review", "round": n + 1, "since": time.time()}
+    else:
+        write_text(path, (old or "# Your message") + f"\n\n## Your message ({day})\n\n{text}{files}\n")
+        if change.get("state") != "review":
+            g["change"] = {"state": "review", "round": 1, "since": time.time(), "chat": True}
+    if names:
+        g["attached"] = list(dict.fromkeys([*pending_attachments(item_dir), *names]))
+    save_guide_record(item_dir, g)
+
+
 def unattach_pending(item_dir: Path, name: str) -> None:
     """A pending attachment was removed. If nothing else was waiting to be discussed, the guide book
     is back to agreed."""

@@ -1,10 +1,11 @@
-# Task: answer the user's change to the guide book
+# Task: answer the user's change to the guide book, or their message
 
 Today is {{date}}. You are in `lab\{{slug}}\`, the sandbox for this approved proposal. The work is
 in `{{workdir}}\`{{workdir_note}}.
 
 `GUIDE.md` is the user's guide to the finished product, which the user and the build agreed on.
-The user has changed it. Building is paused until the two of you agree on what the change means.
+The user has changed it, attached files to this work, or written to you about it from the
+project's page. Building is paused until the two of you agree on what the change means.
 Your job now is to think it through with them, not to obey it straight away: check it, find what
 it costs, and argue for a better way if you see one. You change no plan and no code in this run.
 
@@ -26,7 +27,9 @@ The user's edit (the agreed guide against the guide now):
    costly, conflicts with the proposal's scope, constraints or privacy rules, or can't be done.
    If the change is good as it is, say that too, briefly.
 5. Write `GUIDE-CHANGE.md` in the format below{{round_note}}. Keep it short and concrete: the user
-   reads it to decide. Change no other file.
+   reads it to decide. Change no other file. If the user only asked a question and wants nothing
+   changed, answer it plainly under `### Your question` instead of the other sections, and say
+   that nothing needs to change; they then close the discussion.
 6. Reply with one sentence.
 
 ```markdown

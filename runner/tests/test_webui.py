@@ -752,6 +752,53 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.request("POST", action, ok)[1], "/idea/throwaway-test-idea?tab=guide&done=design_approved")
         self.assertEqual(lab.design_state(self.item), "ok")
 
+    def test_writing_to_claude_from_the_conversation(self):
+        """The user's request of 2026-12-09: write to Claude about a project on its page, with files.
+        It's discussed like an edit of the guide book: Claude answers, then you reply, agree or close."""
+        import lab
+        self.set_status("APPROVED")
+        (self.item / "PROGRESS.md").write_text("State: ACTIVE\n- [x] 01 a\n- [ ] 02 b\n", encoding="utf-8")
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
+        self.assertIn("once its guide book is written", page)                    # nothing to discuss yet
+        (self.item / "GUIDE.md").write_text("# Guide: T\n", encoding="utf-8")
+        lab.guide_agreed(self.item, approved=True)
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
+        self.assertIn("Write to Claude", page)
+        h = self.form_hash(page.split('id="chat"')[1])
+        status, location = self.upload("/work/throwaway-test-idea/chat", {"h": h, "action": "send", "text": ""},
+                                       [("bug.png", b"\x89PNG")])
+        self.assertEqual(status, 409)                                         # say what the files are for
+        status, location = self.upload("/work/throwaway-test-idea/chat",
+                                       {"h": h, "action": "send", "text": "The list should sort by date."},
+                                       [("bug.png", b"\x89PNG")])
+        self.assertEqual(location, "/idea/throwaway-test-idea?done=chat_sent#chat")
+        self.assertEqual((lab.guide_state(self.item), lab.pending_attachments(self.item)), ("review", ["bug.png"]))
+        change = (self.item / "GUIDE-CHANGE.md").read_text(encoding="utf-8")
+        self.assertIn("The list should sort by date.", change)
+        self.assertIn("`attachments\\bug.png`", change)
+        self.assertIn("The list should sort by date.", self.request("GET", "/idea/throwaway-test-idea")[3])
+
+        # Claude answered: the box now replies, agrees or closes
+        with open(self.item / "GUIDE-CHANGE.md", "a", encoding="utf-8") as f:
+            f.write("\n## Round 1: my answer\n### Your question\nIt already does; nothing needs to change.\n")
+        g = lab.guide_record(self.item)
+        g["change"]["state"] = "waiting_you"
+        lab.save_guide_record(self.item, g)
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
+        self.assertIn("It already does", page)
+        self.assertIn("Undo my change", page)                                 # it brought a file
+        h = self.form_hash(page.split('id="chat"')[1])
+        self.request("POST", "/work/throwaway-test-idea/chat", {"t": self.site.token, "h": h, "action": "send",
+                                                                 "text": "Newest first, please."})
+        self.assertEqual((lab.guide_state(self.item), lab.guide_record(self.item)["change"]["round"]), ("review", 2))
+        self.assertIn("## Round 1: your reply", (self.item / "GUIDE-CHANGE.md").read_text(encoding="utf-8"))
+        g = lab.guide_record(self.item)
+        g["change"]["state"] = "waiting_you"
+        lab.save_guide_record(self.item, g)
+        location = self.request("POST", "/work/throwaway-test-idea/chat", {"t": self.site.token, "action": "undo"})[1]
+        self.assertEqual(location, "/idea/throwaway-test-idea?done=guide_undone#chat")
+        self.assertEqual((lab.guide_state(self.item), lab.pending_attachments(self.item)), ("ok", []))
+
     def test_undoing_a_guide_edit(self):
         import lab
         (self.item / "GUIDE.md").write_text("# Guide: T\n\nAgreed.\n", encoding="utf-8")
