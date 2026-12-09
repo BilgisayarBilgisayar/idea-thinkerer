@@ -33,7 +33,7 @@ import attachments
 import council
 import shots
 from common import LAB, NOWIN, read_json, write_json, write_text
-from tasks import STEP_RE, Item, parse_groups, parse_progress
+from tasks import STEP_RE, Item, is_look_step, parse_groups, parse_progress
 
 # A neutral identity for the lab copies' own commits; never the user's.
 GIT_CFG = ["-c", "user.name=idle-runner", "-c", "user.email=idle-runner@localhost",
@@ -187,7 +187,7 @@ def load_items(lab: Path = LAB) -> dict[str, Item]:
                                     briefs_written(item_dir), groups or (),
                                     needs_groups=plan_file.exists() and groups is None,
                                     guide=guide_state(item_dir) if plan_file.exists() else "",
-                                    design=design_state(item_dir) if plan_file.exists() else "")
+                                    design=look_gate(item_dir, progress) if plan_file.exists() else "")
     return items
 
 
@@ -414,13 +414,15 @@ def unattach_pending(item_dir: Path, name: str) -> None:
 
 # ---------- the look (the user's choices of 2026-12-07 and 2026-12-09; SPEC.md 5.3) ----------
 #
-# The look is designed once the guide book is approved, so it covers every function the user
-# agreed to. A run designs three looks, each from the app's own subject and audience (shots.LOOKS);
-# the user picks one, with a note if they like; a run writes DESIGN.md and the mock from the pick; and
-# building starts once the user approves that, or asks for changes first. A copy of a project keeps
-# its own look: the run writes the design and its mock straight away, for the user's OK. .guide\
-# design.json holds the record: "offered", "picked", "written", "approved" (times), "pick" (the look's
-# number), "note" (the user's note with the pick), "change" (changes the user asked for).
+# The look comes last, so working out the functions never has the design in mind: the plan builds
+# every function with plain, tidy screens and ends with Look steps (tasks.is_look_step). Before the
+# first of them, the user tries the app and says it has everything they want; a run designs three
+# looks for its real screens, each from the app's own subject and audience (shots.LOOKS); the user
+# picks one, with a note if they like; a run writes DESIGN.md and the mock from the pick; and the
+# Look steps are built once the user approves that, or asks for changes first. A copy of a project
+# keeps its own look: the run writes the design and its mock straight away, for the user's OK.
+# .guide\design.json holds the record: "tried", "offered", "picked", "written", "approved" (times),
+# "pick" (the look's number), "note" (the user's note with the pick), "change" (changes asked for).
 
 def design_record(item_dir: Path) -> dict:
     data = read_json(item_dir / GUIDE_DIR / "design.json", {})
@@ -432,11 +434,11 @@ def save_design_record(item_dir: Path, data: dict) -> None:
 
 
 def design_state(item_dir: Path) -> str:
-    """"looks" (three looks are designed next), "pick" (they wait for your choice), "design" (you
-    picked: the design is written from it next), "unapproved" (written: waits for your OK) or "ok"
-    (approved; also a product with no screens, a copy of a project that keeps its own look, or a
-    design approved with the guide book before looks were offered). Only counts once the guide book
-    is approved."""
+    """"try" (the functions are built: you try the app first), "looks" (three looks are designed
+    next), "pick" (they wait for your choice), "design" (you picked: the design is written from it
+    next), "unapproved" (written: waits for your OK) or "ok" (approved; also a product with no
+    screens, or a design approved with the guide book before the look came last). Only counts once
+    the next step to build is a Look step (look_gate)."""
     d = design_record(item_dir)
     if d.get("approved"):
         return "ok"
@@ -447,7 +449,22 @@ def design_state(item_dir: Path) -> str:
     if d.get("offered"):
         return "pick"
     design = item_dir / shots.DESIGN
-    return "ok" if design.exists() and design.read_text(encoding="utf-8").strip() else "looks"
+    if design.exists() and design.read_text(encoding="utf-8").strip():
+        return "ok"
+    return "looks" if d.get("tried") else "try"
+
+
+def look_gate(item_dir: Path, progress) -> str:
+    """design_state, once the next step to build is a Look step; "" before then, or with none."""
+    nxt = next((s for s in progress.steps if not s.done), None) if progress else None
+    return design_state(item_dir) if nxt and is_look_step(nxt.text) else ""
+
+
+def mark_tried(item_dir: Path) -> None:
+    """You tried the app and it has every function you want: its look is designed next."""
+    d = design_record(item_dir)
+    d["tried"] = time.time()
+    save_design_record(item_dir, d)
 
 
 def looks_offered(item_dir: Path) -> list[int]:

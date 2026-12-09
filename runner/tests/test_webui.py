@@ -697,15 +697,24 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(lab.guide_state(self.item), "apply")
 
     def test_picking_a_look(self):
-        """The user's choices of 2026-12-07 and 2026-12-09: once the guide book is approved, three looks
-        to pick from (with a note), then the design written from the pick, approved or changed."""
+        """The user's choices of 2026-12-07 and 2026-12-09: once every function is built, you try the
+        app, then pick one of three looks (with a note), then approve the design or ask for changes."""
         import lab
         self.set_status("APPROVED")
-        (self.item / "PROGRESS.md").write_text(PROGRESS.replace("State: BLOCKED", "State: ACTIVE"), encoding="utf-8")
         (self.item / "GUIDE.md").write_text("# Guide: T\n", encoding="utf-8")
         lab.guide_agreed(self.item, approved=True)
         work, action = "/idea/throwaway-test-idea?tab=guide", "/work/throwaway-test-idea/guide"
-        self.assertIn("Claude designs three looks for it", self.request("GET", work)[3])
+        (self.item / "PROGRESS.md").write_text("State: ACTIVE\n- [ ] 01 a\n- [ ] 02 Look: the shared styles\n",
+                                               encoding="utf-8")
+        self.assertIn("The look comes last", self.request("GET", work)[3])
+        tried = {"t": self.site.token, "action": "tried"}
+        self.assertEqual(self.request("POST", action, tried)[0], 409)               # not built yet
+        (self.item / "PROGRESS.md").write_text("State: ACTIVE\n- [x] 01 a\n- [ ] 02 Look: the shared styles\n",
+                                               encoding="utf-8")
+        self.assertIn("It has everything: design the look", self.request("GET", work)[3])
+        self.assertIn("Try it and say if it has everything", self.request("GET", "/")[3])
+        self.assertEqual(self.request("POST", action, tried)[1], "/idea/throwaway-test-idea?tab=guide&done=design_tried")
+        self.assertIn("Claude designs three looks for its real screens", self.request("GET", work)[3])
         design = self.item / "design"
         design.mkdir()
         (design / "looks.md").write_text("# Looks: T\n\n## Look 1: Stopwatch\nBold numbers.\n\n## Look 2: Notebook\n"
@@ -798,8 +807,6 @@ class HttpTests(unittest.TestCase):
         lab.guide_agreed(self.item, approved=False)
         self.assertNotIn("Do just", self.request("GET", "/idea/throwaway-test-idea")[3])   # waits for your OK
         lab.guide_agreed(self.item, approved=True)
-        self.assertIn("Design the three looks now", self.request("GET", "/idea/throwaway-test-idea")[3])  # the look
-        (self.item / "DESIGN.md").write_text("# Design: T\n\n## No screens\n", encoding="utf-8")
         page = self.request("GET", "/idea/throwaway-test-idea")[3]
         self.assertIn("Write the brief for step 02 now", page)               # then the brief
         self.assertIn("Build the rest", page)

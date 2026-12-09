@@ -18,7 +18,9 @@ I'd do it", as changed by the user's last reply, which wins where they differ). 
    and remove the open questions that are now answered.
 5. If `DESIGN.md` exists and the change touches how it looks (a new screen, other colours, other
    pictures), update `DESIGN.md` and `design\mock.html` to match, as "How it looks" below
-   describes. If there is no `DESIGN.md` yet, don't write one: the look is designed later.
+   describes. If there is no `DESIGN.md` yet, don't write one: the look is designed later. New
+   function steps go before the Look steps (those whose text starts with `Look:`), which stay last
+   and must cover every screen.
 6. Under "## Notes for the next run" in `PROGRESS.md`, add one line saying what changed and why.
 7. Reply with one sentence.
 

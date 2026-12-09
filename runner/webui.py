@@ -69,8 +69,8 @@ from config import (CAP_CHOICES, HHMM, WEEK_CHOICES, WHOLE_WEEK_CEILING,  # noqa
                     whole_week_until)
 from decide import (Snapshot, decide_all, line_end, pace_line, pace_rate,  # noqa: E402
                     pace_reaches)
-from tasks import (load_inbox, load_proposals, parse_inbox, parse_progress, parse_proposal,  # noqa: E402
-                   plan_tasks)
+from tasks import (is_look_step, load_inbox, load_proposals, parse_inbox, parse_progress,  # noqa: E402
+                   parse_proposal, plan_tasks)
 from usage import from_dict                                            # noqa: E402
 from attachments import ATTACH, AttachError                            # noqa: E402
 
@@ -787,10 +787,10 @@ NOTICES = {
     "attach_removed": "Removed.",
     "answer": "Answer saved, and the item is active again. The next idle run continues from it.",
     "answer_now": "Answer saved. The build continues right now from where it stopped.",
-    "guide_approved": "Guide book approved. For an app with screens, Claude designs three looks for you to pick "
-                      "from next; then building starts.",
+    "guide_approved": "Guide book approved. Building continues when the limits allow; the look comes last.",
+    "design_tried": "Thanks. Claude designs three looks for it next, for you to pick from.",
     "design_picked": "Look picked. The next run writes the design from it, for your OK.",
-    "design_approved": "Design approved. Building starts when the limits allow.",
+    "design_approved": "Design approved. The styling steps start when the limits allow.",
     "design_change": "Saved. The next run changes the design as you asked, for your OK.",
     "guide_saved": "Your change is saved and building is paused. The next run checks it against what's built and "
                    "the plan, and answers you on this page.",
@@ -1048,7 +1048,10 @@ def waiting_reason(site: Site, cfg: dict, st: dict, slug: str) -> str:
             return "Waiting for you: read the guide book (below) and approve it, or edit it."
         if guide == "waiting_you":
             return "Waiting for you: Claude answered your change to the guide book (below)."
-        design = lab.design_state(item_dir) if guide == "ok" else ""
+        progress = parse_progress(read_doc(progress_file)[0]) if progress_file and progress_file.exists() else None
+        design = lab.look_gate(item_dir, progress) if guide == "ok" else ""
+        if design == "try":
+            return "Waiting for you: the functions are built. Try the app, then say if it has everything you want."
         if design == "pick":
             return "Waiting for you: pick one of the three looks (Guide book tab)."
         if design == "unapproved":
@@ -1859,6 +1862,9 @@ def needs_list(site: Site, cfg: dict, st: dict, proposals: list, work: list[dict
         elif w.get("guide") == "waiting_you":
             needs.append(("warn", f"Claude answered your change to {link}'s guide book. Reply, agree or undo; "
                                   "building waits."))
+        elif w.get("design") == "try":
+            needs.append(("warn", f"Every function of {link} is built. Try it and say if it has everything you "
+                                  "want; then its look is designed."))
         elif w.get("design") == "pick":
             needs.append(("warn", f"Pick one of the three looks for {link}. Building waits for the look."))
         elif w.get("design") == "unapproved":
@@ -2438,10 +2444,8 @@ def idea_of(site: Site, st: dict, p) -> Idea:
         f = item_dir / "PROGRESS.md"
         i.progress = parse_progress(read_doc(f)[0]) if f.exists() else None
         i.guide = lab.guide_state(item_dir) if (item_dir / "PLAN.md").exists() else ""
-        if i.guide == "ok" and i.progress and i.progress.state != "DONE":
-            i.design = lab.design_state(item_dir)
-            if i.design == "looks" and all(s.done for s in i.progress.steps):
-                i.design = ""                      # built already: no look is designed for it now
+        if i.guide == "ok" and i.progress and i.progress.state not in ("DONE", "BLOCKED"):
+            i.design = lab.look_gate(item_dir, i.progress)
     return i
 
 
@@ -2776,11 +2780,12 @@ def status_card(site: Site, cfg: dict, st: dict, i: Idea, here: str) -> str:
                                      '<a class="btn" href="?tab=guide">The guide book</a></div>')
     if i.guide in ("review", "apply"):
         return card("Your change", f"<p>{GUIDE_STATES[i.guide]}</p>")
-    if i.design in ("pick", "unapproved"):
-        text, button = (("Three looks for it are ready. Pick the one you like.", "See the three looks")
-                        if i.design == "pick" else
-                        ("The design is written from your pick. Approve it or ask for changes.", "See the design"))
-        return card("Ready for you", f"<p>{text} Nothing is built until the look is settled.</p>"
+    if i.design in ("try", "pick", "unapproved"):
+        text, button = {"try": ("Every function is built. Try the app: does it have everything you want?", "Try it"),
+                        "pick": ("Three looks for it are ready. Pick the one you like.", "See the three looks"),
+                        "unapproved": ("The design is written from your pick. Approve it or ask for changes.",
+                                       "See the design")}[i.design]
+        return card("Ready for you", f"<p>{text} The look is built after that.</p>"
                                      f'<div class="stack"><a class="btn lamp" href="?tab=guide#look">{button}</a></div>')
     if i.design in ("looks", "design"):
         return card("The look", f"<p>{DESIGN_STATES[i.design]}</p>")
@@ -2932,11 +2937,11 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
 GUIDE_STATES = {
     "missing": "The guide book is written by the next run on this item, before anything more is built. It "
                "describes the finished product from your side: what you'll have, where it runs, how you use it. "
-               "Once you approve it, the look is designed.",
+               "How it looks comes last, once every function is built and you've tried it.",
     "unapproved": "Read the guide book below. <b>Nothing more is built until you approve it.</b> If something "
                   "isn't what you want, edit it: Claude then checks your change against what's already built and "
-                  "the plan, says if it sees a better way, and the plan only changes once you both agree. Once "
-                  "you approve it, Claude designs three looks for everything it describes, and you pick one.",
+                  "the plan, says if it sees a better way, and the plan only changes once you both agree. How it "
+                  "looks comes last: once every function is built and you've tried it, you pick one of three looks.",
     "review": "You changed the guide book (or attached files to this work), so building is paused. The next run "
               "checks your change against the finished steps and the plan and answers you here.",
     "waiting_you": "Claude answered your change (below). Reply to discuss it further, agree to have the plan "
@@ -3005,13 +3010,17 @@ def mock_pictures(item_dir: Path, slug: str, page: str = shots.MOCK, link: bool 
 
 
 DESIGN_STATES = {
-    "looks": "Next, Claude designs three looks for it, each from the app's own subject and the people it's "
-             "for, covering everything the guide book describes. You pick one; nothing is built before that.",
-    "design": "Claude writes the full design from your pick next: the rulebook every screen follows and a "
+    "": "The look comes last, so the functions are worked out without it: every function is built first with "
+        "plain screens. Then you try the app, Claude designs three looks for its real screens, you pick one, "
+        "and the last steps style every screen.",
+    "looks": "Next, Claude designs three looks for its real screens, each from the app's own subject and the "
+             "people it's for. You pick one; the styling steps wait for that.",
+    "design": "Claude writes the full design from your pick next: the rulebook the styling steps follow and a "
               "mock of the main screen. Then you approve it, or ask for changes.",
 }
-DESIGN_SHORT = {"looks": "the look is designed next", "pick": "three looks wait for your pick",
-                "design": "writing the design from your pick", "unapproved": "the design waits for your OK"}
+DESIGN_SHORT = {"try": "built: waiting for you to try it", "looks": "the look is designed next",
+                "pick": "three looks wait for your pick", "design": "writing the design from your pick",
+                "unapproved": "the design waits for your OK"}
 LOOK_RE = re.compile(r"^##\s+Look\s+(\d+)\s*[:.\-–—]?\s*(.*?)\s*$", re.MULTILINE)
 
 
@@ -3054,25 +3063,37 @@ def design_card(site: Site, i) -> str:
               + ".</p>" if pick else "")
     out = []
     if not state:
-        if i.guide in ("unapproved", "review", "waiting_you", "apply") and not (item_dir / shots.DESIGN).exists():
-            return ""                                   # the guide card says the look comes next
         pictures = mock_pictures(item_dir, slug)
-        if not pictures:
+        if pictures:
+            out += ['<p class="small">A mock of the main screen, with sample content.</p>', pictures, details]
+        elif i.progress and any(is_look_step(s.text) and not s.done for s in i.progress.steps):
+            out.append(f'<p class="muted">{DESIGN_STATES[""]}</p>')
+        else:
             return ""
-        out += ['<p class="small">A mock of the main screen, with sample content.</p>', pictures, details]
+    elif state == "try":
+        work = lab.workdir(item_dir, i.meta) if i.meta.get("kind") else item_dir
+        out += ["<p>Every function is built. <b>Try the app</b> before its look is designed: the last step "
+                f'reports (on the <a href="?tab=progress">Progress</a> tab) say how to start it. It is in '
+                f"<code>{esc(str(work))}</code>.</p>"
+                "<p>If something is missing or works the wrong way, tell Claude in the "
+                '<a href="?tab=conversation#chat">conversation</a>: it is added before the look. If it has '
+                "everything you want, say so and its look is designed next.</p>",
+                f'<form method="post" action="{action}">{hidden(site)}<div class="buttons">'
+                '<button class="btn ok" name="action" value="tried">It has everything: design the look</button>'
+                "</div></form>"]
     elif state in ("looks", "design"):
         out += [picked, f"<p>{DESIGN_STATES[state]}</p>"]
         if state == "design" and lab.looks_offered(item_dir):
             out.append(f"<details><summary>Pick another look</summary>{looks_picker(site, i, pick, note)}</details>")
     elif state == "pick":
         out += ["<p>Three looks for it, each from the app's own subject and the people it's for. Pick the one you "
-                "like; you can ask for changes, or to mix in parts of another, in the note. <b>Nothing is built "
-                "before the look is settled.</b></p>", looks_picker(site, i)]
+                "like; you can ask for changes, or to mix in parts of another, in the note. <b>The styling steps "
+                "wait for the look to be settled.</b></p>", looks_picker(site, i)]
     elif state == "unapproved":
         asked = str(d.get("change") or "").strip()
         out += [picked, (f"<p>You asked for: “{esc(asked)}”</p>" if asked else ""),
                 "<p>Here is the design written from it, as a mock of the main screen with sample content. Approve "
-                "it and building starts, or say what to change.</p>",
+                "it and the styling steps start, or say what to change.</p>",
                 mock_pictures(item_dir, slug), details,
                 f'<form method="post" action="{action}">{hidden(site)}<div class="buttons">'
                 '<button class="btn ok" name="action" value="design_ok">Approve: build it in this look</button>'
@@ -3111,8 +3132,15 @@ def page_guide_edit(site: Site, slug: str, error: str = "", text: str | None = N
 
 def design_action(item_dir: Path, action: str, form: dict, guide: str) -> str:
     """Pick a look, approve the design written from it, or ask for changes. Returns the notice key."""
-    design = lab.design_state(item_dir) if guide == "ok" else ""
+    progress = item_dir / "PROGRESS.md"
+    design = (lab.look_gate(item_dir, parse_progress(read_doc(progress)[0]) if progress.exists() else None)
+              if guide == "ok" else "")
     note = form.get("note", "").replace("\r\n", "\n").strip()[:3000]
+    if action == "tried":
+        if design != "try":
+            raise EditError("The app isn't waiting for you to try it right now.")
+        lab.mark_tried(item_dir)
+        return "design_tried"
     if action == "pick":
         if design not in ("pick", "design", "unapproved"):
             raise EditError("There are no looks to pick from right now.")
@@ -3165,7 +3193,7 @@ def guide_action(site: Site, item_dir: Path, form: dict) -> str:
         g["approved"], g["approved_at"] = True, time.time()
         lab.save_guide_record(item_dir, g)
         return "guide_approved"
-    if action in ("pick", "design_ok", "design_change"):
+    if action in ("tried", "pick", "design_ok", "design_change"):
         return design_action(item_dir, action, form, state)
     if action in ("reply", "agree", "undo"):
         if state != "waiting_you" and not (action == "undo" and state == "review"):
@@ -3899,7 +3927,7 @@ class Handler(BaseHTTPRequestHandler):
         def again(error: str, status: int) -> None:
             if form.get("action") == "save":
                 return self.send_view(site, page_guide_edit(site, slug, error, form.get("text", ""), status), here)
-            looks = form.get("action") in ("pick", "design_ok", "design_change")
+            looks = form.get("action") in ("tried", "pick", "design_ok", "design_change")
             self.send_view(site, page_idea(site, slug, "guide" if looks else "", error, reply=form.get("reply", ""),
                                            status=status), here)
 
@@ -3911,10 +3939,10 @@ class Handler(BaseHTTPRequestHandler):
             except EditError as e:
                 return again(str(e), 409)
         if notice in ("guide_saved", "guide_approved", "guide_replied", "guide_agreed", "guide_undone",
-                      "design_picked", "design_approved", "design_change"):
+                      "design_tried", "design_picked", "design_approved", "design_change"):
             kick(site, slug)
-        on_guide = notice in ("guide_saved", "guide_same", "guide_approved", "design_picked", "design_approved",
-                              "design_change")
+        on_guide = notice in ("guide_saved", "guide_same", "guide_approved", "design_tried", "design_picked",
+                              "design_approved", "design_change")
         self.redirect(f"/idea/{quote(slug)}?" + ("tab=guide&" if on_guide else "") + f"done={notice}")
 
     def post_idea(self, site: Site, form: dict, fresh: bool, here: str) -> None:

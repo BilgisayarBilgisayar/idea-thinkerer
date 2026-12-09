@@ -39,13 +39,22 @@ small mismatches it finds. Place one after each group of steps that forms a work
 every 4 to 6 steps, and one before the final handover. Not after every step. Under "Needs from
 you", ask the user to run the tests after each checkpoint, since idle runs can't run anything.
 
-**Screens.** If the product has screens, its look is designed after this plan, once the user has
-approved the guide book (three looks to pick from, then the design from the pick), in `DESIGN.md` (colours, type, pictures, parts, motion), and every brief for a screen step
-reads it. Plan for that: an early step that builds the look's foundation (the shared styles, icons
-and parts) before the first screen; the pictures the subject has (posters, covers, photos) as real
-features, fetched from the source the app already uses, stored once on this PC and shown with a
-placeholder; and, just before the final handover, a step that brings every screen in line with
-`DESIGN.md`. A copy of an existing project keeps its look unless the proposal changes it.
+**Screens: functions first, the look last** (the user's choice). If the product has screens, plan
+every function first, with plain, tidy screens: one shared stylesheet, consistent markup with
+classes named by role, every screen and state there and usable, and no effort spent on looks. So
+working out the functions never has a design in mind. The pictures the subject has (posters,
+covers, photos) are functions too: fetch them from the source the app already uses, store them once
+on this PC and show them, with a placeholder, in those plain screens.
+
+Then end the plan with the **Look steps**, after the last checkpoint of the functions and before
+the final report. Each one's text starts with `Look:`, for example
+`- [ ] 15 Look: the shared styles, icons and parts` (always the first) and
+`- [ ] 16 Look: style the library and detail screens`, one per group of related screens, and the
+last `Look: polish every screen against the design`. They form brief groups of their own. They're
+built only after the user has tried the working app, picked one of three looks and approved the
+design (`DESIGN.md`), and they change only how things look, never what they do. A copy of an
+existing project keeps its look: its screens follow the project's existing styles as they are
+built, and it gets no Look steps unless the proposal changes the look.
 
 **Write as you go.** Write `PROGRESS.md` first, then `PLAN.md` section by section, saving after
 each one. Don't compose the whole plan in your head before writing anything: a run that thinks

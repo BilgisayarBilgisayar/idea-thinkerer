@@ -397,13 +397,17 @@ round), `agreed.md` and past discussions (`change-<time>.md`). No run may write 
 except the one guide run that owns each, and no run may write `.guide\`.
 
 **The look (your requests of 2026-12-07: apps looked plain, no step ever looked at them; one look
-doesn't suit every app; and of 2026-12-09: design once the functions are settled).** The look is
-designed after you approve the guide book, so it covers every screen and function the guide
-describes. It follows `prompts\ui_guide.md`: the look taken from the subject, real pictures
-(posters, covers) as features, motion, and a floor (phone to desktop, light and dark, contrast,
-empty and error states). The guide run itself designs nothing. Before any step is built
-(`lab.design_state`, in `.guide\design.json`):
-1. **looks** (an Opus run, `prompts\execute_looks.md`): for a new app with screens, three looks to
+doesn't suit every app; and of 2026-12-09: the look comes last, once the app is built, so working
+out each function never has a design in mind).** The plan builds every function first with plain,
+tidy screens (one shared stylesheet, markup named by role, every state usable; pictures such as
+posters are functions and are built then too), and ends with **Look steps** (text starting with
+`Look:`, `tasks.is_look_step`): the shared styles first, then one per group of screens, then a
+polish pass. They change only how things look. A brief never covers both kinds. A copy of a
+project keeps its look and gets no Look steps unless the proposal changes it. The guide run
+designs nothing. Before the first Look step (`lab.look_gate`, recorded in `.guide\design.json`):
+0. **try** (you): every function is built. You try the app; if something is missing, you tell
+   Claude in the conversation (it's added before the Look steps); if it has everything, you say so.
+1. **looks** (an Opus run, `prompts\execute_looks.md`), reading the real screens: for a new app with screens, three looks to
    choose from, each a different answer from the app's own subject and the people it's for (a
    training app might get a stopwatch look, a coach's-notebook look and a gym-floor look; another
    app gets other ones): `design\looks.md` (a name and a few sentences each) and
@@ -416,7 +420,7 @@ empty and error states). The guide run itself designs nothing. Before any step i
    pictures, parts, motion, the screens, rules for the coder) and `design\mock.html` (the main
    screen as the finished app will look, self-contained, no scripts), from the pick and your note.
 4. **unapproved** (you): approve the design, ask for changes (the design run goes again with them),
-   or pick another look. Then building starts.
+   or pick another look. Then the Look steps are built, and you test the app once more.
 
 A look run cut short never counts: a half-written `DESIGN.md` moves to `.guide\draft-design.md`.
 Only the looks and design runs, and the guide_apply run when an agreed change touches the look,
@@ -431,9 +435,9 @@ outside, the page sits in a sandboxed frame of exactly the size wanted, and the 
 unreachable (a dead proxy, every host name unresolvable). The frame is needed because headless
 Edge won't make a window narrower than about 500 px. No run may write the pictures.
 
-Briefs read `DESIGN.md` and the pictures for steps you'll see. Plans for products with screens
-(`prompts\plan_format.md`) start with a foundation step (colours, type, the shared parts),
-treat pictures as real features, and end with a polish step before handover.
+Briefs for Look steps read `DESIGN.md` and the pictures, and name the ids and hooks the code and
+tests rely on, which must stay; briefs for other screen steps keep them plain and tidy
+(`prompts\execute_brief.md`).
 
 **Pace of building (your decision of 2026-12-03).** By default an approved item gets steps only in
 idle runs. From the web UI you can instead:
@@ -706,10 +710,12 @@ per stage and one page per idea) are done:
   with 90/98%), Appearance, About you (editable: `ideas\about-me.md`, with a check that it didn't change since
   the page was opened), what it learned, the models in use, and how idle runs decide. `/profile`
   redirects here.
-- **The look of an item** (5.3): on the idea's Guide book tab, under the guide book: the three
-  looks with their pictures and descriptions to pick from (a note is optional), then the design
-  written from the pick with Approve and Ask for changes, then its pictures and a link to
-  `DESIGN.md`. A pick or a design waiting is listed under Needs you. `/raw/lab/<slug>/design/`
+- **The look of an item** (5.3): on the idea's Guide book tab, under the guide book: first that
+  the look comes last; once the functions are built, "Try the app" with where it is and "It has
+  everything: design the look"; then the three looks with their pictures and descriptions to pick
+  from (a note is optional), then the design written from the pick with Approve and Ask for
+  changes, then its pictures and a link to `DESIGN.md`. Trying, picking and approving are listed
+  under Needs you. `/raw/lab/<slug>/design/`
   serves only the runner's picture names (`shots.PICTURES`), never the pages.
 - **Your chats' usage and Gemini** (the user's request of 2026-12-07): a Claude Code `statusLine`
   (`runner\hooks\statusline.py`) saves the 5-hour and weekly readings while you chat (the higher

@@ -54,9 +54,9 @@ The likely problems and what you'll see and do.
 Each decision or detail the plan leaves open, as a question. You answer them by editing this guide.
 ```
 
-5. This guide settles what the product does. How it looks is designed after the user approves it,
-   so it can cover everything the guide describes: don't write about colours or styling, and don't
-   design anything.
+5. This guide settles what the product does. How it looks comes last: once every function is built
+   and the user has tried the app, they pick one of three looks, and the Look steps style it. So
+   don't write about colours or styling, and don't design anything.
 6. Write `GUIDE.md` early and improve it, saving as you go. Change no other file.
 7. Reply with one sentence.
 

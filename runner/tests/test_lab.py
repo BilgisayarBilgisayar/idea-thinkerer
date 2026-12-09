@@ -932,21 +932,38 @@ class GuideBookTests(unittest.TestCase):
         (self.item_dir / "GUIDE.md").write_bytes((GUIDE_TEXT.replace("\n", " \r\n") + "\r\n").encode())
         self.assertEqual(self.state(), "ok")                             # spacing alone isn't an edit
 
-    def test_the_look_waits_for_the_guide_book(self):
-        """The user's choices of 2026-12-07 and 2026-12-09: three looks from the app's own subject, and only
-        once the guide book has settled what it does; building waits for the pick and the user's OK."""
-        steps = parse_progress("State: ACTIVE\n- [x] 01 a\n- [ ] 02 b\n")
-        task = lambda design, progress=steps: plan_execute(         # noqa: E731
+    def test_the_look_comes_last(self):
+        """The user's choices of 2026-12-07 and 2026-12-09: the functions are built first with plain
+        screens; before the first Look step the user tries the app, picks one of three looks from the
+        app's own subject, and approves the design."""
+        steps = parse_progress("State: ACTIVE\n- [x] 01 a\n- [ ] 02 Look: the shared styles\n")
+        task = lambda design: plan_execute(                        # noqa: E731
             [prop("a.md", "APPROVED")],
-            {"a": Item("a", progress, briefs={2: "02-brief.md"}, guide="ok", design=design)}, {}, {}, DEFAULTS)
+            {"a": Item("a", steps, briefs={2: "02-brief.md"}, guide="ok", design=design)}, {}, {}, DEFAULTS)
+        self.assertIsNone(task("try"))                                   # waits for you to try the app
         self.assertEqual((task("looks").data["phase"], task("looks").cost), ("looks", DEFAULTS["costs"]["looks"]))
         self.assertIsNone(task("pick"))                                  # waits for your pick
         self.assertEqual(task("design").data["phase"], "design")
         self.assertIsNone(task("unapproved"))                            # waits for your OK
         self.assertEqual(task("ok").data["phase"], "step")
-        done = parse_progress("State: ACTIVE\n- [x] 01 a\n")
-        self.assertEqual(task("looks", done).data["phase"], "report")    # built already: no look now
-        self.assertEqual(lab.design_state(self.item_dir), "looks")
+
+        # the gate only counts once the next step to build is a Look step
+        self.write("GUIDE.md", GUIDE_TEXT)
+        lab.guide_agreed(self.item_dir, approved=True)
+        self.write("PROGRESS.md", "State: ACTIVE\n- [x] 01 a\n- [ ] 02 b\n- [ ] 03 Look: the shared styles\n")
+        self.assertEqual(lab.load_items(self.lab_dir)["a"].design, "")
+        self.write("PROGRESS.md", "State: ACTIVE\n- [x] 01 a\n- [x] 02 b\n- [ ] 03 Look: the shared styles\n")
+        self.assertEqual(lab.load_items(self.lab_dir)["a"].design, "try")
+        lab.mark_tried(self.item_dir)
+        self.assertEqual(lab.load_items(self.lab_dir)["a"].design, "looks")
+        self.write("PROGRESS.md", "State: ACTIVE\n- [x] 01 a\n- [x] 02 b\n")
+        self.assertEqual(lab.load_items(self.lab_dir)["a"].design, "")  # no Look steps: no look
+
+    def test_a_brief_never_reaches_into_the_look(self):
+        steps = parse_progress("State: ACTIVE\n- [x] 01 a\n- [ ] 02 b\n- [ ] 03 Look: styles\n")
+        t = plan_execute([prop("a.md", "APPROVED")], {"a": Item("a", steps, groups=((2, 3),), guide="ok")},
+                         {}, {}, DEFAULTS)
+        self.assertEqual((t.data["phase"], t.data["step"], t.data["last"]), ("brief", 2, 2))
 
     def test_three_looks_then_the_design_from_your_pick(self):
         calls = []
@@ -993,7 +1010,8 @@ class GuideBookTests(unittest.TestCase):
             self.ir.shots.design_shots = saved
 
     def test_no_screens_or_a_cut_short_look_run(self):
-        self.do = lambda spec: ((self.item_dir / "DESIGN.md").write_text("# Design: A\n\n## Looks", encoding="utf-8"),
+        lab.mark_tried(self.item_dir)
+        self.do =lambda spec: ((self.item_dir / "DESIGN.md").write_text("# Design: A\n\n## Looks", encoding="utf-8"),
                                 "wrap-up: quota")[1]
         record, _ = self.run_phase("looks")
         self.assertFalse(record["ok"])

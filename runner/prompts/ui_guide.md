@@ -2,9 +2,10 @@
 
 The user judges an app in its first second, the way they'd judge a product from a good studio.
 Apps built here used to look like plain forms: a film app listed titles with no posters. So every
-product with screens gets a design, made once the user has approved the guide book (so it covers
-every screen and function the guide describes), which every screen step then follows. First the
-user is offered three looks and picks one; then the design is written from that pick.
+product with screens gets a design, and it comes last: every function is built first with plain
+screens, the user tries the working app, then is offered three looks for its real screens and picks
+one. The design is written from that pick, and the Look steps at the end of the plan apply it to
+every screen.
 
 ### Take the look from the subject
 - Ask what this would be if a good studio made it for this user, and take the colours, lettering,

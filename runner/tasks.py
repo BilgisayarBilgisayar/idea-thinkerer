@@ -130,8 +130,8 @@ class Item:
     needs_groups: bool = False     # PLAN.md has no "Brief groups" yet: a "group" run adds them first
     guide: str = ""                # GUIDE.md (lab.guide_state): "missing", "unapproved", "review",
                                    # "waiting_you", "apply", "ok"; "" before the plan exists
-    design: str = ""               # the look (lab.design_state): "looks", "pick", "design", "unapproved",
-                                   # "ok"; counts once the guide book is approved
+    design: str = ""               # the look (lab.look_gate), once the next step to build is a Look step:
+                                   # "try", "looks", "pick", "design", "unapproved" or "ok"; "" before
 
     def group_of(self, n: int) -> tuple[int, int]:
         """The steps that share a brief with step n: its group from PLAN.md, or just n."""
@@ -154,6 +154,16 @@ def parse_progress(text: str) -> Progress:
                               float(cost.group(1)) if cost else None))
     q = re.search(r"^## Question for you\s*\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL)
     return Progress(state, steps, q.group(1).strip() if q else "")
+
+
+# The steps that style the app, last in the plan: "- [ ] 14 Look: the library and detail screens". The
+# functions are built first, plainly; the user tries the app, picks one of three looks, approves the
+# design, and only then are these built (the user's choice of 2026-12-09; SPEC.md 5.3).
+LOOK_STEP_RE = re.compile(r"^\s*Look\s*[:\-–—]", re.IGNORECASE)
+
+
+def is_look_step(text: str) -> bool:
+    return bool(LOOK_STEP_RE.match(text))
 
 
 GROUPS_HEADING = "## Brief groups"
@@ -253,14 +263,14 @@ def plan_execute(proposals: list[Proposal], items: dict[str, Item], seen: dict, 
             phase, cost, step, label = "guide_review", costs["guide_review"], 0, "answer your guide change"
         elif item.guide == "apply":
             phase, cost, step, label = "guide_apply", costs["guide_apply"], 0, "change the plan to match the guide"
-        # The look (the user's choice of 2026-12-09): designed once the guide book has settled what the
-        # app does, so it covers all of it; building waits for the user's pick and OK.
-        elif item.design == "looks" and any(not s.done for s in progress.steps):
+        # The look (the user's choice of 2026-12-09): the functions are built first; before the first
+        # Look step, the user tries the app, picks one of three looks and approves the design.
+        elif item.design == "looks":
             phase, cost, step, label = "looks", costs["looks"], 0, "design three looks"
         elif item.design == "design":
             phase, cost, step, label = "design", costs["design"], 0, "write the design from the look you picked"
-        elif item.design in ("pick", "unapproved"):
-            continue                               # waits for you to pick a look, or approve the design
+        elif item.design in ("try", "pick", "unapproved"):
+            continue                               # waits for you to try the app, pick a look or approve
         else:
             nxt = next((s for s in progress.steps if not s.done), None)
             unticked = sum(not s.done for s in progress.steps)
@@ -270,7 +280,9 @@ def plan_execute(proposals: list[Proposal], items: dict[str, Item], seen: dict, 
                 phase, cost, step, label = "group", costs["group"], 0, "group the steps for their briefs"
             elif nxt and nxt.n not in item.briefs:
                 first, (_, last) = nxt.n, item.group_of(nxt.n)   # steps of the group already done need no brief
-                last = max((s.n for s in progress.steps if first <= s.n <= last and not s.done), default=first)
+                look = is_look_step(nxt.text)      # a brief never reaches past the functions into the look
+                last = max((s.n for s in progress.steps if first <= s.n <= last and not s.done
+                            and is_look_step(s.text) == look), default=first)
                 phase, cost, step, step_text = "brief", brief_cost(costs, last - first + 1), first, nxt.text
                 label = f"brief for step {first:02d}" if last == first else f"brief for steps {first:02d}-{last:02d}"
                 extra["last"] = last
