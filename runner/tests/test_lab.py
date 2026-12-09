@@ -814,11 +814,55 @@ class BaseConversationTests(unittest.TestCase):
         return self.ir.keep_bases_warm(DEFAULTS, reading, opts, {"a.md": "A"}, now=now, lab_dir=self.lab_dir)
 
     def test_a_base_made_in_ubuntu_is_kept_warm_there_with_its_settings(self):
-        net = {"allowedDomains": ["pypi.org"], "strictAllowlist": True}
-        self.warm(used_ago=45 * 60, ubuntu=True, network=net)
+        import rules
+        eff = rules.effective(None, {})
+        rules.change(self.item_dir, "internet", "packages", eff)
+        net = {"allowedDomains": sorted(rules.PACKAGE_HOSTS), "strictAllowlist": True}
+        self.warm(used_ago=45 * 60, ubuntu=True, network=net, deny=rules.PUBLISH_DENY)
         (spec,) = self.specs
-        self.assertEqual((spec.ubuntu, spec.shell, spec.network), (True, False, net))
+        self.assertEqual((spec.ubuntu, spec.shell, spec.network, spec.deny), (True, False, net, rules.PUBLISH_DENY))
         self.assertIn("Bash", spec.tools)
+
+    def test_a_base_made_before_the_rules_changed_is_dropped_not_kept_warm(self):
+        """It may hold what the new rules forbid, such as a file the idea may no longer read."""
+        import rules
+        rules.change(self.item_dir, "never_read", "app/x.py", rules.effective(None, {}))
+        self.assertEqual(self.warm(used_ago=45 * 60), [])
+        self.assertEqual(self.specs, [])
+        self.assertIn("base-9", self.dropped)
+        self.assertNotIn("base_session", lab.load_item(self.item_dir))
+
+    def test_a_step_follows_the_ideas_rules(self):
+        """SANDBOX-PLAN.md part 3: the idea's rules set the step's commands, internet and deny rules,
+        and its base is made again when they change."""
+        import rules
+        self.in_ubuntu()
+        rules.change(self.item_dir, "internet", "none", rules.effective(None, {}))
+        rules.change(self.item_dir, "sites", "data.example.org", rules.effective(None, rules.load(self.item_dir)))
+        rules.change(self.item_dir, "never_read", "secret.txt", rules.effective(None, rules.load(self.item_dir)))
+        record, _ = self.step(2)
+        base, copy = self.specs
+        self.assertEqual(copy.network, {"allowedDomains": ["data.example.org"], "strictAllowlist": True})
+        self.assertIn("Read(**/secret.txt)", copy.deny)
+        self.assertIn("Bash(git push *)", copy.deny)
+        self.assertEqual((base.network, base.deny), (copy.network, copy.deny))
+        self.assertEqual(record["rules"], {"commands": True, "internet": "none", "sites": ["data.example.org"],
+                                           "tools": [], "privacy": "normal", "deny_rules": len(copy.deny)})
+        rules.change(self.item_dir, "never_read", "secret.txt\nold/", rules.effective(None, rules.load(self.item_dir)))
+        self.step(3)                                              # the rules changed: a new base
+        self.assertTrue(self.specs[2].persist)
+        self.assertIn("base-1", self.dropped)
+        self.assertIn("Read(old/**)", self.specs[3].deny)
+        rules.change(self.item_dir, "commands", "off", rules.effective(None, rules.load(self.item_dir)))
+        record, _ = self.step(4)                                  # one step left: no base
+        (spec,) = self.specs[4:]
+        self.assertFalse(spec.ubuntu or "Bash" in spec.tools or "Bash(git push *)" in spec.deny)
+        self.assertEqual((spec.network, record["rules"]["commands"], record["rules"]["internet"]), ({}, False, "none"))
+        self.assertIn("Read(old/**)", spec.deny)                  # files never read hold without commands too
+
+    def test_the_rules_file_is_protected_from_runs(self):
+        self.step(2)
+        self.assertIn(str(self.item_dir / "rules.json"), self.specs[1].protected)
 
     def test_a_waiting_base_is_kept_warm_before_its_cache_expires(self):
         """The user's choice of 2026-12-06: on the night before, the pace line's 2-hour pauses made the app

@@ -365,6 +365,14 @@ class FileAccessTests(unittest.TestCase):
         self.assertIsNone(webui.valid_item(self.site, "x"))                     # no item.json
 
 
+class RunRulesTests(unittest.TestCase):
+    def test_a_runs_row_says_what_it_could_do(self):
+        row = {"kind": "execute", "title": "A: x: step 02", "ok": True, "started": 1, "ended": 61,
+               "rules": {"commands": True, "internet": "packages", "sites": [], "tools": [], "privacy": "strict"}}
+        self.assertIn("commands in Ubuntu; package downloads; strict privacy", webui.runs_table([row]))
+        self.assertNotIn("commands", webui.runs_table([{**row, "rules": None}]))
+
+
 class HttpTests(unittest.TestCase):
     """A real server on a free port, serving a temporary project folder."""
 
@@ -798,6 +806,78 @@ class HttpTests(unittest.TestCase):
         location = self.request("POST", "/work/throwaway-test-idea/chat", {"t": self.site.token, "action": "undo"})[1]
         self.assertEqual(location, "/idea/throwaway-test-idea?done=guide_undone#chat")
         self.assertEqual((lab.guide_state(self.item), lab.pending_attachments(self.item)), ("ok", []))
+
+    def test_changing_an_ideas_rules(self):
+        """SANDBOX-PLAN.md part 3: each idea's rules on its own tab, changed there; the fixed limits shown."""
+        import council
+        import rules
+        tab = "/idea/throwaway-test-idea?tab=rules"
+        page = self.request("GET", tab)[3]
+        self.assertIn("once it's approved", page)                              # not approved: read only
+        self.assertNotIn('action="/work/throwaway-test-idea/rules"', page)
+        self.assertIn("Limits that always hold", page)
+        self.set_status("APPROVED")
+        council.set_wanted(self.site.lab, "throwaway-test-idea", True)
+        page = self.request("GET", tab)[3]
+        self.assertIn('action="/work/throwaway-test-idea/rules"', page)
+        self.assertIn("Open: any site.", page)
+        h = self.form_hash(page.split('id="rule-internet"')[1])
+
+        def post(**form):
+            return self.request("POST", "/work/throwaway-test-idea/rules", {"t": self.site.token, "h": h, **form})
+
+        status, location, _, _ = post(rule="internet", action="change", value="packages")
+        self.assertEqual((status, location), (303, f"{tab}&done=rules_saved#rule-internet"))
+        self.assertEqual(rules.load(self.item)["rules"], {"internet": "packages"})
+        self.assertEqual(post(rule="sites", action="change", value="a.org")[0], 409)   # opened before that change
+        page = self.request("GET", tab)[3]
+        self.assertIn("changed by you", page)
+        self.assertIn("Back to the default", page)
+        h = self.form_hash(page.split('id="rule-sites"')[1])
+        status, _, _, out = post(rule="sites", action="change", value="http://bad.example")
+        self.assertEqual(status, 400)
+        self.assertIn("Not a site name", out)
+        self.assertIn("http://bad.example</textarea>", out)                     # what you wrote is kept
+        self.assertEqual(post(rule="tools", action="change", tool_matlab="1")[1], f"{tab}&done=rules_saved#rule-tools")
+        h = self.form_hash(self.request("GET", tab)[3].split('id="rule-tools"')[1])
+        self.assertEqual(post(rule="tools", action="change", tool_matlab="1")[1], f"{tab}&done=rules_same#rule-tools")
+        self.assertEqual(post(rule="internet", action="reset")[1], f"{tab}&done=rules_reset#rule-internet")
+        self.assertEqual(rules.load(self.item)["rules"], {"tools": ["matlab"]})
+        # strict privacy: no open internet, and the plan is never sent to Gemini
+        h = self.form_hash(self.request("GET", tab)[3].split('id="rule-privacy"')[1])
+        post(rule="privacy", action="change", value="strict")
+        self.assertNotIn("throwaway-test-idea", council.wanted(self.site.lab))
+        self.assertEqual(webui.privacy_of(self.site, "throwaway-test-idea.md"), "strict")
+        page = self.request("GET", tab)[3]
+        self.assertIn('value="open" disabled', page)
+        self.assertIn("Package downloads only", page)
+        h = self.form_hash(page.split('id="rule-internet"')[1])
+        status, _, _, out = post(rule="internet", action="change", value="open")
+        self.assertEqual(status, 400)
+        self.assertIn("can&#x27;t have the open internet", out)
+        self.assertIn("Not available: this works on a strict-privacy", self.request("GET", "/idea/throwaway-test-idea")[3])
+        self.assertIn("Privacy from normal to strict", page)                    # the history
+        self.assertEqual(post(rule="color", action="change", value="x")[0], 409)
+        self.assertEqual(self.request("POST", "/work/nope/rules", {"t": self.site.token, "rule": "commands"})[0], 404)
+
+    def test_a_strict_projects_rules(self):
+        (self.root / "projects.toml").write_text("[projects.Private]\npath = 'C:/nowhere'\nprivacy = 'strict'\n"
+                                                 "extra_deny = ['Read(**/*.mat)']\n", encoding="utf-8")
+        meta = json.loads((self.item / "item.json").read_text(encoding="utf-8"))
+        (self.item / "item.json").write_text(json.dumps({**meta, "kind": "repo", "project": "Private"}),
+                                             encoding="utf-8")
+        self.set_status("APPROVED")
+        page = self.request("GET", "/idea/throwaway-test-idea?tab=rules")[3]
+        self.assertIn("Its project is strict, so this idea stays strict.", page)
+        self.assertIn("from Private&#x27;s settings", page)
+        self.assertIn("The project's own deny rules (1)", page)
+        self.assertIn("<code>Read(**/*.mat)</code>", page)
+        self.assertIn("set by its strict privacy", page)
+        self.assertNotIn('<input type="hidden" name="rule" value="privacy">', page)     # no form to loosen it
+        h = self.form_hash(page.split('id="rule-commands"')[1])
+        status = self.request("POST", "/work/throwaway-test-idea/rules", {"t": self.site.token, "h": h,
+                                                                          "rule": "privacy", "value": "normal"})[0]
+        self.assertEqual(status, 400)
 
     def test_undoing_a_guide_edit(self):
         import lab

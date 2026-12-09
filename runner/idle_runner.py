@@ -27,7 +27,8 @@ import audits                                                          # noqa: E
 import claude_run                                                    # noqa: E402
 import council                                                         # noqa: E402
 import lab                                                             # noqa: E402
-import shots                                                           # noqa: E402
+import rules                                                           # noqa: E402
+import shots                                                      # noqa: E402
 import status                                                          # noqa: E402
 import wsl                                                             # noqa: E402
 from common import (IDEAS, LAB, LOGS, NOWIN, PROPOSALS, ROOT, RUNNER, STATE, find_claude,  # noqa: E402
@@ -501,6 +502,14 @@ def step_ubuntu(cfg: dict, opts) -> dict | None:
     return st if st.get("ready") else None
 
 
+def item_rules(item_dir: Path, item: dict, projects: dict) -> rules.Effective:
+    """The rules of the runs on one approved idea: the defaults, its project's settings and deny
+    rules (for work on a registered project), and the idea's own changes (rules.py)."""
+    name = item.get("project") if item.get("kind") == "repo" else None
+    project = projects.get(name) if name else None
+    return rules.effective(project, rules.load(item_dir), lab.project_deny_rules(project) if project else [])
+
+
 def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     """One run on approved work in lab\\<slug>\\: plan the steps, do one step, or write the report."""
     d, now = task.data, time.time()
@@ -519,8 +528,9 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     item = lab.load_item(item_dir)
     work, repo = lab.workdir(item_dir, item), item["kind"] == "repo"
     project = projects.get(item["project"]) if repo else None
+    eff = item_rules(item_dir, item, projects)
     if phase == "council":
-        return run_council_review(task, item_dir, item, st, key, cfg, project)
+        return run_council_review(task, item_dir, item, st, key, cfg, eff.values["privacy"])
     progress_file = item_dir / "PROGRESS.md"
     values = {
         "date": time.strftime("%Y-%m-%d"), "slug": slug, "workdir": work.name,
@@ -534,12 +544,14 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     plan_format = (PROMPTS / "plan_format.md").read_text(encoding="utf-8").strip() + "\n\n" + groups_format
     own_file = {"guide": lab.GUIDE, "guide_apply": lab.GUIDE, "guide_review": lab.GUIDE_CHANGE}.get(phase)
     protected = lab_protected(item_dir, work, allow=own_file, design=phase in DESIGN_PHASES)
-    deny = lab.project_deny_rules(project) if project else []
     watch_user = not (opts.force or d.get("keep_going"))
-    # A build step inside Ubuntu's sandbox gets commands (Bash); its shared start gets the same tools
-    # and sandbox settings, so the step's copy reads it from the cache (only the gate differs).
-    ubuntu = step_ubuntu(cfg, opts) if phase == "step" else None
-    network = wsl.network_for((project or {}).get("privacy")) if ubuntu else {}
+    # A build step inside Ubuntu's sandbox gets commands (Bash), if this idea's rules allow them; its
+    # shared start gets the same tools and sandbox settings, so the step's copy reads it from the
+    # cache (only the gate differs). The idea's rules (rules.py) set its internet and the files no
+    # run reads, on top of the project's deny rules.
+    ubuntu = step_ubuntu(cfg, opts) if phase == "step" and eff.values["commands"] else None
+    network = rules.network(eff) if ubuntu else {}
+    deny = rules.deny_rules(eff, commands=bool(ubuntu))
     tools = PROPOSAL_TOOLS + (["Bash"] if ubuntu else [])
     # Three phases (the user's choice of 2026-12-04): outline the whole project ([models]/[effort]
     # "plan": Opus, xhigh), brief each group of steps just before it ("brief": Opus), write the code
@@ -705,6 +717,7 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
             "note": note, "stop": res.stop, "started": res.started, "ended": res.ended,
             "usage_before": res.usage_before, "usage_after": res.usage_after, "cost_usd": res.cost_usd,
             "sandbox_enabled": res.sandbox_enabled, "denials": len(res.denials), "ubuntu": res.ubuntu,
+            "rules": rules.summary(eff, bool(ubuntu)),
             "exit_code": res.exit_code, "reply": res.reply[:500], "log": res.log, "patches": patches,
             "model": spec.model, "effort": spec.effort, "base": ("copy" if base else "") if phase == "step" else "",
             "before": [base_record] if base_record else [],
@@ -722,8 +735,8 @@ def lab_protected(item_dir: Path, work: Path, allow: str | None = None, design: 
     and its discussion belong to the user and the guide runs: allow names the one a guide run writes.
     The design (DESIGN.md and design\\) is agreed with the user: only the runs that write it
     (design=True) may change it, and no run may touch the runner's pictures of it. The user's
-    attachments are never changed by any run."""
-    return [str(item_dir / "PROPOSAL.md"), str(item_dir / "item.json"),
+    attachments are never changed by any run, nor are the idea's rules (rules.py)."""
+    return [str(item_dir / "PROPOSAL.md"), str(item_dir / "item.json"), str(item_dir / rules.RULES_FILE),
             str(item_dir / "patches" / "*"), str(work / ".git" / "*"),
             str(item_dir / council.REVIEW), str(item_dir / ".council" / "*"),
             str(item_dir / lab.GUIDE_DIR / "*"), str(item_dir / attachments.ATTACH / "*")] + \
@@ -936,6 +949,13 @@ def keep_bases_warm(cfg: dict, reading, opts, titles: dict, now: float | None = 
         progress = parse_progress(progress_file.read_text(encoding="utf-8")) if progress_file.exists() else None
         if not progress or progress.state != "ACTIVE" or not lab.steps_of_brief(item_dir, base["brief"]):
             continue
+        eff = item_rules(item_dir, item, projects_for(opts))
+        ubuntu = bool(base.get("ubuntu")) and eff.values["commands"]
+        if not same_settings(base, ubuntu, rules.network(eff) if ubuntu else {}, rules.deny_rules(eff, ubuntu)):
+            claude_run.drop_transcript(base["id"])         # the idea's rules changed: no use keeping it
+            item.pop("base_session", None)
+            lab.save_item(item_dir, item)
+            continue
         records.append(warm_base(item_dir, item, base, cfg, reading, opts,
                                  titles.get(item.get("proposal"), item_dir.name)))
     return records
@@ -944,7 +964,6 @@ def keep_bases_warm(cfg: dict, reading, opts, titles: dict, now: float | None = 
 def warm_base(item_dir: Path, item: dict, base: dict, cfg: dict, reading, opts, title: str) -> dict:
     """One keep-warm copy of a shared start. If it can't start, the base is dropped and rebuilt later."""
     work = lab.workdir(item_dir, item)
-    project = projects_for(opts).get(item.get("project")) if item.get("kind") == "repo" else None
     m = lab.BRIEF_RE.match(base["brief"])
     first, last = (int(m.group(1)), int(m.group(2) or m.group(1))) if m else (0, 0)
     title = f"{title}: keep the shared start for steps {first:02d}-{last:02d} warm"
@@ -953,7 +972,7 @@ def warm_base(item_dir: Path, item: dict, base: dict, cfg: dict, reading, opts, 
         kind="execute", prompt=WARM_PROMPT, cwd=item_dir, tools=PROPOSAL_TOOLS + (["Bash"] if ubuntu else []),
         model=base["model"], ubuntu=ubuntu, network=base.get("network") or {},
         effort=base.get("effort"), writable=[], wrap_up_writable=[], protected=lab_protected(item_dir, work),
-        deny=lab.project_deny_rules(project) if project else [], resume=base["id"],
+        deny=list(base.get("deny") or []), resume=base["id"],
         wrap_up_message="Stop now.",
         meta={"title": title, "slug": item_dir.name, "phase": "warm", "step": first, "brief": base["brief"]})
     res = claude_run.run(spec, cfg, reading, watch_user=False)
@@ -974,6 +993,14 @@ def warm_base(item_dir: Path, item: dict, base: dict, cfg: dict, reading, opts, 
             "stderr": res.stderr[-300:]}
 
 
+def same_settings(base: dict, ubuntu: bool, network: dict | None, deny: list[str]) -> bool:
+    """A base is copied only under the settings it was made with: the same side (Windows or Ubuntu),
+    internet and deny rules. A base made before this idea's rules changed may hold what the new rules
+    forbid (a file it may no longer read), so it is made again."""
+    return (bool(base.get("ubuntu")) == ubuntu and (base.get("network") or {}) == (network or {})
+            and list(base.get("deny") or []) == list(deny or []))
+
+
 def step_base(task: Task, item_dir: Path, item: dict, work: Path, brief_name: str, model: str,
               effort: str | None, values: dict, cfg: dict, reading, opts, protected: list[str],
               deny: list[str], watch_user: bool, ubuntu: bool = False,
@@ -992,8 +1019,8 @@ def step_base(task: Task, item_dir: Path, item: dict, work: Path, brief_name: st
         return None, None
     old = item.get("base_session")
     if (lab.base_usable(old, brief_name, model, effort, time.time(), runs_cfg["base_idle_minutes"],
-                        brief_file.stat().st_mtime) and bool(old.get("ubuntu")) == ubuntu
-            and (old.get("network") or {}) == (network or {}) and claude_run.saved_transcripts(old["id"])):
+                        brief_file.stat().st_mtime) and same_settings(old, ubuntu, network, deny)
+            and claude_run.saved_transcripts(old["id"])):
         return old, None
     if old:
         claude_run.drop_transcript(old.get("id", ""))
@@ -1023,6 +1050,8 @@ def step_base(task: Task, item_dir: Path, item: dict, work: Path, brief_name: st
                 "created": res.started, "used": res.ended, "last_step": res.ended, "steps": [], "pings": 0}
         if ubuntu:
             base.update(ubuntu=True, network=network or {})
+        if deny:
+            base["deny"] = list(deny)
         item["base_session"] = base
         lab.save_item(item_dir, item)
     else:
@@ -1095,12 +1124,12 @@ def execute_model(cfg: dict, role: str, failures: int) -> str:
 
 
 def run_council_review(task: Task, item_dir: Path, item: dict, st: dict, key: str, cfg: dict,
-                       project: dict | None) -> dict:
-    """The "council" phase: Gemini reviews PLAN.md through the council script (no Claude quota)."""
+                       privacy: str) -> dict:
+    """The "council" phase: Gemini reviews PLAN.md through the council script (no Claude quota).
+    privacy: the idea's (rules.py), which is never less strict than its project's."""
     started = time.time()
     left = cfg["runs"]["max_attempts"] - st["attempts"].get(key, 0)
-    ok, note = council.run_review(item_dir, item, bool(task.data.get("accept_warnings")),
-                                  (project or {}).get("privacy", ""), left)
+    ok, note = council.run_review(item_dir, item, bool(task.data.get("accept_warnings")), privacy, left)
     state = (item.get("council") or {}).get("state")
     if state == "failed":
         st["attempts"][key] = st["attempts"].get(key, 0) + 1

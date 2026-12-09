@@ -61,7 +61,8 @@ import drawings                                                        # noqa: E
 import gemini                                                          # noqa: E402
 import idle_runner                                                     # noqa: E402
 import lab                                                             # noqa: E402
-import shots                                                           # noqa: E402
+import rules                                                           # noqa: E402
+import shots                                                       # noqa: E402
 from common import (NOWIN, ROOT, RUNNER, local, minutes, python_exe, read_json, write_json,  # noqa: E402
                     write_text)
 from config import (CAP_CHOICES, HHMM, WEEK_CHOICES, WHOLE_WEEK_CEILING,  # noqa: E402
@@ -799,6 +800,9 @@ NOTICES = {
     "chat_sent": "Sent. Claude answers here in the next run on it. Building waits until you agree on a change or "
                  "close the discussion.",
     "guide_agreed": "Agreed. The next run changes the plan to match the guide book, then building continues.",
+    "rules_saved": "Saved. The next run on it gets the new rule.",
+    "rules_reset": "Back to the project's setting or the default. The next run on it gets that.",
+    "rules_same": "That's the rule it already has, so nothing changed.",
     "guide_undone": "Your edit is undone: the guide book is back to the agreed version.",
     "windows_on_now": "On, and the scheduler is checking right now, so a waiting whole-project build can start "
                       "a new 5-hour window if it needs one.",
@@ -1101,13 +1105,17 @@ COUNCIL_NOTE = ("Sends the plan, the step list and the proposal's description (n
 
 
 def privacy_of(site: Site, name: str) -> str:
-    """The privacy setting of the registered project a proposal works on ("" for a new app)."""
+    """The privacy of a proposal's work: its project's ("" for a new app), or "strict" if you made the
+    idea strict on its Rules tab (rules.py: never less private than its project)."""
     path = valid_proposal(site, name)
     if path is None:
         return ""
     projects = load_projects(site.projects_file)
     lives = lab.where_it_lives(read_doc(path)[0], projects)
-    return str(projects.get(lives, {}).get("privacy", "")) if lives else ""
+    project = str(projects.get(lives, {}).get("privacy", "")) if lives else ""
+    item_dir = valid_item(site, name[:-3])
+    own = (rules.load(item_dir).get("rules") or {}).get("privacy") if item_dir else None
+    return "strict" if "strict" in (project, own) else project
 
 
 def council_card(site: Site, st: dict, name: str, here: str) -> str:
@@ -2076,8 +2084,10 @@ def runs_table(runs: list[dict], n: int = 8) -> str:
         took = minutes(r["ended"] - r["started"]) if r.get("ended") and r.get("started") else ""
         result = badge("ok") if r.get("ok") else '<span class="badge s-failed">failed</span>'
         kind = str(r.get("kind", ""))
+        ran = rules.summary_text(r.get("rules"))
         rows.append(f"<tr><td>{local(r.get('started'), '%m-%d %H:%M')}</td>"
-                    f"<td>{esc(RUN_KINDS.get(kind, kind))}: {esc(short_task(r.get('title', ''), kind))}</td>"
+                    f"<td>{esc(RUN_KINDS.get(kind, kind))}: {esc(short_task(r.get('title', ''), kind))}"
+                    + (f"<br><span class='muted small'>{esc(ran)}</span>" if ran else "") + "</td>"
                     f"<td>{result} <span class='muted small'>{esc(r.get('stop', ''))}</span></td>"
                     f"<td>{used}</td><td>{took}</td></tr>")
     return ('<div class="table"><table><thead><tr><th>Started</th><th>Task</th><th>Result</th>'
@@ -2624,7 +2634,7 @@ def page_work(site: Site) -> View:
 # ---------- one idea's page ----------
 
 TABS = (("conversation", "Conversation"), ("proposal", "Proposal"), ("guide", "Guide book"), ("progress", "Progress"),
-        ("files", "Files"))
+        ("files", "Files"), ("rules", "Rules"))
 
 
 def bubble(m, base: str) -> str:
@@ -2888,8 +2898,190 @@ def attach_of(site: Site, i: Idea) -> tuple[AttachPlace | None, list[dict]]:
     return place, (attachments.load(place.folder) if place else [])
 
 
+# ---------- an idea's rules (rules.py; SANDBOX-PLAN.md part 3) ----------
+
+RULE_HELP = {
+    "commands": "Whether its build steps may run commands (tests, installs, the app itself) inside Ubuntu's "
+                "sandbox, or only write code.",
+    "internet": "What commands may reach. Package downloads only lets them install Python and npm packages.",
+    "sites": "Sites commands may reach on top of that, such as a data source or a license server.",
+    "tools": "Programs installed in Ubuntu that its runs may use. A tool brings the sites it needs.",
+    "never_read": "Files in its folder no run reads, with the file tools or with commands.",
+    "privacy": "Strict means no open internet and no Gemini review of the plan.",
+}
+
+
+def idea_rules(site: Site, i: Idea) -> rules.Effective:
+    """The rules its runs get now (or would get, before its folder is set up)."""
+    projects = load_projects(site.projects_file)
+    if i.item_dir:
+        return idle_runner.item_rules(i.item_dir, i.meta, projects)
+    p = projects.get(i.project) if i.project else None
+    return rules.effective(p, {}, lab.project_deny_rules(p) if p else [])
+
+
+def rules_hash(item_dir: Path | None) -> str:
+    f = item_dir / rules.RULES_FILE if item_dir else None
+    return text_hash(f.read_text(encoding="utf-8") if f and f.is_file() else "")
+
+
+def rule_source(eff: rules.Effective, kind: str, project: str) -> str:
+    s = eff.source[kind]
+    if s == "idea":
+        when = eff.changed.get(kind)
+        return "changed by you" + (f", {day_label(local(when, '%Y-%m-%d'))}" if when else "")
+    if s == "project":
+        return f"from {project}'s settings" if project else "from the project's settings"
+    if s == "privacy":
+        return "set by its strict privacy"
+    return "the default"
+
+
+def rule_value_text(kind: str, value) -> str:
+    """A value as the history shows it."""
+    if value is None:
+        return "the project's setting or the default"
+    if isinstance(value, bool):
+        return "on" if value else "off"
+    if kind == "internet":
+        return {"open": "open", "packages": "package downloads only", "none": "none"}.get(value, str(value))
+    if kind == "tools":
+        value = [rules.TOOLS.get(t, {}).get("label", t) for t in value]
+    if isinstance(value, list):
+        return ", ".join(map(str, value)) or "none"
+    return str(value)
+
+
+def radios(kind: str, choices: list, current: str, off: set = frozenset()) -> str:
+    return "".join(f'<label class="check"><input type="radio" name="value" value="{esc(v)}"'
+                   + (" checked" if v == current else "") + (" disabled" if v in off else "")
+                   + f"> {esc(label)}</label>" for v, label in choices)
+
+
+def rule_input(kind: str, eff: rules.Effective, draft) -> str:
+    """The form fields that change one rule (draft: what you sent, if it was refused)."""
+    v = eff.values[kind] if draft is None else draft
+    if kind == "commands":
+        return radios(kind, [("on", "On"), ("off", "Off")], "on" if v in (True, "on") else "off")
+    if kind == "internet":
+        return (radios(kind, [("open", "Open: any site"), ("packages", "Package downloads only (PyPI and npm)"),
+                              ("none", "None")], v, {"open"} if eff.strict else set())
+                + ('<p class="muted small">Open isn\'t possible: its privacy is strict.</p>' if eff.strict else ""))
+    if kind in ("sites", "never_read"):
+        text = v if isinstance(v, str) else "\n".join(v)
+        hint = ("One per line, like pypi.org, or *.mathworks.com for a site and its subdomains."
+                if kind == "sites" else "One per line, inside its folder: *.csv for every .csv file, data/ for a "
+                                        "whole folder, notes/plan.txt for one file.")
+        return (f'<label for="r-{kind}" class="small">{hint}</label>'
+                f'<textarea id="r-{kind}" name="value" rows="4">{esc(text)}</textarea>')
+    if kind == "tools":
+        chosen = v if isinstance(v, list) else []
+        return "".join(f'<label class="check"><input type="checkbox" name="tool_{esc(t)}" value="1"'
+                       + (" checked" if t in chosen else "") + f"> {esc(d['label'])}: {esc(d['about'])}</label>"
+                       for t, d in rules.TOOLS.items())
+    if kind == "privacy":
+        return radios(kind, [("normal", "Normal"), ("strict", "Strict")], v)
+    return ""
+
+
+def rule_value(kind: str, form: dict):
+    """What a rule's form sent, in the shape rules.validate takes."""
+    if kind == "tools":
+        return [t for t in rules.TOOLS if form.get(f"tool_{t}") == "1"]
+    return form.get("value", "").replace("\r\n", "\n")
+
+
+def rules_tab(site: Site, cfg: dict, i: Idea, runs: list, draft: dict) -> str:
+    """The Rules tab: what its runs may do, where each rule comes from, and a change form for each."""
+    eff = idea_rules(site, i)
+    editable = bool(i.item_dir) and i.status == "APPROVED" and not i.finished
+    project = i.meta.get("project") if i.meta.get("kind") == "repo" else i.project
+    if editable:
+        intro = ("What the runs on this idea may do. A change applies from the next run; a run that's working "
+                 "now keeps the rules it started with.")
+    elif i.finished:
+        intro = "It's finished, so no runs use these any more."
+    elif i.status == "APPROVED":
+        intro = ("These are the rules its runs will get. You can change them once the first run on it has set up "
+                 "its folder.")
+    else:
+        intro = ("These are the rules its runs would get. You can change them once it's approved and the first "
+                 "run on it has set up its folder.")
+    out = [f"<p>{intro}</p>"]
+    out += [f'<div class="banner info">{esc(n)}</div>' for n in eff.notes]
+    last = next((r for r in reversed(runs) if r.get("rules")), None)
+    if last:
+        out.append(f'<p class="small">The last run on it ({local(last.get("started"), "%d %b %H:%M")}): '
+                   f"{esc(rules.summary_text(last['rules']))}.</p>")
+    h = rules_hash(i.item_dir)
+    projects = load_projects(site.projects_file)
+    from_project = rules.project_layer(projects.get(project) if project else None)
+    for kind in rules.KINDS:
+        body = [f'<h3 id="rule-{kind}">{rules.LABELS[kind]}</h3>',
+                f'<p>{esc(rules.describe(kind, eff))} <span class="muted small">({esc(rule_source(eff, kind, project))})</span></p>']
+        if kind == "commands" and not cfg.get("ubuntu", {}).get("build_steps"):
+            body.append('<p class="muted small">Not in use yet: no run gets commands until building inside '
+                        "Ubuntu is switched on.</p>")
+        if kind == "never_read" and eff.project_deny:
+            body.append(f"<details><summary>The project's own deny rules ({len(eff.project_deny)})</summary><ul>"
+                        + "".join(f"<li><code>{esc(r)}</code></li>" for r in eff.project_deny)
+                        + "</ul><p class=\"muted small\">From the project's .claude\\settings.json and "
+                          "projects.toml. An idea can add to them, never remove them.</p></details>")
+        locked = kind == "privacy" and eff.project_privacy == "strict"
+        if editable and not locked:
+            reset = ""
+            if eff.source[kind] == "idea":
+                back = "the project's setting" if kind in from_project else "the default"
+                reset = f'<button class="btn" name="action" value="reset">Back to {back}</button>'
+            body.append(f'<details{" open" if kind in draft else ""}><summary>Change</summary>'
+                        f'<p class="muted small">{esc(RULE_HELP[kind])}</p>'
+                        f'<form method="post" action="/work/{quote(i.slug)}/rules">{hidden(site, rule=kind, h=h)}'
+                        f"{rule_input(kind, eff, draft.get(kind))}"
+                        f'<div class="buttons"><button class="btn ok" name="action" value="change">Save</button>'
+                        f"{reset}</div></form></details>")
+        elif locked:
+            body.append('<p class="muted small">Its project is strict, so this idea stays strict.</p>')
+        out.append("".join(body))
+    history = (rules.load(i.item_dir).get("history") or []) if i.item_dir else []
+    cards = [card("Rules for its runs", "".join(out))]
+    cards.append(card("Limits that always hold", "<ul>" + "".join(f"<li>{esc(t)}</li>" for t in rules.FIXED)
+                      + "</ul><p class=\"muted small\">No rule above can loosen these.</p>"))
+    if history:
+        rows = "".join(f"<li>{local(e.get('at'), '%d %b %H:%M')}: {esc(rules.LABELS.get(e.get('rule'), e.get('rule')))} "
+                       f"from {esc(rule_value_text(e.get('rule'), e.get('from')))} to "
+                       f"{esc(rule_value_text(e.get('rule'), e.get('to')))}</li>"
+                       for e in reversed(history[-20:]) if isinstance(e, dict))
+        cards.append(card("Changes", f"<ul>{rows}</ul>"))
+    return "".join(cards)
+
+
+def rules_action(site: Site, slug: str, item_dir: Path, form: dict) -> str:
+    """A change on the Rules tab, under EDIT_LOCK. Returns the notice key, or raises EditError or
+    rules.RuleError with the reason."""
+    kind, action = form.get("rule", ""), form.get("action", "change")
+    if kind not in rules.KINDS:
+        raise EditError("Unknown rule.")
+    if form.get("h") != rules_hash(item_dir):
+        raise EditError("Its rules changed after you opened this page. Check them below and change them again.")
+    st = site.state()
+    i = find_idea(site, st, slug)
+    if i is None or i.status != "APPROVED" or i.finished:
+        raise EditError("Only the rules of approved work that isn't finished can change.")
+    eff = idea_rules(site, i)
+    if action == "reset":
+        changed = rules.reset(item_dir, kind)
+    elif action == "change":
+        changed = rules.change(item_dir, kind, rule_value(kind, form), eff)
+    else:
+        raise EditError("Unknown action.")
+    if changed and idea_rules(site, find_idea(site, site.state(), slug)).strict:
+        council.set_wanted(site.lab, slug, False)        # strict: the plan is never sent to Gemini
+    return ("rules_reset" if action == "reset" else "rules_saved") if changed else "rules_same"
+
+
 def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str = "", priority: str = "",
-              answer: str = "", reply: str = "", status: int = 200, chat: str = "") -> View | None:
+              answer: str = "", reply: str = "", status: int = 200, chat: str = "",
+              draft: dict | None = None) -> View | None:
     st, cfg = site.state(), site.config()
     i = find_idea(site, st, slug)
     if i is None:
@@ -2964,9 +3156,11 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
         elif not (report and report.exists()):
             out.append(card("", '<p class="muted">Not planned yet. Once you approve the proposal, the first run on it '
                                 "writes the step plan.</p>"))
-    else:
+    elif tab == "files":
         out.append(attachments_summary(site, place) or "")
         out.append(files_card(i) or card("", '<p class="muted">No files yet.</p>'))
+    else:
+        out.append(rules_tab(site, cfg, i, runs, draft or {}))
     out.append('</div><div class="rail">')
     out.append(status_card(site, cfg, st, i, here))
     if i.status == "APPROVED" and not i.finished and i.proposal.kind != "audit setup":
@@ -2984,7 +3178,7 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
     typing = (i.status == "PROPOSED" or i.guide == "waiting_you" or i.design in ("try", "pick", "design", "unapproved")
               or (tab == "conversation" and i.status == "APPROVED" and not i.finished)
               or bool(i.progress and i.progress.state == "BLOCKED")
-              or (tab == "proposal" and bool(i.proposal)))
+              or (tab == "proposal" and bool(i.proposal)) or tab == "rules")
     refresh = 0 if typing else 20 if working else 60 if i.slug in keep_going(site) else 0
     active = "projects" if i.finished else "work" if i.status == "APPROVED" else "ideas"
     return View(i.name, "".join(out), active, status, refresh=refresh)
@@ -3862,6 +4056,9 @@ class Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/work/([^/]+)/chat", path)
         if m:
             return self.post_chat(site, m.group(1), form, fresh, path)
+        m = re.fullmatch(r"/work/([^/]+)/rules", path)
+        if m:
+            return self.post_rules(site, m.group(1), form, fresh, path)
         m = re.fullmatch(r"/work/([^/]+)", path)
         if m:
             return self.post_answer(site, m.group(1), form, fresh, path)
@@ -4001,6 +4198,27 @@ class Handler(BaseHTTPRequestHandler):
                 return again(ERRORS.get(str(e), str(e)), 400)
         kick(site, slug)
         self.redirect(f"/idea/{quote(slug)}?done={notice}#chat")
+
+    def post_rules(self, site: Site, slug: str, form: dict, fresh: bool, here: str) -> None:
+        item_dir = valid_item(site, slug)
+        if item_dir is None:
+            return self.send_view(site, None, here)
+        kind = form.get("rule", "")
+        draft = {kind: rule_value(kind, form)} if kind in rules.KINDS else {}
+
+        def again(error: str, status: int) -> None:
+            self.send_view(site, page_idea(site, slug, "rules", error, status=status, draft=draft), here)
+
+        if not fresh:
+            return again(STALE, 403)
+        with EDIT_LOCK:
+            try:
+                notice = rules_action(site, slug, item_dir, form)
+            except EditError as e:
+                return again(str(e), 409)
+            except rules.RuleError as e:
+                return again(str(e), 400)
+        self.redirect(f"/idea/{quote(slug)}?tab=rules&done={notice}#rule-{kind}")
 
     def post_guide(self, site: Site, slug: str, form: dict, fresh: bool, here: str) -> None:
         item_dir = valid_item(site, slug)

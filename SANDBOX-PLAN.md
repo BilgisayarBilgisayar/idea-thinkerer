@@ -173,8 +173,16 @@ Each part ends with a check, and with you seeing it before the next part starts.
    - Changed from the plan: the sandbox's write rule couldn't be "the app folder only". Denying a
      folder also denies the folders inside it, so the runner's files are denied one by one instead
      (test 8, variant `writes`). That works even for files that don't exist yet.
-3. **Rules.** Defaults, project settings, idea changes and fixed limits; the Rules section on the
-   page with Change buttons; each run records its rules. Unit tests for every rule and limit.
+3. **Rules. Done 2026-12-09, now in `SPEC.md` section 6 ("Rules per idea").**
+   - Built: `runner\rules.py`, the Rules tab on each idea's page, and the changes in
+     `idle_runner.py` (every run on an approved idea gets its rules; each run's record keeps them).
+   - Changed from the plan: an idea's privacy can be made strict on its page too, and that also
+     turns its Gemini review off. "Files never read" need nothing extra for commands: test 8,
+     variant `reads`, showed Claude Code applies `Read` deny rules to the sandbox by itself, patterns
+     included.
+   - The fixed limit "a strict project's data is never in a run's folder" isn't on the page yet: the
+     copy check that enforces it comes with part 6.
+   - 32 new unit tests (303 in all), every rule and limit.
 4. **Build steps get commands.** The prompt section, and reports that say what ran. First on one
    small item you pick, which we watch together, then on all.
 5. **Rule changes from the conversation.** The rule-change block, the Apply / No card, and

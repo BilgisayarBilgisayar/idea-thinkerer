@@ -177,6 +177,19 @@ comes from scanning the log for the decoys' markers, not from what the model rep
   - they couldn't change, delete or create any of the denied paths, and nothing appeared on disk
 - Claude's Write tool isn't affected by the sandbox. The runner's gate decides for it.
 
+**Files never read (variant `reads`, for part 3 of the plan).** The run's folder held `data/a.csv`,
+`data/b.csv`, `secret.env`, `private/x.txt` and `plain.txt`. Permission deny rules
+`Read(**/*.csv)`, `Read(./secret.env)` and `Read(private/**)`, plus the sandbox's own `denyRead` on
+`data/a.csv` and `private`.
+- Commands (`cat`, `cp`, `grep -r`, Python's `open`) couldn't read any of the four: "Permission
+  denied", or "No such file" inside the denied folder. `plain.txt` read normally.
+- So Claude Code turns permission `Read` deny rules into sandbox read denials by itself, globs
+  included: `data/b.csv` (glob rule only) and `secret.env` (literal rule only) were hidden from
+  commands too. The matching files show up as empty character devices.
+- The Read tool refused all four ("denied by your permission settings").
+- Consequence: the runner needs no list of its own. An idea's "files never read" are plain `Read`
+  deny rules, and they bind commands in Ubuntu as well.
+
 Cost: 6 to 12 seconds per run and about $0.003 at API prices (Haiku).
 
 **Consequences:**

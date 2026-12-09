@@ -66,7 +66,7 @@ SPEC.md                this file
 STATUS.md              generated after every trigger; start here
 PAUSE                  (optional) its presence stops all idle runs
 config.toml            limits, timings, models
-projects.toml          registered projects: path, git or not, extra deny rules
+projects.toml          registered projects: path, git or not, extra deny rules, privacy and other rules (6)
 ideas\
   inbox.md             your raw ideas (idle runs only read it)
   about-me.md          your profile (idle runs only read it)
@@ -78,7 +78,7 @@ runner\                scheduler code, prompts, hook scripts, tests
 state\                 machine-written: usage cache, heartbeat, lock, proposal states,
                        ubuntu.json (whether Ubuntu is ready for build steps, section 6)
 logs\<date>\           full stream log and decision record of every trigger and run
-SANDBOX-PLAN.md        the plan for build steps in Ubuntu and rules per project (parts 3 to 7 to do)
+SANDBOX-PLAN.md        the plan for build steps in Ubuntu and rules per project (parts 4 to 7 to do)
 ```
 
 ## 4. When it runs
@@ -513,6 +513,8 @@ lab\<slug>\
   .guide\            the runner's records of the guide (agreed version, state, past discussions) and
                      of the look (design.json)
   attachments\       files you attached, with NOTES.md (5.6); no run may change them
+  rules.json         the rules you changed for this idea on its Rules tab, with their history (section 6);
+                     no run may change it
   REPORT.md          written when the item is finished
   repo\  or  app\    the work itself
   steps\NN-brief.md, NN-MM-brief.md   a brief for one step or a group (NN-brief.draft.md: cut short)
@@ -816,8 +818,8 @@ Ubuntu is ready.
 - The run's settings add:
   - `sandbox`: `enabled`, `failIfUnavailable`, `allowUnsandboxedCommands: false` and
     `autoAllowBashIfSandboxed`.
-  - The internet rule: `allowedDomains ["*"]`, or PyPI and npm only with `strictAllowlist` for a
-    strict-privacy project.
+  - The internet rule from the idea's rules (below): `allowedDomains ["*"]` for open, or a list with
+    `strictAllowlist` (PyPI and npm for package downloads, plus the extra sites and the tools' sites).
   - `filesystem.denyWrite`: the run's protected paths, whether they exist yet or not.
   - `permissions.blockReadsOutsideWorkingDirectories` and `blockWritesOutsideWorkingDirectories`.
 - So commands can write in the app, `PROGRESS.md` and `steps\`, but never in the runner's files.
@@ -836,7 +838,8 @@ Ubuntu is ready.
 - A shared start is made on the side its steps run on, with the same tools and sandbox settings, so
   the steps' copies read it from the cache. Only the gate differs: the start itself runs no
   commands.
-- `item.json` records the start's side and internet rule. A start from the other side isn't copied.
+- `item.json` records the start's side, internet rule and deny rules. A start made on the other side
+  or under other rules isn't copied, and isn't kept warm: it may hold a file the new rules forbid.
 - Shared starts made in Ubuntu are kept in Ubuntu's `~/.claude/projects`, which the runner reaches
   as `\\wsl.localhost\Ubuntu-24.04\...`.
 
@@ -853,6 +856,47 @@ sensor data private. Three things hold that line:
 
 Attachments (5.6) can't bring the data in by another route: a copy from inside, or holding, a
 registered project is refused.
+
+### Rules per idea (built 2026-12-09, `rules.py`)
+
+Each approved idea has a Rules tab on its page. It shows each rule, where it comes from, a Change
+form, and the limits no rule can loosen.
+
+| Rule | Choices | Default |
+|---|---|---|
+| Commands | on / off: whether build steps get commands in Ubuntu | on (used once `build_steps` is) |
+| Internet | open / package downloads only (PyPI, npm) / none | open; package downloads for strict privacy |
+| Extra sites | site names, `*.example.org` for subdomains; up to 30 | none |
+| Extra tools | tools in Ubuntu (`rules.TOOLS`: MATLAB), each with the sites it needs | none |
+| Files never read | patterns in the idea's folder: `*.csv`, `data/`, `notes/plan.txt` | none |
+| Privacy | normal / strict: strict means no open internet and no Gemini review | the project's |
+
+**Layers.** The defaults, then the project's keys in `projects.toml` (`privacy`, `commands`,
+`internet`, `sites`, `tools`, plus its deny rules from `extra_deny` and its own
+`.claude\settings.json`), then the idea's own changes in `lab\<slug>\rules.json`. A later layer wins
+where it says something. A value of the wrong shape in `rules.json` is ignored.
+
+**Limits no layer loosens** (`rules.FIXED`, `rules.clamp`):
+- The fixed sandbox limits above: own folder only, no Windows programs, the runner's files
+  protected (now including `rules.json`).
+- No publishing: runs have none of your keys, and runs with commands are also refused `git push`,
+  `git remote`, `npm publish`, `npm login`, `twine upload` and `gh`.
+- An idea is never less private than its project, and strict privacy never gets the open
+  internet. The page refuses such a change and says why. Making an idea strict also turns its
+  Gemini review off.
+- An idea adds files never read, but can't remove the project's deny rules.
+
+**Files never read** become `Read(...)` deny rules relative to the run's folder (`*.csv` →
+`Read(**/*.csv)`, `data/` → `Read(data/**)`). They bind the file tools in every run. Inside Ubuntu,
+Claude Code also hides the matching files from commands (test 8, variant `reads`: `cat`, `cp`,
+`grep` and Python all got "Permission denied", for glob, literal and folder rules alike).
+
+**What each run gets.** `idle_runner.item_rules` combines the layers for every run on an approved
+item. The commands rule decides whether a build step runs in Ubuntu with Bash; the internet, sites
+and tools set its network rule; the deny rules go to every run. A change applies from the next run,
+and the next step makes a new shared start. Each run's record keeps `rules` (commands, internet,
+sites, tools, privacy, number of deny rules), and the run lists show it in a line. Every change
+on the page is kept in `rules.json`'s history (last 100), shown under "Changes".
 
 ## 7. Failures and recovery
 
