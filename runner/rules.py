@@ -17,11 +17,19 @@ The rules decide, for each run: whether a build step gets commands (inside Ubunt
 internet, its extra tools, and which files it never reads. Those are permission deny rules, which
 bind the file tools and, inside Ubuntu, commands as well: Claude Code hides the matching files from
 the sandbox too, patterns included (phase0 test 8, variant "reads", 2026-12-09).
+
+A rule changes on the idea's Rules tab, or from its conversation (SANDBOX-PLAN.md part 5): Claude
+ends an answer with a "### Rule change" section, the page shows it as a card, and only your click
+applies it (Suggestion, check, apply, apply_to_project).
 """
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import re
 import time
+import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -197,7 +205,7 @@ def parse_list(text: str) -> list[str]:
 
 
 def validate(kind: str, value, eff: Effective) -> object:
-    """A change from the page (or, later, from the conversation), checked, in its stored form.
+    """A change from the page or from the conversation, checked, in its stored form.
     Raises RuleError with the reason when it isn't allowed."""
     if kind == "commands":
         if value not in ("on", "off", True, False):
@@ -331,3 +339,311 @@ def summary_text(s) -> str:
     if s.get("privacy") == "strict":
         parts.append("strict privacy")
     return "; ".join(parts)
+
+
+# ---------- rule changes from the conversation (SANDBOX-PLAN.md part 5) ----------
+#
+# You ask in an idea's conversation for something its rules don't allow ("let it reach MathWorks'
+# site"). Claude's answer in GUIDE-CHANGE.md then ends with a section like
+#
+#   ### Rule change
+#   - sites: add mathworks.com, *.mathworks.com
+#   Why: the MATLAB license check needs it
+#   Risk: runs can send data to MathWorks' sites
+#
+# The page shows it as a card with Apply and No. Only your click changes a rule: runs read web pages
+# and project files, and a planted line could talk Claude into asking for more access, but text can't
+# press your button. The runner checks each line first (check), in its own words says what it would
+# give the runs that they don't have now (Line.risk), and shows a line it can't apply with the reason.
+
+PROJECT_KINDS = ("commands", "internet", "sites", "tools", "privacy")    # the keys projects.toml has
+LIST_KINDS = ("sites", "tools", "never_read")
+NAMES = {"commands": "commands", "command": "commands", "internet": "internet", "sites": "sites",
+         "site": "sites", "extra sites": "sites", "tools": "tools", "tool": "tools", "extra tools": "tools",
+         "never read": "never_read", "files never read": "never_read", "privacy": "privacy"}
+SECTION_RE = re.compile(r"^###[ \t]*Rule change[ \t]*:?[ \t]*\n(.*?)(?=^#{1,3}[ \t]|\Z)",
+                        re.MULTILINE | re.DOTALL | re.IGNORECASE)
+BULLET_RE = re.compile(r"^\s*[-*][ \t]+(.*?)\s*$")
+NOTE_RE = re.compile(r"^\s*(?:[-*][ \t]+)?\**(why|risk)\**[ \t]*:\**[ \t]*(.*?)\s*$", re.IGNORECASE)
+MAX_LINES, MAX_NOTE = 10, 500
+NOT_A_RULE = ("Not a rule that can change here. Only commands, internet, extra sites, extra tools, files never "
+              "read and privacy can, and the limits that always hold never do.")
+
+
+@dataclass
+class Line:
+    """One line of a suggested rule change."""
+    text: str                                        # as Claude wrote it
+    kind: str = ""
+    op: str = ""                                     # "set", "add" or "remove"
+    items: list = field(default_factory=list)        # set: [the value]; add, remove: what
+    before: object = None                            # check() fills these in
+    after: object = None
+    risk: str = ""                                   # what it gives the runs that they don't have now
+    error: str = ""                                  # why it can't be applied from here
+    same: bool = False                               # it is already so
+
+    @property
+    def ok(self) -> bool:
+        return bool(self.kind) and not self.error and not self.same
+
+
+@dataclass
+class Suggestion:
+    lines: list
+    why: str = ""                                    # Claude's words
+    risk: str = ""
+    key: str = ""                                    # this section, so your answer to it is remembered
+
+    def ready(self) -> list:
+        return [x for x in self.lines if x.ok]
+
+
+def tool_key(name: str) -> str:
+    n = name.strip().lower()
+    return n if n in TOOLS else next((k for k, d in TOOLS.items() if d["label"].lower() == n), n)
+
+
+def parse_line(text: str) -> Line:
+    """"sites: add a.org, *.b.org", "internet: packages", "commands: off" and the like."""
+    line = Line(text[:300])
+    name, sep, rest = text.partition(":")
+    kind = NAMES.get(" ".join(re.sub(r"[`*_]", " ", name).lower().split()))
+    if not sep or not kind:
+        line.error = NOT_A_RULE
+        return line
+    line.kind = kind
+    value = rest.strip().strip("`").strip()
+    if value.endswith("."):
+        value = value[:-1].rstrip()
+    if kind in LIST_KINDS:
+        m = re.match(r"(add|remove)\b[ \t:]*(.*)$", value, re.IGNORECASE | re.DOTALL)
+        if not m:
+            line.error = f'Say add or remove, like "{kind}: add …".'
+            return line
+        line.op = m.group(1).lower()
+        parts = m.group(2).split(",") if kind == "never_read" else re.split(r"[\s,;]+", m.group(2))
+        line.items = [p.strip().strip("`").strip() for p in parts if p.strip().strip("`").strip()]
+        if kind == "tools":
+            line.items = [tool_key(t) for t in line.items]
+        if not line.items:
+            line.error = "It doesn't say which."
+        return line
+    word = value.lower()
+    line.op = "set"
+    if kind == "commands":
+        v = {"on": True, "yes": True, "true": True, "off": False, "no": False, "false": False}.get(word)
+    elif kind == "internet":
+        v = ("open" if word.startswith("open") else "packages" if word.startswith("package")
+             else "none" if word in ("none", "no", "off", "no internet") else None)
+    else:
+        v = word if word in PRIVACY else None
+    if v is None:
+        line.error = {"commands": "Commands are either on or off.",
+                      "internet": "The internet is open, packages or none.",
+                      "privacy": "Privacy is normal or strict."}[kind]
+    else:
+        line.items = [v]
+    return line
+
+
+def parse_suggestion(answer: str) -> Suggestion | None:
+    """The last "### Rule change" section of one of Claude's answers, not yet checked; None without one."""
+    found = list(SECTION_RE.finditer(answer or ""))
+    if not found:
+        return None
+    body = found[-1].group(1)
+    s = Suggestion([], key=hashlib.sha256(" ".join(body.split()).encode("utf-8")).hexdigest()[:16])
+    note = ""
+    for raw in body.splitlines():
+        if not raw.strip():
+            note = ""
+            continue
+        m = NOTE_RE.match(raw)
+        if m:
+            note = m.group(1).lower()
+            setattr(s, note, m.group(2)[:MAX_NOTE])
+            continue
+        b = BULLET_RE.match(raw)
+        if b:
+            note = ""
+            if len(s.lines) < MAX_LINES:
+                s.lines.append(parse_line(b.group(1)))
+            elif len(s.lines) == MAX_LINES:
+                s.lines.append(Line("…", error=f"Only the first {MAX_LINES} lines are read."))
+        elif note:
+            setattr(s, note, (getattr(s, note) + " " + raw.strip())[:MAX_NOTE])
+    return s
+
+
+def _new_value(line: Line, current):
+    if line.op == "set":
+        return line.items[0]
+    cur = list(current or [])
+    items = [x.lower() for x in line.items] if line.kind == "sites" else list(line.items)
+    if line.op == "add":
+        return cur + [x for x in items if x not in cur]
+    return [x for x in cur if x not in items]
+
+
+def _risk(line: Line, values: dict) -> str:
+    """In the runner's own words: what the change gives the runs that they don't have now ("" if it
+    only takes something away). values: the rules just before it applies."""
+    k, b, a = line.kind, line.before, line.after
+    if k == "commands":
+        return "Build steps will run commands (tests, installs, the app) inside Ubuntu's sandbox." if a and not b else ""
+    if k == "internet":
+        order = {"none": 0, "packages": 1, "open": 2}
+        if order[a] <= order[b]:
+            return ""
+        return ("Commands could reach any site, so they could send what's in this idea's folder anywhere."
+                if a == "open" else "Commands could download packages from PyPI and npm.")
+    if k == "sites":
+        new = [x for x in a if x not in b]
+        if not new or values["internet"] == "open":
+            return ""
+        return f"Commands could reach {', '.join(new)}, and could send what's in this idea's folder there."
+    if k == "tools":
+        new = [t for t in a if t not in b]
+        if not new:
+            return ""
+        sites = [x for t in new for x in TOOLS[t]["sites"]]
+        reach = f", and commands could reach {', '.join(sites)}" if sites and values["internet"] != "open" else ""
+        return f"Runs could use {', '.join(TOOLS[t]['label'] for t in new)}{reach}."
+    if k == "never_read":
+        gone = [p for p in b if p not in a]
+        return f"Runs could read {', '.join(gone)} again." if gone else ""
+    if k == "privacy" and a == "normal" and b == "strict":
+        return ("The open internet becomes possible, and its plan could go to Gemini for review again if you "
+                "turn that on.")
+    return ""
+
+
+def check(s: Suggestion, eff: Effective) -> Suggestion:
+    """Each line against the idea's rules now, in order, as if the lines before it were applied: what
+    it changes and what that gives the runs, or why it can't change from here."""
+    work = Effective(dict(eff.values), dict(eff.source), project_deny=list(eff.project_deny),
+                     project_privacy=eff.project_privacy)
+    for line in s.lines:
+        if not line.kind or line.error:
+            continue
+        before = work.values[line.kind]
+        if line.kind == "never_read" and line.op == "remove":
+            missing = [p for p in line.items if p not in before]
+            if missing:
+                line.error = (f"{missing[0]} isn't one of this idea's files never read. The project's own deny "
+                              "rules can't be removed from an idea.")
+                continue
+        try:
+            after = validate(line.kind, _new_value(line, before), work)
+        except RuleError as e:
+            line.error = str(e)
+            continue
+        line.before, line.after = before, after
+        if after == before:
+            line.same = True
+            continue
+        line.risk = _risk(line, work.values)
+        work.values[line.kind] = after
+        if line.kind == "privacy" and after == "strict" and work.values["internet"] == "open":
+            work.values["internet"] = "packages"
+    return s
+
+
+def apply(item_dir: Path, s: Suggestion, project: dict | None, project_deny: list, by: str = "conversation",
+          now: float | None = None) -> list[str]:
+    """Your Apply: the lines check() passed go into this idea's own rules. Returns the rules changed.
+    Raises RuleError if one no longer fits (its rules changed meanwhile)."""
+    changed = []
+    for line in s.ready():
+        eff = effective(project, load(item_dir), project_deny)
+        if change(item_dir, line.kind, _new_value(line, eff.values[line.kind]), eff, by=by, now=now):
+            changed.append(line.kind)
+    return changed
+
+
+def read_project(path: Path, name: str) -> dict | None:
+    with open(path, "rb") as f:
+        return tomllib.load(f).get("projects", {}).get(name)
+
+
+def toml_value(v) -> str:
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, list):
+        return "[" + ", ".join(json.dumps(str(x)) for x in v) + "]"
+    return json.dumps(str(v))
+
+
+def set_project_value(path: Path, name: str, key: str, value) -> None:
+    """Set one key of [projects.<name>] in projects.toml, leaving every other line and comment as it
+    is. The result is read back before it replaces the file; RuleError if it doesn't come out right."""
+    raw = path.read_bytes().decode("utf-8")
+    nl = "\r\n" if "\r\n" in raw else "\n"
+    lines = raw.replace("\r\n", "\n").split("\n")
+    n = re.escape(name)
+    header = re.compile(rf"^\s*\[\s*projects\s*\.\s*(?:{n}|\"{n}\"|'{n}')\s*\]\s*(#.*)?$")
+    start = next((i for i, x in enumerate(lines) if header.match(x)), None)
+    if start is None:
+        raise RuleError(f"{name} isn't in projects.toml.")
+    end = next((i for i in range(start + 1, len(lines)) if re.match(r"^\s*\[", lines[i])), len(lines))
+    new = f"{key} = {toml_value(value)}"
+    at = next((i for i in range(start + 1, end) if re.match(rf"^\s*{re.escape(key)}\s*=", lines[i])), None)
+    if at is None:
+        keys = [i for i in range(start + 1, end) if re.match(r"^\s*[A-Za-z0-9_-]+\s*=", lines[i])]
+        lines.insert((keys[-1] if keys else start) + 1, new)
+    else:
+        stop = at
+        if re.match(r"^[^=]*=\s*\[", lines[at]):          # an array may go on over several lines
+            while stop < end - 1 and "]" not in lines[stop]:
+                stop += 1
+        old = lines[at]
+        comment = ""
+        if stop == at and "#" in old:                      # keep its comment, if it's really one
+            head, _, tail = old.partition("#")
+            try:
+                tomllib.loads(head)
+                comment = " " * max(1, len(head) - len(new)) + "#" + tail
+            except tomllib.TOMLDecodeError:
+                pass
+        lines[at:stop + 1] = [new + comment]
+    text = nl.join(lines)
+    try:
+        got = tomllib.loads(text).get("projects", {}).get(name, {}).get(key)
+    except tomllib.TOMLDecodeError:
+        got = None
+    if got != value:
+        raise RuleError("projects.toml couldn't be changed safely, so nothing was changed. Change it by hand, "
+                        "or apply the change to this idea only.")
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(text.encode("utf-8"))
+    os.replace(tmp, path)
+
+
+def apply_to_project(path: Path, name: str, s: Suggestion, item_dir: Path, project_deny: list,
+                     by: str = "conversation", now: float | None = None) -> list[str]:
+    """Your "Apply to all work on <project>": each line goes into the project's settings in
+    projects.toml, so every idea on it gets it, now and later; where this idea has its own value for
+    that rule, that changes the same way. Files never read can't be set this way (the project's own
+    .claude\\settings.json holds those). Returns the rules changed."""
+    lines = s.ready()
+    if any(x.kind not in PROJECT_KINDS for x in lines):
+        raise RuleError("Files never read can't be set for a whole project from here: they go in the project's own "
+                        ".claude\\settings.json. Apply the change to this idea only.")
+    changed = []
+    for line in lines:
+        project = read_project(path, name)
+        if project is None:
+            raise RuleError(f"{name} isn't in projects.toml.")
+        peff = effective(project, None, project_deny)
+        value = validate(line.kind, _new_value(line, peff.values[line.kind]), peff)
+        if project_layer(project).get(line.kind) != value:
+            set_project_value(path, name, line.kind, value)
+            changed.append(line.kind)
+        own = load(item_dir)
+        if line.kind in (own.get("rules") or {}):
+            eff = effective(read_project(path, name), own, project_deny)
+            if change(item_dir, line.kind, _new_value(line, eff.values[line.kind]), eff, by=by, now=now) \
+                    and line.kind not in changed:
+                changed.append(line.kind)
+    return changed

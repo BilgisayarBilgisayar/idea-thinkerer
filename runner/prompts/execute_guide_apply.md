@@ -7,7 +7,8 @@ The user edited `GUIDE.md` (or attached files to this work), and you discussed t
 `GUIDE-CHANGE.md`. The user has now agreed: apply what the discussion settled on (your last "How
 I'd do it", as changed by the user's last reply, which wins where they differ). Don't write code.
 
-1. Read `GUIDE-CHANGE.md`, `GUIDE.md`, `PLAN.md` and `PROGRESS.md`.
+1. Read `GUIDE-CHANGE.md`, `GUIDE.md`, `PLAN.md` and `PROGRESS.md`. A `### Rule change` section
+   there isn't yours to apply: the user decides it on the idea's page.
 2. Update `PLAN.md`: the outlines of the remaining steps, new steps where they belong (including
    steps that rework finished parts so they match the guide), and `## Brief groups` for any steps
    you changed or added.

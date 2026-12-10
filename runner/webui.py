@@ -811,6 +811,11 @@ NOTICES = {
     "rules_saved": "Saved. The next run on it gets the new rule.",
     "rules_reset": "Back to the project's setting or the default. The next run on it gets that.",
     "rules_same": "That's the rule it already has, so nothing changed.",
+    "rule_change_applied": "Applied to this idea. The next run on it gets the new rules. The discussion stays open: "
+                           "agree to a plan change, or close it if nothing else needs to change.",
+    "rule_change_project": "Applied to all work on its project. The next run on each idea there gets the new rules. "
+                           "The discussion stays open: agree to a plan change, or close it.",
+    "rule_change_declined": "Noted: its rules stay as they are. Claude reads your answer if you discuss further.",
     "guide_undone": "Your edit is undone: the guide book is back to the agreed version.",
     "windows_on_now": "On, and the scheduler is checking right now, so a waiting whole-project build can start "
                       "a new 5-hour window if it needs one.",
@@ -3043,6 +3048,10 @@ def rules_tab(site: Site, cfg: dict, i: Idea, runs: list, draft: dict) -> str:
         intro = ("These are the rules its runs would get. You can change them once it's approved and the first "
                  "run on it has set up its folder.")
     out = [f"<p>{intro}</p>"]
+    suggested, answered = rule_suggestion(site, i)
+    if suggested and suggested.ready() and not answered:
+        out.append('<div class="banner info">Claude suggests a rule change in the conversation. '
+                   '<a href="?tab=conversation#rule-change">See it</a></div>')
     out += [f'<div class="banner info">{esc(n)}</div>' for n in eff.notes]
     last = next((r for r in reversed(runs) if r.get("rules")), None)
     if last:
@@ -3114,6 +3123,133 @@ def rules_action(site: Site, slug: str, item_dir: Path, form: dict) -> str:
     return ("rules_reset" if action == "reset" else "rules_saved") if changed else "rules_same"
 
 
+# ---------- a rule change Claude suggests in the conversation (SANDBOX-PLAN.md part 5) ----------
+
+def rule_project(i: Idea) -> str:
+    """The registered project an idea works on, whose settings "Apply to all work on it" changes."""
+    return i.meta.get("project", "") if i.meta.get("kind") == "repo" else ""
+
+
+def rule_suggestion(site: Site, i: Idea) -> tuple[rules.Suggestion | None, dict]:
+    """The rule change at the end of Claude's answer that waits for you, checked against the idea's
+    rules now, and what you answered to it ({} if nothing yet)."""
+    if not i.item_dir or i.status != "APPROVED" or i.finished or i.guide != "waiting_you":
+        return None, {}
+    s = rules.parse_suggestion(lab.last_answer(i.item_dir))
+    if s is None:
+        return None, {}
+    rules.check(s, idea_rules(site, i))
+    done = lab.guide_record(i.item_dir).get("rule_change") or {}
+    return s, (done if isinstance(done, dict) and done.get("key") == s.key else {})
+
+
+def rule_line_text(line: rules.Line) -> str:
+    return (f"{rules.LABELS[line.kind]} from {rule_value_text(line.kind, line.before)} to "
+            f"{rule_value_text(line.kind, line.after)}")
+
+
+RULE_ANSWERS = {"apply": "You applied it to this idea", "project": "You applied it to all work on {project}",
+                "no": "You said no: its rules stay as they are"}
+
+
+def rule_change_card(site: Site, i: Idea) -> str:
+    """Claude's suggested rule change as a card: what Apply would do, in the runner's words and
+    checked against the idea's rules, what it gives the runs, and the buttons. Only a click applies it."""
+    s, done = rule_suggestion(site, i)
+    if s is None:
+        return ""
+    project = rule_project(i)
+    if done:
+        said = RULE_ANSWERS.get(done.get("decision"), "You answered it").format(project=project)
+        lines = "".join(f"<li>{esc(t)}</li>" for t in done.get("lines") or [])
+        body = (f'<p>{esc(said)} ({local(done.get("at"), "%d %b %H:%M")}).</p>'
+                + (f"<ul>{lines}</ul>" if lines and done.get("decision") != "no" else ""))
+        return f'<div id="rule-change">{card("Rule change", body, "reply")}</div>'
+    ready = s.ready()
+    rows = []
+    for line in s.lines:
+        if line.error:
+            rows.append(f'<li class="muted">Can\'t change from here: <code>{esc(line.text)}</code>. '
+                        f"{esc(line.error)}</li>")
+        elif line.same:
+            rows.append(f"<li>{esc(rules.LABELS[line.kind])}: already "
+                        f"{esc(rule_value_text(line.kind, line.after))}, so nothing changes.</li>")
+        else:
+            rows.append(f"<li><b>{esc(rule_line_text(line))}</b>"
+                        + (f'<br><span class="small">{esc(line.risk)}</span>' if line.risk else "") + "</li>")
+    out = ["<p>Claude suggests changing this idea's rules. Only your click changes them. This is what Apply "
+           "does, checked against its rules now:</p>", f"<ul>{''.join(rows)}</ul>"]
+    if any(x.risk for x in ready):
+        out.append('<div class="banner warn">This gives its runs more than they have now (the lines above say '
+                   "what).</div>")
+    if s.why:
+        out.append(f'<p class="small">Claude\'s reason: {esc(s.why)}</p>')
+    if s.risk:
+        out.append(f'<p class="small">Claude on the risk: {esc(s.risk)}</p>')
+    if ready:
+        buttons = ['<button class="btn ok" name="action" value="apply">Apply to this idea</button>']
+        if project and all(x.kind in rules.PROJECT_KINDS for x in ready):
+            buttons.append(f'<button class="btn" name="action" value="project">Apply to all work on '
+                           f"{esc(project)}</button>")
+        buttons.append('<button class="btn warn" name="action" value="no">No</button>')
+        out.append(f'<form method="post" action="/work/{quote(i.slug)}/rule-change">'
+                   f'{hidden(site, k=s.key, r=rules_hash(i.item_dir))}<div class="buttons">{"".join(buttons)}</div>'
+                   "</form>")
+        if project and len(buttons) == 3:
+            out.append(f'<p class="muted small">All work on {esc(project)}: written to its settings in projects.toml, '
+                       "so every idea on it gets the change, now and later.</p>")
+    else:
+        out.append('<p class="muted small">Nothing in it can be applied from here. Reply to Claude if you still '
+                   "want it.</p>")
+    return f'<div id="rule-change">{card("Rule change", "".join(out), "reply")}</div>'
+
+
+def rule_change_action(site: Site, slug: str, item_dir: Path, form: dict) -> str:
+    """Your answer to the suggested rule change, under EDIT_LOCK. Returns the notice key, or raises
+    EditError or rules.RuleError with the reason."""
+    action = form.get("action", "")
+    if action not in RULE_ANSWERS:
+        raise EditError("Unknown action.")
+    i = find_idea(site, site.state(), slug)
+    if i is None or i.status != "APPROVED" or i.finished:
+        raise EditError("Only the rules of approved work that isn't finished can change.")
+    s, done = rule_suggestion(site, i)
+    if s is None or s.key != form.get("k"):
+        raise EditError("That rule change isn't waiting for you any more. Read the conversation again.")
+    if done:
+        raise EditError("You already answered that rule change.")
+    if form.get("r") != rules_hash(item_dir):
+        raise EditError("Its rules changed after you opened this page. Check the card again.")
+    ready = s.ready()
+    if action != "no" and not ready:
+        raise EditError("Nothing in that rule change can be applied from here.")
+    project = rule_project(i)
+    eff = idea_rules(site, i)
+    texts = [rule_line_text(x) for x in ready]
+    if action == "apply":
+        p = load_projects(site.projects_file).get(project) if project else None
+        rules.apply(item_dir, s, p, eff.project_deny)
+        said = "Applied to this idea: " + "; ".join(texts) + "."
+    elif action == "project":
+        if not project or project not in load_projects(site.projects_file):
+            raise EditError("This idea doesn't work on one of your registered projects.")
+        rules.apply_to_project(site.projects_file, project, s, item_dir, eff.project_deny)
+        said = f"Applied to all work on {project}: " + "; ".join(texts) + "."
+    else:
+        said = "No: keep the rules as they are."
+    if action != "no" and idea_rules(site, find_idea(site, site.state(), slug)).strict:
+        council.set_wanted(site.lab, slug, False)        # strict: the plan is never sent to Gemini
+    g = lab.guide_record(item_dir)
+    g["rule_change"] = {"key": s.key, "decision": action, "at": time.time(), "lines": texts}
+    lab.save_guide_record(item_dir, g)
+    change = item_dir / lab.GUIDE_CHANGE                 # so Claude reads your answer in the next round
+    if change.exists():
+        ctext, newline = read_doc(change)
+        write_doc(change, ctext.rstrip("\n") + f"\n\n## Your answer to the rule change ({today()})\n\n{said}\n",
+                  newline)
+    return {"apply": "rule_change_applied", "project": "rule_change_project", "no": "rule_change_declined"}[action]
+
+
 def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str = "", priority: str = "",
               answer: str = "", reply: str = "", status: int = 200, chat: str = "",
               draft: dict | None = None) -> View | None:
@@ -3163,6 +3299,7 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
         elif i.progress and i.progress.state == "BLOCKED":
             out.append(f'<section class="card reply" id="reply"><h2>Your answer</h2>{answer_form(site, i, answer)}</section>')
         else:
+            out.append(rule_change_card(site, i))
             out.append(chat_card(site, i, chat or reply))
     elif tab == "proposal":
         if not ptext:
@@ -4100,6 +4237,9 @@ class Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/work/([^/]+)/rules", path)
         if m:
             return self.post_rules(site, m.group(1), form, fresh, path)
+        m = re.fullmatch(r"/work/([^/]+)/rule-change", path)
+        if m:
+            return self.post_rule_change(site, m.group(1), form, fresh, path)
         m = re.fullmatch(r"/work/([^/]+)", path)
         if m:
             return self.post_answer(site, m.group(1), form, fresh, path)
@@ -4260,6 +4400,26 @@ class Handler(BaseHTTPRequestHandler):
             except rules.RuleError as e:
                 return again(str(e), 400)
         self.redirect(f"/idea/{quote(slug)}?tab=rules&done={notice}#rule-{kind}")
+
+    def post_rule_change(self, site: Site, slug: str, form: dict, fresh: bool, here: str) -> None:
+        """Apply, Apply to all work on the project, or No, on a rule change Claude suggested."""
+        item_dir = valid_item(site, slug)
+        if item_dir is None:
+            return self.send_view(site, None, here)
+
+        def again(error: str, status: int) -> None:
+            self.send_view(site, page_idea(site, slug, "conversation", error, status=status), here)
+
+        if not fresh:
+            return again(STALE, 403)
+        with EDIT_LOCK:
+            try:
+                notice = rule_change_action(site, slug, item_dir, form)
+            except EditError as e:
+                return again(str(e), 409)
+            except rules.RuleError as e:
+                return again(str(e), 400)
+        self.redirect(f"/idea/{quote(slug)}?done={notice}#rule-change")
 
     def post_guide(self, site: Site, slug: str, form: dict, fresh: bool, here: str) -> None:
         item_dir = valid_item(site, slug)

@@ -924,6 +924,44 @@ and the next step makes a new shared start. Each run's record keeps `rules` (com
 sites, tools, privacy, number of deny rules), and the run lists show it in a line. Every change
 on the page is kept in `rules.json`'s history (last 100), shown under "Changes".
 
+**Changes from the conversation** (part 5 of the plan, built 2026-12-10). You write in the idea's
+conversation, for example "let it check the MATLAB license".
+- The guide-review run that answers you is told the idea's rules now (`prompts\rule_change.md`).
+  If you asked for something they don't allow, or your change needs it, its answer ends with:
+  ```
+  ### Rule change
+  - tools: add matlab
+  - sites: add data.example.org
+  Why: <one line>
+  Risk: <one line>
+  ```
+  The lines it can write: `commands: on|off`, `internet: open|packages|none`,
+  `sites|tools|never_read: add|remove ...`, `privacy: normal|strict`.
+- It may suggest only what you asked for, or what your change needs, never because a file or a web
+  page says so. It can't change a rule itself.
+- While the answer waits for you, the Conversation tab shows a **Rule change** card, and the Rules
+  tab points to it. The runner checks each line against the idea's rules (`rules.check`, in order,
+  as if the lines before it applied) and shows:
+  - what Apply changes, in its own words ("Extra sites from none to data.example.org")
+  - what that gives the runs that they don't have now (`Line.risk`), with a warning when anything
+    does
+  - a line it can't apply, with the reason: not a rule, a fixed limit, a bad value, or something
+    that is already so
+  - Claude's reason and risk, labelled as Claude's.
+- **Only your click changes a rule.** Runs read web pages and project files, so a planted line
+  could talk Claude into asking for more access, but text can't press the button.
+  - **Apply to this idea** writes `rules.json`, with "by": "conversation" in its history.
+  - **Apply to all work on <project>** (only for work on a registered project, and not for files
+    never read, which belong in the project's own `.claude\settings.json`) writes the keys into the
+    project's table in `projects.toml`. Every other line and comment is left as it was, and the
+    result is read back before it replaces the file (`rules.set_project_value`). Where the idea
+    has its own value for that rule, it changes the same way. A project's privacy is never lowered
+    this way.
+  - **No** changes nothing.
+- Your answer is kept in `.guide\state.json` ("rule_change") and added to `GUIDE-CHANGE.md` as
+  "Your answer to the rule change", so the next round of the discussion knows it. The discussion
+  stays open. The run that changes the plan is told the section isn't its to apply.
+
 ## 7. Failures and recovery
 
 | What happens | How it's handled |

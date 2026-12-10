@@ -101,7 +101,7 @@ def discussion(path: Path) -> list[Message]:
     for heading, body in lab.md_sections(text):
         if not body:
             continue
-        mine = re.search(r"your reply|your message|you agreed", heading, re.IGNORECASE)
+        mine = re.search(r"your reply|your message|your answer|you agreed", heading, re.IGNORECASE)
         d = re.search(r"\((\d{4}-\d{2}-\d{2})\)", heading)
         out.append(Message("you" if mine else "claude", d.group(1) if d else day, "change", body, block=True))
     return out

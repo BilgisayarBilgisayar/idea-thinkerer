@@ -898,6 +898,95 @@ class HttpTests(unittest.TestCase):
                                                                           "rule": "privacy", "value": "normal"})[0]
         self.assertEqual(status, 400)
 
+    def claude_suggests(self, section, project=None):
+        """An approved item whose discussion waits for you, Claude's answer ending with a rule change."""
+        import lab
+        if project:
+            meta = json.loads((self.item / "item.json").read_text(encoding="utf-8"))
+            (self.item / "item.json").write_text(json.dumps({**meta, "kind": "repo", "project": project}),
+                                                 encoding="utf-8")
+        self.set_status("APPROVED")
+        (self.item / "PROGRESS.md").write_text("State: ACTIVE\n- [x] 01 a\n- [ ] 02 b\n", encoding="utf-8")
+        (self.item / "GUIDE.md").write_text("# Guide: T\n", encoding="utf-8")
+        lab.guide_agreed(self.item, approved=True)
+        lab.discuss(self.item, "Let it check the MATLAB license.", [], "2026-12-10")
+        with open(self.item / "GUIDE-CHANGE.md", "a", encoding="utf-8") as f:
+            f.write(f"\n## Round 1: my answer\n### What you changed\n- MATLAB.\n\n### Rule change\n{section}")
+        g = lab.guide_record(self.item)
+        g["change"]["state"] = "waiting_you"
+        lab.save_guide_record(self.item, g)
+
+    def rule_form(self, page):
+        part = page.split('action="/work/throwaway-test-idea/rule-change"')[1]
+        return {k: re.search(rf'name="{k}" value="([0-9a-f]*)"', part).group(1) for k in ("k", "r")}
+
+    def test_a_rule_change_from_the_conversation(self):
+        """SANDBOX-PLAN.md part 5: Claude suggests a rule change in its answer; the page shows what it
+        does, checked by the runner, and only your click applies it."""
+        import lab
+        import rules
+        self.claude_suggests("- internet: packages\n- sites: add mathworks.com\n- keys: add GITHUB_TOKEN\n"
+                             "Why: the license check\nRisk: little\n")
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
+        self.assertIn("Claude suggests changing this idea's rules", page)
+        self.assertIn("Internet from open to package downloads only", page)
+        self.assertIn("Extra sites from none to mathworks.com", page)
+        self.assertIn("Commands could reach mathworks.com", page)                # the runner's own words
+        self.assertIn("Can't change from here: <code>keys: add GITHUB_TOKEN</code>", page)
+        self.assertIn("Claude's reason: the license check", page)
+        self.assertNotIn("Apply to all work on", page)                          # a new app: no project
+        self.assertIn("Claude suggests a rule change", self.request("GET", "/idea/throwaway-test-idea?tab=rules")[3])
+        self.assertEqual(rules.load(self.item), {})                              # nothing until you click
+        form = {"t": self.site.token, **self.rule_form(page)}
+        url = "/work/throwaway-test-idea/rule-change"
+        self.assertEqual(self.request("POST", url, {**form, "k": "0" * 16, "action": "apply"})[0], 409)
+        self.assertEqual(self.request("POST", url, {**form, "action": "grant"})[0], 409)
+        status, location, _, _ = self.request("POST", url, {**form, "action": "apply"})
+        self.assertEqual((status, location), (303, "/idea/throwaway-test-idea?done=rule_change_applied#rule-change"))
+        self.assertEqual(rules.load(self.item)["rules"], {"internet": "packages", "sites": ["mathworks.com"]})
+        self.assertEqual({h["by"] for h in rules.load(self.item)["history"]}, {"conversation"})
+        self.assertEqual(self.request("POST", url, {**form, "action": "apply"})[0], 409)   # answered already
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
+        self.assertIn("You applied it to this idea", page)
+        self.assertNotIn('action="/work/throwaway-test-idea/rule-change"', page)
+        change = (self.item / "GUIDE-CHANGE.md").read_text(encoding="utf-8")
+        self.assertIn("## Your answer to the rule change", change)
+        self.assertIn("Applied to this idea: Internet from open to package downloads only", change)
+        self.assertEqual(lab.guide_state(self.item), "waiting_you")              # the discussion goes on
+        self.assertNotIn("Claude suggests a rule change", self.request("GET", "/idea/throwaway-test-idea?tab=rules")[3])
+
+    def test_saying_no_to_a_rule_change(self):
+        import lab
+        import rules
+        self.claude_suggests("- commands: off\n")
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
+        self.assertNotIn("more than they have now", page)                        # it takes something away
+        form = {"t": self.site.token, **self.rule_form(page), "action": "no"}
+        location = self.request("POST", "/work/throwaway-test-idea/rule-change", form)[1]
+        self.assertEqual(location, "/idea/throwaway-test-idea?done=rule_change_declined#rule-change")
+        self.assertEqual(rules.load(self.item), {})
+        self.assertIn("You said no", self.request("GET", "/idea/throwaway-test-idea")[3])
+        self.assertIn("No: keep the rules as they are.", (self.item / "GUIDE-CHANGE.md").read_text(encoding="utf-8"))
+        lab.discuss(self.item, "Actually, yes.", [], "2026-12-10")              # you reply: the card goes
+        self.assertNotIn('id="rule-change"', self.request("GET", "/idea/throwaway-test-idea")[3])
+
+    def test_a_rule_change_for_all_work_on_a_project(self):
+        import rules
+        (self.root / "projects.toml").write_text("[projects.Private]\npath = 'C:/nowhere'\nprivacy = 'strict'\n"
+                                                 "extra_deny = []\n", encoding="utf-8")
+        self.claude_suggests("- tools: add matlab\n- internet: open\n", project="Private")
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
+        self.assertIn("A strict-privacy idea can&#x27;t have the open internet", page)
+        self.assertIn("Apply to all work on Private", page)
+        self.assertIn("more than they have now", page)
+        form = {"t": self.site.token, **self.rule_form(page), "action": "project"}
+        location = self.request("POST", "/work/throwaway-test-idea/rule-change", form)[1]
+        self.assertEqual(location, "/idea/throwaway-test-idea?done=rule_change_project#rule-change")
+        self.assertEqual(rules.read_project(self.root / "projects.toml", "Private"),
+                         {"path": "C:/nowhere", "privacy": "strict", "extra_deny": [], "tools": ["matlab"]})
+        self.assertEqual(rules.load(self.item), {})                              # it follows the project
+        self.assertIn("You applied it to all work on Private", self.request("GET", "/idea/throwaway-test-idea")[3])
+
     def test_undoing_a_guide_edit(self):
         import lab
         (self.item / "GUIDE.md").write_text("# Guide: T\n\nAgreed.\n", encoding="utf-8")

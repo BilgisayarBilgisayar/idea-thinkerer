@@ -247,5 +247,205 @@ class WordsTests(unittest.TestCase):
         self.assertEqual(rules.summary_text(None), "")
 
 
+ANSWER = """### What you changed
+- Use MATLAB for the filters.
+### Questions for you
+None.
+
+### Rule change
+- tools: add MATLAB
+- `sites`: add Data.Example.org, *.example.net
+- never_read: add *.csv, raw data/
+Why: the filters are MATLAB code, and the
+  license check needs MathWorks.
+Risk: commands can reach those sites
+"""
+
+
+class SuggestionParseTests(unittest.TestCase):
+    """Part 5: the "### Rule change" section at the end of Claude's answer."""
+
+    def test_the_lines_and_claudes_words(self):
+        s = rules.parse_suggestion(ANSWER)
+        self.assertEqual([(x.kind, x.op, x.items) for x in s.lines],
+                         [("tools", "add", ["matlab"]), ("sites", "add", ["Data.Example.org", "*.example.net"]),
+                          ("never_read", "add", ["*.csv", "raw data/"])])
+        self.assertEqual(s.why, "the filters are MATLAB code, and the license check needs MathWorks.")
+        self.assertEqual(s.risk, "commands can reach those sites")
+        self.assertEqual(len(s.key), 16)
+
+    def test_no_section_is_no_suggestion(self):
+        self.assertIsNone(rules.parse_suggestion("### How I'd do it\n- sites: add a.org\n"))
+        self.assertIsNone(rules.parse_suggestion(""))
+
+    def test_the_key_follows_the_section_not_its_spacing(self):
+        a = rules.parse_suggestion("### Rule change\n- commands: off\n")
+        b = rules.parse_suggestion("### Rule change\n\n-   commands: off\n\n")
+        c = rules.parse_suggestion("### Rule change\n- commands: on\n")
+        self.assertEqual(a.key, rules.parse_suggestion("### Rule change\n- commands: off").key)
+        self.assertNotEqual(a.key, c.key)
+        self.assertEqual(b.lines[0].items, [False])
+
+    def test_the_last_section_counts_and_ends_at_the_next_heading(self):
+        s = rules.parse_suggestion("### Rule change\n- commands: off\n### Rule change\n- internet: none\n"
+                                   "## Round 2: your reply\n- privacy: strict\n")
+        self.assertEqual([(x.kind, x.items) for x in s.lines], [("internet", ["none"])])
+
+    def test_set_values_in_several_words(self):
+        for text, kind, value in [("commands: off", "commands", False), ("Commands: ON.", "commands", True),
+                                  ("internet: package downloads only", "internet", "packages"),
+                                  ("internet: open", "internet", "open"), ("internet: none", "internet", "none"),
+                                  ("privacy: strict", "privacy", "strict"),
+                                  ("Extra sites: remove a.org", "sites", ["a.org"]),
+                                  ("files never read: add data/", "never_read", ["data/"])]:
+            line = rules.parse_line(text)
+            self.assertEqual((line.kind, line.error), (kind, ""), text)
+            self.assertEqual(line.items if line.op != "set" else line.items[0], value, text)
+
+    def test_what_isnt_a_rule_says_so(self):
+        for text in ("folder: read C:/Users", "windows programs: on", "keys: add GITHUB_TOKEN", "just words"):
+            self.assertEqual(rules.parse_line(text).error, rules.NOT_A_RULE, text)
+        self.assertIn("on or off", rules.parse_line("commands: sometimes").error)
+        self.assertIn("add or remove", rules.parse_line("sites: a.org").error)
+        self.assertIn("doesn't say which", rules.parse_line("sites: add").error)
+
+    def test_at_most_ten_lines_are_read(self):
+        s = rules.parse_suggestion("### Rule change\n" + "".join(f"- sites: add s{n}.org\n" for n in range(14)))
+        self.assertEqual(len(s.lines), 11)
+        self.assertIn("first 10", s.lines[-1].error)
+
+
+class SuggestionCheckTests(unittest.TestCase):
+    def checked(self, text, project=None, idea=None, deny=None):
+        return rules.check(rules.parse_suggestion("### Rule change\n" + text), rules.effective(project, idea, deny))
+
+    def test_before_after_and_what_it_gives_the_runs(self):
+        s = self.checked("- internet: packages\n- sites: add a.org\n- tools: add matlab\n")
+        internet, sites, tools = s.lines
+        self.assertEqual((internet.before, internet.after, internet.risk), ("open", "packages", ""))  # less access
+        self.assertEqual((sites.before, sites.after), ([], ["a.org"]))
+        self.assertIn("could reach a.org", sites.risk)
+        self.assertIn("MATLAB", tools.risk)
+        self.assertIn("mathworks.com", tools.risk)
+        self.assertEqual(len(s.ready()), 3)
+
+    def test_sites_while_the_internet_is_open_give_nothing_new(self):
+        s = self.checked("- sites: add a.org\n")
+        self.assertEqual((s.lines[0].after, s.lines[0].risk), (["a.org"], ""))
+
+    def test_more_access_is_named(self):
+        s = self.checked("- internet: open\n- commands: on\n- never_read: remove *.csv\n- privacy: normal\n",
+                         idea={"rules": {"internet": "none", "commands": False, "never_read": ["*.csv"],
+                                         "privacy": "strict"}})
+        self.assertIn("A strict-privacy idea can't have the open internet", s.lines[0].error)
+        self.assertIn("run commands", s.lines[1].risk)
+        self.assertIn("read *.csv again", s.lines[2].risk)
+        self.assertIn("Gemini", s.lines[3].risk)
+
+    def test_order_matters_like_on_the_page(self):
+        s = self.checked("- privacy: normal\n- internet: open\n", idea={"rules": {"privacy": "strict"}})
+        self.assertEqual([x.ok for x in s.lines], [True, True])
+        s = self.checked("- internet: open\n- privacy: strict\n", idea={"rules": {"internet": "none"}})
+        self.assertEqual([x.ok for x in s.lines], [True, True])
+
+    def test_a_strict_project_stays_strict(self):
+        s = self.checked("- privacy: normal\n- internet: open\n- sites: add mathworks.com\n", project=STRICT)
+        self.assertIn("stays strict", s.lines[0].error)
+        self.assertIn("open internet", s.lines[1].error)
+        self.assertTrue(s.lines[2].ok)
+        self.assertIn("could reach mathworks.com", s.lines[2].risk)
+
+    def test_the_projects_deny_rules_cant_be_removed(self):
+        s = self.checked("- never_read: remove data/\n", deny=["Read(data/**)"])
+        self.assertIn("project's own deny rules can't be removed", s.lines[0].error)
+
+    def test_bad_values_and_what_is_already_so(self):
+        s = self.checked("- sites: add not_a site\n- tools: add photoshop\n- commands: on\n"
+                         "- sites: remove b.org\n- never_read: add ../up\n")
+        self.assertIn("Not a site name", s.lines[0].error)
+        self.assertIn("Unknown tool", s.lines[1].error)
+        self.assertTrue(s.lines[2].same)
+        self.assertTrue(s.lines[3].same)
+        self.assertIn("Not a file pattern", s.lines[4].error)
+        self.assertEqual(s.ready(), [])
+
+
+class SuggestionApplyTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.toml = self.dir / "projects.toml"
+        self.toml.write_bytes(("# Projects\r\n[projects.Building_Acc]\r\npath = 'C:\\Projects\\Building_Acc'\r\n"
+                               'privacy = "strict"                 # sensor data must never be read\r\n'
+                               "extra_deny = []\r\n\r\n# The piano one.\r\n[projects.piano-practice]\r\n"
+                               "path = 'C:\\Projects\\piano-practice'\r\nsites = [\r\n  \"old.org\",\r\n]\r\n"
+                               "extra_deny = []\r\n").encode("utf-8"))
+        self.item = self.dir / "item"
+        self.item.mkdir()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def project(self, name):
+        return rules.read_project(self.toml, name)
+
+    def suggestion(self, text, name=None):
+        eff = rules.effective(self.project(name) if name else None, rules.load(self.item), [])
+        return rules.check(rules.parse_suggestion("### Rule change\n" + text), eff)
+
+    def test_apply_changes_the_ideas_own_rules_with_history(self):
+        s = self.suggestion("- internet: packages\n- sites: add A.org\n- commands: on\n")
+        self.assertEqual(rules.apply(self.item, s, None, [], now=7), ["internet", "sites"])
+        data = rules.load(self.item)
+        self.assertEqual(data["rules"], {"internet": "packages", "sites": ["a.org"]})
+        self.assertEqual([(h["rule"], h["by"], h["at"]) for h in data["history"]],
+                         [("internet", "conversation", 7), ("sites", "conversation", 7)])
+
+    def test_set_project_value_keeps_the_rest_of_the_file(self):
+        rules.set_project_value(self.toml, "Building_Acc", "tools", ["matlab"])
+        rules.set_project_value(self.toml, "Building_Acc", "privacy", "strict")
+        rules.set_project_value(self.toml, "piano-practice", "sites", ["a.org", "*.b.org"])
+        rules.set_project_value(self.toml, "piano-practice", "commands", False)
+        raw = self.toml.read_bytes().decode("utf-8")
+        self.assertNotIn("\n", raw.replace("\r\n", ""))                        # its line ends are kept
+        self.assertIn('privacy = "strict"                 # sensor data must never be read\r\n', raw)
+        self.assertIn("# The piano one.", raw)
+        self.assertNotIn("old.org", raw)
+        self.assertEqual(self.project("Building_Acc")["tools"], ["matlab"])
+        self.assertEqual(self.project("piano-practice"),
+                         {"path": "C:\\Projects\\piano-practice", "sites": ["a.org", "*.b.org"], "extra_deny": [],
+                          "commands": False})
+
+    def test_set_project_value_refuses_an_unknown_project(self):
+        before = self.toml.read_bytes()
+        with self.assertRaisesRegex(RuleError, "isn't in projects.toml"):
+            rules.set_project_value(self.toml, "nope", "commands", False)
+        self.assertEqual(self.toml.read_bytes(), before)
+
+    def test_apply_to_project_also_changes_the_ideas_own_value(self):
+        rules.change(self.item, "sites", ["mine.org"], rules.effective(self.project("piano-practice")))
+        s = self.suggestion("- sites: add new.org\n- internet: packages\n", "piano-practice")
+        changed = rules.apply_to_project(self.toml, "piano-practice", s, self.item, [])
+        self.assertEqual(changed, ["sites", "internet"])
+        self.assertEqual(self.project("piano-practice")["sites"], ["old.org", "new.org"])
+        self.assertEqual(self.project("piano-practice")["internet"], "packages")
+        self.assertEqual(rules.load(self.item)["rules"]["sites"], ["mine.org", "new.org"])
+        self.assertNotIn("internet", rules.load(self.item)["rules"])        # it follows the project there
+
+    def test_apply_to_project_never_lowers_a_projects_privacy(self):
+        s = self.suggestion("- tools: add matlab\n", "Building_Acc")
+        rules.apply_to_project(self.toml, "Building_Acc", s, self.item, [])
+        self.assertEqual(self.project("Building_Acc")["tools"], ["matlab"])
+        s.lines.append(rules.Line("privacy: normal", kind="privacy", op="set", items=["normal"]))
+        with self.assertRaisesRegex(RuleError, "stays strict"):
+            rules.apply_to_project(self.toml, "Building_Acc", s, self.item, [])
+        self.assertEqual(self.project("Building_Acc")["privacy"], "strict")
+
+    def test_files_never_read_are_for_this_idea_only(self):
+        s = self.suggestion("- never_read: add *.csv\n", "piano-practice")
+        with self.assertRaisesRegex(RuleError, "settings.json"):
+            rules.apply_to_project(self.toml, "piano-practice", s, self.item, [])
+
+
 if __name__ == "__main__":
     unittest.main()

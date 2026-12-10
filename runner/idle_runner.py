@@ -623,7 +623,7 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         prompt = render_prompt("execute_group.md", **values, groups_format=groups_format)
         label = "groups"
     elif phase.startswith("guide"):
-        prompt, label = guide_prompt(phase, item_dir, values), phase.replace("_", " ")
+        prompt, label = guide_prompt(phase, item_dir, values, eff), phase.replace("_", " ")
         guide_before = lab.plan_steps(item_dir)
         saved = {f: (item_dir / f).read_text(encoding="utf-8") for f in ("PLAN.md", "PROGRESS.md", lab.GUIDE)
                  if (item_dir / f).exists()}
@@ -790,8 +790,20 @@ def lab_protected(item_dir: Path, work: Path, allow: str | None = None, design: 
          [str(item_dir / shots.DESIGN), str(item_dir / shots.DESIGN_DIR / "*")])
 
 
-def guide_prompt(phase: str, item_dir: Path, values: dict) -> str:
-    """The prompt of a guide run: write the guide, answer your edit of it, or apply the agreed change."""
+def rule_change_note(eff: rules.Effective) -> str:
+    """For a guide review: the idea's rules now, and how to suggest a change to them in the answer
+    (rules.parse_suggestion; SANDBOX-PLAN.md part 5)."""
+    current = "\n".join(f"- {rules.LABELS[k]}: {rules.describe(k, eff)}" for k in rules.KINDS)
+    tools = "; ".join(f"`{k}` ({d['label']}: {d['about']})" for k, d in rules.TOOLS.items())
+    strict = (" This idea's project is strict, so the idea stays strict and has no open internet."
+              if eff.project_privacy == "strict" else
+              " This idea is strict, so it has no open internet." if eff.strict else "")
+    return render_prompt("rule_change.md", current_rules=current, tool_list=tools, strict_note=strict)
+
+
+def guide_prompt(phase: str, item_dir: Path, values: dict, eff: rules.Effective | None = None) -> str:
+    """The prompt of a guide run: write the guide, answer your edit of it, or apply the agreed change.
+    eff: the idea's rules, which a review may suggest changing."""
     if phase == "guide":
         progress_file = item_dir / "PROGRESS.md"
         steps = parse_progress(progress_file.read_text(encoding="utf-8")).steps if progress_file.exists() else []
@@ -822,7 +834,7 @@ def guide_prompt(phase: str, item_dir: Path, values: dict) -> str:
             "(no line differs: the user may only have changed spacing)")
         return render_prompt(
             "execute_guide_review.md", **values, diff=diff[:30000], round=str(n),
-            attached=attached_note(item_dir, pending),
+            attached=attached_note(item_dir, pending), rule_change=rule_change_note(eff) if eff else "",
             discussion_note=("" if not written else
                              ("\n" if n == 1 else f"\nThis is round {n}. ") + "`GUIDE-CHANGE.md` holds what the user wrote to you"
                              + (" and your earlier answers" if n > 1 else "")

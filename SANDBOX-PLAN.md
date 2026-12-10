@@ -204,8 +204,18 @@ Each part ends with a check, and with you seeing it before the next part starts.
      - The empty `.claude\.cc-writes` folders the sandbox leaves in the copy stay out of git.
    - **Done 2026-12-10:** `[ubuntu] build_steps = true` in `config.toml`. Idle runs stay paused
      until the sandbox work and a few ideas are done.
-5. **Rule changes from the conversation.** The rule-change block, the Apply / No card, and
-   "Apply to all work on <project>".
+5. **Rule changes from the conversation. Done 2026-12-10, now in `SPEC.md` section 6 ("Changes
+   from the conversation").** The rule-change block, the Apply / No card, and "Apply to all work on
+   <project>".
+   - Built: `rules.parse_suggestion`, `check`, `apply`, `apply_to_project` and
+     `set_project_value`; `prompts\rule_change.md` in the guide review's prompt; the card on the
+     Conversation tab and a pointer on the Rules tab (`webui.rule_change_card`).
+   - Changed from the plan: the block is a `### Rule change` section, so it fits the answer's
+     other sections. The card shows the runner's own wording of each change and what it gives the
+     runs, next to Claude's reason. Files never read can't be applied to a whole project from the
+     card: those belong in the project's own `.claude\settings.json`. A project's privacy can't be
+     lowered from a card.
+   - 24 new unit tests (338 in all). Not tried with a real run yet: that waits until runs resume.
 6. **MATLAB.** Installed, activated by you, the license checks, test 9, Building_Acc's rules, and
    the copy check for strict projects.
 7. `SPEC.md` and `FINDINGS.md` brought up to date, and this file deleted.

@@ -57,4 +57,6 @@ the rough cost in % of a 5-hour window (a step is about 3%, a brief for a group 
 ### Questions for you
 ```
 
+{{rule_change}}
+
 {{rules}}
