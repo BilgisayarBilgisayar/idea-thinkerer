@@ -213,6 +213,24 @@ The runner's own code started real Haiku runs inside Ubuntu on a throwaway lab i
 | Forced wrap-up after 25 s | Commands were refused from then on. The run replied "stopped" and ended by itself at 36 s. |
 | Forced stop after 30 s, during `sleep 300` | Nothing of the run was left running in Ubuntu. |
 
+## 11. First real build step with commands (Piano Practice step 01), 2026-12-10
+
+`SANDBOX-PLAN.md` part 4, through `idle_runner.py --force --ubuntu --only execute` on a real item
+(Sonnet, `[ubuntu] build_steps` still off for idle runs).
+
+| Run | Result |
+|---|---|
+| Brief for steps 01-02 | 5% of the 5-hour window, $1.03 at API prices. |
+| Shared start | In Ubuntu, `sandbox_enabled: true`, 1%, $0.24. |
+| Step 01 | Started as a copy of the shared start. 40 turns, 168 s, 3%, $0.70. 9 commands: a venv, `pip install pytest`, `pytest` twice (32 passed), a Python edit of the app file, `py_compile`, `grep`, `sed`. The report's "What I ran" lists them with results, and says the studio window and MIDI couldn't run here. The patch has 7 files and no venv. |
+
+- One command ended with an error that wasn't the sandbox: Claude Code's own Bash check refused a
+  file write from the shell ("Contains brace with quote character (expansion obfuscation)", a
+  heredoc). That check runs even with the sandbox on and `autoAllowBashIfSandboxed`. The step went
+  on another way. `prompts\commands.md` now says to write files with the Write and Edit tools.
+- The sandbox leaves empty `.claude\.cc-writes` folders in the run's folder and in the copy. Git
+  doesn't track empty folders, so they never reach a patch.
+
 ## What changes in the spec
 
 1. **4.2:** the run stream reports changes as they happen, and probes are only needed between runs.

@@ -858,6 +858,8 @@ finished app in your Projects folder leaves them behind too: they're Linux ones.
     own requirements file
   - the internet as the idea's rules set it, and the extra tools
   - every command must end by itself, with a longer timeout for big installs, and short output
+  - files are written with the Write and Edit tools, not from the shell: Claude Code's own check
+    refuses some shell writes (a heredoc did in the trial, 2026-12-10)
   - what it can't do (Windows programs, `sudo`, other sites, other folders, publishing)
   - parts that need Windows or hardware are tested as far as they can be, and the report says
     what couldn't run

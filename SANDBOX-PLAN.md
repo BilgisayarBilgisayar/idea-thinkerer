@@ -189,7 +189,21 @@ Each part ends with a check, and with you seeing it before the next part starts.
      commands section (`runner\prompts\commands.md`), reports that list what ran, outlines that
      plan checkpoints which run their tests, the runner's own record of the commands each run ran
      (from its log), shown on the page. The copy of a finished app leaves installed packages behind.
-   - Still to do: the trial step with you, then `[ubuntu] build_steps = true`.
+   - Trial 2026-12-10 on Piano Practice (step 01 of 19, brief for steps 01-02, Sonnet):
+     - The shared start and the step both ran in Ubuntu with the sandbox on. The step started as a
+       copy of the shared start.
+     - The step ran 9 commands: it made a venv, installed pytest, ran the tests twice (32 passed)
+       and compiled the changed app file.
+     - Its report has a "What I ran" section, and says what couldn't run here (the studio window
+       and MIDI).
+     - The patch has the 7 changed files and no venv. The copy's git status was clean afterwards.
+     - Cost: the brief took 5% of the 5-hour window, the shared start 1% and the step 3%.
+     - One command was refused by Claude Code's own check, not the sandbox: writing a file from the
+       shell with a heredoc ("brace with quote character"). The step went on another way. The
+       commands section now says to write files with the Write and Edit tools.
+     - The empty `.claude\.cc-writes` folders the sandbox leaves in the copy stay out of git.
+   - Still to do: `[ubuntu] build_steps = true`, when you're ready for runs again (idle runs are
+     paused until the sandbox work and a few ideas are done).
 5. **Rule changes from the conversation.** The rule-change block, the Apply / No card, and
    "Apply to all work on <project>".
 6. **MATLAB.** Installed, activated by you, the license checks, test 9, Building_Acc's rules, and
