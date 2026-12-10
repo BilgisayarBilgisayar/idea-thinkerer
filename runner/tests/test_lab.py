@@ -439,6 +439,54 @@ class LabTests(unittest.TestCase):
                            cwd=self.src, capture_output=True)
         self.assertEqual(r.returncode, 0, r.stderr)
 
+    def test_the_copy_check_of_a_strict_project(self):
+        """SANDBOX-PLAN.md part 6: a strict project's data is never in a run's folder. Files that came
+        from the project and match its data rules stop every run on the copy, and say so."""
+        import copy
+        from types import SimpleNamespace
+
+        import claude_run
+        import idle_runner
+        from decide import Task
+        for rel in ("tests/sample.mat", "raw_data/r.txt", "local_paths.m", "docs/raw_data.md"):
+            (self.src / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.src / rel).write_text("x\n", encoding="utf-8")
+        lab.git(self.src, "add", ".")
+        lab.git(self.src, "commit", "-q", "-m", "data")
+        deny = ["Read(**/*.mat)", "Read(/raw_data/**)", "Read(/local_paths.m)", "Read(//**/*.gcf)", "Bash(rm *)"]
+        strict = {"srcproj": {"path": str(self.src), "privacy": "strict", "extra_deny": deny}}
+        item = lab.setup_item("t", self.proposal("a copy of srcproj"), strict, lab=self.lab)
+        eff = idle_runner.item_rules(self.lab / "t", item, strict)
+        found = idle_runner.copy_data(self.lab / "t", item, strict["srcproj"], eff)
+        self.assertEqual(found, ["local_paths.m", "raw_data/r.txt", "tests/sample.mat"])
+        normal = {"srcproj": {**strict["srcproj"], "privacy": "normal"}}
+        self.assertEqual(idle_runner.copy_data(self.lab / "t", item, normal["srcproj"],
+                                               idle_runner.item_rules(self.lab / "t", item, normal)), [])
+        lines = idle_runner.copy_data_problems(self.lab, strict)
+        self.assertEqual(len(lines), 1)
+        self.assertIn("No run starts on `lab\\t`", lines[0])
+        self.assertIn("tests/sample.mat", lines[0])
+        self.assertEqual(idle_runner.copy_data_problems(self.lab, normal), [])
+        # the run itself: no Claude run starts, and the task is skipped until someone looks
+        toml = self.tmp / "projects.toml"
+        toml.write_text(f"[projects.srcproj]\npath = '{self.src}'\nprivacy = \"strict\"\n"
+                        f"extra_deny = {json.dumps(deny)}\n", encoding="utf-8")
+        saved = (idle_runner.LAB, claude_run.run)
+        idle_runner.LAB = self.lab
+        claude_run.run = lambda *a, **k: self.fail("a run started on a copy holding data")
+        try:
+            task = Task("execute", "T: step 01", 5, {"slug": "t", "proposal": "t.md", "phase": "step", "step": 1,
+                                                    "step_text": "x", "interrupted": "", "keep_going": False})
+            opts = SimpleNamespace(model=None, effort=None, force=True, test_wrap_up_after=None,
+                                   test_kill_after=None, projects=str(toml))
+            st = {"attempts": {}, "meta": {}}
+            record = idle_runner.run_execute(task, copy.deepcopy(DEFAULTS), st, None, opts)
+        finally:
+            idle_runner.LAB, claude_run.run = saved
+        self.assertEqual((record["ok"], record["stop"]), (False, "error: data files in the copy"))
+        self.assertIn("raw_data/r.txt", record["note"])
+        self.assertEqual(st["attempts"]["execute:t:step:1"], DEFAULTS["runs"]["max_attempts"])
+
     def test_app_item(self):
         item = lab.setup_item("n", self.proposal("New app in lab\\n\\app\\"), self.projects, lab=self.lab)
         self.assertEqual(item["kind"], "app")

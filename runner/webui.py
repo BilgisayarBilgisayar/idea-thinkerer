@@ -1903,7 +1903,7 @@ def needs_list(site: Site, cfg: dict, st: dict, proposals: list, work: list[dict
             kind, _, what = key.partition(":")
             needs.append(("bad", f"The {esc(kind)} task for “{esc(what[:80])}” failed {n} times and is "
                                  "skipped until someone looks at it (logs in <code>logs\\</code>)."))
-    if any(r.get("sandbox_enabled") for r in st["runs"][-5:]):
+    if not cfg.get("ubuntu", {}).get("build_steps") and any(r.get("sandbox_enabled") for r in st["runs"][-5:]):
         needs.append(("warn", "Claude Code now reports a working sandbox. Allowing a shell in idle runs "
                               "is your decision (SPEC.md section 6)."))
     return needs

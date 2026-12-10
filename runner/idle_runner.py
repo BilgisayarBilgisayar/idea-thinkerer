@@ -553,6 +553,34 @@ def item_rules(item_dir: Path, item: dict, projects: dict) -> rules.Effective:
     return rules.effective(project, rules.load(item_dir), lab.project_deny_rules(project) if project else [])
 
 
+def copy_data(item_dir: Path, item: dict, project: dict | None, eff: rules.Effective) -> list[str]:
+    """For a strict-privacy idea on a registered project: the files in its copy that the project's
+    rules mark as data ([] if none, or if the check doesn't apply). SANDBOX-PLAN.md part 6."""
+    if item.get("kind") != "repo" or not project or not eff.strict:
+        return []
+    return lab.data_in_copy(item_dir, item, rules.data_patterns(eff.project_deny, project.get("path", "")))
+
+
+def copy_data_problems(lab_dir: Path = LAB, projects: dict | None = None) -> list[str]:
+    """"Needs you" lines for strict-privacy work whose copy holds the project's data (no run starts
+    on it until that's fixed)."""
+    out = []
+    projects = load_projects() if projects is None else projects
+    for f in sorted(lab_dir.glob("*/item.json")) if lab_dir.is_dir() else []:
+        item = lab.load_item(f.parent)
+        if not item or item.get("kind") != "repo":
+            continue
+        project = projects.get(item.get("project"))
+        found = copy_data(f.parent, item, project, item_rules(f.parent, item, projects))
+        if found:
+            out.append(f"No run starts on `lab\\{f.parent.name}`: its copy of {item.get('project')} holds files the "
+                       f"project's rules mark as data ({', '.join(found[:5])}"
+                       f"{f' and {len(found) - 5} more' if len(found) > 5 else ''}). Take them out of the "
+                       "project's git history, or out of its rules if they aren't data, then ask Claude in a chat "
+                       "session to make a fresh copy.")
+    return out
+
+
 def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     """One run on approved work in lab\\<slug>\\: plan the steps, do one step, or write the report."""
     d, now = task.data, time.time()
@@ -572,6 +600,14 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     work, repo = lab.workdir(item_dir, item), item["kind"] == "repo"
     project = projects.get(item["project"]) if repo else None
     eff = item_rules(item_dir, item, projects)
+    found = copy_data(item_dir, item, project, eff)
+    if found:                       # a strict project's data must never be in a run's folder (part 6)
+        st["attempts"][key] = cfg["runs"]["max_attempts"]
+        return {"id": time.strftime("%Y%m%d-%H%M%S") + "-data", "kind": "execute", "title": task.title,
+                "file": f"lab/{slug}", "ok": False, "stop": "error: data files in the copy",
+                "note": f"no run started: the copy holds files {item['project']}'s rules mark as data: "
+                        + ", ".join(found[:10]) + (f" and {len(found) - 10} more" if len(found) > 10 else ""),
+                "started": now, "ended": time.time(), "usage_before": None, "usage_after": None}
     if phase == "council":
         return run_council_review(task, item_dir, item, st, key, cfg, eff.values["privacy"])
     progress_file = item_dir / "PROGRESS.md"
@@ -1313,6 +1349,10 @@ def status_problems(st: dict, runs: list[dict], problems: list[str] = (), cfg: d
     ubuntu = ubuntu_problem(cfg)
     if ubuntu:
         problems.append(ubuntu)
+    try:
+        problems += copy_data_problems()
+    except Exception as e:                  # noqa: BLE001  (a health check must never break the page)
+        problems.append(f"The copy check of strict-privacy work failed: {e}")
     beat, sessions = claude_run.read_heartbeat(), claude_run.newest_transcript()
     if sessions and (beat is None or sessions - beat > HEARTBEAT_LAG):
         problems.append(

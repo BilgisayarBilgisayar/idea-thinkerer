@@ -883,6 +883,19 @@ sensor data private. Three things hold that line:
 Attachments (5.6) can't bring the data in by another route: a copy from inside, or holding, a
 registered project is refused.
 
+**The copy check** (part 6 of the plan, built 2026-12-10).
+- Before every run on strict-privacy work on a registered project, the runner lists the files that
+  came from the project (the copy's baseline commit). It compares them with the project's data
+  rules: its `Read` deny rules as patterns (`rules.data_patterns`, `rules.is_data`).
+  - `Read(/raw_data/**)` holds at the project's top.
+  - `Read(**/*.mat)` holds anywhere.
+  - A name without a `/` matches at any depth.
+- If any file matches, no run starts. The task is skipped (`attempts` set to the limit), and
+  "Needs you" names the files and says what to do (`idle_runner.copy_data_problems`, checked live).
+- A copy that can't be listed counts as holding data.
+- Files a run makes itself (made-up sample data) don't count.
+- Building_Acc tracks none of its data files (checked 2026-12-10), so its copies pass.
+
 ### Rules per idea (built 2026-12-09, `rules.py`)
 
 Each approved idea has a Rules tab on its page. It shows each rule, where it comes from, a Change

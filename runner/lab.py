@@ -31,6 +31,7 @@ from pathlib import Path
 
 import attachments
 import council
+import rules
 import shots
 from common import LAB, NOWIN, read_json, write_json, write_text
 from tasks import STEP_RE, Item, is_look_step, parse_groups, parse_progress
@@ -92,6 +93,20 @@ def head(work: Path) -> str:
 
 def workdir(item_dir: Path, item: dict) -> Path:
     return item_dir / ("repo" if item["kind"] == "repo" else "app")
+
+
+def data_in_copy(item_dir: Path, item: dict, patterns: list[str]) -> list[str]:
+    """The copy check for a strict-privacy project (SANDBOX-PLAN.md part 6): files that came from the
+    project (the copy's baseline commit) and match the project's data rules (rules.data_patterns).
+    They must never be in a run's folder, so no run starts while there are any. A copy that can't
+    be read counts as holding data."""
+    if not patterns:
+        return []
+    p = git(workdir(item_dir, item), "ls-tree", "-r", "-z", "--name-only", item.get("baseline") or "-", check=False)
+    if p.returncode != 0:
+        return ["(the copy's files couldn't be listed)"]
+    files = [f for f in p.stdout.decode("utf-8", "replace").split("\0") if f]
+    return [f for f in files if rules.is_data(f, patterns)]
 
 
 # Installed packages, environments and caches: build steps that run commands make these (SANDBOX-PLAN.md),

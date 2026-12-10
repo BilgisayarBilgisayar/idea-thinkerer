@@ -262,6 +262,29 @@ Risk: commands can reach those sites
 """
 
 
+class DataPatternTests(unittest.TestCase):
+    """Part 6: a strict project's data rules, for the copy check."""
+
+    def test_building_accs_kind_of_rules(self):
+        deny = ["Read(**/*.mat)", "Read(//**/*.mat)", "Read(**/*.fig)", "Read(/raw_data/**)", "Read(/outputs/**)",
+                "Read(/local_paths.m)", "Read(./notes/)", "Read(*.csv)", "Read(//c/Projects/X/secret/**)",
+                "Read(//c/Users/me/elsewhere.txt)", "Read(~/.ssh/**)", "Bash(rm *)", "Edit(/a.m)"]
+        pats = rules.data_patterns(deny, "C:\\Projects\\X")
+        self.assertEqual(pats, ["**/*.mat", "**/*.fig", "/raw_data/**", "/outputs/**", "/local_paths.m", "/notes/**",
+                                "*.csv", "/secret/**"])
+        yes = ["a.mat", "deep/er/b.MAT", "raw_data/x/y.bin", "outputs/o.png", "local_paths.m", "notes/n.txt",
+               "data/c.csv", "secret/k"]
+        no = ["a.m", "docs/raw_data.md", "tests/local_paths.m", "matlab.m", "src/outputs.m", "notes.txt"]
+        for f in yes:
+            self.assertTrue(rules.is_data(f, pats), f)
+        for f in no:
+            self.assertFalse(rules.is_data(f, pats), f)
+
+    def test_a_folder_rule_without_a_star_covers_its_contents(self):
+        self.assertTrue(rules.is_data("raw_data/a/b.txt", rules.data_patterns(["Read(/raw_data)"])))
+        self.assertEqual(rules.data_patterns([]), [])
+
+
 class SuggestionParseTests(unittest.TestCase):
     """Part 5: the "### Rule change" section at the end of Claude's answer."""
 
