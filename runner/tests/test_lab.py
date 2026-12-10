@@ -14,6 +14,7 @@ sys.path.insert(0, str(HERE.parent / "hooks"))
 import lab                                                     # noqa: E402
 import rules                                                   # noqa: E402
 from config import DEFAULTS                                    # noqa: E402
+from sample_tool import setUpModule, tearDownModule            # noqa: E402,F401
 from gate import check                                         # noqa: E402
 from tasks import Item, Proposal, parse_groups, parse_progress, plan_execute, plan_tasks  # noqa: E402
 

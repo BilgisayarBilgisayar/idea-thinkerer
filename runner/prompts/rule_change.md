@@ -4,13 +4,13 @@ The runs on this idea work under these rules now:
 {{current_rules}}
 
 The user decides them, on the idea's page. If the user asks for something these rules don't allow
-(a site that commands must reach, a tool such as MATLAB, commands off, files no run may read), or
-the change you'd make needs one, suggest a rule change: end your answer with this section, after
+(a site that commands must reach, an extra tool, commands off, files no run may read), or the
+change you'd make needs one, suggest a rule change: end your answer with this section, after
 "Questions for you":
 
 ```markdown
 ### Rule change
-- sites: add mathworks.com, *.mathworks.com
+- sites: add api.example.org
 Why: <one line: what needs it>
 Risk: <one line: what runs could do then that they can't now>
 ```

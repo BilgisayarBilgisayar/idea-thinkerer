@@ -830,7 +830,8 @@ def rule_change_note(eff: rules.Effective) -> str:
     """For a guide review: the idea's rules now, and how to suggest a change to them in the answer
     (rules.parse_suggestion; SANDBOX-PLAN.md part 5)."""
     current = "\n".join(f"- {rules.LABELS[k]}: {rules.describe(k, eff)}" for k in rules.KINDS)
-    tools = "; ".join(f"`{k}` ({d['label']}: {d['about']})" for k, d in rules.TOOLS.items())
+    tools = ("; ".join(f"`{k}` ({d['label']}: {d['about']})" for k, d in rules.TOOLS.items())
+             or "none are installed in Ubuntu now, so there's no tool to add.")
     strict = (" This idea's project is strict, so the idea stays strict and has no open internet."
               if eff.project_privacy == "strict" else
               " This idea is strict, so it has no open internet." if eff.strict else "")

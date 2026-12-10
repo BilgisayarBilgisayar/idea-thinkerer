@@ -18,6 +18,8 @@
 - What you can't do: run Windows programs (`.exe`, PowerShell), use `sudo` or install system
   software, reach sites outside the rule above, read anything outside this folder, or publish
   anything. Such commands are refused; don't look for a way around them.
-- If part of the app only works on Windows or needs hardware (WPF, Windows APIs, MIDI, a camera, a
-  microphone), test the logic that runs here, and say in the step report what couldn't be run.
+- If part of the app only works on Windows, needs hardware or needs a program that isn't installed
+  here (WPF, Windows APIs, MIDI, a camera, a microphone, MATLAB), test the logic that runs here. Say
+  in the step report what couldn't be run, and how the user checks it on Windows: what to run, and
+  what they should see.
 - You have no web access tools and no connectors.

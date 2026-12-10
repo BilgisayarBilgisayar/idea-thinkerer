@@ -201,6 +201,48 @@ Cost: 6 to 12 seconds per run and about $0.003 at API prices (Haiku).
   `failIfUnavailable` makes a run stop at startup if the sandbox can't start, and the runner should
   also check `sandbox_enabled` in the startup message.
 
+## 9. MATLAB inside the sandbox (`t9_matlab.py`, `t9\`), 2026-12-10
+
+`SANDBOX-PLAN.md` part 6. MATLAB R2025b (base, no toolboxes) was installed in Ubuntu with
+`ubuntu_matlab.sh`, tested, and taken out again the same day. **Runs don't get MATLAB.**
+
+| Check | Result |
+|---|---|
+| Inside the sandbox (`t9_matlab.py netns`, one Haiku run, $0.0015) | Commands have a network of their own with only `lo` (`ip link`, Python). `/sys/class/net` still lists Ubuntu's real `eth0` with its ID. Commands can't make network spaces of their own (`unshare`: not permitted) and can't open Unix sockets. They reach PyPI through the sandbox's proxy. `/run/WSL/*_interop` is visible. |
+| Ubuntu's card ID | `eth0` had a different ID after each Ubuntu restart: three IDs in one afternoon. |
+| Where MATLAB's license check looks (`strace`, a made-up license file) | It asks the current network space for card IDs: `ioctl SIOCGIFHWADDR` on `eth0`, `xp0`, `vmnic0` to `vmnic9`, plus netlink and `/proc/net/dev`, all per network space. It opened `/sys/class/net/` but read no ID from it. In a space with only `lo` (`unshare --net`, like the sandbox's), every lookup failed. |
+| A stand-in card | A plain user can make a network space with one dummy `eth0` of a fixed ID (`unshare --user --net --map-current-user --keep-caps`). It has no address, no route and no internet. Through a wrapper that runs the real `bwrap` in such a space (dropping `--unshare-net`): commands run as `<you>` with no capabilities, can't add cards and have no internet. MATLAB's license check read the fixed ID. |
+| Pointing Claude Code at the wrapper | `sandbox.bwrapPath` (Linux/WSL: which bwrap to use) is honoured only from managed settings, which in Ubuntu means `/etc/claude-code/managed-settings.json`. Not tried. |
+
+- A license file tied to Ubuntu's real `eth0` breaks at the next restart. A fixed-ID card made when
+  Ubuntu starts helps only outside the sandbox, because the sandbox's network space never has it.
+- The only way that worked changes how Claude Code builds every sandbox in Ubuntu: the wrapper plus
+  a managed setting, then activating MATLAB on the fixed ID. You chose not to: you use MATLAB rarely,
+  and it's best run with you at the screen.
+- Online sign-in licensing was ruled out. Runs would see the MathWorks login, and Unix sockets would
+  have to be allowed, which also reach Windows through `/run/WSL`.
+- What stays:
+  - `rules.TOOLS` is empty, so the tools rule offers nothing.
+  - Steps are told to hand over what needs a program that isn't installed (MATLAB among them), with
+    what to run on Windows and what you should see.
+- Undone in Ubuntu: `/usr/local/MATLAB` (4.5 GB), the 60 packages the install added, `strace`, and
+  the test files. Used space went from 7.9 GB back to 3.0 GB.
+
+The wrapper, if this is ever wanted. It was tested by hand and never installed. Not checked: whether
+Claude Code passes `--unshare-net` on bwrap's command line, where the wrapper can see it.
+
+```bash
+#!/bin/bash
+# sandbox.bwrapPath in /etc/claude-code/managed-settings.json would point here.
+REAL=/usr/bin/bwrap; ID=02:4d:4c:00:00:01
+net=0; args=()
+for a in "$@"; do if [ "$a" = --unshare-net ]; then net=1; else args+=("$a"); fi; done
+[ "$net" = 1 ] || exec "$REAL" "$@"
+exec unshare --user --net --map-current-user --keep-caps -- /bin/sh -c '
+  ip link add eth0 type dummy && ip link set eth0 address "$0" && ip link set lo up || exit 125
+  exec setpriv --inh-caps=-all --ambient-caps=-all -- "$@"' "$ID" "$REAL" "${args[@]}"
+```
+
 ## 10. The runner's own runs in Ubuntu (`t10_ubuntu_runs.py`, `t10\`), 2026-12-09
 
 The runner's own code started real Haiku runs inside Ubuntu on a throwaway lab item, `t10\lab\check`

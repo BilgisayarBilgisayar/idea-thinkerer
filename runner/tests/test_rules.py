@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import rules  # noqa: E402
 from rules import RuleError  # noqa: E402
+from sample_tool import setUpModule, tearDownModule  # noqa: E402,F401
 
 STRICT = {"path": "C:/p", "privacy": "strict"}
 

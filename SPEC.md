@@ -861,8 +861,9 @@ finished app in your Projects folder leaves them behind too: they're Linux ones.
   - files are written with the Write and Edit tools, not from the shell: Claude Code's own check
     refuses some shell writes (a heredoc did in the trial, 2026-12-10)
   - what it can't do (Windows programs, `sudo`, other sites, other folders, publishing)
-  - parts that need Windows or hardware are tested as far as they can be, and the report says
-    what couldn't run
+  - parts that need Windows, hardware or a program that isn't installed (MATLAB) are tested as far
+    as they can be, and the report says what couldn't run and how you check it on Windows: what to
+    run, and what you should see
 - The step report lists what it ran and the results (`idle_runner.REPORT_RAN`) instead of "how you
   checked it without running anything".
 - When an idea's steps will have commands, its outline plans checkpoints that run their tests
@@ -906,7 +907,7 @@ form, and the limits no rule can loosen.
 | Commands | on / off: whether build steps get commands in Ubuntu | on (used once `build_steps` is) |
 | Internet | open / package downloads only (PyPI, npm) / none | open; package downloads for strict privacy |
 | Extra sites | site names, `*.example.org` for subdomains; up to 30 | none |
-| Extra tools | tools in Ubuntu (`rules.TOOLS`: MATLAB), each with the sites it needs | none |
+| Extra tools | tools in Ubuntu (`rules.TOOLS`), each with the sites it needs. None are installed now: MATLAB was tried and taken out (phase 0, test 9) | none |
 | Files never read | patterns in the idea's folder: `*.csv`, `data/`, `notes/plan.txt` | none |
 | Privacy | normal / strict: strict means no open internet and no Gemini review | the project's |
 
@@ -938,12 +939,12 @@ sites, tools, privacy, number of deny rules), and the run lists show it in a lin
 on the page is kept in `rules.json`'s history (last 100), shown under "Changes".
 
 **Changes from the conversation** (part 5 of the plan, built 2026-12-10). You write in the idea's
-conversation, for example "let it check the MATLAB license".
+conversation, for example "let it download the city's open data".
 - The guide-review run that answers you is told the idea's rules now (`prompts\rule_change.md`).
   If you asked for something they don't allow, or your change needs it, its answer ends with:
   ```
   ### Rule change
-  - tools: add matlab
+  - internet: packages
   - sites: add data.example.org
   Why: <one line>
   Risk: <one line>

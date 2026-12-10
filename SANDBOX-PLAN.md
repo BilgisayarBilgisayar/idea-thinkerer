@@ -180,8 +180,8 @@ Each part ends with a check, and with you seeing it before the next part starts.
      turns its Gemini review off. "Files never read" need nothing extra for commands: test 8,
      variant `reads`, showed Claude Code applies `Read` deny rules to the sandbox by itself, patterns
      included.
-   - The fixed limit "a strict project's data is never in a run's folder" isn't on the page yet: the
-     copy check that enforces it comes with part 6.
+   - The fixed limit "a strict project's data is never in a run's folder" came with the copy check
+     in part 6, and is on the page with the others ("Limits that always hold").
    - 32 new unit tests (303 in all), every rule and limit.
 4. **Build steps get commands. Done 2026-12-10.** The prompt section, and reports that say what ran. First on one
    small item you pick, which we watch together, then on all.
@@ -216,13 +216,19 @@ Each part ends with a check, and with you seeing it before the next part starts.
      card: those belong in the project's own `.claude\settings.json`. A project's privacy can't be
      lowered from a card.
    - 24 new unit tests (338 in all). Not tried with a real run yet: that waits until runs resume.
-6. **MATLAB.** Installed, activated by you, the license checks, test 9, Building_Acc's rules, and
-   the copy check for strict projects.
+6. **MATLAB. Done 2026-12-10, without MATLAB in runs** (`phase0\FINDINGS.md` section 9).
+   - The copy check for strict projects is built and in `SPEC.md` section 6.
+   - MATLAB R2025b was installed in Ubuntu and tested. Its license check reads card IDs from the
+     current network space, and the sandbox's has none. A fixed ID made when Ubuntu starts can't
+     reach it either.
+   - The only way that worked changes how Claude Code builds every sandbox (a wrapper named in
+     Ubuntu's managed settings). You chose no MATLAB in runs: you use it rarely, and best at the
+     screen. MATLAB and the packages it needed were taken out of Ubuntu again.
+   - `rules.TOOLS` is empty now, and steps hand over what needs MATLAB with what to run on Windows.
+   - Building_Acc keeps its rules: strict privacy, so package downloads only, and commands on.
 7. `SPEC.md` and `FINDINGS.md` brought up to date, and this file deleted.
 
 ## 6. Things I'll find out while building (no decision needed now)
 
 - Whether Python setup on the C: drive (about 10 times slower, part 1) hurts real projects with
   big packages. If it does, I'll propose keeping just the venv on Ubuntu's own disk.
-- Whether one file (MATLAB's license) can be opened to the sandbox while the rest of the home stays
-  hidden.

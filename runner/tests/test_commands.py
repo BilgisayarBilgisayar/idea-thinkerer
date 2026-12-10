@@ -11,6 +11,7 @@ import claude_run  # noqa: E402
 import idle_runner  # noqa: E402
 import rules  # noqa: E402
 import webui  # noqa: E402
+from sample_tool import SAMPLE, setUpModule, tearDownModule  # noqa: E402,F401
 
 
 class PromptTests(unittest.TestCase):
@@ -40,6 +41,23 @@ class PromptTests(unittest.TestCase):
         self.assertIn("- Extra tool: MATLAB for Linux, run as `matlab -batch", words(tools=["matlab"]))
         strict = idle_runner.commands_rule(rules.effective({"path": "x", "privacy": "strict"}), "repo")
         self.assertIn("package downloads only", strict)
+
+    def test_with_no_tools_installed(self):
+        """No tools are installed in Ubuntu now (MATLAB was taken out, FINDINGS test 9): the page, the
+        rule check and the guide review say so, and a step is told how to hand over what can't run."""
+        from unittest import mock
+        self.assertEqual(set(rules.TOOLS), set(SAMPLE))            # only the tests' own sample
+        with mock.patch.dict(rules.TOOLS, clear=True):
+            eff = rules.effective(None, {"rules": {"tools": ["matlab"]}})
+            self.assertEqual(eff.values["tools"], [])
+            with self.assertRaisesRegex(rules.RuleError, "No extra tools are installed in Ubuntu now"):
+                rules.validate("tools", ["matlab"], eff)
+            self.assertIn("No extra tools are installed in Ubuntu now", webui.rule_input("tools", eff, None))
+            self.assertIn("The tools: none are installed in Ubuntu now", idle_runner.rule_change_note(eff))
+            words = idle_runner.commands_rule(eff, "app")
+            self.assertNotIn("Extra tool", words)
+            self.assertIn("a program that isn't installed\n  here", words)
+            self.assertIn("how the user checks it on Windows", words)
 
     def test_the_prompt_texts_the_runner_swaps_are_in_the_files(self):
         plan_format = (idle_runner.PROMPTS / "plan_format.md").read_text(encoding="utf-8")

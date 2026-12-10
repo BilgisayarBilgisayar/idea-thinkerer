@@ -3018,7 +3018,7 @@ def rule_input(kind: str, eff: rules.Effective, draft) -> str:
         chosen = v if isinstance(v, list) else []
         return "".join(f'<label class="check"><input type="checkbox" name="tool_{esc(t)}" value="1"'
                        + (" checked" if t in chosen else "") + f"> {esc(d['label'])}: {esc(d['about'])}</label>"
-                       for t, d in rules.TOOLS.items())
+                       for t, d in rules.TOOLS.items()) or '<p class="muted small">No extra tools are installed in Ubuntu now.</p>'
     if kind == "privacy":
         return radios(kind, [("normal", "Normal"), ("strict", "Strict")], v)
     return ""

@@ -42,13 +42,12 @@ PRIVACY = ("normal", "strict")
 DEFAULTS = {"commands": True, "internet": "open", "sites": [], "tools": [], "never_read": [], "privacy": "normal"}
 PACKAGE_HOSTS = ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org"]
 
-# Tools in Ubuntu a project may use. A tool brings the sites it needs (its license check, its add-ons).
-TOOLS = {
-    "matlab": {"label": "MATLAB", "sites": ["mathworks.com", "*.mathworks.com"],
-               "about": "MATLAB for Linux inside Ubuntu, under your license",
-               "use": "MATLAB for Linux, run as `matlab -batch \"<code>\"`. Check `command -v matlab` first; if "
-                      "it isn't there, write the MATLAB code untested and say so."},
-}
+# Tools in Ubuntu a project may use. A tool brings the sites it needs (its license check, its add-ons):
+#   "<key>": {"label": ..., "sites": [...], "about": <for the page>, "use": <for the step prompt>}
+# None are installed now. MATLAB was tried and taken out again on 2026-12-10: its license check can't
+# find this PC's card ID inside the sandbox (phase0/FINDINGS.md, test 9), and you run MATLAB code on
+# Windows yourself.
+TOOLS: dict = {}
 
 # Runs have none of your keys or logins, so they can't publish; these refuse the commands as well.
 PUBLISH_DENY = ["Bash(git push)", "Bash(git push *)", "Bash(git remote *)", "Bash(npm publish *)",
@@ -308,8 +307,10 @@ def validate(kind: str, value, eff: Effective) -> object:
     if kind == "tools":
         tools = [str(t) for t in value] if isinstance(value, (list, tuple)) else parse_list(value)
         unknown = [t for t in tools if t not in TOOLS]
+        if unknown and not TOOLS:
+            raise RuleError(f"Unknown tool: {', '.join(unknown)}. No extra tools are installed in Ubuntu now.")
         if unknown:
-            raise RuleError(f"Unknown tool: {', '.join(unknown)}.")
+            raise RuleError(f"Unknown tool: {', '.join(unknown)}. The tools: {', '.join(TOOLS)}.")
         return list(dict.fromkeys(tools))
     if kind == "never_read":
         pats = [p.strip() for p in (value.splitlines() if isinstance(value, str) else value) if p.strip()]

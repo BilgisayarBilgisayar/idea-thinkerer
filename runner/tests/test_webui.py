@@ -16,6 +16,7 @@ sys.path.insert(0, str(HERE.parent))
 import webui                                                   # noqa: E402
 from decide import pace_line                                   # noqa: E402
 from tasks import parse_inbox, parse_progress, parse_proposal  # noqa: E402
+from sample_tool import setUpModule, tearDownModule            # noqa: E402,F401
 
 PROPOSAL = """# Throwaway test idea
 Status: PROPOSED
