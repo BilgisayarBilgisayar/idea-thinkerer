@@ -800,7 +800,7 @@ So:
   pipes, `--output`, `-c` and `--ext-diff`.
 - **Setup steps** (`init`, `layout` and `install-hooks`) are run by the runner, not by Claude.
 
-### Build steps inside Ubuntu (built 2026-12-09, off until the trial step of `SANDBOX-PLAN.md` part 4)
+### Build steps inside Ubuntu (built 2026-12-09, on since 2026-12-10)
 
 Claude Code's sandbox works inside Ubuntu (WSL2), so a build step started there may run commands:
 tests, package installs, the app itself. Phase 0 tests 8 and 10 checked everything below with real

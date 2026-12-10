@@ -183,7 +183,7 @@ Each part ends with a check, and with you seeing it before the next part starts.
    - The fixed limit "a strict project's data is never in a run's folder" isn't on the page yet: the
      copy check that enforces it comes with part 6.
    - 32 new unit tests (303 in all), every rule and limit.
-4. **Build steps get commands.** The prompt section, and reports that say what ran. First on one
+4. **Build steps get commands. Done 2026-12-10.** The prompt section, and reports that say what ran. First on one
    small item you pick, which we watch together, then on all.
    - Code done 2026-12-09, now in `SPEC.md` section 6 ("What a step with commands is told"): the
      commands section (`runner\prompts\commands.md`), reports that list what ran, outlines that
@@ -202,8 +202,8 @@ Each part ends with a check, and with you seeing it before the next part starts.
        shell with a heredoc ("brace with quote character"). The step went on another way. The
        commands section now says to write files with the Write and Edit tools.
      - The empty `.claude\.cc-writes` folders the sandbox leaves in the copy stay out of git.
-   - Still to do: `[ubuntu] build_steps = true`, when you're ready for runs again (idle runs are
-     paused until the sandbox work and a few ideas are done).
+   - **Done 2026-12-10:** `[ubuntu] build_steps = true` in `config.toml`. Idle runs stay paused
+     until the sandbox work and a few ideas are done.
 5. **Rule changes from the conversation.** The rule-change block, the Apply / No card, and
    "Apply to all work on <project>".
 6. **MATLAB.** Installed, activated by you, the license checks, test 9, Building_Acc's rules, and

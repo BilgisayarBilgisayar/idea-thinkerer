@@ -77,3 +77,8 @@ step = 5                           # a step without its own "(about N% of a wind
 report = 3                         # last run on approved work: REPORT.md
 audit = 3                          # refreshing a project's stale audits
 audit_setup = 10                   # writing a project's first audits after you approve the units
+
+[ubuntu]                           # SPEC 6, "Build steps inside Ubuntu"
+distro = "Ubuntu-24.04"
+build_steps = true                 # build steps run in Ubuntu's sandbox and may run commands (tests,
+                                   # installs, the app); turned on 2026-12-10 after the trial step
