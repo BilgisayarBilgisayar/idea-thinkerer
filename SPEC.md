@@ -34,6 +34,10 @@ Status: **APPROVED on 2026-12-01.** Decisions D1 and D2 are in section 11.
   - check the v1 definition of done (section 9) after 3 days
   - run `--calibrate` and update `[costs]` after about a week
   - decide D2 again after the first week of logs
+- **Build steps with commands, 2026-12-09 to 12-10:** build steps run inside Ubuntu's sandbox and
+  test their own work, and every idea has its own rules. Built in seven parts (section 8), now all
+  in section 6.
+
 Based on [DESIGN-NOTES.md](DESIGN-NOTES.md). Once you approve this spec, it wins wherever the two
 differ.
 
@@ -78,7 +82,6 @@ runner\                scheduler code, prompts, hook scripts, tests
 state\                 machine-written: usage cache, heartbeat, lock, proposal states,
                        ubuntu.json (whether Ubuntu is ready for build steps, section 6)
 logs\<date>\           full stream log and decision record of every trigger and run
-SANDBOX-PLAN.md        the plan for build steps in Ubuntu and rules per project (parts 4 to 7 to do)
 ```
 
 ## 4. When it runs
@@ -347,8 +350,9 @@ can edit a file the base read without reading it again.
 
 A run cut short by quota isn't a failure. An item planned before `PLAN.md` existed gets one
 "outline" run first, at the plan settings, which outlines the remaining steps and may split them
-or add checkpoints. Idle runs have no shell, so nobody runs the tests until you do: "Needs from
-you" asks you to run them after each checkpoint.
+or add checkpoints. Build steps in Ubuntu run their tests themselves (section 6), and "Needs from
+you" keeps only what can't run there. Steps on Windows have no shell, so nobody runs their tests
+until you do: "Needs from you" asks you to run them after each checkpoint.
 
 **Runaway guard (2026-12-04).** Usage readings arrive only when a request starts, so a run that
 thinks on and on is invisible to the quota checks. The watcher follows the CLI's thinking-token
@@ -774,7 +778,7 @@ What each flag does here:
 | Run type | Working folder | Can write | Tools |
 |---|---|---|---|
 | Proposal, revise, learn | `ideas\` | `proposals\` and `learned.md` only | Read, Glob, Grep, Write, Edit |
-| Execute a step | `lab\<slug>\` | anything inside it | the same, no shell (below) |
+| Execute a step | `lab\<slug>\` | anything inside it | the same, plus Bash only inside Ubuntu's sandbox (below) |
 | A group's shared start | `lab\<slug>\` | nothing | the same as a step (the copies need the same tools) |
 | Refresh an audit | the real repo | `.claude_audits\` only (D1) | the same, plus Skill and the skill's fixed commands, each checked by a validator (below) |
 
@@ -792,8 +796,9 @@ do. Phase 0 found two things:
 So:
 - **Execute runs on Windows** write code and tests, mark them untested in the report, and you run
   them. Build steps inside Ubuntu run them themselves (below).
-- **Watching for a sandbox.** The runner logs `sandbox_enabled` from every run. If it ever reports
-  `true`, `STATUS.md` says so, and enabling a sandboxed shell is your decision.
+- **The sandbox in Ubuntu.** The runner logs `sandbox_enabled` from every run. Inside Ubuntu (WSL2)
+  it is `true` (Phase 0 test 8), and on 2026-12-09 you decided that build steps get commands there
+  (below).
 - **Audit runs** get only the fixed commands their skill names: `audit_status.py status`, and
   `git` `rev-parse`, `diff`, `log`, `status`, `grep` and `ls-tree`. A PreToolUse validator allows
   exactly those command shapes and refuses everything else, including redirection, chaining,
@@ -822,7 +827,9 @@ Ubuntu is ready.
     `autoAllowBashIfSandboxed`.
   - The internet rule from the idea's rules (below): `allowedDomains ["*"]` for open, or a list with
     `strictAllowlist` (PyPI and npm for package downloads, plus the extra sites and the tools' sites).
-  - `filesystem.denyWrite`: the run's protected paths, whether they exist yet or not.
+  - `filesystem.denyWrite`: the run's protected paths one by one, whether they exist yet or not. A
+    denied folder would also deny the folders inside it, so "the app folder only" can't be written
+    as one rule (test 8, variant `writes`).
   - `permissions.blockReadsOutsideWorkingDirectories` and `blockWritesOutsideWorkingDirectories`.
 - So commands can write in the app, `PROGRESS.md` and `steps\`, but never in the runner's files.
   They see nothing outside the run's folder and can't start Windows programs.
@@ -845,12 +852,27 @@ Ubuntu is ready.
 - Shared starts made in Ubuntu are kept in Ubuntu's `~/.claude/projects`, which the runner reaches
   as `\\wsl.localhost\Ubuntu-24.04\...`.
 
+**What Ubuntu provides.** `phase0\ubuntu_tools.sh` installs it once, as root and outside any run
+(safe to run again):
+- Python's pip and venv
+- the C/C++ build tools, unzip and xz
+- Node.js LTS from nodejs.org, checked against its checksum (26.14 on 2026-12-09)
+
+Runs can't install system software. They install packages into the project folder, which needs
+the internet rule to allow package downloads.
+
+On the C: drive, Python setup is about 10 times slower than on Ubuntu's own disk: 20 s for a venv
+against 2 s, and 25 s to install pytest against 1.4 s. npm is about the same on both. It costs time,
+not tokens, since Claude waits for the command, and it's paid once per project because the venv
+stays. So the lab stays on C:. **Open:** if real projects with big packages suffer, keep just the
+venv on Ubuntu's disk.
+
 **Installed packages.** Every lab copy's own `.git\info\exclude` lists installed packages and
 caches (`lab.PACKAGE_EXCLUDES`: `.venv`, `node_modules`, `__pycache__` and the like), so they
 never reach the history or the patches. The project's `.gitignore` isn't touched. The copy of a
 finished app in your Projects folder leaves them behind too: they're Linux ones.
 
-**What a step with commands is told** (part 4 of the plan, built 2026-12-09):
+**What a step with commands is told** (built 2026-12-09):
 - `prompts\commands.md` replaces the "no shell" rule of `rules_exec.md`, in the step and in its
   shared start alike (so the copy still reads the start from the cache). It says:
   - install, test, run the app, and fix what fails; the step is done when its tests pass
@@ -884,7 +906,7 @@ sensor data private. Three things hold that line:
 Attachments (5.6) can't bring the data in by another route: a copy from inside, or holding, a
 registered project is refused.
 
-**The copy check** (part 6 of the plan, built 2026-12-10).
+**The copy check** (built 2026-12-10).
 - Before every run on strict-privacy work on a registered project, the runner lists the files that
   came from the project (the copy's baseline commit). It compares them with the project's data
   rules: its `Read` deny rules as patterns (`rules.data_patterns`, `rules.is_data`).
@@ -938,7 +960,7 @@ and the next step makes a new shared start. Each run's record keeps `rules` (com
 sites, tools, privacy, number of deny rules), and the run lists show it in a line. Every change
 on the page is kept in `rules.json`'s history (last 100), shown under "Changes".
 
-**Changes from the conversation** (part 5 of the plan, built 2026-12-10). You write in the idea's
+**Changes from the conversation** (built 2026-12-10). You write in the idea's
 conversation, for example "let it download the city's open data".
 - The guide-review run that answers you is told the idea's rules now (`prompts\rule_change.md`).
   If you asked for something they don't allow, or your change needs it, its answer ends with:
@@ -1041,6 +1063,21 @@ estimates from the logs.
 
 Done when the v1 definition of done below is met.
 
+**After v1: build steps with commands** (2026-12-09 to 12-10). The plan was approved on
+2026-12-09 and built in seven parts, each checked before the next one started:
+1. **Ubuntu tools:** pip, venv, Node and the C/C++ tools. Phase 0 test 8, variant `tools`, made a
+   venv, an npm package and a C program inside the sandbox.
+2. **Runs in Ubuntu:** `runner\wsl.py`. Phase 0 test 10 passed with real Haiku runs: shared starts,
+   protected files, wrap-up and stop.
+3. **Rules per idea:** `runner\rules.py` and the Rules tab.
+4. **Commands for build steps:** `prompts\commands.md`, and reports that list what ran. It was tried
+   on Piano Practice step 01 (FINDINGS section 11), then `[ubuntu] build_steps` was turned on.
+5. **Rule changes from the conversation:** the card with Apply and No.
+6. **The copy check** for strict projects. MATLAB was tried and not kept (FINDINGS section 9).
+7. This spec and `phase0\FINDINGS.md` brought up to date.
+
+The plan itself, `SANDBOX-PLAN.md`, was deleted once all of it was here. It's in git history.
+
 ## 9. Definition of done for v1
 
 - [ ] It ran unattended for 3 days of normal use.
@@ -1060,7 +1097,8 @@ Done when the v1 definition of done below is met.
 - Gemini (dropped on 2026-12-01)
 - notifications beyond `STATUS.md`
 - web research during idle runs
-- installs by idle runs
+- installs by idle runs, except the packages a build step in Ubuntu installs into its own project
+  (section 6)
 - more than one active item at a time
 - running while the PC sleeps
 - starting new 5-hour windows (D2: decide again after the first week of logs)
@@ -1111,4 +1149,8 @@ proposal = "opus"
 execute = "opus"
 audit = "sonnet"
 probe = "haiku"
+
+[ubuntu]                           # build steps inside Ubuntu's sandbox, with commands (section 6)
+distro = "Ubuntu-24.04"
+build_steps = true                 # the code's default is false; on since 2026-12-10
 ```

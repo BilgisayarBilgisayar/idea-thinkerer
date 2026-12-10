@@ -2938,7 +2938,7 @@ def attach_of(site: Site, i: Idea) -> tuple[AttachPlace | None, list[dict]]:
     return place, (attachments.load(place.folder) if place else [])
 
 
-# ---------- an idea's rules (rules.py; SANDBOX-PLAN.md part 3) ----------
+# ---------- an idea's rules (rules.py; SPEC.md section 6) ----------
 
 RULE_HELP = {
     "commands": "Whether its build steps may run commands (tests, installs, the app itself) inside Ubuntu's "
@@ -3123,7 +3123,7 @@ def rules_action(site: Site, slug: str, item_dir: Path, form: dict) -> str:
     return ("rules_reset" if action == "reset" else "rules_saved") if changed else "rules_same"
 
 
-# ---------- a rule change Claude suggests in the conversation (SANDBOX-PLAN.md part 5) ----------
+# ---------- a rule change Claude suggests in the conversation (SPEC.md section 6) ----------
 
 def rule_project(i: Idea) -> str:
     """The registered project an idea works on, whose settings "Apply to all work on it" changes."""

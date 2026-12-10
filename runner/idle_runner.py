@@ -506,7 +506,7 @@ def step_ubuntu(cfg: dict, opts) -> dict | None:
     return st if st.get("ready") else None
 
 
-# What a run is told about commands (SANDBOX-PLAN.md part 4). A build step with commands gets
+# What a run is told about commands (SPEC.md section 6). A build step with commands gets
 # prompts\commands.md in place of the "no shell" rule, and reports what it ran; the outline plans
 # checkpoints that run their tests when this idea's steps will have commands.
 NO_SHELL_RULE = re.compile(r"^- You have no shell.*?(?=^- )", re.S | re.M)
@@ -555,7 +555,7 @@ def item_rules(item_dir: Path, item: dict, projects: dict) -> rules.Effective:
 
 def copy_data(item_dir: Path, item: dict, project: dict | None, eff: rules.Effective) -> list[str]:
     """For a strict-privacy idea on a registered project: the files in its copy that the project's
-    rules mark as data ([] if none, or if the check doesn't apply). SANDBOX-PLAN.md part 6."""
+    rules mark as data ([] if none, or if the check doesn't apply). SPEC.md section 6."""
     if item.get("kind") != "repo" or not project or not eff.strict:
         return []
     return lab.data_in_copy(item_dir, item, rules.data_patterns(eff.project_deny, project.get("path", "")))
@@ -828,7 +828,7 @@ def lab_protected(item_dir: Path, work: Path, allow: str | None = None, design: 
 
 def rule_change_note(eff: rules.Effective) -> str:
     """For a guide review: the idea's rules now, and how to suggest a change to them in the answer
-    (rules.parse_suggestion; SANDBOX-PLAN.md part 5)."""
+    (rules.parse_suggestion; SPEC.md section 6)."""
     current = "\n".join(f"- {rules.LABELS[k]}: {rules.describe(k, eff)}" for k in rules.KINDS)
     tools = ("; ".join(f"`{k}` ({d['label']}: {d['about']})" for k, d in rules.TOOLS.items())
              or "none are installed in Ubuntu now, so there's no tool to add.")
@@ -1331,7 +1331,7 @@ def run_proposal_task(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
 # ---------- trigger ----------
 
 def ubuntu_problem(cfg: dict | None, ubuntu: dict | None = None) -> str | None:
-    """While build steps are meant to run in Ubuntu (SANDBOX-PLAN.md) but it isn't ready, they run on
+    """While build steps are meant to run in Ubuntu (SPEC.md section 6) but it isn't ready, they run on
     Windows without commands: say why and what to do. Uses the last check; never starts Ubuntu itself."""
     if not (cfg or {}).get("ubuntu", {}).get("build_steps"):
         return None
@@ -1569,7 +1569,7 @@ def main() -> int:
                         help="a projects file to use instead of projects.toml (keeps tests off real projects)")
     manual.add_argument("--ubuntu", action="store_true",
                         help="a build step runs inside Ubuntu's sandbox with commands, even while "
-                             "[ubuntu] build_steps is off (SANDBOX-PLAN.md)")
+                             "[ubuntu] build_steps is off (SPEC.md section 6)")
     manual.add_argument("--target", metavar="NAME",
                         help="only the task for this proposal file, lab item or inbox line (the web UI's "
                              "\"Do it now\" buttons)")

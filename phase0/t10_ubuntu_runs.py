@@ -1,4 +1,4 @@
-"""Phase 0, test 10 (SANDBOX-PLAN.md part 2): the runner starts build steps inside Ubuntu's sandbox.
+"""Phase 0, test 10 (sandbox plan part 2, SPEC.md section 8): the runner starts build steps inside Ubuntu's sandbox.
 
 Usage: python t10_ubuntu_runs.py [part ...]     parts: steps probe wrapup kill (default: all)
 

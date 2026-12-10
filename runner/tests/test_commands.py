@@ -1,4 +1,4 @@
-"""Build steps with commands (SANDBOX-PLAN.md part 4): what they're told, and what the runner records."""
+"""Build steps with commands (SPEC.md section 6): what they're told, and what the runner records."""
 import json
 import sys
 import tempfile

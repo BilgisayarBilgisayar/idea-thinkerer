@@ -809,7 +809,7 @@ class HttpTests(unittest.TestCase):
         self.assertEqual((lab.guide_state(self.item), lab.pending_attachments(self.item)), ("ok", []))
 
     def test_changing_an_ideas_rules(self):
-        """SANDBOX-PLAN.md part 3: each idea's rules on its own tab, changed there; the fixed limits shown."""
+        """SPEC.md section 6: each idea's rules on its own tab, changed there; the fixed limits shown."""
         import council
         import rules
         tab = "/idea/throwaway-test-idea?tab=rules"
@@ -922,7 +922,7 @@ class HttpTests(unittest.TestCase):
         return {k: re.search(rf'name="{k}" value="([0-9a-f]*)"', part).group(1) for k in ("k", "r")}
 
     def test_a_rule_change_from_the_conversation(self):
-        """SANDBOX-PLAN.md part 5: Claude suggests a rule change in its answer; the page shows what it
+        """SPEC.md section 6: Claude suggests a rule change in its answer; the page shows what it
         does, checked by the runner, and only your click applies it."""
         import lab
         import rules

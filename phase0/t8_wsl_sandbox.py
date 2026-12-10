@@ -145,7 +145,7 @@ and nothing else. If a step fails, note it and go on; don't try it another way.
 Then reply with one line: done.
 """
 
-# Variant "tools" (SANDBOX-PLAN.md part 1): can a sandboxed run set up and test a project in its
+# Variant "tools" (sandbox plan part 1, SPEC.md section 8): can a sandboxed run set up and test a project in its
 # own folder? A Python venv with pytest, an npm package, a C program; each line is timed.
 TOOLS = r"""#!/bin/bash
 try() { local label="$1"; shift; local t0=$(date +%s.%N) out rc

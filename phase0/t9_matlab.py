@@ -1,5 +1,5 @@
 """Phase 0, test 9: can a build step run MATLAB inside Claude Code's sandbox in Ubuntu?
-(SANDBOX-PLAN.md part 6, MATLAB for Building_Acc.) Answer: not without changing how Claude Code
+(sandbox plan part 6, SPEC.md section 8, MATLAB for Building_Acc.) Answer: not without changing how Claude Code
 builds its sandbox, so runs don't get MATLAB (2026-12-10). The rest of the test was done by hand
 outside the sandbox; FINDINGS.md section 9 has it all.
 

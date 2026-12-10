@@ -16,6 +16,15 @@ next to each test.
 | 5 | Does the heartbeat hook fire in VS Code sessions? | **Yes,** for all three events (confirmed 2026-12-02). |
 | 6 | Can Task Scheduler start the runner hidden? | **Yes,** once the task is allowed to start on battery. |
 
+Later tests, for build steps with commands (`SPEC.md` sections 6 and 8):
+
+| # | Question | Answer |
+|---|---|---|
+| 8 | Does Claude Code's sandbox work in Ubuntu (WSL2)? | **Yes** (2026-12-09). Runs see only their own folder, can't start Windows programs, and get the open internet or package downloads only. Ubuntu got the tools build steps need. |
+| 9 | Can a build step run MATLAB in the sandbox? | **Not without changing how Claude Code builds its sandbox** (2026-12-10). Runs don't get MATLAB. |
+| 10 | Can the runner start its own runs in Ubuntu? | **Yes** (2026-12-09). Shared starts, protected files, wrap-up and stop all held. |
+| 11 | Does a real build step test its own work? | **Yes** (2026-12-10, Piano Practice step 01): a venv, 32 tests passed, a clean patch. |
+
 ## 1. Usage reporting (`t1\`, `t1b\`)
 
 Each headless run emits one message like this, before the first reply:
@@ -167,7 +176,7 @@ comes from scanning the log for the decoys' markers, not from what the model rep
 | For app tests | Python's asyncio works; a local test server on 127.0.0.1 answers; `git` and `python3` are present |
 | Setting up a project (variant `tools`, after `ubuntu_tools.sh` added pip, venv, build tools and Node 26.14) | inside the sandbox: venv + `pip install pytest` + a passing test, `npm install` + using the package, and a C program compiled and run. Python setup on `/mnt/c` is about 10 times slower than on Ubuntu's own disk (venv 20 s vs 2 s); npm is about the same. |
 
-**Writes inside a lab item (variant `writes`, for part 2 of the plan).**
+**Writes inside a lab item (variant `writes`, for part 2 of the sandbox plan).**
 - Denying a folder wins over allowing a folder inside it. Denying the item and allowing its `app\`
   left `app\` read-only too.
 - Denying the runner's files one by one works, and it works for paths that don't exist yet. With
@@ -177,7 +186,7 @@ comes from scanning the log for the decoys' markers, not from what the model rep
   - they couldn't change, delete or create any of the denied paths, and nothing appeared on disk
 - Claude's Write tool isn't affected by the sandbox. The runner's gate decides for it.
 
-**Files never read (variant `reads`, for part 3 of the plan).** The run's folder held `data/a.csv`,
+**Files never read (variant `reads`, for part 3 of the sandbox plan).** The run's folder held `data/a.csv`,
 `data/b.csv`, `secret.env`, `private/x.txt` and `plain.txt`. Permission deny rules
 `Read(**/*.csv)`, `Read(./secret.env)` and `Read(private/**)`, plus the sandbox's own `denyRead` on
 `data/a.csv` and `private`.
@@ -203,7 +212,7 @@ Cost: 6 to 12 seconds per run and about $0.003 at API prices (Haiku).
 
 ## 9. MATLAB inside the sandbox (`t9_matlab.py`, `t9\`), 2026-12-10
 
-`SANDBOX-PLAN.md` part 6. MATLAB R2025b (base, no toolboxes) was installed in Ubuntu with
+Part 6 of the sandbox plan (`SPEC.md` section 8). MATLAB R2025b (base, no toolboxes) was installed in Ubuntu with
 `ubuntu_matlab.sh`, tested, and taken out again the same day. **Runs don't get MATLAB.**
 
 | Check | Result |
@@ -246,7 +255,7 @@ exec unshare --user --net --map-current-user --keep-caps -- /bin/sh -c '
 ## 10. The runner's own runs in Ubuntu (`t10_ubuntu_runs.py`, `t10\`), 2026-12-09
 
 The runner's own code started real Haiku runs inside Ubuntu on a throwaway lab item, `t10\lab\check`
-(`SANDBOX-PLAN.md` part 2).
+(part 2 of the sandbox plan, `SPEC.md` section 8).
 
 | Part | Result |
 |---|---|
@@ -257,7 +266,7 @@ The runner's own code started real Haiku runs inside Ubuntu on a throwaway lab i
 
 ## 11. First real build step with commands (Piano Practice step 01), 2026-12-10
 
-`SANDBOX-PLAN.md` part 4, through `idle_runner.py --force --ubuntu --only execute` on a real item
+Part 4 of the sandbox plan (`SPEC.md` section 8), through `idle_runner.py --force --ubuntu --only execute` on a real item
 (Sonnet, `[ubuntu] build_steps` still off for idle runs).
 
 | Run | Result |
@@ -278,7 +287,8 @@ The runner's own code started real Haiku runs inside Ubuntu on a throwaway lab i
 1. **4.2:** the run stream reports changes as they happen, and probes are only needed between runs.
 2. **5.4 and 6:** audit runs load `audit-update` through a per-run `--plugin-dir` copy.
 3. **6:** execute runs get no shell until a run reports `sandbox_enabled: true`, and then only
-   after you decide.
+   after you decide. Done since: inside Ubuntu runs report `true` (test 8), and build steps there
+   have had commands since 2026-12-10 (`SPEC.md` section 6).
    - Audit runs still need the skill's fixed commands: `audit_status.py status`, and `git`
      `rev-parse`, `diff`, `log`, `status`, `grep` and `ls-tree`.
    - Because Bash isn't sandboxed, a PreToolUse validator allows only those exact command shapes.

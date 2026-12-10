@@ -96,7 +96,7 @@ def workdir(item_dir: Path, item: dict) -> Path:
 
 
 def data_in_copy(item_dir: Path, item: dict, patterns: list[str]) -> list[str]:
-    """The copy check for a strict-privacy project (SANDBOX-PLAN.md part 6): files that came from the
+    """The copy check for a strict-privacy project (SPEC.md section 6): files that came from the
     project (the copy's baseline commit) and match the project's data rules (rules.data_patterns).
     They must never be in a run's folder, so no run starts while there are any. A copy that can't
     be read counts as holding data."""
@@ -109,7 +109,7 @@ def data_in_copy(item_dir: Path, item: dict, patterns: list[str]) -> list[str]:
     return [f for f in files if rules.is_data(f, patterns)]
 
 
-# Installed packages, environments and caches: build steps that run commands make these (SANDBOX-PLAN.md),
+# Installed packages, environments and caches: build steps that run commands make these (SPEC.md section 6),
 # and they must never reach the copy's history or the patches. Files the project itself tracks stay tracked.
 PACKAGE_EXCLUDES = (".venv/", "venv/", "node_modules/", "__pycache__/", "*.pyc", ".pytest_cache/",
                     ".mypy_cache/", ".ruff_cache/", ".tox/", ".coverage", "htmlcov/")

@@ -1,2 +1,2 @@
-# Shell scripts run inside Ubuntu (SANDBOX-PLAN.md): Windows line endings would break them.
+# Shell scripts run inside Ubuntu (SPEC.md section 6): Windows line endings would break them.
 *.sh text eol=lf

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Part 6 of SANDBOX-PLAN.md: MATLAB for Linux inside Ubuntu, for build steps that run MATLAB code.
+# Part 6 of the sandbox plan (SPEC.md section 8): MATLAB for Linux inside Ubuntu, for build steps that run MATLAB code.
 # Used once on 2026-12-10 for test 9, then taken out again (MATLAB, mpm and the packages this added):
 # runs don't get MATLAB (FINDINGS.md section 9). Kept in case that changes. Run as root, outside any run:
 #   wsl -d Ubuntu-24.04 -u root -e bash /mnt/c/Projects/_claude/phase0/ubuntu_matlab.sh

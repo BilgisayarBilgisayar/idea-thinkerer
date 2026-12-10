@@ -441,7 +441,7 @@ class LabTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_the_copy_check_of_a_strict_project(self):
-        """SANDBOX-PLAN.md part 6: a strict project's data is never in a run's folder. Files that came
+        """SPEC.md section 6: a strict project's data is never in a run's folder. Files that came
         from the project and match its data rules stop every run on the copy, and say so."""
         import copy
         from types import SimpleNamespace
@@ -728,7 +728,7 @@ class BaseConversationTests(unittest.TestCase):
                                                  "claude": "/home/u/.local/bin/claude"}
 
     def test_a_step_in_ubuntu_gets_commands_and_its_base_the_same_settings(self):
-        """SANDBOX-PLAN.md part 2: the step's copy reads the base from the cache only if both have the same
+        """SPEC.md section 6: the step's copy reads the base from the cache only if both have the same
         tools and sandbox settings; only the base's gate keeps commands off (it just reads)."""
         import wsl
         self.in_ubuntu()
@@ -884,7 +884,7 @@ class BaseConversationTests(unittest.TestCase):
         self.assertNotIn("base_session", lab.load_item(self.item_dir))
 
     def test_a_step_follows_the_ideas_rules(self):
-        """SANDBOX-PLAN.md part 3: the idea's rules set the step's commands, internet and deny rules,
+        """SPEC.md section 6: the idea's rules set the step's commands, internet and deny rules,
         and its base is made again when they change."""
         import rules
         self.in_ubuntu()
@@ -912,7 +912,7 @@ class BaseConversationTests(unittest.TestCase):
         self.assertIn("Read(old/**)", spec.deny)                  # files never read hold without commands too
 
     def test_a_step_with_commands_is_told_how_to_use_them_and_reports_what_ran(self):
-        """SANDBOX-PLAN.md part 4: the commands section replaces "no shell", in the base and the step alike."""
+        """SPEC.md section 6: the commands section replaces "no shell", in the base and the step alike."""
         import rules
         rules.change(self.item_dir, "internet", "packages", rules.effective(None, {}))
         rules.change(self.item_dir, "sites", "data.example.org", rules.effective(None, rules.load(self.item_dir)))
@@ -1221,7 +1221,7 @@ class GuideBookTests(unittest.TestCase):
         self.assertIn("a copy of an existing project whose plan has Look", self.specs[-1].prompt)
 
     def test_a_review_knows_the_rules_and_how_to_suggest_a_change(self):
-        """SANDBOX-PLAN.md part 5: the answer to your message may end with a rule change, which only your
+        """SPEC.md section 6: the answer to your message may end with a rule change, which only your
         click applies; the run that changes the plan leaves it alone."""
         self.write("GUIDE.md", GUIDE_TEXT)
         lab.guide_agreed(self.item_dir, approved=True)

@@ -50,7 +50,7 @@ class RunSpec:
     # leaves the base as it was and saves no transcript of its own.
     persist: bool = False
     resume: str | None = None
-    # Ubuntu (wsl.py, SANDBOX-PLAN.md): the run starts inside Ubuntu, in Claude Code's sandbox, which
+    # Ubuntu (wsl.py, SPEC.md section 6): the run starts inside Ubuntu, in Claude Code's sandbox, which
     # also refuses commands' writes to everything in `protected`. shell: the gate lets Bash commands
     # through (the sandbox is their guard). network: the sandbox's internet rule (wsl.network_for).
     ubuntu: bool = False

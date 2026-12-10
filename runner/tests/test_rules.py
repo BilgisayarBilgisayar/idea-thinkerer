@@ -1,4 +1,4 @@
-"""Rules per idea (rules.py, SANDBOX-PLAN.md part 3): every rule, its layers, and the fixed limits."""
+"""Rules per idea (rules.py, SPEC.md section 6): every rule, its layers, and the fixed limits."""
 import json
 import sys
 import tempfile

@@ -1,4 +1,4 @@
-"""Rules per idea (SANDBOX-PLAN.md part 3): what the runs on one approved idea may do.
+"""Rules per idea (SPEC.md section 6): what the runs on one approved idea may do.
 
 Three layers; a later one wins where it says something:
   1. the defaults (DEFAULTS),
@@ -18,7 +18,7 @@ internet, its extra tools, and which files it never reads. Those are permission 
 bind the file tools and, inside Ubuntu, commands as well: Claude Code hides the matching files from
 the sandbox too, patterns included (phase0 test 8, variant "reads", 2026-12-09).
 
-A rule changes on the idea's Rules tab, or from its conversation (SANDBOX-PLAN.md part 5): Claude
+A rule changes on the idea's Rules tab, or from its conversation (SPEC.md section 6): Claude
 ends an answer with a "### Rule change" section, the page shows it as a card, and only your click
 applies it (Suggestion, check, apply, apply_to_project).
 """
@@ -203,7 +203,7 @@ def deny_rules(eff: Effective, commands: bool = False) -> list[str]:
 
 def data_patterns(deny: list[str], project_path: str = "") -> list[str]:
     """A project's data rules (its Read deny rules) as patterns relative to its own folder, for the
-    copy check of a strict project (SANDBOX-PLAN.md part 6). `Read(/raw_data/**)` and `Read(./x.m)`
+    copy check of a strict project (SPEC.md section 6). `Read(/raw_data/**)` and `Read(./x.m)`
     hold at the project's top ("/raw_data/**", "/x.m"), `Read(**/*.mat)` and `Read(//**/*.mat)`
     anywhere in it, a name without a / at any depth, and an absolute path where it falls inside the
     project. A folder covers its contents."""
@@ -419,7 +419,7 @@ def summary_text(s) -> str:
     return "; ".join(parts)
 
 
-# ---------- rule changes from the conversation (SANDBOX-PLAN.md part 5) ----------
+# ---------- rule changes from the conversation (SPEC.md section 6) ----------
 #
 # You ask in an idea's conversation for something its rules don't allow ("let it reach MathWorks'
 # site"). Claude's answer in GUIDE-CHANGE.md then ends with a section like

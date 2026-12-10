@@ -1,4 +1,4 @@
-"""SANDBOX-PLAN.md part 2: build steps inside Ubuntu's sandbox. Paths, readiness, the run's command
+"""SPEC.md section 6: build steps inside Ubuntu's sandbox. Paths, readiness, the run's command
 line and settings, the gate for Ubuntu paths and sandboxed commands, and installed packages kept out
 of the copy's history. Nothing here starts Ubuntu or Claude (phase0\\t10 does that)."""
 import subprocess
