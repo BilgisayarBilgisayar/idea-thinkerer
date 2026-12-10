@@ -2,7 +2,9 @@
 
 Agreed with you on 2026-12-07; it is the plan for the redesign. Parts 1 and 2 are built (section 9,
 and `SPEC.md` 5.7 describes them); parts 3 and 4 are not built yet. Section 10, fixes and changes
-for every project, is a proposed addition waiting for your decisions.
+for every project, is a proposed addition waiting for your decisions. Section 11 holds two
+additions (step reports list their own calls, and stuck runs hand over to a chat), to be folded
+into your coming big update on outlines and features.
 
 ---
 
@@ -540,3 +542,37 @@ own code (Building_Acc, piano-practice, gramirli, council, order66).
 It needs Register (part 4) and the message box with "What I understood:" (part 3), so I'd build it
 together with parts 3 and 4. Your coming update on how outlines and features are organized may
 change parts of this; it will be folded in before anything is built.
+
+---
+
+## 11. For the big update: how runs handle problems (your request of 2026-12-10)
+You asked whether builds can solve problems the way an interactive chat does, with the MATLAB
+licence hunt and the "check usage even while paused" call as examples. Inside a project they
+mostly can: build steps run tests, fix what fails, work around what can't run, try up to two other
+approaches and then ask. They can't follow a problem outside their folder (no admin rights, no
+Windows, no web search), they know only what's written down, and they have about 45 minutes. You
+asked for these two additions, to be folded into your big update on how outlines and features
+are organized:
+
+1. **"Calls I made" in every step report.**
+   - Today a run reports a judgment call only when it changes the brief. A call like "check usage
+     even while paused" would show up nowhere.
+   - Each step report gets a short section listing the calls the run made on its own: what it
+     chose, the other option, and why. "None" is a valid answer.
+   - The calls appear in the idea's conversation, each with a way to reverse it. A reversal goes
+     the guide-change route: Claude says what it understood, argues if it disagrees, and the plan
+     changes after your Agree.
+2. **"Investigate this with Claude" for problems outside a run's reach.**
+   - When a run is blocked by something outside its folder (a licence, system setup, hardware, an
+     account, a tool that won't run in the sandbox), its question gets a second button next to the
+     answer box.
+   - The button prepares a chat for an interactive session like this one, which can do what the
+     run can't. The chat comes with:
+     - the run's notes, the errors it hit and the approaches it tried (`alt-*\WHY.md`)
+     - the step's brief and the idea's rules
+     - where the work is
+   - You don't have to explain the problem from scratch.
+   - When the chat has solved or decided it, its answer goes back as the reply to the run's
+     question, and the build continues.
+   - Open question for the update: how the chat is opened (a `vscode://` link to a prepared
+     prompt, a file to paste, or a new Claude Code session started by the runner).
