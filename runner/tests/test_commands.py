@@ -42,6 +42,19 @@ class PromptTests(unittest.TestCase):
         strict = idle_runner.commands_rule(rules.effective({"path": "x", "privacy": "strict"}), "repo")
         self.assertIn("package downloads only", strict)
 
+    def test_the_old_shell_question_is_gone_once_build_steps_are_on(self):
+        """STATUS.md and the page asked "allowing a shell is your decision" until build steps got commands."""
+        import copy
+        import status
+        from config import DEFAULTS
+        runs = [{"sandbox_enabled": True, "started": 1796893289.0, "kind": "execute", "title": "a step", "ok": True,
+                 "stop": "finished", "log": "x.jsonl"}]
+        for on, shown in ((False, True), (True, False)):
+            cfg = copy.deepcopy(DEFAULTS)
+            cfg["ubuntu"]["build_steps"] = on
+            text = status.render(cfg, None, None, runs, [], [], {}, {}, [], False)
+            self.assertEqual("Allowing a shell in idle runs" in text, shown)
+
     def test_with_no_tools_installed(self):
         """No tools are installed in Ubuntu now (MATLAB was taken out, FINDINGS test 9): the page, the
         rule check and the guide review say so, and a step is told how to hand over what can't run."""

@@ -60,20 +60,22 @@ guide = "high"
 execute = "high"
 audit = "medium"
 
-[costs]                            # starting estimates in % of a 5-hour window; Phase 4 calibrates them
+[costs]                            # estimates in % of a 5-hour window; checked with --calibrate on 2026-12-10
 propose = 4
 revise = 3
 suggest = 4
 plan = 8                           # first run on approved work: the steps (PROGRESS.md) and their outline (PLAN.md)
 outline = 8                        # PLAN.md for an item planned before PLAN.md existed (measured 11% for 29 steps)
 group = 3                          # adds "Brief groups" to a PLAN.md written before groups existed
-brief = 6                          # the brief for one step (measured 4-6% on 2026-12-04)
-brief_per_extra_step = 1           # ...plus this for each further step in a group (measured: 8% for steps 10-12)
+brief = 5                          # the brief for one step (measured 3-6%, 8 single-step briefs by 12-05)
+brief_per_extra_step = 1.5         # ...plus this for each further step in a group (measured 12-10, night runs:
+                                   # 8% for 3 steps, 13% for 6, 16% for 5, 14% for 7)
 council_revise = 6                 # revising PLAN.md from Gemini's review (the review itself uses no Claude quota)
-guide = 6                          # the guide book, written after the plan (unmeasured)
+guide = 6                          # the guide book, written after the plan (measured 4% twice; kept with margin)
 guide_review = 6                   # answering your edit of the guide: checks finished steps and the plan
 guide_apply = 6                    # changing the plan to match a guide change you agreed to
-step = 5                           # a step without its own "(about N% of a window)" estimate (Sonnet: 3-4%)
+step = 4                           # a step without its own "(about N% of a window)" estimate (33 Sonnet
+                                   # steps by 12-10: mean 3.4%, most 8%)
 report = 3                         # last run on approved work: REPORT.md
 audit = 3                          # refreshing a project's stale audits
 audit_setup = 10                   # writing a project's first audits after you approve the units

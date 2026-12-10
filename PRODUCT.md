@@ -1,7 +1,8 @@
 # Idea thinkerer: what it is, and how its interface should work
 
-Draft for your review, 2026-12-07. Nothing is built from it yet. Once you agree (or change it), it
-becomes the plan for the redesign, and `SPEC.md` is updated to match.
+Agreed with you on 2026-12-07; it is the plan for the redesign. Parts 1 and 2 are built (section 9,
+and `SPEC.md` 5.7 describes them); parts 3 and 4 are not built yet. Section 10, fixes and changes
+for every project, is a proposed addition waiting for your decisions.
 
 ---
 
@@ -460,13 +461,82 @@ working (they redirect), and no file on disk changes format.
    - the side panel with live budget, Now and Pause
    - Settings (budget, about you, help) and Activity
    - Home reduced to Needs you, Next up and New idea
-2. **The three stages.** The Ideas, In development and Projects tabs, plus one page per item with
-   its tabs and conversation. These replace the Ideas, Proposals and Work pages.
-3. **The message box.** One box with stage buttons. Plain-words changes for planned ideas (the
-   runner change in 7.1). Idea messages, editing and removing ideas.
-4. **The rest.**
-   - Projects with Register and Open in VS Code
+2. **The three stages.** *Done 2026-12-07 in look 4 (SPEC.md 5.7, `design\DESIGN.md`).* The
+   Ideas, In development and Projects tabs, plus one page per item with its tabs and conversation.
+   These replace the Ideas, Proposals and Work pages.
+3. **The message box.** *Not built yet.* One box with stage buttons. Plain-words changes for
+   planned ideas (the runner change in 7.1). Idea messages, editing and removing ideas.
+   - Built ahead of it on 2026-12-09: a message box on an approved idea's Conversation tab. It
+     still uses the guide discussion (Send, Agree, Close), not the wish flow of 3C.
+4. **The rest.** *Not built yet, except as noted.*
+   - Projects with Register and Open in VS Code (Open in VS Code is done)
    - the Suggestions shelf
-   - cost per idea
+   - cost per idea (done: the idea's page and Activity)
    - notifications, if you want them
    - a last pass over every word on the page
+
+---
+
+## 10. Proposed: fixes and changes for every project (your request of 2026-12-07)
+
+**Not decided and not built.** This adds to the plan above; it doesn't replace it. Your words:
+
+> "I will of course test or rather use the app and tell you whenever there is a mistake so maybe
+> the idea thinkerer actually needs this revisions thing for all projects. Yes I want to use idea
+> thinkerer not just for projects we built but to track every project I put on there and add or
+> change stuff from there as well."
+
+### What's there today
+- An idea about a project goes the whole way: proposal, approval, plan, guide book, steps, and a
+  patch at the end. That's right for a new feature, but far too heavy for "the Picks page crashes
+  when a title has no poster".
+- An approved idea has a message box (2026-12-09), but only until it's finished. A finished app or
+  one of your own projects has nowhere to send a problem or a wish.
+- Since 2026-12-10, build steps run inside Ubuntu's sandbox, so a fix can come with a test that
+  shows the problem and then passes.
+
+### What's missing: the loop after "done"
+You use a project, notice a problem or want a change, and say so in one line. The thinkerer does it
+and hands it back for your OK. It works the same for apps it built (Watch Companion) and for your
+own code (Building_Acc, piano-practice, gramirli, council, order66).
+
+### How it would work
+1. **A page for every project** (from the Projects tab), like an idea's page: its conversation,
+   open requests, finished changes, audits, rules, and Open in VS Code. A finished app's idea page
+   and its project page become one page.
+2. **A request is a message on that page,** in plain words, in Turkish or English, with files such
+   as a screenshot. Claude answers first with "What I understood:", what it would change, and the
+   size:
+   - **Small** (about one build step): it goes straight into the build queue as a request, with no
+     proposal or plan.
+   - **Bigger:** it becomes an idea about this project and takes the normal path, with your notes
+     already in it.
+   - **Unclear:** one short question, with the possible readings as buttons.
+3. **Doing it:** a request runs like a build step, in a fresh copy of the project, inside Ubuntu's
+   sandbox under the project's rules. It reads the project's audits first instead of the whole code
+   (that's where a run's cost goes), writes a test that shows the problem, fixes it, and runs the
+   tests. Several small requests on one project are done together, so the project is read once.
+4. **Handing it back:** you see what changed and what was tested, and you choose Take or Discard.
+5. **Privacy:** a strict project (Building_Acc) gets the same, with its data rules and the copy
+   check. It never gets the open internet, and its requests never go to Gemini.
+
+### Decisions I need from you
+1. **How a change comes back.**
+   - *Recommended:* **a branch in the project** (for example `thinkerer/picks-poster-crash`). You
+     see the diff in VS Code and merge it with one click. Nothing in your working files changes
+     until you do. This means runs may add a branch to your repos; today they may only write
+     `.claude_audits\`.
+   - Or **a patch file** you apply, as today.
+   - Or **committed straight to the project**, which you can undo with a revert.
+2. **Small requests skip the proposal.** *Recommended:* yes, when Claude estimates one build step
+   or less (about 5% of a 5-hour window). Anything bigger asks you first.
+3. **Start without asking?** *Recommended:* a clear, small request starts by itself after the
+   "What I understood:" answer, and you can discard the result. The alternative is that each one
+   waits for a Go click.
+4. **Where requests go in the queue.** *Recommended:* problem reports right after revisions, ahead
+   of approved builds, because a bug blocks you now. Change requests come after approved builds.
+
+### Where it fits
+It needs Register (part 4) and the message box with "What I understood:" (part 3), so I'd build it
+together with parts 3 and 4. Your coming update on how outlines and features are organized may
+change parts of this; it will be folded in before anything is built.

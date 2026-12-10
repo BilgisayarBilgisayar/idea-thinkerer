@@ -6,10 +6,19 @@ agreed design and wins over everything else. `STATUS.md` (generated) shows the l
 - **Tests:** run `python -m unittest discover -s tests` from `runner\`. Standard library and git
   only; never install packages.
 - **UI:** `runner\webui.py` serves a local page on http://127.0.0.1:8710 (desktop shortcut "Idea
-  thinkerer"). It only edits proposal Status/Priority/notes, inbox lines, a blocked item's
-  PROGRESS.md and the PAUSE file. Its "Do it now" buttons start `idle_runner.py --force --only
-  <kind> --target <name>` for the next revision, proposal or build step. "Build the whole project"
-  writes `state\keep_going.json`, whose items run outside the spend zone (SPEC.md 5.3).
+  thinkerer"; SPEC.md 5.7). It writes only:
+  - proposals' Status, Priority and notes, new lines in `ideas\inbox.md`, and `ideas\about-me.md`
+    (Settings, About you)
+  - attachments, an approved item's guide discussion (`GUIDE-CHANGE.md`, `.guide\`), its look
+    picks, a blocked item's PROGRESS.md answer, and its `rules.json`
+  - `projects.toml`, only for "Apply to all work on <project>" on a rule-change card
+  - `state\settings.json`, `council.json` and `keep_going.json`, and the PAUSE file
+
+  Its "Do it now" buttons start `idle_runner.py --force --only <kind> --target <name>`. "Build the
+  whole project" writes `state\keep_going.json`, whose items run outside the spend zone (SPEC.md 5.3).
+- **Ubuntu:** build steps run inside Claude Code's sandbox in WSL2 Ubuntu (`runner\wsl.py`, SPEC.md
+  6). To run something in Ubuntu, put it in a script file and run that with `wsl.exe`; PowerShell
+  quoting breaks inline commands. Root work goes through `wsl -d Ubuntu-24.04 -u root`.
 - **Gemini review:** `runner\council.py` is the only code that sends anything off the PC (an item's
   plan, to Gemini, opt-in per item, through `~/.council/scripts/ask_gemini.py` and its privacy
   gate). Never add `--accept-warnings` to unattended runs. Tests use a fake script.

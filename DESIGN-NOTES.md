@@ -1,5 +1,10 @@
 # Idle-quota scheduler: design notes
 
+**History.** These are the first design notes, from 2026-11-29 to 2026-12-01. Much has changed
+since: real use began at go-live, build steps got a shell inside Ubuntu's sandbox and install
+packages into their project, Gemini reviews plans, and builds may start a window when you allow it.
+`SPEC.md` is the current design and wins wherever the two differ.
+
 Status: the design was agreed in chat (2026-11-29 to 2026-12-01). The spec was written on
 2026-12-01 in [SPEC.md](SPEC.md). Decided on 2026-12-01: D1 is yes (audit runs may write to
 `.claude_audits\`), and D2 is no for v1 (idle runs never start a 5-hour window; decide again after

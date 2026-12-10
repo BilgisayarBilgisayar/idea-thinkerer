@@ -31,9 +31,11 @@ Status: **APPROVED on 2026-12-01.** Decisions D1 and D2 are in section 11.
   - The scheduled task "Claude idle scheduler" is installed. Its first trigger exited with result 0
     and skipped because the reset was 3 h 27 min away.
 - **After go-live:**
-  - check the v1 definition of done (section 9) after 3 days
-  - run `--calibrate` and update `[costs]` after about a week
-  - decide D2 again after the first week of logs
+  - check the v1 definition of done (section 9) after 3 days: done 2026-12-10, all met except an
+    unattended audit refresh
+  - run `--calibrate` and update `[costs]` after about a week: done 2026-12-10 (brief, extra step,
+    step)
+  - decide D2 again after the first week of logs: you revised it on 2026-12-03 (section 11)
 - **Build steps with commands, 2026-12-09 to 12-10:** build steps run inside Ubuntu's sandbox and
   test their own work, and every idea has its own rules. Built in seven parts (section 8), now all
   in section 6.
@@ -304,10 +306,17 @@ build's 27 remaining steps alone, so its groups were removed to be redone. The g
 `## Brief groups` lines in `PLAN.md` ("- Steps 03–09: why", "- Step 10: why"). An outline without
 them gets one "group" run first (Opus, high, `[costs] group`), which only adds that section. If
 grouping fails twice, every step gets its own brief. A group's brief is estimated at
-`[costs] brief` plus `brief_per_extra_step` (1%, measured) per extra step. A group line may name
-the effort of its brief, "- Steps 26–32 (effort: medium): why"; otherwise `[effort] brief` applies.
-On 2026-12-06 the user chose to try Opus medium on the movie build's easy group 26–32, set by
-hand; if it holds up, the planner may later choose the effort per group.
+`[costs] brief` plus `brief_per_extra_step` per extra step (5% and 1.5%, measured over six groups
+on 2026-12-10). A group line may name the effort of its brief, "- Steps 26–32 (effort: medium):
+why"; otherwise `[effort] brief` applies.
+
+**The medium-effort test (2026-12-06, result 2026-12-10).** You chose to try Opus medium on the
+movie build's easy group, steps 28–34 after the renumbering, set by hand.
+- It cost $3.09, $0.44 per step. That's the same as the largest high-effort group (13–18, $0.47 per
+  step).
+- All seven steps finished on Sonnet at the first try, as the high-effort ones did.
+- So effort neither saved nor hurt. A brief's cost is mostly reading the project, and the size of
+  its group decides the cost per step. The default stays high.
 
 **Small savings (2026-12-05).** Runs are told to read each file once per run (14 repeated reads,
 about 14k tokens, on the night of 2026-12-05). A step run that wrote its report and "done <date>"
@@ -743,7 +752,10 @@ per stage and one page per idea) are done:
 - **Your chats' usage and Gemini** (the user's request of 2026-12-07): a Claude Code `statusLine`
   (`runner\hooks\statusline.py`) saves the 5-hour and weekly readings while you chat (the higher
   reading within one window wins), and the runner probes when a new window starts while you're
-  active. The side panel and Activity show the Antigravity quota (`agy usage --json`, free, read at
+  active.
+  - **The status line works only in Claude Code in a terminal** (checked 2026-12-10). The VS Code
+    extension, where you chat, doesn't run it, and its transcripts hold no readings. So during a
+    chat the bars move only when the runner probes or runs. The side panel and Activity show the Antigravity quota (`agy usage --json`, free, read at
   most every 10 minutes) and the runner's Gemini reviews priced at API rates (`gemini.py`). The
   Gemini app's own usage can't be read.
 
@@ -1080,28 +1092,44 @@ The plan itself, `SANDBOX-PLAN.md`, was deleted once all of it was here. It's in
 
 ## 9. Definition of done for v1
 
-- [ ] It ran unattended for 3 days of normal use.
-- [ ] The logs show all of the following:
-  - no 5-hour window above 90%
-  - no idle run while you were active
-  - no idle run across a reset
-  - no idle run started above the weekly pace line
-- [ ] At least one inbox idea became a proposal you approved, and its first steps produced a report
-      and a patch you could apply.
-- [ ] At least one stale audit was refreshed unattended.
-- [ ] `STATUS.md` shows usage, recent runs and everything that needs you.
-- [ ] The runner's tests pass headless.
+Checked on 2026-12-10 from `logs\*\decisions.log` and `state\runs.json`, covering 12-02 to 12-10:
+449 checks, 79 runs the scheduler started, and 90 runs in all.
+
+- [x] It ran unattended for 3 days of normal use: every day from 12-02 to 12-10, until you paused it.
+- [x] The logs show all of the following:
+  - no 5-hour window above 90%: the highest reading after a run was 83%
+  - no idle run while you were active, apart from the agreed exceptions: whole-project builds (your
+    choice of 2026-12-03, 26 runs) and runs started by hand ("Do it now" and test runs, 23)
+  - no idle run across a reset: no run's 5-hour reading went down between its start and its end
+  - no idle run started above the weekly pace line: the 2 that did were test runs started by hand
+    on 12-09
+- [x] At least one inbox idea became a proposal you approved, and its steps produced a report and
+      a result you could take: Watch Companion, 34 of 34 steps, done on 12-07.
+- [ ] At least one stale audit was refreshed unattended. **Not yet.** Audits come fifth in the task
+      order, and approved work always had a task first. The only audit runs so far were the test
+      ones on 12-02.
+- [x] `STATUS.md` shows usage, recent runs and everything that needs you.
+- [x] The runner's tests pass headless.
+
+What the logs also show:
+- **Every run so far skipped a gate by your choice.** 56 were whole-project builds and 23 were
+  started by hand. In the last hour of a window, plain idle runs always found a reason to wait:
+  you were active (20 times), the weekly pace line (12), or no window was open (27).
+- **Offline handling has worked.** 15 checks waited because there was no internet (from 12-07).
 
 ## 10. Not in v1
 
-- Gemini (dropped on 2026-12-01)
-- notifications beyond `STATUS.md`
+- spending Gemini's own quota on idle work (dropped on 2026-12-01). Gemini only reviews plans, when
+  you turn that on for an item (5.3).
+- notifications beyond `STATUS.md` and the page. Windows notifications are agreed for part 4 of
+  the redesign (`PRODUCT.md`), not built yet.
 - web research during idle runs
 - installs by idle runs, except the packages a build step in Ubuntu installs into its own project
   (section 6)
 - more than one active item at a time
 - running while the PC sleeps
-- starting new 5-hour windows (D2: decide again after the first week of logs)
+- starting new 5-hour windows, except whole-project builds when your switch allows it (D2, revised
+  2026-12-03)
 
 ## 11. Decisions
 

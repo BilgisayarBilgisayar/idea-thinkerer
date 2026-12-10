@@ -40,7 +40,7 @@ def render(cfg: dict, reading: Reading | None, decision: Decision | None, runs: 
             kind, _, what = key.partition(":")
             needs.append(f"The {kind} task for \"{what[:80]}\" failed {n} times and is skipped until "
                          "you look at it (see the latest log in `logs\\`).")
-    if any(r.get("sandbox_enabled") for r in runs[-5:]):
+    if not cfg.get("ubuntu", {}).get("build_steps") and any(r.get("sandbox_enabled") for r in runs[-5:]):
         needs.append("Claude Code now reports a working sandbox. Allowing a shell in idle runs is "
                      "your decision (SPEC.md section 6).")
     out += [f"- {n}" for n in needs] or ["Nothing."]
