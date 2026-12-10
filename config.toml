@@ -13,6 +13,8 @@ weekly_ceiling = 98                # the weekly pace line rises evenly to this, 
                                    # Home page's "This week" card can switch it to 90)
 user_idle_minutes = 20
 probe_max_age_minutes = 15
+chat_probe_minutes = 30            # while you use Claude Code, a tiny Haiku request reads your usage
+                                   # this often, also while idle runs are paused (0 = off)
 own_window_cap = 30                  # in a 5-hour window idle runs started themselves (whole-project
                                      # builds, when the UI switch allows it), stop at this %
 

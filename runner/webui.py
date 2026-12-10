@@ -1334,7 +1334,7 @@ def five_mini(cfg: dict, reading, now: float, own: bool, activity: Callable = la
     if not (five and five.resets_at > now):
         last = activity() if five else None
         text = (f"The last one ended {hm(five.resets_at)} and you've used Claude since, so a new one has probably "
-                f"started. It's measured once you've been away {q['user_idle_minutes']} minutes."
+                f"started. The next usage check, within 15 minutes, measures it."
                 if last and last > five.resets_at else "One starts the next time you use Claude.")
         return ('<div class="lbl">5-hour window <b>none</b></div>' + drawings.dial(now, night, label=day)
                 + f'<p class="cap">{text}</p>')

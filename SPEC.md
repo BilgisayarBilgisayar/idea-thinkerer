@@ -122,6 +122,10 @@ The runner uses three sources:
 2. **Probes.** When the cached reading is more than 15 minutes old and a decision depends on it,
    the runner sends a minimal headless request (Haiku, no tools) to get a fresh reading. It only
    probes when a 5-hour window is known to be active, so a probe never starts a new window.
+   **While you use Claude Code** (activity in the last 20 minutes), it also probes every 30 minutes
+   (`chat_probe_minutes`, 0 = off; the user's choice of 2026-12-10), because your chats in the VS
+   Code extension report no usage (5.7). This check runs while idle runs are paused too, since it
+   reads usage and does no work. It happens before every other gate except the lock.
 3. **An activity heartbeat.** A tiny hook in your user settings writes the time of your latest
    Claude Code activity to `state\heartbeat` on each prompt, tool call and stop. It holds no
    usage numbers. It tells the runner whether you're active, and that a window must have started
@@ -755,9 +759,11 @@ per stage and one page per idea) are done:
   active.
   - **The status line works only in Claude Code in a terminal** (checked 2026-12-10). The VS Code
     extension, where you chat, doesn't run it, and its transcripts hold no readings. So during a
-    chat the bars move only when the runner probes or runs. The side panel and Activity show the Antigravity quota (`agy usage --json`, free, read at
-  most every 10 minutes) and the runner's Gemini reviews priced at API rates (`gemini.py`). The
-  Gemini app's own usage can't be read.
+    chat the bars move only when the runner probes or runs. Since 2026-12-10 the runner probes
+    every 30 minutes while you're active, paused or not (4.2, `chat_probe_minutes`).
+  - The side panel and Activity show the Antigravity quota (`agy usage --json`, free, read at
+    most every 10 minutes) and the runner's Gemini reviews priced at API rates (`gemini.py`). The
+    Gemini app's own usage can't be read.
 
 ## 6. Sandbox and permissions
 
@@ -1161,6 +1167,8 @@ weekly_ceiling = 98                # the weekly pace line rises evenly to this, 
                                    # "This week" card in Settings can switch it to 90)
 user_idle_minutes = 20
 probe_max_age_minutes = 15
+chat_probe_minutes = 30            # while you use Claude Code, read usage this often, also when
+                                   # paused (0 = off)
 
 [runs]
 max_run_minutes = 45

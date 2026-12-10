@@ -124,6 +124,26 @@ class DecideTests(unittest.TestCase):
         self.check(snap(r=expired, heartbeat=NOW - 5 * MIN, probed=True), "skip", "no 5-hour reading")
         self.check(snap(heartbeat=NOW - 5 * MIN), "skip", "you used Claude Code")     # window known: wait
 
+    def test_usage_is_checked_every_30_minutes_while_you_chat(self):
+        """The user's choice of 2026-12-10: the VS Code extension reports no usage, so while they chat
+        the runner reads it every 30 minutes, even while paused, and never starts a window doing so."""
+        old = reading(age=29 * MIN)                                              # due (2 minutes' slack)
+        self.check(snap(r=old, heartbeat=NOW - 5 * MIN), "probe", "every 30 min")
+        self.check(snap(r=old, heartbeat=NOW - 5 * MIN, paused=True), "probe", "every 30 min")
+        self.check(snap(r=old, heartbeat=NOW - 5 * MIN, probed=True, paused=True), "skip", "PAUSE")
+        self.check(snap(r=reading(age=25 * MIN), heartbeat=NOW - 5 * MIN, paused=True), "skip", "PAUSE")
+        self.check(snap(r=old, heartbeat=NOW - 25 * MIN, paused=True), "skip", "PAUSE")   # you're away
+        self.check(snap(r=old, heartbeat=NOW - 5 * MIN, locked=True), "skip", "in progress")
+        ended = reading(five_left=-10 * MIN)
+        self.check(snap(r=ended, heartbeat=NOW - 5 * MIN, paused=True), "probe", "after the last known reset")
+        self.check(snap(r=None, heartbeat=NOW - 5 * MIN, paused=True), "probe")
+        self.check(snap(r=reading(five_left=-2 * MIN), heartbeat=NOW - 5 * MIN, paused=True),
+                   "skip", "PAUSE")                                              # active only before the reset
+        off = {**self.cfg, "quota": {**self.cfg["quota"], "chat_probe_minutes": 0}}
+        self.assertEqual(decide(snap(r=old, heartbeat=NOW - 5 * MIN, paused=True), off).action, "skip")
+        d = self.check(snap(r=old, heartbeat=NOW - 5 * MIN, probed=True), "skip", "you used Claude Code")
+        self.assertFalse(d.starts_window)
+
     def test_spend_zone(self):
         self.check(snap(r=reading(five_left=2 * 3600)), "skip", "runs start 60 min")
         d = self.check(snap(r=reading(five_left=2 * 3600), force=True), "run")

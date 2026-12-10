@@ -14,6 +14,7 @@ DEFAULTS = {
         "spend_zone_minutes": 60, "min_minutes_left": 12, "wrap_up_minutes_before_reset": 10,
         "kill_minutes_before_reset": 3, "wrap_up_at": 85, "hard_stop_at": 88,
         "weekly_ceiling": 98, "user_idle_minutes": 20, "probe_max_age_minutes": 15,
+        "chat_probe_minutes": 30,  # while you use Claude Code, check usage this often, also when paused (0 = off)
         "own_window_cap": 30,      # % of a 5-hour window idle runs may use in a window they started
         "weekly_pace": True,       # keep weekly usage under the pace line (off while "the whole week" is on)
         "period": "day",           # set by apply_settings: whose choice applies now, the day's or the night's

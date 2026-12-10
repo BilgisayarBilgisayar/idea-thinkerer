@@ -111,6 +111,32 @@ def decide_all(s: Snapshot, cfg: dict) -> Decision:
     return Decision("skip", first.reasons + [f"whole project: {r}" for r in second.reasons], bypassed=first.bypassed)
 
 
+CHAT_PROBE_SLACK = 120   # checks come every 15 minutes, so a reading 2 minutes short of due counts as due
+                         # (else a 30-minute check would land every 45 minutes)
+
+
+def chat_probe(s: Snapshot, q: dict) -> Decision | None:
+    """A usage check every chat_probe_minutes while you use Claude Code (the user's choice of 2026-12-10).
+
+    Your chats in the VS Code extension report no usage, so without this the bars stood still while
+    you chatted. It runs while idle runs are paused too: it reads usage and does no work. It only
+    probes inside a window your own activity has opened, so it never starts one."""
+    every = q.get("chat_probe_minutes", 0)
+    if not every or s.probed or not s.heartbeat or s.now - s.heartbeat >= q["user_idle_minutes"] * 60:
+        return None
+    five = s.reading.five_hour if s.reading else None
+    if five and five.resets_at > s.now:
+        age = s.now - s.reading.at
+        if age < every * 60 - CHAT_PROBE_SLACK:
+            return None
+        return Decision("probe", [f"you're using Claude Code and the usage reading is {minutes(age)} old "
+                                  f"(checked every {every} min while you chat)"])
+    if five and s.heartbeat <= five.resets_at:
+        return None                      # your last activity came before the reset: a probe would start a window
+    return Decision("probe", ["you used Claude Code after the last known reset, so a window is active; "
+                              "probing for its reset time"])
+
+
 def decide(s: Snapshot, cfg: dict) -> Decision:
     q = cfg["quota"]
     bypassed: list[str] = []
@@ -120,10 +146,13 @@ def decide(s: Snapshot, cfg: dict) -> Decision:
     def skip(reason: str) -> Decision:
         return Decision("skip", [reason], bypassed=bypassed)
 
-    if s.paused:
-        return skip("the PAUSE file exists")
     if s.locked:
         return skip("another idle run is in progress")
+    chat = chat_probe(s, q)
+    if chat:
+        return chat
+    if s.paused:
+        return skip("the PAUSE file exists")
 
     # 1. Is a 5-hour window active? Idle runs don't start one (decision D2), except whole-project
     #    builds when your switch allows it (your decision of 2026-12-03).
