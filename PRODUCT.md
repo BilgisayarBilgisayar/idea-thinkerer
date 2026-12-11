@@ -1,10 +1,9 @@
 # Idea thinkerer: what it is, and how its interface should work
 
 Agreed with you on 2026-12-07; it is the plan for the redesign. Parts 1 and 2 are built (section 9,
-and `SPEC.md` 5.7 describes them); parts 3 and 4 are not built yet. Section 10, fixes and changes
-for every project, is a proposed addition waiting for your decisions. Section 11 holds two
-additions (step reports list their own calls, and stuck runs hand over to a chat), to be folded
-into your coming big update on outlines and features.
+and `SPEC.md` 5.7 describes them); parts 3 and 4 are not built yet. Section 10, agreed on 2026-12-11
+and not built yet, adds a map of each project's parts, audits that keep up while an app is built,
+and a page for every project. It takes in part 3 and some of part 4.
 
 ---
 
@@ -470,8 +469,11 @@ working (they redirect), and no file on disk changes format.
    planned ideas (the runner change in 7.1). Idea messages, editing and removing ideas.
    - Built ahead of it on 2026-12-09: a message box on an approved idea's Conversation tab. It
      still uses the guide discussion (Send, Agree, Close), not the wish flow of 3C.
+   - *Since 2026-12-11:* the wish flow is built with part 3 of section 10, where the same run
+     answers a wish and a change on the map.
 4. **The rest.** *Not built yet, except as noted.*
-   - Projects with Register and Open in VS Code (Open in VS Code is done)
+   - Projects with Register and Open in VS Code (Open in VS Code is done). *Since 2026-12-11:*
+     part 5 of section 10, with a page for every project.
    - the Suggestions shelf
    - cost per idea (done: the idea's page and Activity)
    - notifications, if you want them
@@ -479,100 +481,271 @@ working (they redirect), and no file on disk changes format.
 
 ---
 
-## 10. Proposed: fixes and changes for every project (your request of 2026-12-07)
+## 10. The map: a project's parts, audits that keep up, and every project (agreed 2026-12-11)
 
-**Not decided and not built.** This adds to the plan above; it doesn't replace it. Your words:
+**Agreed with you on 2026-12-11; not built yet.** It grew from a friend's way of organizing big
+projects and from three projects on GitHub (archify, visual-explainer and Understand-Anything),
+used as ideas only: nothing of theirs is installed or run. It replaces the two proposals that were
+here, fixes and changes for every project (now 10.6) and how runs handle problems (now 10.7), with
+your decisions on both. `SPEC.md` 5.8 has the design.
 
-> "I will of course test or rather use the app and tell you whenever there is a mistake so maybe
-> the idea thinkerer actually needs this revisions thing for all projects. Yes I want to use idea
-> thinkerer not just for projects we built but to track every project I put on there and add or
-> change stuff from there as well."
+### 10.1 What you asked for
+- **One map per project.** An idea being built, a finished app and your own code each get one.
+  Projects never share a map: Watch Companion's has nothing to do with Building_Acc.
+- **The map is made of parts:** the big, mostly separate pieces of a project, like Downloads, Advice
+  and Stremio in Watch Companion. They overlap a little, as in a Venn diagram, but each is big
+  enough to stand on its own.
+- **Parts hold parts,** as deep as needed. Opening a part takes you inside it, so you can travel
+  through the whole project.
+- **Connections can mean anything,** and can carry a short note that roughly says how two parts
+  connect.
+- **Claude draws the first map,** because it knows the project best. You play with it and fix the
+  nuances.
+- **When you save, Claude reads what changed,** works out what you meant and how it touches the
+  other parts, and answers "What I understood:". Then the plan and the guide book change, the way
+  3C works for a wish.
+- **Steps keep their order,** because they are designed to follow each other. The map shows how far
+  each part has come and what's left.
+- **A change reshapes the parts it touches** (your correction of 2026-12-11). You describe a change
+  or a new idea in plain words, for example how the app connects to the internet, and you never
+  name parts. Finding every part it touches is the app's job; one idea often touches several. Those
+  parts change, along with every step they concern, or all the steps if the change concerns them
+  all. It never waits for the build to finish. An idea about a project you already have works the
+  same way on that project's map. A new part appears only for something new.
+- **What changed is kept in a short list** beside the map, the "revisions" you had in mind. You'll
+  rarely need it, because old versions aren't what matters.
+- **The map is the readable face of the proposal and the guide book,** which today are text walls
+  you don't read in detail.
+- **Audits are kept current while an app is built,** so each run goes straight to the code it needs:
+  when it draws the map, reads your change, or plans a step.
+- **The look comes last,** for the map page too. You picture a calm "mind palace" with parts
+  floating quietly; that waits for the look stage.
 
-### What's there today
-- An idea about a project goes the whole way: proposal, approval, plan, guide book, steps, and a
-  patch at the end. That's right for a new feature, but far too heavy for "the Picks page crashes
-  when a title has no poster".
-- An approved idea has a message box (2026-12-09), but only until it's finished. A finished app or
-  one of your own projects has nowhere to send a problem or a wish.
-- Since 2026-12-10, build steps run inside Ubuntu's sandbox, so a fix can come with a test that
-  shows the problem and then passes.
+### 10.2 The map
+```
+ Watch Companion                                       [+ Part] [Connect] [Save] [Undo]
+ ┌───────────────────┐   "Picks use your likes"   ┌───────────────────┐
+ │ Advice            │───────────────────────────►│ Library + Stremio │
+ │ Picks, Ask        │                            │ your films, synced│
+ │ 6 of 6 steps      │                            │ 7 of 7 steps      │
+ └───────────────────┘                            └─────────┬─────────┘
+                                                            │ "what to look for"
+ ┌───────────────────┐   "sends what to get"      ┌─────────▼─────────┐
+ │ Downloads    ▸ 3  │◄───────────────────────────│ Finding versions  │
+ │ 8 of 8 steps      │                            │ 4 of 4 steps      │
+ └───────────────────┘                            └───────────────────┘
+ ▸ 3: three parts inside. Open it to go in; the path at the top takes you back up.
+```
+This is only an example; the real map is Claude's to draw.
 
-### What's missing: the loop after "done"
-You use a project, notice a problem or want a change, and say so in one line. The thinkerer does it
-and hands it back for your OK. It works the same for apps it built (Watch Companion) and for your
-own code (Building_Acc, piano-practice, gramirli, council, order66).
+- **What you see when you click a part,** in a panel beside the map:
+  - one line on what it is, and its section of the guide book
+  - its steps and how many are done ("6 of 8 steps"), counted from the plan, never typed in
+  - where its code is, and whether those audits are current
+  - the calls runs made in it (10.7), and anything waiting for your decision
+  - when it last changed, and why
+- **Where the first map comes from:**
+  - a proposal has a rough map: the top parts only, one line each
+  - planning draws the full map, and every step names the part it builds
+  - a project you already have gets its map drawn from its audits
+- **Steps that belong to no part** (setting up, handing over) count for the project as a whole.
 
-### How it would work
-1. **A page for every project** (from the Projects tab), like an idea's page: its conversation,
-   open requests, finished changes, audits, rules, and Open in VS Code. A finished app's idea page
-   and its project page become one page.
-2. **A request is a message on that page,** in plain words, in Turkish or English, with files such
-   as a screenshot. Claude answers first with "What I understood:", what it would change, and the
-   size:
-   - **Small** (about one build step): it goes straight into the build queue as a request, with no
-     proposal or plan.
-   - **Bigger:** it becomes an idea about this project and takes the normal path, with your notes
-     already in it.
-   - **Unclear:** one short question, with the possible readings as buttons.
-3. **Doing it:** a request runs like a build step, in a fresh copy of the project, inside Ubuntu's
-   sandbox under the project's rules. It reads the project's audits first instead of the whole code
-   (that's where a run's cost goes), writes a test that shows the problem, fixes it, and runs the
-   tests. Several small requests on one project are done together, so the project is read once.
-4. **Handing it back:** you see what changed and what was tested, and you choose Take or Discard.
-5. **Privacy:** a strict project (Building_Acc) gets the same, with its data rules and the copy
-   check. It never gets the open internet, and its requests never go to Gemini.
+### 10.3 Changing things on the map
+1. You drag parts, add new ones, connect them, write notes, or put a part inside another. Then you
+   press Save.
+2. **Moving boxes around changes nothing else** and costs nothing.
+3. For anything else, the runner compares the map with the last version for free and lists what
+   changed: a part added, renamed or moved inside another, a new connection, a note.
+4. **One Claude run answers.** It starts with "What I understood:", then says how the change touches
+   the other parts and what it costs. Then it follows 3C:
+   - **Straightforward:** it updates the map, the plan and the guide book itself, and says what it
+     did. Undo reverses it.
+   - **It asks you first only if** the change would redo finished steps or cost more than about 10%
+     of a week, or if it sees a better way. Its options come as buttons.
+   - **If your change can be read two ways,** it asks one short question with the readings as
+     buttons.
+5. **A change goes as far as it needs to.** Claude finds every part it touches; you never have to
+   name one. It reshapes those parts: what they do, what's inside them, how they connect. It rewrites every unfinished step it concerns, across as many parts
+   as that takes, up to all of them. Finished steps are never changed; reworking them comes as new
+   steps in the parts they rework, as today. A new part is added only for something new.
+6. **It doesn't wait.** The answer comes before the next build step, and building goes on with the
+   changed plan. A change never waits for the build to finish.
+7. **"What changed"** is a short list beside the map: each change with its date, "What I
+   understood:", and the parts and steps it touched. It's made from the answers already kept, so it
+   costs nothing, and no run reads it.
 
-### Decisions I need from you
-1. **How a change comes back.**
-   - *Recommended:* **a branch in the project** (for example `thinkerer/picks-poster-crash`). You
-     see the diff in VS Code and merge it with one click. Nothing in your working files changes
-     until you do. This means runs may add a branch to your repos; today they may only write
-     `.claude_audits\`.
-   - Or **a patch file** you apply, as today.
-   - Or **committed straight to the project**, which you can undo with a revert.
-2. **Small requests skip the proposal.** *Recommended:* yes, when Claude estimates one build step
-   or less (about 5% of a 5-hour window). Anything bigger asks you first.
-3. **Start without asking?** *Recommended:* a clear, small request starts by itself after the
-   "What I understood:" answer, and you can discard the result. The alternative is that each one
-   waits for a Go click.
-4. **Where requests go in the queue.** *Recommended:* problem reports right after revisions, ahead
-   of approved builds, because a bug blocks you now. Change requests come after approved builds.
+**The same run answers a wish you write** in the message box. So it is also the wish flow of 3C
+(part 3 of section 9), and the two are built together. It replaces today's guide-change discussion
+(Send, Agree, Close), which took two runs. One run should cost about what one of those did (about
+6% of a 5-hour window); it will be measured.
 
-### Where it fits
-It needs Register (part 4) and the message box with "What I understood:" (part 3), so I'd build it
-together with parts 3 and 4. Your coming update on how outlines and features are organized may
-change parts of this; it will be folded in before anything is built.
+### 10.4 The proposal and the guide book, around the map
+- **A proposal's page opens with its rough map,** a short summary, and **"Before you decide"**: the
+  few points most likely to change your mind. The full text is one click away.
+- **The guide book splits** into one short general page (what you'll have, where it runs, setting it
+  up, your data, what to do when something breaks) and one section per part, which opens when you
+  click the part.
+- **The general page starts with "Before you approve":** the 3–5 points that would surprise you
+  most, like "there is no phone app". Nothing important can hide inside a box.
+- **Approving the guide book approves the map** with it.
 
----
+### 10.5 Audits that keep up
+**Why it matters (your point of 2026-12-11):** the map's biggest advantage is that runs can reach
+the programs and scripts they need when something changes or is being built. Today an app being
+built has no audits at all. Audits exist only for registered projects, and audit work came 5th in
+the queue and never once ran. Each brief reads the code from scratch instead, and that reading is
+most of a brief's cost. A brief's "Read first" section is a rough, one-off audit.
 
-## 11. For the big update: how runs handle problems (your request of 2026-12-10)
-You asked whether builds can solve problems the way an interactive chat does, with the MATLAB
-licence hunt and the "check usage even while paused" call as examples. Inside a project they
-mostly can: build steps run tests, fix what fails, work around what can't run, try up to two other
-approaches and then ask. They can't follow a problem outside their folder (no admin rights, no
-Windows, no web search), they know only what's written down, and they have about 45 minutes. You
-asked for these two additions, to be folded into your big update on how outlines and features
-are organized:
+**During a build:**
+- **A new app's folders get audits from the first step.** Your friend's rule decides which folders:
+  each folder gets one, and a folder inside it gets its own once it has two modules and about 300
+  lines. Nothing stops to ask you.
+- **Each step updates the audits of the folders it changed,** since it already has that code in
+  hand. After each step the runner checks, for free, that none is out of date, and the next run
+  catches up a stale one.
+- **Briefs read the audits** of their part's folders first, then only the files their steps change.
+- **A second check before the hand-over** reads the code again and confirms what the audits say.
+  Each audit then carries two marks: when it was last updated, and when it was last checked against
+  the code.
+- **The audits go along with the app** to `C:\Projects\<name>`, and its `CLAUDE.md` tells every chat
+  there to read them first.
+- **Work on a copy of your project** starts with that project's audits.
+
+**Your projects:**
+- **Audit work moves up the queue,** right after your own proposals and before builds.
+  piano-practice, gramirli and Watch Companion then get their folder proposals for you to approve.
+- **The second check runs in idle time,** on the audit checked longest ago.
+- **A folder that has grown enough for its own audit** is suggested on the project's page and added
+  when you agree.
+- **The "Codebase audits" note in `CLAUDE.md`** goes to council and order66 now. Neither has a
+  `CLAUDE.md`, so each gets a new one holding just that note. From then on every project gets the
+  note when its audits are set up, and handed-over apps get it in their `CLAUDE.md`.
+- **The "code map for briefs"** you approved in principle on 2026-12-06 is dropped. Audits do that
+  job, and each fact lives in one place.
+
+### 10.6 Every project gets a page (was the proposed section 10)
+Your words of 2026-12-07: "I want to use idea thinkerer not just for projects we built but to track
+every project I put on there and add or change stuff from there as well."
+
+- **A page for every project,** from the Projects tab, like an idea's page. It has the map, the
+  conversation, open requests, finished changes, audits, rules, and Open in VS Code. A finished
+  app's idea page and its project page become one page.
+- **A request is a message** on that page, in plain words, in Turkish or English, with files such as
+  a screenshot. It can also be a change you make on the map. Claude answers first with "What I
+  understood:", the parts it touches, what it would change, and how big it is. The parts it touches
+  change on the map, as in 10.3:
+  - **Small** (about one build step or less, about 5% of a 5-hour window): it starts by itself, with
+    no proposal and no plan. You can discard the result.
+  - **Bigger:** Claude's answer is a short proposal (what, cost, risks) with **Approve** and **Not
+    now**. Once approved, it takes the normal path as an idea about this project, with your notes
+    already in it.
+  - **Unclear:** one short question, with the readings as buttons.
+- **Doing it:** a request runs like a build step, in a fresh copy of the project, inside Ubuntu's
+  sandbox under the project's rules. It reads the project's audits first, writes a test that shows
+  the problem, fixes it and runs the tests. Several small requests on one project are done
+  together, so the project is read once.
+- **Coming back: a branch in your project,** named `thinkerer/<part>`. The runner makes it without
+  touching your working files. You look at it in VS Code and merge it when you like; Discard deletes
+  it. This also replaces the patch file for bigger ideas about a project.
+- **Queue order** (your correction of 2026-12-11): requests don't wait. Problem reports and change
+  requests alike are answered right after proposal revisions, and small ones are done ahead of
+  builds. A bigger one, once you approve it, joins your approved work in the order you set.
+- **Privacy:** a strict project (Building_Acc) gets the same, with its data rules and the copy check.
+  It never gets the open internet, and its requests never go to Gemini.
+- **Register** (part 4 of section 9) becomes part of this: once an app runs, one click makes it a
+  project.
+
+### 10.7 When runs make their own calls or get stuck (was section 11)
+You asked on 2026-12-10 whether builds can solve problems the way an interactive chat does. Inside a
+project they mostly can: they run tests, fix what fails, and try up to two other approaches before
+asking. They can't follow a problem outside their folder (no admin rights, no Windows, no web
+search), they know only what's written down, and they have about 45 minutes. Two additions:
 
 1. **"Calls I made" in every step report.**
+   - It lists the calls the run made on its own: what it chose, the other option, and why. "None" is
+     a valid answer.
    - Today a run reports a judgment call only when it changes the brief. A call like "check usage
      even while paused" would show up nowhere.
-   - Each step report gets a short section listing the calls the run made on its own: what it
-     chose, the other option, and why. "None" is a valid answer.
-   - The calls appear in the idea's conversation, each with a way to reverse it. A reversal goes
-     the guide-change route: Claude says what it understood, argues if it disagrees, and the plan
-     changes after your Agree.
-2. **"Investigate this with Claude" for problems outside a run's reach.**
-   - When a run is blocked by something outside its folder (a licence, system setup, hardware, an
-     account, a tool that won't run in the sandbox), its question gets a second button next to the
-     answer box.
-   - The button prepares a chat for an interactive session like this one, which can do what the
-     run can't. The chat comes with:
-     - the run's notes, the errors it hit and the approaches it tried (`alt-*\WHY.md`)
-     - the step's brief and the idea's rules
-     - where the work is
-   - You don't have to explain the problem from scratch.
-   - When the chat has solved or decided it, its answer goes back as the reply to the run's
-     question, and the build continues.
-   - Open question for the update: how the chat is opened (a `vscode://` link to a prepared
-     prompt, a file to paste, or a new Claude Code session started by the runner).
+   - The calls show on their part's panel and in the conversation, each with "Reverse this".
+     Reversing one goes through the same run as a change on the map (3C).
+2. **"Investigate this with Claude"** for problems outside a run's reach: a licence, system setup,
+   hardware, an account, or a tool that won't run in the sandbox.
+   - A blocked run's question gets a second button next to the answer box.
+   - The runner writes a prepared note in the work folder (`INVESTIGATE.md`). It holds the run's
+     notes, the errors it hit, the approaches it tried (`alt-*\WHY.md`), the step's brief, the
+     idea's rules, its part of the map with the audits, and where the work is.
+   - The page shows "Open in VS Code" and one line to paste, as taking a result does today. You
+     don't have to explain the problem from scratch.
+   - When the chat has solved or decided it, it writes its answer next to the note. The page offers
+     that answer as your reply to the run's question, and your click sends it.
+
+### 10.8 The page
+- **A Map tab** next to Conversation, Proposal, Guide book, Progress and Files. While an idea is
+  still a proposal, it shows the rough map.
+- **On the map:**
+  - click a part to see its panel
+  - open a part to go inside it; the path at the top takes you back up
+  - **+ Part**, **Connect**, notes on parts and connections, **Save** and **Undo**
+- **Drawn by a small script the app serves itself,** like the side panel's. Nothing comes from the
+  internet.
+- **Plain first.** Once it works and you've used it, you get three looks to pick from, then the
+  design, the same way an app does.
+
+### 10.9 How it's built
+Seven parts. Each works on its own and is tested before the next.
+
+1. **Audits during builds.**
+   - audits in the lab, kept by every step and checked by the runner
+   - briefs that read them
+   - the second check before the hand-over
+   - the new queue order
+   - the `CLAUDE.md` notes for council and order66
+2. **The map, to look at.**
+   - the map file
+   - planning draws it and names each step's part
+   - a map drawn for projects you already have
+   - the Map tab, with travel inside parts and progress per part
+3. **Changing the map.** Editing and saving, the free comparison, and the run that answers. This
+   takes in part 3 of section 9 (the message box with wishes).
+4. **The proposal and the guide book around the map.**
+5. **Every project:** project pages, requests, branches, and Register (from part 4 of section 9).
+6. **"Calls I made", and "Investigate this with Claude".**
+7. **The look of the map.**
+
+**First real test:** piano-practice. It gets its audits and its map. Today's "Improve my piano
+practice" work (1 of 19 steps built) then goes onto that map: its steps reshape the parts they
+change, and new parts appear only for what it adds. Then comes Watch Companion's map, where everything is built and
+you can play freely. Idle runs stay paused until you give the go.
+
+### 10.10 Your decisions (2026-12-11)
+All fifteen as recommended:
+1. On the page, the tab is **Map** and its pieces are **parts**.
+2. Proposals get a rough map, and a proposal's page opens with it.
+3. The guide book splits into a section per part, plus a short general page with "Before you
+   approve".
+4. Each step updates the audits of the folders it changed, and the runner checks after each step.
+5. Which folders get audits in a new app is decided by rule (two modules and about 300 lines). For
+   your own projects you still approve the folders.
+6. A second check against the code runs before each hand-over, and in idle time for your projects.
+   It adds a "last checked" mark to the audit tool in `~\.audit`, which your `/audit-update` uses
+   too.
+7. Audit work moves up, right after your proposals and before builds.
+8. The "Codebase audits" note in `CLAUDE.md` goes to council and order66 now, and to every project
+   when its audits are set up.
+9. The code map for briefs is dropped.
+10. Changes come back to your projects as a branch, `thinkerer/<part>`.
+11. Small requests skip the proposal and start by themselves; bigger ones get a short proposal with
+    Approve and Not now.
+12. Problem reports come right after revisions and ahead of builds. *Changed by you the same day:*
+    change requests don't wait either. A change reshapes the parts it touches, which Claude finds
+    without you naming them, and every step it concerns, up to all of them, and the build goes on with the changed plan. A separate part is
+    only for something new. What changed is kept in a short list beside the map.
+13. Investigate: a prepared note, "Open in VS Code", and a line to paste.
+14. It's built in the seven parts of 10.9, in that order.
+15. The first test is on piano-practice, then Watch Companion.
+
+**Left out on purpose:**
+- The Suggestions shelf, notifications and the last pass over the wording stay in part 4 of
+  section 9.
+- Your friend's memory pruning is for my own notes about this project, not for the thinkerer. I can
+  offer it separately.

@@ -1,6 +1,6 @@
 # Idle-quota scheduler: spec
 
-Status: **APPROVED on 2026-12-01.** Decisions D1 and D2 are in section 11.
+Status: **APPROVED on 2026-12-01.** Decisions D1 to D3 are in section 11.
 - **Phase 0, done 2026-12-01:** see `phase0\FINDINGS.md`. Its changes are folded into sections
   4.1, 4.2, 5.4 and 6.
 - **Phase 1, done 2026-12-02:**
@@ -39,6 +39,9 @@ Status: **APPROVED on 2026-12-01.** Decisions D1 and D2 are in section 11.
 - **Build steps with commands, 2026-12-09 to 12-10:** build steps run inside Ubuntu's sandbox and
   test their own work, and every idea has its own rules. Built in seven parts (section 8), now all
   in section 6.
+- **The map, agreed 2026-12-11, not built:** a map of each project's parts, audits kept current
+  while an app is built, and a page for every project, with requests that come back as branches.
+  The design is in 5.8 (`PRODUCT.md` section 10); it is built in seven parts (section 8).
 
 Based on [DESIGN-NOTES.md](DESIGN-NOTES.md). Once you approve this spec, it wins wherever the two
 differ.
@@ -231,6 +234,9 @@ so a new idea of yours isn't stuck behind a build.
 
 After a run the runner checks the gates again and can start another task in the same spend zone.
 
+**Changes with the map (5.8):** answers to you, requests on your projects and audits move ahead of
+builds, and second checks of audits are added. The new order is at the end of 5.8.
+
 ### 5.2 Proposals
 Each proposal is `ideas\proposals\<slug>.md`, from this template:
 
@@ -276,6 +282,9 @@ New app in lab\<slug>\app\, or a copy of <project> in lab\<slug>\repo\ delivered
 - When you approve a proposal, the runner copies it to `lab\<slug>\PROPOSAL.md`. That frozen copy
   is what gets built.
 
+**Changes with the map (5.8, part 4):** proposals also get `## Map` (the top parts, one line each)
+and `## Before you decide`.
+
 ### 5.3 Executing approved items
 
 **Three phases: outline, brief, code (your decision of 2026-12-04, refining that of 2026-12-03).**
@@ -294,7 +303,8 @@ New app in lab\<slug>\app\, or a copy of <project> in lab\<slug>\repo\ delivered
    part once plus 40 to 80 lines per step for a group. It may write only that file and
    `PROGRESS.md` (to block with a question). A brief cut short after writing becomes
    `NN-brief.draft.md`, which the next brief run finishes. Anything else half-written is deleted, so
-   a step never follows it.
+   a step never follows it. *With the map (5.8, part 1), briefs read the audits of their part's
+   folders first, then only the files their steps change.*
 3. **Code.** Each step run follows its brief (for a group, the shared part and its own `## Step NN`
    section) on `[models] execute` (Sonnet, high effort). A step that failed once is retried on
    `[models] execute_retry` (Opus).
@@ -410,6 +420,10 @@ leaves. It is the agreement between you and the build (`lab.guide_state`):
    and the try counts as failed. Briefs whose steps changed move to `.guide\old-briefs\`, so new
    ones are written. A guide you had approved stays approved; a first guide you edited before
    approving waits for your OK again, since the run rewords it.
+
+*With the map (5.8, part 3), steps 3 to 5 become one change run that answers a map you saved or a
+wish you wrote, and applies a straightforward change itself. In part 4 the guide book gets a section
+per part.*
 
 `.guide\` holds `state.json` (the agreed version's hash, approved, the discussion's state and
 round), `agreed.md` and past discussions (`change-<time>.md`). No run may write the guide files
@@ -583,7 +597,9 @@ lab\<slug>\
 
    For work on an existing project, nothing is copied: your project stays untouched. The card's
    line has the chat apply `patches\all.patch` on a new branch, run the tests and fix them. Set
-   `apps_home = ""` to leave new apps in `lab\`.
+   `apps_home = ""` to leave new apps in `lab\`. *With the map (5.8, part 5), the runner makes that
+   branch itself, `thinkerer/<part id>`, without touching your working files. With part 1, the
+   handoff `CLAUDE.md` gets the "Codebase audits" note.*
 
 `PROGRESS.md` format:
 
@@ -605,9 +621,13 @@ Base: Building_Acc @ <commit>     (repo items only)
   folder and passes it with `--plugin-dir`. The skill then appears as `idle:audit-update`.
 - **Current state of the projects.**
   - Building_Acc already has audits.
-  - `council` and `order66` aren't git repos, and the audit tools need git. `STATUS.md` lists
-    them under "Projects and audits". Once a project is a git repo with a first commit, it gets a
-    setup proposal like any other.
+  - `council` and `order66` have been git repos since 2026-12-10, and each has audits (unit
+    `scripts`). Neither has a `CLAUDE.md` yet, so neither has the "Codebase audits" note (5.8,
+    part 1). A project that isn't a git repo is listed in `STATUS.md` under "Projects and audits";
+    once it has a first commit, it gets a setup proposal like any other.
+- **Changes with the map (5.8, part 1):** audits inside every build, kept by the steps; a second
+  check against the code (`last_verified_commit`); audit work ahead of builds; and the "Codebase
+  audits" note in `CLAUDE.md` for every project whose audits are set up.
 - **Setting up a project.** Each registered git project without audits gets an audit-setup
   proposal (`Kind: audit setup`), with audit units chosen from `audit_status.py layout`, which
   reports counts and sizes and never file contents, plus the project's `CLAUDE.md` and README.
@@ -691,7 +711,9 @@ what it is and what to take from it (`runner\attachments.py`).
 `runner\webui.py` serves the page at `http://127.0.0.1:8710` (this PC only). The redesign agreed
 on 2026-12-07 is in `PRODUCT.md`; its look is in `design\DESIGN.md` (look 4, chosen from the
 pictures in `design\looks\`). It is built in four parts; parts 1 (the frame) and 2 (the pages
-per stage and one page per idea) are done:
+per stage and one page per idea) are done. The map (5.8) adds a Map tab to every idea's page, a page
+for every project, and one message box whose wishes go to the change run in place of the guide
+discussion below:
 - **The side panel,** on every page:
   - the menu: Home (with the Needs-you count), Ideas (with the waiting count), In development,
     Projects; then Activity and Settings
@@ -765,6 +787,310 @@ per stage and one page per idea) are done:
     most every 10 minutes) and the runner's Gemini reviews priced at API rates (`gemini.py`). The
     Gemini app's own usage can't be read.
 
+### 5.8 The map, audits that keep up, and every project (agreed 2026-12-11, not built)
+
+Agreed with you on 2026-12-11: `PRODUCT.md` section 10 and your fifteen decisions in 10.10. Nothing
+here is built yet. It is built in seven parts (section 8), each tested before the next, and each
+part's text moves into the sections above once it's built, as the sandbox plan's did. Until then,
+5.1 to 5.7 describe what runs today.
+
+**One home per fact** (from your friend's scheme). Nothing is kept in two places:
+
+| Fact | Lives in | Written by |
+|---|---|---|
+| A project's parts, what's inside what, connections, notes | `MAP.md` | plan, outline, map and change runs; you on the Map tab |
+| Where the boxes sit on the page | `.map\layout.json` | the page only; no run reads it |
+| What a part does for you | its section of `GUIDE.md` | guide and change runs |
+| The steps, their order, the part each builds | `PLAN.md`, `PROGRESS.md` | plan, outline and change runs; steps tick their own |
+| How far a part has come | nowhere: counted from `PROGRESS.md` when shown | the runner |
+| What the code does, and where | the audits (`.claude_audits\`) | steps, audit runs |
+| What was built, and when | git: each step's commit | the runner |
+| The calls a run made on its own | its step report, `## Calls I made` | the step run |
+
+**The map file.** `MAP.md` is plain text, so Claude writes and reads it cheaply and the runner can
+compare two versions (the idea of archify's before/after compare):
+
+```markdown
+# Map: Watch Companion
+
+## Parts
+- library: Library and Stremio | your films and series, kept in step with Stremio
+  code: app/library/, app/stremio/
+- downloads: Downloads | gets each file to this PC, by your rules
+  code: app/downloads/
+  - net-rules: Network rules | Wi-Fi only, quiet hours
+    code: app/downloads/policy.py
+  - engine: Engine | resume and speed caps
+
+## Connections
+- advice -> library: reads your likes
+- net-rules -> engine: allows | the engine asks before each start
+```
+
+- A part is `- <id>: <name> | <one line>`, indented two spaces per level inside the part that holds
+  it. Its `code:` line names the folders or files that build it, which is how a run finds its
+  audits.
+- An id is made from the name once and never changes, so a rename shows as a rename. Ids are unique
+  within a map.
+- A connection is `- <id> -> <id>: <label>`, with ` | <note>` when it has a note, and `<->` for
+  both ways. It may join parts at any depth. When one end sits inside a closed part, the page draws
+  the line to that closed part.
+- The page writes the whole file on Save, after checking it didn't change since the page was opened
+  (as About you does). A map that doesn't parse is never saved. A run that leaves one fails its
+  try, and the runner restores the file.
+
+**Where maps live.**
+- **A proposal:** a `## Map` section with the top parts only, `- <name>: <one line>`. While the idea
+  is a proposal, the Map tab shows it. A map you change there goes to the revise run with your
+  notes when you press "Ask for changes".
+- **An idea in development:** `lab\<slug>\MAP.md`, with `.map\` (the layout, `answered.md` = the
+  version Claude last answered, and snapshots for Undo).
+- **A registered project:** `projects\<name>\` in this folder: `MAP.md`, `.map\`, the project's
+  conversation and its requests. A handed-over app's map moves there when you register it.
+- **Work on a project** (an idea about it, or a bigger request): the item's `MAP.md` starts as a copy
+  of the project's map. The work changes the parts it touches there, and adds a part only for
+  something new. When you merge its branch, the runner
+  copies the item's map back. If the project's map changed meanwhile, parts merge by id, and a part
+  changed on both sides waits for you.
+
+**Steps name their part.** The plan and outline runs end each step line in `PROGRESS.md` with
+`(part: <id>)`, for example `- [ ] 14 Download engine: resume and speed caps (part: engine)`, and
+`PLAN.md`'s section for the step says the same.
+- A step that builds two parts names the main one.
+- A step for the whole project (setting up, a checkpoint across parts, the hand-over) names none.
+- A part's progress is its own steps and those of the parts inside it, counted when shown.
+- An item planned before maps existed gets one "map" run that writes `MAP.md` and adds the tags.
+  The runner checks that nothing else in the step lines changed.
+
+**Who draws.**
+- **Proposal and revise runs** write the rough map (3 to 7 top parts, one line each) and
+  `## Before you decide`: the few points most likely to change your mind.
+- **Plan and outline runs** write `MAP.md`: the rough map's parts, opened into inner parts where that
+  helps. They tag the steps. The `code:` lines come from the files each step's outline names.
+- **A "map" run** draws the first map of a registered project from its audits (`AUDIT_INDEX.md` and
+  each unit's `AUDIT.md`), reading code only where they don't answer. It writes only that project's
+  `MAP.md`. It is queued once a project's audits are current, and again from "Draw the map again" on
+  the project's page. Opus, high effort, `[costs] map` (5% to start, then measured).
+- **Brief runs** add `code:` lines for the folders their steps create.
+
+**The change run** (part 3). It answers a map you saved and a wish you wrote, the same way. It
+replaces guide_review and guide_apply (5.3, the guide book's steps 3 to 5) and the Send, Agree and
+Close box of 5.7.
+1. **You save the map.** The runner compares `MAP.md` with `.map\answered.md` by id and lists what
+   changed: parts added, removed, renamed or moved inside another part; one-liners changed;
+   connections added, removed or relabelled; notes changed. The list goes to `.map\change.json`, and
+   making it is free. If only box positions changed, nothing else happens.
+2. **You write a wish** in the message box. Files sent with it become attachments with the wish as
+   their comment (5.6). A wish and a map change can travel together.
+3. **Building pauses,** and a change run starts: Opus, high effort, `[costs] change` (6% to start,
+   then measured). It gets:
+   - the list of map changes and the wish
+   - `MAP.md`, `GUIDE.md`, `PLAN.md` and `PROGRESS.md`
+   - the reports of finished steps in the parts touched
+   - those parts' audits
+   It reads code only where the audits don't answer.
+4. **It writes `CHANGE.md`.** It opens with `What I understood:` in one or two lines. Then it says
+   how the change touches the other parts, what's already built and what reworking it takes, and
+   the cost. It ends with one of two outcomes:
+   - **`Applied`:** it has updated `MAP.md`, `GUIDE.md`, `PLAN.md` and the unfinished steps in
+     `PROGRESS.md`. The runner snapshots those four files before the run (`.map\before-<time>\`).
+     **Undo** restores the snapshot, as long as no step has been built since.
+   - **`Asks`:** an `### Options` list, one line per option, shown as buttons, with Reply and "Drop
+     my change". Your choice starts the change run once more, and that run applies it. "Drop my
+     change" puts the map back as it was at `.map\answered.md`.
+5. **When it asks instead of applying:** the change would redo finished steps, or cost more than
+   about 10% of a week (its estimate from the steps it adds, at the `[costs]` rates), or it sees a
+   better way, or the change can be read more than one way.
+6. **What it keeps from guide_apply:**
+   - It never unticks, drops or rewords a finished step. If it does, the runner restores the files
+     and the try counts as failed.
+   - Rework comes as new steps.
+   - Briefs whose steps changed move to `.guide\old-briefs\`.
+   - It keeps the `### Rule change` section (section 6) and the `New look: yes` line (5.3).
+7. **How far a change reaches** (your correction of 2026-12-11). You never name parts. The change
+   run finds every part a wish or a map change touches, from the map, the audits and the plan; one
+   idea often touches several. It reshapes those parts in `MAP.md`: their one-liners, the parts inside them, their connections and notes. It
+   rewrites every unfinished step it concerns, across any number of parts, up to all of them. Rework
+   steps carry the part they rework (`(part: <id>)`). It adds a new part only for something new,
+   never as a container for the change itself.
+8. **After the run,** `.map\answered.md` becomes the new map and building goes on with the changed
+   plan. The change run comes second in the queue, so it is answered before the next build step and
+   never waits for a build to finish.
+9. **What changed.** The runner keeps each `CHANGE.md` in `.map\changes\<time>.md`, with the list of
+   map changes and the step lines added or rewritten. The page shows them as a short list beside the
+   map, and each part's panel shows when it last changed and why. It costs nothing, and no run reads
+   it.
+
+Saving again, or writing again, while an answer waits counts as your reply. A guide book you had
+approved stays approved. A first guide book changed before you approved it waits for your OK again.
+
+**The guide book and the proposal around the map** (part 4). `GUIDE.md` becomes:
+
+```
+# Guide: <title>
+## Before you approve   the 3 to 5 points that would surprise you most
+## What you'll have     where it runs, setting it up, your data, when something breaks, open questions
+## Part: <id>           one per part that has steps, in the map's order: what it does for you,
+                        how you use it, its step numbers
+```
+
+- The page shows the first two sections as the general page, and each part's section in that
+  part's panel. The guide run reads `MAP.md` to write it.
+- Approving the guide book approves the map: `.guide\state.json` keeps the map's hash next to the
+  guide's.
+- A proposal's page opens with its rough map, its "What it is" and `## Before you decide`. The full
+  text is one click away.
+
+**Audits during a build** (part 1). Lab copies are git repos (5.3), so the audit tools work in them.
+`.claude_audits\` is git-ignored, so audits never reach an item's history or patches.
+- **Units, by rule.** Each top folder of code is a unit. A folder inside it gets its own unit once it
+  holds 2 modules and about 300 lines.
+  - The step prompt gives the rule. A step that makes a qualifying folder writes its audit.
+  - After each step the runner checks the rule against `audit_status.py layout`, which is free.
+    A missing unit is added, and the next run writes its first audit.
+  - The runner runs `audit_status.py init` in `app\` at setup (5.3).
+- **Kept by the steps.** The step prompt tells the run: once its tests pass, update the `AUDIT.md` of
+  each unit whose files it changed. The format comes from the skill (`prompts\audit_format.md`), and
+  the run leaves the pins alone. After the run, the runner commits the step. Then it sets
+  `last_audited_commit` to that commit for every `AUDIT.md` the run changed (compared with their
+  state before the run), and runs `audit_status.py status`. A unit still stale goes into the next
+  run's prompt to be caught up.
+- **Read first.** A brief's "Read first" becomes the audits of its part's units, then only the files
+  its steps change or call into. A shared start reads the same.
+- **The second check, before the hand-over.** Before the report run, "verify" runs read each unit's
+  code, check every claim in its `AUDIT.md`, fix what's wrong, and set `last_verified_commit` along
+  with `last_audited_commit`. Each run takes as many units as fit in one run.
+  `[models] audit`, high effort, `[costs] audit_verify` per unit (3% to start, then measured).
+- **The hand-over.** `take_home` already copies `.claude_audits\` with the app, since it copies
+  git-ignored files too. `write_handoff` adds the "Codebase audits" note to the app's `CLAUDE.md`.
+  On Register, the runner installs the staleness hooks (`audit_status.py install-hooks`), and no
+  setup proposal is needed.
+- **Work on a copy of a project.** At setup, the runner copies the project's `.claude_audits\` into
+  `repo\`.
+  - Units that were current at the source commit are re-pinned to the copy's baseline commit.
+  - A stale unit is refreshed in the project first, which comes earlier in the queue.
+  - When you merge the branch, the runner copies the audits the work updated back into the project.
+    They are pinned to the merge if the merged files match the branch. Otherwise the next refresh
+    catches up.
+
+**Audits on your projects** (part 1).
+- **Two pins.** `AUDIT.md`'s frontmatter gains `last_verified_commit` next to `last_audited_commit`.
+  - `audit_status.py status` reports, for each unit, whether it's stale and how long since it was
+    last verified.
+  - `~\.audit` is shared with your interactive `/audit-update`. Audits without the new pin keep
+    working and count as never verified.
+  - The skill gets a verify mode for the second check.
+- **Second checks in idle time:** one unit at a time, the one verified longest ago, once its check is
+  older than `[audits] verify_days` (30).
+- **Growing folders.** In a project whose units you approved, a folder that meets the unit rule is
+  suggested on the project's page. It's added when you agree.
+- **The note.** Once a project's audits are set up, the runner adds the "Codebase audits" note to
+  its `CLAUDE.md`, or writes a `CLAUDE.md` holding only the note if there is none. council and
+  order66 get theirs in part 1 (D3).
+
+**Every project** (part 5).
+- **The page,** `/project/<name>`: the map, the conversation, requests, finished changes, audits,
+  rules, and Open in VS Code. Once a handed-over app is registered, its `/idea/<slug>` and its
+  `/project/<name>` are one page.
+- **Requests.** A message on the page, or a change made on the project's map, goes to the change
+  run, which answers in `projects\<name>\CHANGE.md`. After `What I understood:` come the parts it
+  touches, which it reshapes on the map as for any change (points 7 and 9 above), then a size line:
+  `Size: small (about N%)` or `Size: bigger`. Problems and changes are handled alike. If the request
+  is unclear, it asks instead.
+  - **Small and clear:** it becomes a request in `projects\<name>\requests.json` and starts by itself.
+    Discard drops the result.
+  - **Bigger:** the answer is a short proposal (what, cost, risks) with Approve and Not now. Approve
+    writes `ideas\proposals\<slug>.md` as `APPROVED`, about this project, with the conversation as
+    its notes, and it takes the normal path.
+- **Doing requests.** The project's requests get a lab item of their own (`lab\<name>-requests\`),
+  set up like any copy of a project (5.3) with its audits. One request run takes every small request
+  waiting on that project, as many as fit in a run. It runs like a build step: in Ubuntu's sandbox,
+  under the project's rules, on Sonnet, with Opus on a retry. The change run's answer serves as its
+  brief. For each request it reads the audits first, writes a test that shows the problem, fixes it
+  and runs the tests. Then it updates the audits and reports per request.
+- **Branches.** The runner turns the work into a branch in the real project, `thinkerer/<part id>`
+  (with `-2` and so on if the name is taken), starting from the commit the copy was made from.
+  - It builds the branch through a temporary index (`git read-tree`, `git apply --cached`,
+    `write-tree`, `commit-tree`, `update-ref`), so your working files, your index and your current
+    branch are never touched.
+  - The page shows what changed and what was tested. You merge the branch in VS Code. The runner
+    sees the merge (`git merge-base --is-ancestor`) and marks the work as taken. Discard deletes the
+    branch.
+  - Ideas about a project use the same at the hand-over, instead of the line that applies
+    `patches\all.patch` (5.3, step 7). The patches are still written.
+- **Privacy** is as for every run on a strict project: the deny rules, the copy check, no open
+  internet, and no Gemini.
+
+**"Calls I made" and "Investigate this with Claude"** (part 6).
+- **Step reports gain `## Calls I made`:** `- <what it chose> instead of <the other option>: <why>`,
+  or `- None`. The runner reads them for free. The part's panel and the conversation show each call
+  with "Reverse this", which sends a wish to the change run.
+- **`INVESTIGATE.md`.** When an item becomes `BLOCKED`, the runner writes `lab\<slug>\INVESTIGATE.md`
+  itself, with no Claude run. It holds:
+  - the question
+  - the run's notes from `PROGRESS.md`
+  - the errors from its log (the last failed commands, `claude_run.bash_commands`)
+  - each `alt-*\WHY.md`
+  - where the brief is
+  - the rules in effect
+  - the part's lines of `MAP.md`, with where its audits are
+  - where the work is
+- **On the page,** the question's card gains "Investigate this with Claude": Open in VS Code on
+  the item's folder, and the line to paste. The line asks the chat to read `INVESTIGATE.md` and, once
+  the problem is solved or decided, to write the answer to the run's question into
+  `INVESTIGATE-ANSWER.md`. When that file appears, the card offers its text as your answer, and your
+  click sends it. No run may write either file.
+
+**The queue with the map.** 5.1 becomes this order (parts 1, 3 and 5 bring it in):
+1. Revising proposals you marked `REVISE`.
+2. Answering you: a change run for a map you saved, a wish or a request, on any idea or project.
+   Today a guide-change answer waits for its item's turn.
+3. Small requests on your projects, problems and changes alike (your correction of 2026-12-11:
+   requests don't wait). A bigger one you approved is approved work (6), in the order you set.
+4. Your next inbox idea becoming a proposal.
+5. Audits on your projects, in this order: approved setups, stale refreshes, then the first map of
+   a project whose audits are current. This moves up from 5th of 6, where it never ran.
+6. The next run on approved work, which includes its own audits and their second check. A change to
+   an idea in development was already applied to its plan in 2, so its steps are built here in plan
+   order.
+7. Gemini's suggestions becoming proposals.
+8. Second checks of audits on your projects.
+9. Claude's suggestions.
+
+**Costs to start** (`[costs]`, % of a 5-hour window; measured with `--calibrate` after the first
+runs):
+- `change` 6
+- `map` 5
+- `audit_verify` 3 per unit
+- a request run: `step`
+- `guide_review` and `guide_apply` go.
+
+**Prompts.**
+- **New:**
+  - `execute_change.md`, which replaces `execute_guide_review.md` and `execute_guide_apply.md`
+  - `map_draw.md`, `audit_verify.md`, `audit_format.md` and `request.md`
+- **Changed:**
+  - `propose.md`, `revise.md` and `proposal_template.md`: the rough map and "Before you decide"
+  - `execute_plan.md`, `execute_outline.md` and `plan_format.md`: `MAP.md` and the part tags
+  - `execute_guide.md`: a section per part
+  - `execute_brief.md`, and the prompts that tell steps and shared starts what to read: audits
+    first
+  - `execute_step.md`: keep the audits, and "Calls I made"
+  - `execute_report.md`
+
+**Who may write what** (adds to the table in section 6):
+
+| Run | May write |
+|---|---|
+| Change | `MAP.md`, `GUIDE.md`, `PLAN.md`, the unfinished steps in `PROGRESS.md`, `CHANGE.md` |
+| Map | that project's `MAP.md` (or the item's, for an item planned before maps) |
+| Verify | `.claude_audits\` only |
+| Step, request | as a step today; the copy's `.claude_audits\` is inside its folder already |
+
+No run writes `.map\`, `INVESTIGATE.md` or `INVESTIGATE-ANSWER.md`. No run writes anything in your
+real projects except `.claude_audits\` (D1). The runner itself writes `thinkerer/*` branches and the
+`CLAUDE.md` note (D3).
+
 ## 6. Sandbox and permissions
 
 Every idle run is started like this. The flags were checked against the installed CLI, 2.1.333.
@@ -799,6 +1125,9 @@ What each flag does here:
 | Execute a step | `lab\<slug>\` | anything inside it | the same, plus Bash only inside Ubuntu's sandbox (below) |
 | A group's shared start | `lab\<slug>\` | nothing | the same as a step (the copies need the same tools) |
 | Refresh an audit | the real repo | `.claude_audits\` only (D1) | the same, plus Skill and the skill's fixed commands, each checked by a validator (below) |
+
+The map (5.8) adds the change, map, verify and request runs; what each may write is at the end of
+5.8.
 
 **Always denied:** WebFetch, WebSearch, MCP tools, subagents (to keep spending predictable),
 installs (pip, npm, winget and similar), `git push`, `git remote`, `git clone`, and anything
@@ -1096,6 +1425,31 @@ Done when the v1 definition of done below is met.
 
 The plan itself, `SANDBOX-PLAN.md`, was deleted once all of it was here. It's in git history.
 
+**The map** (agreed 2026-12-11, design in 5.8, `PRODUCT.md` section 10). Built in seven parts, in
+this order, each tested before the next:
+1. **Audits during builds:**
+   - units by rule in the lab, kept by every step and re-pinned by the runner
+   - briefs and shared starts that read audits first
+   - the second check before the hand-over, with `last_verified_commit` in `~\.audit` and the skill
+   - the new queue order
+   - the "Codebase audits" note for council and order66, and in every handoff `CLAUDE.md`
+2. **The map, to look at:**
+   - `MAP.md` and its parser
+   - the plan and outline runs draw it and tag the steps
+   - the map run for registered projects
+   - the Map tab with travel inside parts and progress per part
+3. **Changing the map:** editing and saving, the free comparison, and the change run, which replaces
+   guide_review and guide_apply. This includes `PRODUCT.md` part 3 (the message box with wishes).
+4. **The guide book and the proposal around the map.**
+5. **Every project:** project pages, requests, branches, and Register.
+6. **"Calls I made" and `INVESTIGATE.md`.**
+7. **The look of the map:** three looks, a pick, then the design.
+
+First real test: piano-practice. It gets its audits and its map. Then the "Improve my piano
+practice" work (1 of 19 steps built) goes onto that map: its steps reshape the parts they change, and
+new parts appear only for what it adds. Then Watch Companion's map. Each test run needs your go while
+idle runs are paused.
+
 ## 9. Definition of done for v1
 
 Checked on 2026-12-10 from `logs\*\decisions.log` and `state\runs.json`, covering 12-02 to 12-10:
@@ -1139,7 +1493,7 @@ What the logs also show:
 
 ## 11. Decisions
 
-Both were made on 2026-12-01.
+D1 and D2 were made on 2026-12-01, and D3 on 2026-12-11.
 
 - **D1: may audit runs write to `<repo>\.claude_audits\`? Yes,** to that folder only (see 5.4).
   Without it, audits couldn't be refreshed unattended.
@@ -1151,6 +1505,15 @@ Both were made on 2026-12-01.
   and use at most 30% of it, which leaves most of it for you (section 5.3). Everything else still
   never starts one. A bug found at the same time is fixed: activity after the last known reset but
   more than 5 hours old no longer leads to a probe, which would have started a window.
+- **D3: may the runner write into your projects beyond `.claude_audits\`? Yes, two things only**
+  (your decisions of 2026-12-11, `PRODUCT.md` 10.10, decisions 8 and 10):
+  - `thinkerer/*` branches. The runner makes them through git's plumbing on a temporary index, and
+    deletes them when you discard the work. Your working files, index and current branch are never
+    touched.
+  - The "Codebase audits" note in `CLAUDE.md` once a project's audits are set up. Where there is no
+    `CLAUDE.md`, it writes a new one holding only the note.
+
+  Claude runs still write only `.claude_audits\` there (D1). Not built yet (5.8).
 
 ## Appendix A: `config.toml` defaults
 
