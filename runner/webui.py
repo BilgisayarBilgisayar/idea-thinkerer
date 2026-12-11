@@ -1293,6 +1293,8 @@ def build_controls(site: Site, st: dict, name: str, here: str) -> str:
                      "group": "Group the steps for their briefs now",
                      "guide": "Write the guide book now", "guide_review": "Answer my guide change now",
                      "guide_apply": "Change the plan to match the guide now",
+                     "audits": "Write and update the audits now",
+                     "verify": "Check the audits against the code now",
                      "looks": "Design the three looks now", "design": "Write the design from my pick now",
                      "brief": f"Write the brief for {steps} now"}.get(
                 task.data["phase"], f"Do just step {first:02d}")
@@ -2160,6 +2162,7 @@ def how_card(cfg: dict) -> str:
 
 
 RUN_KINDS = {"execute": "Build", "propose": "Proposal", "revise": "Revision", "audit": "Audit",
+             "audit_verify": "Audit check",
              "suggest": "Suggestions", "probe": "Usage probe"}
 
 
@@ -2243,7 +2246,7 @@ COST_GROUPS = (("Writing and revising proposals", {"propose", "revise"}),
                ("Guide books", {"guide", "guide_review", "guide_apply"}),
                ("Looks and designs", {"looks", "design"}),
                ("Building steps and reports", {"step", "report"}),
-               ("Audits", {"audit"}), ("Usage checks", {"probe"}))
+               ("Audits", {"audit", "audit_verify"}), ("Usage checks", {"probe"}))
 
 
 def cost_group(run: dict) -> str:

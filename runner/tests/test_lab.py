@@ -316,7 +316,7 @@ class PlanExecuteTests(unittest.TestCase):
             (item_dir / "PROGRESS.md").write_text("State: ACTIVE\n- [ ] 03 do c\n", encoding="utf-8")
             values = idle_runner.brief_values(item_dir, 3, 3, lab.draft_path(lab.brief_path(item_dir, 3)))
             text = idle_runner.render_prompt("execute_brief.md", date="d", slug="s", workdir="app",
-                                             workdir_note="", rules="r", attachments="", **values)
+                                             workdir_note="", rules="r", attachments="", audits_read="", **values)
         self.assertIn("steps\\03-brief.md", text)
         self.assertIn("- 03 do c", text)
         self.assertNotIn("{{", text)
@@ -637,7 +637,7 @@ class BriefGroupTests(unittest.TestCase):
             draft.write_text("half", encoding="utf-8")
             self.assertIn("02-03-brief.draft.md", idle_runner.brief_values(item_dir, 2, 3, draft)["draft_note"])
             text = idle_runner.render_prompt("execute_brief.md", date="d", slug="a", workdir="app", workdir_note="",
-                                             attachments="", **values)
+                                             attachments="", audits_read="", **values)
             self.assertNotIn("{{", text)
             self.assertIn("**steps 02 to 03**", text)
             for name, extra in (("step_read.md", {}), ("step_read_fork.md", {"changes": "Nothing has changed."})):
@@ -645,7 +645,7 @@ class BriefGroupTests(unittest.TestCase):
                 step = idle_runner.render_prompt("execute_step.md", date="d", slug="a", workdir="app",
                                                  workdir_note="", step="03", step_text="c", brief="02-03-brief.md",
                                                  max_alt="2", interrupted="", read_first=read_first,
-                                                 report_checks=idle_runner.REPORT_UNRUN)
+                                                 report_checks=idle_runner.REPORT_UNRUN, audits="")
                 self.assertNotIn("{{", step)
                 self.assertIn("`steps\\02-03-brief.md`", step)
                 self.assertIn("`## Step 03` section", step)

@@ -40,6 +40,8 @@ class ShellValidatorTests(unittest.TestCase):
             "git status --short",
             "git ls-tree --name-only HEAD",
             '  git diff --name-only HEAD HEAD -- "src/my dir"'.replace("my dir", "my_dir"),
+            f'git diff {SHA} HEAD -- "Piano Edu.py"',            # a unit file with spaces in its name
+            'git grep -c "" HEAD -- "Video Analysis Dashboard.py" tests',
         ]:
             self.assertIsNone(bash(cmd), cmd)
 
@@ -62,6 +64,8 @@ class ShellValidatorTests(unittest.TestCase):
             "git log --oneline HEAD..HEAD -- src\nrm x",
             "git diff HEAD HEAD -- src --output=x.txt",
             "git diff HEAD HEAD -- src C:\\Windows",
+            'git diff HEAD HEAD -- "src',                         # quotes must pair
+            'git diff HEAD HEAD -- "a b" "c$d"',
         ]:
             self.assertIsNotNone(bash(cmd), cmd)
 

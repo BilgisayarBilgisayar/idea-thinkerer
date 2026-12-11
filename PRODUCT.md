@@ -1,9 +1,10 @@
 # Idea thinkerer: what it is, and how its interface should work
 
 Agreed with you on 2026-12-07; it is the plan for the redesign. Parts 1 and 2 are built (section 9,
-and `SPEC.md` 5.7 describes them); parts 3 and 4 are not built yet. Section 10, agreed on 2026-12-11
-and not built yet, adds a map of each project's parts, audits that keep up while an app is built,
-and a page for every project. It takes in part 3 and some of part 4.
+and `SPEC.md` 5.7 describes them); parts 3 and 4 are not built yet. Section 10, agreed on 2026-12-11,
+adds a map of each project's parts, audits that keep up while an app is built, and a page for every
+project. It takes in part 3 and some of part 4. Its first part, audits during builds, was built the
+same day; the rest is not built yet.
 
 ---
 
@@ -483,7 +484,7 @@ working (they redirect), and no file on disk changes format.
 
 ## 10. The map: a project's parts, audits that keep up, and every project (agreed 2026-12-11)
 
-**Agreed with you on 2026-12-11; not built yet.** It grew from a friend's way of organizing big
+**Agreed with you on 2026-12-11. Part 1 is built; parts 2 to 7 are not built yet (10.9).** It grew from a friend's way of organizing big
 projects and from three projects on GitHub (archify, visual-explainer and Understand-Anything),
 used as ideas only: nothing of theirs is installed or run. It replaces the two proposals that were
 here, fixes and changes for every project (now 10.6) and how runs handle problems (now 10.7), with
@@ -694,7 +695,7 @@ search), they know only what's written down, and they have about 45 minutes. Two
 ### 10.9 How it's built
 Seven parts. Each works on its own and is tested before the next.
 
-1. **Audits during builds.**
+1. **Audits during builds.** Built on 2026-12-11, not yet tried on a real build.
    - audits in the lab, kept by every step and checked by the runner
    - briefs that read them
    - the second check before the hand-over

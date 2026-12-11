@@ -18,7 +18,7 @@ Do **step {{step}} only**: "{{step_text}}"
   steps, not into this one. Prefer a few clear functions to a framework.
 - Save as you go, so that after each meaningful change the files on disk are something the next
   run can continue from.
-- When the step is done:
+{{audits}}- When the step is done:
   1. Write `steps\{{step}}-report.md` covering: {{report_checks}}
   2. In `PROGRESS.md`, tick the step's box (`- [ ]` becomes `- [x]`) and add the date at the
      **end** of the line, keeping the number right after the box:

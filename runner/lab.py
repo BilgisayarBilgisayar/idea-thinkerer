@@ -30,6 +30,7 @@ import time
 from pathlib import Path
 
 import attachments
+import audits
 import council
 import rules
 import shots
@@ -84,7 +85,39 @@ def setup_item(slug: str, proposal_path: Path, projects: dict, lab: Path = LAB) 
     attachments.merge(proposal_path.parent.parent / attachments.ATTACH / proposal_path.stem,
                       item_dir / attachments.ATTACH, move=False)
     save_item(item_dir, item)
+    ensure_audits(item_dir, item, projects)
     return item
+
+
+def ensure_audits(item_dir: Path, item: dict, projects: dict) -> bool:
+    """Give the lab copy its own .claude_audits\\ (SPEC.md 5.8, part 1). Free, and safe to call on
+    every pass, which is how items set up before 2026-12-11 get theirs.
+    - A copy of a project with audits gets that project's audits (audits.copy_project_audits), and
+      keeps the units you approved for it: item.json "audit_units" lists them.
+    - Anything else gets its units by rule ("audit_units": "rule"), and the next catch-up run writes
+      them before the next brief.
+    The folder's .gitignore holds `*`, so audits never reach the copy's history or its patches.
+    Returns True if it set anything up."""
+    work = workdir(item_dir, item)
+    if (work / audits.AUDITS).is_dir() or not (work / ".git").is_dir():
+        return False
+    audits.init_folder(work)
+    project = projects.get(item.get("project") or "") if item.get("kind") == "repo" else None
+    source = Path(project["path"]) if project else None
+    if source and audits.read_units(source):
+        audits.copy_project_audits(source, item["base_commit"], work, item["baseline"])
+        item["audit_units"] = [u.scope for u in audits.read_units(source)]
+    else:
+        item["audit_units"] = "rule"
+    save_item(item_dir, item)
+    return True
+
+
+def audit_todo(item_dir: Path, item: dict) -> dict[str, list[str]]:
+    """The copy's audits that need a run (audits.lab_state), by the units it keeps."""
+    units = item.get("audit_units")
+    return audits.lab_state(workdir(item_dir, item), item.get("baseline"),
+                            units if isinstance(units, list) else None)
 
 
 def head(work: Path) -> str:
@@ -220,11 +253,14 @@ def load_items(lab: Path = LAB) -> dict[str, Item]:
         groups = parse_groups(plan_file.read_text(encoding="utf-8")) if plan_file.exists() else None
         review = council.phase(item, item_dir.name in reviews, plan_file.exists(),
                                bool(progress and any(not s.done for s in progress.steps)))
+        building = (progress is not None and progress.state != "DONE" and item.get("kind") in ("app", "repo")
+                    and (workdir(item_dir, item) / ".git").is_dir())
         items[item_dir.name] = Item(item_dir.name, progress, interrupted, needs_outline, review,
                                     briefs_written(item_dir), groups or (),
                                     needs_groups=plan_file.exists() and groups is None,
                                     guide=guide_state(item_dir) if plan_file.exists() else "",
-                                    design=look_gate(item_dir, progress) if plan_file.exists() else "")
+                                    design=look_gate(item_dir, progress) if plan_file.exists() else "",
+                                    audits=audit_todo(item_dir, item) if building else {})
     return items
 
 
@@ -705,6 +741,9 @@ app, so once it runs, check it:
 """ if designed else "")
     if designed:
         record.append("- `DESIGN.md` and `design\\` (copied here): the look the user approved.")
+    # The audits the steps kept travel with the app (the user's decision of 2026-12-11, SPEC.md 5.8).
+    note = ("\n" + audits.CLAUDE_NOTE if (dest / audits.AUDITS).is_dir() else "")
+    keep = ', keeping the "Codebase audits" section' if note else ""
     return f"""# {item_title(item_dir, item.get('slug', name))}
 
 Built by the idea thinkerer (the idle-quota scheduler in `C:\\Projects\\_claude`) from a proposal
@@ -727,8 +766,8 @@ to a real service. Expect a round of fixes.
    types passwords, keys and logins into the terminal or the app themselves, never into the chat.
 4. Once the tests pass and the user agrees, register the app in `C:\\Projects\\_claude\\projects.toml`
    (`[projects.{name}]`, `path = '{dest}'`), so it gets audits and future ideas can improve it.
-{look}
-When the app runs, replace this file with notes on how to work on it.
+{look}{note}
+When the app runs, replace this file with notes on how to work on it{keep}.
 """
 
 
@@ -738,6 +777,8 @@ def write_handoff(item_dir: Path, item: dict, dest: Path) -> None:
     claude_md = dest / "CLAUDE.md"
     if claude_md.exists():
         own = claude_md.read_text(encoding="utf-8").rstrip("\n")
+        if "## Codebase audits" in own:                 # it has the audits note already
+            text = text.replace("\n" + audits.CLAUDE_NOTE, "")
         text = own + "\n\n" + re.sub(r"^# .*", "# Handoff from the idea thinkerer", text, count=1)
     write_text(claude_md, text)
 

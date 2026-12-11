@@ -13,8 +13,8 @@ A less capable model then writes the code for each step from your brief, one ste
 little thinking time, so it builds what the brief says instead of re-deciding it.
 
 1. Everything you need from `PLAN.md` and `PROGRESS.md` is under "Context" at the end; don't
-   read those two files. Read {{previous_report}}and the code in `{{workdir}}\` that these steps
-   use or change. Read `PROPOSAL.md` only for what the context leaves open; the user's lines
+   read those two files. {{audits_read}}Read {{previous_report}}and the code in `{{workdir}}\` that
+   these steps use or change. Read `PROPOSAL.md` only for what the context leaves open; the user's lines
    under "Your notes" override the rest. Think about these steps only.
    - **Look steps** (their text starts with `Look:`): read `DESIGN.md` and look at
      `design\mock-desktop.png` and `design\mock-phone.png`. Decide every screen detail in its terms
@@ -49,7 +49,9 @@ little thinking time, so it builds what the brief says instead of re-deciding it
 # Brief: {{steps_label}}
 
 ## Read first
-The existing files and functions the coder must read and use, with what each is for here.
+The audits of the folders these steps change or use (`{{workdir}}\.claude_audits\<folder>\AUDIT.md`,
+if there are any), then the existing files and functions the coder must read and use, with what
+each is for here.
 
 ## Shared by these steps
 (Only for a group.) Types, names and rules all its steps use.

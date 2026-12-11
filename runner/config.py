@@ -36,7 +36,11 @@ DEFAULTS = {
                "audit": "medium"},
     "costs": {"propose": 4, "revise": 3, "suggest": 4, "plan": 8, "outline": 8, "group": 3, "brief": 6,
               "brief_per_extra_step": 1.0, "council_revise": 6, "guide": 6, "guide_review": 6,
-              "guide_apply": 6, "looks": 6, "design": 4, "step": 5, "report": 3, "audit": 3, "audit_setup": 10},
+              "guide_apply": 6, "looks": 6, "design": 4, "step": 5, "report": 3, "audit": 3, "audit_setup": 10,
+              "audit_verify": 3},
+    # Audits during builds and the second check (SPEC.md 5.8, the user's decisions of 2026-12-11).
+    "audits": {"verify_days": 30,          # your projects: check an audit against changed code at most this often
+               "verify_units_per_run": 4},  # audits one lab run writes or checks, at most
     # Build steps inside Ubuntu's sandbox, with commands (SPEC.md section 6). Off by default; config.toml
     # turns it on (since 2026-12-10). A manual run can try it with --force --ubuntu.
     "ubuntu": {"distro": "Ubuntu-24.04", "build_steps": False},

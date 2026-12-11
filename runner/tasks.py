@@ -132,6 +132,8 @@ class Item:
                                    # "waiting_you", "apply", "ok"; "" before the plan exists
     design: str = ""               # the look (lab.look_gate), once the next step to build is a Look step:
                                    # "try", "looks", "pick", "design", "unapproved" or "ok"; "" before
+    audits: dict = field(default_factory=dict)   # the copy's audits (audits.lab_state): lists of scopes
+                                   # "missing", "stale" and "unverified"; empty for finished items
 
     def group_of(self, n: int) -> tuple[int, int]:
         """The steps that share a brief with step n: its group from PLAN.md, or just n."""
@@ -276,8 +278,24 @@ def plan_execute(proposals: list[Proposal], items: dict[str, Item], seen: dict, 
             unticked = sum(not s.done for s in progress.steps)
             # if grouping keeps failing, every step simply gets its own brief
             group_failed = attempts.get(f"execute:{slug}:group:0", 0) >= runs["max_attempts"]
+            # Audits during the build (the user's decisions of 2026-12-11, SPEC.md 5.8): briefs read the
+            # audits, so before each brief, and before the hand-over, a catch-up run writes the missing
+            # ones and refreshes the stale ones. Before the report, a second check reads the code the work
+            # changed and confirms what its audits say. Neither may hold the build up: after two failed
+            # tries the build goes on without it.
+            todo = item.audits or {}
+            per_run = cfg.get("audits", {}).get("verify_units_per_run", 4)
+            catch_up = ((todo.get("missing") or todo.get("stale"))
+                        and attempts.get(f"execute:{slug}:audits:{nxt.n if nxt else 0}", 0) < runs["max_attempts"])
+            verify = (todo.get("unverified") and not catch_up
+                      and attempts.get(f"execute:{slug}:verify:0", 0) < runs["max_attempts"])
             if nxt and nxt.n not in item.briefs and item.needs_groups and unticked >= 2 and not group_failed:
                 phase, cost, step, label = "group", costs["group"], 0, "group the steps for their briefs"
+            elif catch_up and (nxt is None or nxt.n not in item.briefs):
+                new = todo.get("missing", [])[:per_run]
+                phase, step, label = "audits", nxt.n if nxt else 0, "write and update the audits"
+                cost = costs["audit"] + costs.get("audit_verify", 3) * len(new)
+                extra.update(missing=new, stale=list(todo.get("stale", [])))
             elif nxt and nxt.n not in item.briefs:
                 first, (_, last) = nxt.n, item.group_of(nxt.n)   # steps of the group already done need no brief
                 look = is_look_step(nxt.text)      # a brief never reaches past the functions into the look
@@ -290,6 +308,11 @@ def plan_execute(proposals: list[Proposal], items: dict[str, Item], seen: dict, 
                 phase, cost, step, step_text = "step", nxt.cost or costs["step"], nxt.n, nxt.text
                 extra["brief"] = item.briefs[nxt.n]
                 label = f"step {nxt.n:02d}"
+            elif verify:
+                scopes = list(todo["unverified"])[:per_run]
+                phase, step, label = "verify", 0, "check the audits against the code"
+                cost = costs.get("audit_verify", 3) * len(scopes)
+                extra["scopes"] = scopes
             else:
                 phase, cost, step, label = "report", costs["report"], 0, "final report"
         if attempts.get(f"execute:{slug}:{phase}:{step}", 0) >= runs["max_attempts"]:
@@ -334,20 +357,38 @@ def plan_audits(projects: list, proposals: list[Proposal], attempts: dict, cfg: 
     return tasks
 
 
+def plan_verify(projects: list, attempts: dict, cfg: dict) -> list[Task]:
+    """Second checks of your projects' audits (SPEC.md 5.8): one audit per run, the one that has
+    waited longest (audits.check_project orders them), in idle time after everything else but
+    Claude's suggestions."""
+    max_attempts = cfg["runs"]["max_attempts"]
+    tasks = []
+    for pa in projects:
+        due = getattr(pa, "due", [])
+        if pa.git and pa.has_audits and due and attempts.get(f"audit_verify:{pa.name}", 0) < max_attempts:
+            tasks.append(Task("audit_verify", f"{pa.name}: check the {due[0]} audit against the code",
+                              cfg["costs"].get("audit_verify", 3), {"project": pa.name, "scopes": [due[0]]}))
+    return tasks
+
+
 # ---------- planning ----------
 
 def plan_tasks(inbox: list[tuple[str, str]], proposals: list[Proposal], inbox_map: dict,
                attempts: dict, last_suggestion: float | None, cfg: dict, now: float,
                items: dict[str, Item] | None = None, seen: dict | None = None,
                projects: list | None = None, keep_going=()) -> list[Task]:
-    """Candidate tasks in priority order (the user's decision of 2026-12-03: their own input first):
+    """Candidate tasks in priority order (the user's decision of 2026-12-03: their own input first;
+    and of 2026-12-11: audit work ahead of builds, SPEC.md 5.8):
 
     1. revise: proposals you asked to change
     2. propose, when the next inbox line is one of *your* ideas
-    3. execute: the next run on approved work
-    4. propose, when the next inbox line is Gemini's
-    5. audits, then 6. suggest
+    3. audits on your projects: approved setups, setup proposals, stale refreshes
+    4. execute: the next run on approved work (which keeps its own audits)
+    5. propose, when the next inbox line is Gemini's
+    6. audit_verify: a second check of one of your projects' audits
+    7. suggest
     Proposals are cheap (a few %) and builds are long, so your new ideas aren't stuck behind a build.
+    Audits came after builds until 2026-12-11 and never once ran, since a build always had a next step.
     """
     runs, costs = cfg["runs"], cfg["costs"]
     tasks: list[Task] = []
@@ -371,8 +412,11 @@ def plan_tasks(inbox: list[tuple[str, str]], proposals: list[Proposal], inbox_ma
 
     work = plan_execute(proposals, items or {}, seen or {}, attempts, cfg, keep_going)
     yours_first = propose is not None and propose.data["origin"] == SECTIONS["your ideas"]
-    tasks += [t for t in ((propose, work) if yours_first else (work, propose)) if t]
+    if yours_first:
+        tasks.append(propose)
     tasks += plan_audits(projects or [], proposals, attempts, cfg, open_count)
+    tasks += [t for t in (work, None if yours_first else propose) if t]
+    tasks += plan_verify(projects or [], attempts, cfg)
     if open_count < runs["max_open_proposals"]:
         per_week = runs["claude_suggestions_per_week"]
         if (not pending and per_week > 0 and attempts.get("suggest:", 0) < runs["max_attempts"]

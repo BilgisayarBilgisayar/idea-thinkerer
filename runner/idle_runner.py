@@ -251,8 +251,22 @@ def projects_for(opts) -> dict:
     return load_projects(Path(opts.projects)) if getattr(opts, "projects", None) else load_projects()
 
 
-def check_projects(opts) -> list:
-    return [audits.check_project(name, p) for name, p in projects_for(opts).items()]
+def check_projects(opts, verify_days: float | None = None) -> list:
+    """Every registered project's audits; given verify_days, also which are due a second check."""
+    return [audits.check_project(name, p, verify_days) for name, p in projects_for(opts).items()]
+
+
+def ensure_lab_audits(projects: dict, lab_dir: Path = LAB) -> None:
+    """Every lab item still being built gets its own .claude_audits\\ (lab.ensure_audits; SPEC.md 5.8).
+    Free, and a no-op once it's there. Finished items keep what they have."""
+    for item_dir in sorted(p for p in lab_dir.iterdir() if p.is_dir()) if lab_dir.exists() else []:
+        item = lab.load_item(item_dir)
+        if not item or (item_dir / "REPORT.md").exists():
+            continue
+        try:
+            lab.ensure_audits(item_dir, item, projects)
+        except Exception as e:                            # noqa: BLE001  (never crash a trigger over it)
+            say(f"{item_dir.name}: couldn't set up its audits folder: {e}")
 
 
 def render_prompt(name: str, **values: str) -> str:
@@ -321,6 +335,8 @@ def cost_key(record: dict) -> str:
                 else "guide_apply" if title.endswith("change the plan to match the guide")
                 else "looks" if title.endswith("design three looks")
                 else "design" if title.endswith("write the design from the look you picked")
+                else "audit" if title.endswith("write and update the audits")
+                else "audit_verify" if title.endswith("check the audits against the code")
                 else "report" if title.endswith("final report") else "step")
     return {"audit_propose": "propose"}.get(kind, kind)
 
@@ -376,8 +392,20 @@ def execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     return run_proposal_task(task, cfg, st, reading, opts)
 
 
+def audit_rules(config_writable: bool) -> str:
+    """The rules every audit run gets (prompts\\rules_audit.md)."""
+    text = (PROMPTS / "rules_audit.md").read_text(encoding="utf-8").strip()
+    return text.replace("{{config_rule}}", "" if config_writable else
+                        " (but not `config.json`, which holds the project's rules)")
+
+
+def scope_list(scopes: list[str]) -> str:
+    return ", ".join(f"`{s}`" for s in scopes)
+
+
 def run_audit_task(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
-    """audit_propose: write a setup proposal; audit_setup: first audits; audit: refresh stale ones."""
+    """audit_propose: write a setup proposal; audit_setup: first audits; audit: refresh stale ones;
+    audit_verify: check one against the code (the second check, SPEC.md 5.8)."""
     d, kind = task.data, task.kind
     name = d["project"]
     project = projects_for(opts)[name]
@@ -388,11 +416,6 @@ def run_audit_task(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     before = audits.git_snapshot(path)
     audits_dir = path / audits.AUDITS
     shell = {"allow": audits.SHELL_PERMISSIONS, "shell_allow": audits.SHELL_ALLOW}
-
-    def audit_rules(config_writable: bool) -> str:
-        text = (PROMPTS / "rules_audit.md").read_text(encoding="utf-8").strip()
-        return text.replace("{{config_rule}}", "" if config_writable else
-                            " (but not `config.json`, which holds the project's rules)")
 
     if kind == "audit_propose":
         _, layout = audits.run_script(path, "layout")
@@ -413,9 +436,13 @@ def run_audit_task(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
             prompt = render_prompt("audit_setup.md", **values, rules=audit_rules(True),
                                    proposal=(PROPOSALS / d["proposal"]).read_text(encoding="utf-8"))
             protected = [str(audits_dir / ".gitignore")]
+        elif kind == "audit_verify":
+            prompt = render_prompt("audit_verify.md", **values, where=f"the project {name}",
+                                   rules=audit_rules(False), scopes=scope_list(d["scopes"]))
+            protected = [str(audits_dir / ".gitignore"), str(audits_dir / "config.json")]
         else:
             prompt = render_prompt("audit_refresh.md", **values, rules=audit_rules(False),
-                                   scopes=", ".join(f"`{s}`" for s in d["scopes"]))
+                                   scopes=scope_list(d["scopes"]))
             protected = [str(audits_dir / ".gitignore"), str(audits_dir / "config.json")]
         spec = claude_run.RunSpec(
             kind=kind, prompt=prompt, cwd=path, tools=PROPOSAL_TOOLS + ["Skill", "Bash"],
@@ -449,16 +476,22 @@ def run_audit_task(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         wanted = audits.parse_units((PROPOSALS / d["proposal"]).read_text(encoding="utf-8")) \
             if kind == "audit_setup" else d["scopes"]
         missing = [s for s in wanted if s not in pa.scopes]
-        ok = pa.has_audits and not pa.stale and (kind == "audit" or not missing)
+        unchecked = unverified(path, d["scopes"]) if kind == "audit_verify" else []
+        ok = pa.has_audits and not pa.stale and (kind in ("audit", "audit_verify") or not missing) \
+            and not unchecked
         if not ok:
             note = (f"still stale: {', '.join(pa.stale)}" if pa.stale else
-                    f"no audit for: {', '.join(missing)}" if missing else "no audits written")
+                    f"no audit for: {', '.join(missing)}" if missing else
+                    f"not checked: {', '.join(unchecked)}" if unchecked else "no audits written")
         report = LOGS / time.strftime("%Y-%m-%d") / f"{res.run_id}-report.md"
         write_text(report, f"# {task.title}\n\n{res.reply}\n")
     if outside:
         ok = False
         note = "FILES OUTSIDE .claude_audits CHANGED during the run; check `git status` in the project. " + note
         st["meta"].setdefault("alerts", []).append(f"{local(time.time())}: {task.title}: {note}")
+    elif ok and kind == "audit_setup" and audits.add_claude_note(path):
+        # Your decision of 2026-12-11 (D3): every project with audits tells its chats to read them first.
+        note = "; ".join(n for n in (note, "added the \"Codebase audits\" note to its CLAUDE.md") if n)
     if ok:
         st["attempts"].pop(key, None)
     elif res.stop.startswith("finished"):
@@ -471,6 +504,81 @@ def run_audit_task(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
             "exit_code": res.exit_code, "reply": res.reply[:500], "log": res.log, "model": spec.model,
             "report": str(report) if report else None, "outside_changed": outside,
             "stderr": res.stderr[-500:]}
+
+
+def unverified(root: Path, scopes: list[str]) -> list[str]:
+    """Of these audits, the ones a second check didn't finish: not pinned as checked at their code's
+    current state."""
+    units = {u.scope: u for u in audits.read_units(root)}
+    return [s for s in scopes if s not in units or audits.changed_since(root, units[s].verified, s)]
+
+
+def run_lab_audits(task: Task, item_dir: Path, item: dict, work: Path, key: str, eff, cfg: dict,
+                   st: dict, reading, opts) -> dict:
+    """The audits of a lab copy (the user's decisions of 2026-12-11, SPEC.md 5.8, part 1).
+    - "audits": before a brief, or the hand-over, write the missing audits and refresh the stale ones,
+      so the brief reads audits instead of the code.
+    - "verify": before the report, check the audits of the code the work changed against that code.
+    Like a refresh in your projects: the audit-update skill, its fixed git commands only, and writes
+    only inside .claude_audits\\ (config.json and .gitignore stay as they are). Nothing is committed:
+    the folder is git-ignored."""
+    d, slug, phase = task.data, item_dir.name, task.data["phase"]
+    lab.ensure_audits(item_dir, item, projects_for(opts))
+    audits_dir = work / audits.AUDITS
+    what = (f"a copy of the project {item['project']}" if item["kind"] == "repo" else "a new app")
+    values = {"date": time.strftime("%Y-%m-%d"), "path": f"lab\\{slug}\\{work.name}", "what": what,
+              "rules": audit_rules(False)}
+    if phase == "audits":
+        missing, stale = list(d.get("missing", [])), list(d.get("stale", []))
+        scopes = missing + stale
+        prompt = render_prompt(
+            "audit_lab.md", **values,
+            missing=(f"- **Write these new audits** (the skill's Setup mode, step 5 only): {scope_list(missing)}.\n"
+                     if missing else ""),
+            stale=(f"- **Refresh these stale audits** (the skill's Refresh mode): {scope_list(stale)}.\n"
+                   if stale else ""))
+    else:
+        scopes = list(d["scopes"])
+        prompt = render_prompt("audit_verify.md", **values, project=slug,
+                               where=f"the work of an approved idea, {what}, in `{values['path']}`",
+                               scopes=scope_list(scopes))
+    before = audits.git_snapshot(work)
+    spec = claude_run.RunSpec(
+        kind="execute", prompt=prompt, cwd=work, tools=PROPOSAL_TOOLS + ["Skill", "Bash"],
+        plugin_dir=audits.build_plugin(),
+        model=opts.model or cfg["models"]["audit"], effort=opts.effort or cfg["effort"].get("audit"),
+        writable=[str(audits_dir / "*")], wrap_up_writable=[],
+        protected=[str(audits_dir / ".gitignore"), str(audits_dir / "config.json")],
+        wrap_up_message=("Quota wrap-up: stop now. Don't update last_audited_commit or last_verified_commit "
+                         "in an audit you haven't finished."),
+        deny=rules.deny_rules(eff) + audits.never_read_rules(work),
+        allow=audits.SHELL_PERMISSIONS, shell_allow=audits.SHELL_ALLOW,
+        meta={"title": task.title, "slug": slug, "phase": phase, "step": d["step"]})
+    res = claude_run.run(spec, cfg, reading, watch_user=not (opts.force or d.get("keep_going")),
+                         test_wrap_after=opts.test_wrap_up_after, test_kill_after=opts.test_kill_after)
+    audits.run_script(work, "status")                          # regenerates AUDIT_INDEX.md
+    outside = audits.git_snapshot(work) != before
+    units = {u.scope: u for u in audits.read_units(work)}
+    left = ([s for s in scopes if s not in units or units[s].stale] if phase == "audits"
+            else unverified(work, scopes))
+    ok = not left and not outside
+    note = ("FILES OUTSIDE .claude_audits CHANGED during the run. " if outside else "") + \
+           (f"not done: {', '.join(left)}" if left else "")
+    stopped_early = not res.stop.startswith("finished")
+    if ok:
+        st["attempts"].pop(key, None)
+    elif not stopped_early or claude_run.is_runaway(res.stop):
+        st["attempts"][key] = st["attempts"].get(key, 0) + 1
+    if not res.stop.startswith(claude_run.UNREACHED):
+        item["last_run"] = {"id": res.run_id, "phase": phase, "step": d["step"], "stop": res.stop, "ok": ok,
+                            "at": time.time()}
+    lab.save_item(item_dir, item)
+    return {"id": res.run_id, "kind": "execute", "title": task.title, "file": f"lab/{slug}", "ok": ok,
+            "note": note.strip(), "stop": res.stop, "started": res.started, "ended": res.ended,
+            "usage_before": res.usage_before, "usage_after": res.usage_after, "cost_usd": res.cost_usd,
+            "sandbox_enabled": res.sandbox_enabled, "denials": len(res.denials), "exit_code": res.exit_code,
+            "reply": res.reply[:500], "log": res.log, "model": spec.model, "effort": spec.effort,
+            "outside_changed": outside, "stderr": res.stderr[-500:]}
 
 
 # What the runs that plan and describe the work do with the files you attached (attachments.py). The
@@ -517,6 +625,11 @@ REPORT_UNRUN = ("what changed (file by file), how you checked it without running
                 "and what the next step needs to know.")
 CHECKPOINT_UNRUN = ('Under "Needs from you", ask the user to run the tests after each checkpoint, since idle runs '
                     "can't run anything.")
+# Briefs read the audits first (the user's decision of 2026-12-11, SPEC.md 5.8): a brief's cost is mostly
+# reading the project, and the audits say what the code does and where.
+AUDITS_READ = ("Start with the audits: `{work}\\.claude_audits\\AUDIT_INDEX.md`, then the `AUDIT.md` of each "
+               "unit these steps use or change. They say what the code does and where, so read code only where "
+               "they don't answer: the files these steps change, and the parts of others they call into. ")
 CHECKPOINT_RUN = ("Build steps run their tests in a sandbox in Ubuntu (Linux), so a checkpoint runs the tests it "
                   'writes and fixes what fails. Under "Needs from you", list only what can\'t run there: parts '
                   "that need Windows, hardware or real accounts.")
@@ -610,7 +723,10 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
                 "started": now, "ended": time.time(), "usage_before": None, "usage_after": None}
     if phase == "council":
         return run_council_review(task, item_dir, item, st, key, cfg, eff.values["privacy"])
+    if phase in ("audits", "verify"):
+        return run_lab_audits(task, item_dir, item, work, key, eff, cfg, st, reading, opts)
     progress_file = item_dir / "PROGRESS.md"
+    has_audits = (work / audits.AUDITS).is_dir()
     # A build step inside Ubuntu's sandbox gets commands (Bash), if this idea's rules allow them; its
     # shared start gets the same tools, sandbox settings and rules text, so the step's copy reads it
     # from the cache (only the gate differs). The idea's rules (rules.py) set its internet and the
@@ -646,7 +762,10 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     if phase == "plan":
         prompt = render_prompt(
             "execute_plan.md", **values, plan_format=plan_format,
-            read_workdir=f" and look through `{work.name}\\` to see the existing code" if repo else "",
+            read_workdir=(f" and look through `{work.name}\\` to see the existing code" + (
+                f", starting with its audits (`{work.name}\\.claude_audits\\AUDIT_INDEX.md` and the "
+                "`AUDIT.md` files it lists), which say what the code does and where; read code only "
+                "where they don't answer" if has_audits else "")) if repo else "",
             base_line=f"Base: {item['project']} @ {item['base_commit'][:10]}\n" if repo else "")
         label = "plan"
     elif phase == "outline":
@@ -670,7 +789,8 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         last = int(d.get("last") or step)
         brief = lab.brief_path(item_dir, step, last)
         draft = lab.draft_path(brief)
-        prompt = render_prompt("execute_brief.md", **values, **brief_values(item_dir, step, last, draft))
+        prompt = render_prompt("execute_brief.md", **values, **brief_values(item_dir, step, last, draft),
+                               audits_read=AUDITS_READ.format(work=work.name) if has_audits else "")
         label = f"brief {step:02d}" + (f"-{last:02d}" if last > step else "")
         plan_file = item_dir / "PLAN.md"
         chosen = group_effort(plan_file.read_text(encoding="utf-8"), step) if plan_file.exists() else None
@@ -698,7 +818,10 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
             read_first = render_prompt("step_read.md", **step_values)
         prompt = render_prompt("execute_step.md", **values, **step_values, step_text=d["step_text"],
                                read_first=read_first, max_alt=str(cfg["runs"]["max_alternatives_per_step"]),
-                               interrupted=interrupted, report_checks=REPORT_RAN if ubuntu else REPORT_UNRUN)
+                               interrupted=interrupted, report_checks=REPORT_RAN if ubuntu else REPORT_UNRUN,
+                               audits=render_prompt("audit_step.md", workdir=work.name, audit_format=(
+                                   PROMPTS / "audit_format.md").read_text(encoding="utf-8").strip())
+                               if has_audits else "")
         label = f"step {step:02d}"
     else:
         take = (f"apply `patches\\all.patch` in `{item['project_path']}` with `git apply`. It is based on "
@@ -729,6 +852,8 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         deny=deny, resume=base["id"] if base else None,
         meta={"title": task.title, "slug": slug, "phase": phase, "step": step,
               "brief": brief.name if brief else "", "base": base["id"] if base else ""})
+    # Which audits are current before a step, so the runner can pin the ones the step updates.
+    audit_before = audits.snapshot(work) if phase == "step" and has_audits else None
     # A "build the whole project" step doesn't wrap up when you start using Claude: you asked it to go on.
     res = claude_run.run(spec, cfg, reading, watch_user=watch_user,
                          test_wrap_after=opts.test_wrap_up_after, test_kill_after=opts.test_kill_after)
@@ -773,6 +898,12 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     lab.commit(work, f"{label}{'' if ok else ' (unfinished)'}: {res.run_id}")
     patches = lab.export_patches(item_dir, item, step if phase == "step" else None)
     note = "" if ok else f"{label} not finished"
+    if audit_before is not None and progress and any(s.n == step and s.done for s in progress.steps):
+        # The step kept the audits of the folders it changed (prompts\audit_step.md); they describe the
+        # code as just committed. One that was behind before the step stays behind: a catch-up run fixes
+        # it before the next brief. (The user's decision of 2026-12-11, SPEC.md 5.8.)
+        audits.repin_after_step(work, audit_before, lab.head(work))
+        audits.run_script(work, "status")
     if (phase.startswith("guide") or phase in LOOK_PHASES) and guide_note:
         note = guide_note
     if copy_failed:
@@ -1440,12 +1571,15 @@ def trigger(args) -> int:
         probed, runs_done = False, 0
         while True:
             paused = (ROOT / "PAUSE").exists()       # re-read: the UI's pause button acts between runs too
+            if not args.dry_run and not paused:
+                ensure_lab_audits(projects_for(args))
             items = lab.load_items()
             keep_going = keep_going_slugs(proposals, items) if not args.dry_run else \
                 {s for s in read_json(KEEP_GOING, {}) if isinstance(s, str)}
             tasks = plan_tasks(inbox, proposals, st["inbox_map"], st["attempts"],
                                st["meta"].get("last_suggestion"), cfg, time.time(),
-                               items=items, seen=st["seen"], projects=check_projects(args),
+                               items=items, seen=st["seen"],
+                               projects=check_projects(args, cfg.get("audits", {}).get("verify_days", 30)),
                                keep_going=keep_going)
             if args.only:
                 tasks = [t for t in tasks if t.kind == args.only]
@@ -1564,7 +1698,7 @@ def main() -> int:
                         help="force a hard stop this many seconds into the run")
     manual.add_argument("--only", metavar="KIND",
                         help="consider only tasks of this kind (execute, revise, propose, suggest, "
-                             "audit_propose, audit_setup, audit)")
+                             "audit_propose, audit_setup, audit, audit_verify)")
     manual.add_argument("--projects", metavar="FILE",
                         help="a projects file to use instead of projects.toml (keeps tests off real projects)")
     manual.add_argument("--ubuntu", action="store_true",

@@ -39,9 +39,10 @@ Status: **APPROVED on 2026-12-01.** Decisions D1 to D3 are in section 11.
 - **Build steps with commands, 2026-12-09 to 12-10:** build steps run inside Ubuntu's sandbox and
   test their own work, and every idea has its own rules. Built in seven parts (section 8), now all
   in section 6.
-- **The map, agreed 2026-12-11, not built:** a map of each project's parts, audits kept current
-  while an app is built, and a page for every project, with requests that come back as branches.
-  The design is in 5.8 (`PRODUCT.md` section 10); it is built in seven parts (section 8).
+- **The map, agreed 2026-12-11:** a map of each project's parts, audits kept current while an app
+  is built, and a page for every project, with requests that come back as branches. The design is
+  in 5.8 (`PRODUCT.md` section 10); it is built in seven parts (section 8). Part 1, audits during
+  builds, was built on 2026-12-11; parts 2 to 7 are not built yet.
 
 Based on [DESIGN-NOTES.md](DESIGN-NOTES.md). Once you approve this spec, it wins wherever the two
 differ.
@@ -221,21 +222,24 @@ so a new idea of yours isn't stuck behind a build.
 
 1. **Revising proposals** that you marked `REVISE`.
 2. **Developing your next inbox idea into a proposal** (the "Your ideas" section, top to bottom).
-3. **The next step of the active approved item.** Only one approved item is active at a time
-   (`max_active_items = 1`), so items get finished rather than just started. This answers the
-   "half-polished utilities" point in your profile. When the active item is done, the next
-   `APPROVED` one becomes active, ordered by `Priority:` and then by approval date.
-4. **Developing the next of Gemini's suggestions into a proposal**, once your ideas all have one.
+3. **Audits on your projects:** approved setups, setup proposals, then refreshing stale audits.
+   Until 2026-12-11 this came fifth, after builds, and never ran (section 9).
+4. **The next run of the active approved item,** which includes its own audits (5.8). Only one
+   approved item is active at a time (`max_active_items = 1`), so items get finished rather than
+   just started. This answers the "half-polished utilities" point in your profile. When the active
+   item is done, the next `APPROVED` one becomes active, ordered by `Priority:` and then by
+   approval date.
+5. **Developing the next of Gemini's suggestions into a proposal**, once your ideas all have one.
    Proposals of either kind pause while 5 are waiting for your review (`max_open_proposals = 5`),
    so you don't get flooded.
-5. **Refreshing a stale audit.**
-6. **One of Claude's own suggestions,** only when every inbox idea already has a proposal. At
+6. **A second check of one audit on your projects** (`audit_verify`, 5.8).
+7. **One of Claude's own suggestions,** only when every inbox idea already has a proposal. At
    most one per week, under the same 5-proposal limit.
 
 After a run the runner checks the gates again and can start another task in the same spend zone.
 
-**Changes with the map (5.8):** answers to you, requests on your projects and audits move ahead of
-builds, and second checks of audits are added. The new order is at the end of 5.8.
+**Changes with the map (5.8):** part 1 brought in items 3, 4's audits and 6. Answers to you and
+requests on your projects come with parts 3 and 5; the full order is at the end of 5.8.
 
 ### 5.2 Proposals
 Each proposal is `ideas\proposals\<slug>.md`, from this template:
@@ -303,8 +307,9 @@ and `## Before you decide`.
    part once plus 40 to 80 lines per step for a group. It may write only that file and
    `PROGRESS.md` (to block with a question). A brief cut short after writing becomes
    `NN-brief.draft.md`, which the next brief run finishes. Anything else half-written is deleted, so
-   a step never follows it. *With the map (5.8, part 1), briefs read the audits of their part's
-   folders first, then only the files their steps change.*
+   a step never follows it. When the copy has audits (5.8, part 1, built), a brief reads them
+   first, then only the files its steps change or call into, and its "Read first" lists the audits
+   first.
 3. **Code.** Each step run follows its brief (for a group, the shared part and its own `## Step NN`
    section) on `[models] execute` (Sonnet, high effort). A step that failed once is retried on
    `[models] execute_retry` (Opus).
@@ -622,12 +627,13 @@ Base: Building_Acc @ <commit>     (repo items only)
 - **Current state of the projects.**
   - Building_Acc already has audits.
   - `council` and `order66` have been git repos since 2026-12-10, and each has audits (unit
-    `scripts`). Neither has a `CLAUDE.md` yet, so neither has the "Codebase audits" note (5.8,
-    part 1). A project that isn't a git repo is listed in `STATUS.md` under "Projects and audits";
-    once it has a first commit, it gets a setup proposal like any other.
-- **Changes with the map (5.8, part 1):** audits inside every build, kept by the steps; a second
-  check against the code (`last_verified_commit`); audit work ahead of builds; and the "Codebase
-  audits" note in `CLAUDE.md` for every project whose audits are set up.
+    `scripts`). On 2026-12-11 each got a `CLAUDE.md` holding only the "Codebase audits" note (D3).
+    The file isn't committed in those repos; that's yours to do. A project that isn't a git repo is
+    listed in `STATUS.md` under "Projects and audits"; once it has a first commit, it gets a setup
+    proposal like any other.
+- **Changes with the map (5.8, part 1, built 2026-12-11):** audits inside every build, kept by the
+  steps; a second check against the code (`last_verified_commit`); audit work ahead of builds; and
+  the "Codebase audits" note in `CLAUDE.md` for every project whose audits are set up.
 - **Setting up a project.** Each registered git project without audits gets an audit-setup
   proposal (`Kind: audit setup`), with audit units chosen from `audit_status.py layout`, which
   reports counts and sizes and never file contents, plus the project's `CLAUDE.md` and README.
@@ -787,7 +793,7 @@ discussion below:
     most every 10 minutes) and the runner's Gemini reviews priced at API rates (`gemini.py`). The
     Gemini app's own usage can't be read.
 
-### 5.8 The map, audits that keep up, and every project (agreed 2026-12-11, not built)
+### 5.8 The map, audits that keep up, and every project (agreed 2026-12-11; part 1 built)
 
 Agreed with you on 2026-12-11: `PRODUCT.md` section 10 and your fifteen decisions in 10.10. Nothing
 here is built yet. It is built in seven parts (section 8), each tested before the next, and each
@@ -941,52 +947,64 @@ approved stays approved. A first guide book changed before you approved it waits
 - A proposal's page opens with its rough map, its "What it is" and `## Before you decide`. The full
   text is one click away.
 
-**Audits during a build** (part 1). Lab copies are git repos (5.3), so the audit tools work in them.
-`.claude_audits\` is git-ignored, so audits never reach an item's history or patches.
-- **Units, by rule.** Each top folder of code is a unit. A folder inside it gets its own unit once it
-  holds 2 modules and about 300 lines.
-  - The step prompt gives the rule. A step that makes a qualifying folder writes its audit.
-  - After each step the runner checks the rule against `audit_status.py layout`, which is free.
-    A missing unit is added, and the next run writes its first audit.
-  - The runner runs `audit_status.py init` in `app\` at setup (5.3).
-- **Kept by the steps.** The step prompt tells the run: once its tests pass, update the `AUDIT.md` of
-  each unit whose files it changed. The format comes from the skill (`prompts\audit_format.md`), and
-  the run leaves the pins alone. After the run, the runner commits the step. Then it sets
-  `last_audited_commit` to that commit for every `AUDIT.md` the run changed (compared with their
-  state before the run), and runs `audit_status.py status`. A unit still stale goes into the next
-  run's prompt to be caught up.
-- **Read first.** A brief's "Read first" becomes the audits of its part's units, then only the files
-  its steps change or call into. A shared start reads the same.
-- **The second check, before the hand-over.** Before the report run, "verify" runs read each unit's
-  code, check every claim in its `AUDIT.md`, fix what's wrong, and set `last_verified_commit` along
-  with `last_audited_commit`. Each run takes as many units as fit in one run.
-  `[models] audit`, high effort, `[costs] audit_verify` per unit (3% to start, then measured).
-- **The hand-over.** `take_home` already copies `.claude_audits\` with the app, since it copies
-  git-ignored files too. `write_handoff` adds the "Codebase audits" note to the app's `CLAUDE.md`.
-  On Register, the runner installs the staleness hooks (`audit_status.py install-hooks`), and no
-  setup proposal is needed.
-- **Work on a copy of a project.** At setup, the runner copies the project's `.claude_audits\` into
-  `repo\`.
-  - Units that were current at the source commit are re-pinned to the copy's baseline commit.
-  - A stale unit is refreshed in the project first, which comes earlier in the queue.
-  - When you merge the branch, the runner copies the audits the work updated back into the project.
-    They are pinned to the merge if the merged files match the branch. Otherwise the next refresh
-    catches up.
+**Audits during a build** (part 1, built 2026-12-11). Lab copies are git repos (5.3), so the audit
+tools work in them. `.claude_audits\` holds a `.gitignore` of `*`, so audits never reach an item's
+history or patches.
+- **Units, by rule** (`audits.units_by_rule`, worked out by the runner from the tracked files, with
+  no Claude run):
+  - Each top folder of code is a unit. A folder inside it gets its own unit once it holds 2 code
+    files and 300 lines. A folder whose code all sits in one subfolder passes its place down.
+  - A file at the top of 300 lines or more is a unit of its own.
+  - Hidden folders and folders such as `vendor`, `build`, `node_modules`, `venv` and test fixtures
+    don't count (`audits.SKIP_DIRS`).
+- **Setup.** When an item's copy is a git repo, the runner makes `.claude_audits\` in it
+  (`lab.ensure_audits`, the same files `audit_status.py init` makes, written directly). Items already
+  in the lab get theirs at the next check. `item.json` `audit_units` says `"rule"`, or lists the
+  project's units for a copy of a project.
+- **Catch-up runs** (phase `audits`, `prompts\audit_lab.md`). Units that are missing or stale get a
+  run of their own before the next brief and before the hand-over, never between the steps of one
+  brief. It writes the first audits of up to `[audits] verify_units_per_run` (4) missing units and
+  refreshes the stale ones. `[models] audit`, costing `[costs] audit` plus `audit_verify` per new
+  unit. After 2 failed tries the build goes on without it.
+- **Kept by the steps.** The step prompt (`prompts\audit_step.md`, with the format from
+  `prompts\audit_format.md`) tells the run: once its tests pass, update the `AUDIT.md` of each unit
+  whose files it changed, write one for a new unit, and leave the pins alone. After the step's
+  commit, the runner pins every `AUDIT.md` the run changed or added to that commit, if the audit was
+  current before the step (`audits.repin_after_step`), and runs `audit_status.py status`. What is
+  still stale goes to the next catch-up.
+- **Read first.** A brief reads the audits first, and its "Read first" lists them first, then only
+  the files its steps change or call into. A shared start reads the same brief.
+- **The second check, before the hand-over** (phase `verify`, `prompts\audit_verify.md`). Before the
+  report run, units the work changed since the baseline and that aren't verified at their current
+  code get checked, up to 4 per run. The run reads each unit's whole code, checks every claim in its
+  `AUDIT.md`, fixes what's wrong, and sets both pins. `[models] audit`, `[costs] audit_verify` per
+  unit (3% to start, then measured). Skipped after 2 failed tries.
+- **The hand-over.** `take_home` copies `.claude_audits\` with the app, since it copies git-ignored
+  files too. The handoff `CLAUDE.md` includes the "Codebase audits" note when the app has audits.
+  *Part 5:* on Register, the runner installs the staleness hooks (`audit_status.py install-hooks`),
+  and no setup proposal is needed.
+- **Work on a copy of a project.** At setup, the runner copies the project's audits that were
+  current at the copy's source commit, re-pinned to the copy's baseline (`audits.copy_project_audits`).
+  Their verified pins are dropped, since the check was of the project, not the copy. A unit that
+  wasn't current is left out, and the catch-up writes it. *Part 5:* when you merge the branch, the
+  runner copies the audits the work updated back into the project. They are pinned to the merge if
+  the merged files match the branch. Otherwise the next refresh catches up.
 
-**Audits on your projects** (part 1).
+**Audits on your projects** (part 1, built 2026-12-11).
 - **Two pins.** `AUDIT.md`'s frontmatter gains `last_verified_commit` next to `last_audited_commit`.
-  - `audit_status.py status` reports, for each unit, whether it's stale and how long since it was
-    last verified.
+  - `audit_status.py status` has a "Last verified" column and lists current audits not checked
+    since their code changed.
   - `~\.audit` is shared with your interactive `/audit-update`. Audits without the new pin keep
     working and count as never verified.
-  - The skill gets a verify mode for the second check.
-- **Second checks in idle time:** one unit at a time, the one verified longest ago, once its check is
-  older than `[audits] verify_days` (30).
-- **Growing folders.** In a project whose units you approved, a folder that meets the unit rule is
-  suggested on the project's page. It's added when you agree.
-- **The note.** Once a project's audits are set up, the runner adds the "Codebase audits" note to
-  its `CLAUDE.md`, or writes a `CLAUDE.md` holding only the note if there is none. council and
-  order66 get theirs in part 1 (D3).
+  - The skill has a verify mode for the second check (`/audit-update verify`).
+- **Second checks in idle time** (`audit_verify`, sixth in 5.1): one unit per run. A unit is due when
+  it was never verified, or when its code changed since the check and the check is older than
+  `[audits] verify_days` (30). Never-verified units come first.
+- **Growing folders** (*part 5*). In a project whose units you approved, a folder that meets the unit
+  rule is suggested on the project's page. It's added when you agree.
+- **The note.** After a successful setup, the runner adds the "Codebase audits" note to the project's
+  `CLAUDE.md`, or writes a `CLAUDE.md` holding only the note if there is none
+  (`audits.add_claude_note`, D3). council and order66 got theirs on 2026-12-11.
 
 **Every project** (part 5).
 - **The page,** `/project/<name>`: the map, the conversation, requests, finished changes, audits,
@@ -1427,12 +1445,14 @@ The plan itself, `SANDBOX-PLAN.md`, was deleted once all of it was here. It's in
 
 **The map** (agreed 2026-12-11, design in 5.8, `PRODUCT.md` section 10). Built in seven parts, in
 this order, each tested before the next:
-1. **Audits during builds:**
+1. **Audits during builds** (built 2026-12-11, `test_build_audits.py`):
    - units by rule in the lab, kept by every step and re-pinned by the runner
    - briefs and shared starts that read audits first
    - the second check before the hand-over, with `last_verified_commit` in `~\.audit` and the skill
    - the new queue order
    - the "Codebase audits" note for council and order66, and in every handoff `CLAUDE.md`
+
+   Not yet tried on a real build: that needs your go while idle runs are paused.
 2. **The map, to look at:**
    - `MAP.md` and its parser
    - the plan and outline runs draw it and tag the steps
@@ -1465,9 +1485,10 @@ Checked on 2026-12-10 from `logs\*\decisions.log` and `state\runs.json`, coverin
     on 12-09
 - [x] At least one inbox idea became a proposal you approved, and its steps produced a report and
       a result you could take: Watch Companion, 34 of 34 steps, done on 12-07.
-- [ ] At least one stale audit was refreshed unattended. **Not yet.** Audits come fifth in the task
+- [ ] At least one stale audit was refreshed unattended. **Not yet.** Audits came fifth in the task
       order, and approved work always had a task first. The only audit runs so far were the test
-      ones on 12-02.
+      ones on 12-02. Since 2026-12-11 they come before builds (5.1), so this should happen once
+      idle runs resume.
 - [x] `STATUS.md` shows usage, recent runs and everything that needs you.
 - [x] The runner's tests pass headless.
 
@@ -1513,7 +1534,8 @@ D1 and D2 were made on 2026-12-01, and D3 on 2026-12-11.
   - The "Codebase audits" note in `CLAUDE.md` once a project's audits are set up. Where there is no
     `CLAUDE.md`, it writes a new one holding only the note.
 
-  Claude runs still write only `.claude_audits\` there (D1). Not built yet (5.8).
+  Claude runs still write only `.claude_audits\` there (D1). The note was built on 2026-12-11; the
+  branches come with part 5 (5.8).
 
 ## Appendix A: `config.toml` defaults
 
@@ -1552,4 +1574,8 @@ probe = "haiku"
 [ubuntu]                           # build steps inside Ubuntu's sandbox, with commands (section 6)
 distro = "Ubuntu-24.04"
 build_steps = true                 # the code's default is false; on since 2026-12-10
+
+[audits]                           # 5.8, part 1
+verify_days = 30                   # a changed unit's second check is due once the last is this old
+verify_units_per_run = 4           # units per catch-up or second-check run in a build
 ```

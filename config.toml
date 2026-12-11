@@ -79,8 +79,14 @@ guide_apply = 6                    # changing the plan to match a guide change y
 step = 4                           # a step without its own "(about N% of a window)" estimate (33 Sonnet
                                    # steps by 12-10: mean 3.4%, most 8%)
 report = 3                         # last run on approved work: REPORT.md
-audit = 3                          # refreshing a project's stale audits
+audit = 3                          # refreshing a project's stale audits (also a build's catch-up run, plus
+                                   # audit_verify for each audit it writes new)
 audit_setup = 10                   # writing a project's first audits after you approve the units
+audit_verify = 3                   # checking one audit against its code (SPEC 5.8; a first guess, to measure)
+
+[audits]                           # SPEC 5.8: audits during builds and the second check (2026-12-11)
+verify_days = 30                   # your projects: an audit whose code changed is checked again at most this often
+verify_units_per_run = 4           # audits one build run writes new or checks, at most
 
 [ubuntu]                           # SPEC 6, "Build steps inside Ubuntu"
 distro = "Ubuntu-24.04"
