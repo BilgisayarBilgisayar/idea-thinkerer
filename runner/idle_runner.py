@@ -27,6 +27,7 @@ import audits                                                          # noqa: E
 import branches                                                        # noqa: E402
 import claude_run                                                    # noqa: E402
 import council                                                         # noqa: E402
+import investigate                                                     # noqa: E402
 import lab                                                             # noqa: E402
 import maps                                                            # noqa: E402
 import projectwork                                                     # noqa: E402
@@ -290,6 +291,19 @@ def ensure_lab_audits(projects: dict, lab_dir: Path = LAB) -> None:
             lab.ensure_audits(item_dir, item, projects)
         except Exception as e:                            # noqa: BLE001  (never crash a trigger over it)
             say(f"{item_dir.name}: couldn't set up its audits folder: {e}")
+
+
+def ensure_investigate_notes(projects: dict, lab_dir: Path = LAB) -> None:
+    """Free, every pass: a blocked item gets its INVESTIGATE.md if it has none (one blocked before
+    part 6, say), and an item that isn't blocked any more has its note put away (investigate.ensure)."""
+    for item_dir in sorted(p for p in lab_dir.iterdir() if p.is_dir()) if lab_dir.exists() else []:
+        item = lab.load_item(item_dir)
+        if not item or item.get("requests") or not (item_dir / "PROGRESS.md").exists():
+            continue
+        try:
+            investigate.ensure(item_dir, item, lab.workdir(item_dir, item), item_rules(item_dir, item, projects))
+        except Exception as e:                            # noqa: BLE001  (never crash a trigger over it)
+            say(f"{item_dir.name}: couldn't write its INVESTIGATE.md: {e}")
 
 
 def settle_all_branches(projects: dict, data: Path | None = None) -> None:
@@ -1526,7 +1540,14 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         st["attempts"][key] = st["attempts"].get(key, 0) + 1   # a runaway is
     if not res.stop.startswith(claude_run.UNREACHED):      # a run that never started changed nothing
         item["last_run"] = {"id": res.run_id, "phase": phase, "step": step, "stop": res.stop, "ok": ok,
-                            "at": time.time()}
+                            "at": time.time(), "log": res.log, "shell": bool(ubuntu), "last": d.get("last")}
+    if progress and progress.state == "BLOCKED":
+        # Stuck: what the run knew goes into INVESTIGATE.md, for a chat in VS Code (SPEC.md 5.8, part 6).
+        try:
+            investigate.write(item_dir, item, work, eff, phase=phase, step=step, last=d.get("last"), log=res.log,
+                              had_shell=bool(ubuntu))
+        except Exception as e:                            # noqa: BLE001  (the run's record comes first)
+            note = "; ".join(n for n in (note, f"INVESTIGATE.md couldn't be written: {e}") if n)
     lab.save_item(item_dir, item)
     return {"id": res.run_id, "kind": "execute", "title": task.title, "file": f"lab/{slug}", "ok": ok,
             "note": note, "stop": res.stop, "started": res.started, "ended": res.ended,
@@ -1552,12 +1573,14 @@ def lab_protected(item_dir: Path, work: Path, allow=(), design: bool = False, ma
     runner's records of your changes (SPEC.md 5.8).
     The design (DESIGN.md and design\\) is agreed with the user: only the runs that write it
     (design=True) may change it, and no run may touch the runner's pictures of it. The user's
-    attachments are never changed by any run, nor are the idea's rules (rules.py)."""
+    attachments are never changed by any run, nor are the idea's rules (rules.py), nor the note the
+    runner writes when a run gets stuck and the answer your chat writes to it (investigate.py)."""
     return [str(item_dir / "PROPOSAL.md"), str(item_dir / "item.json"), str(item_dir / rules.RULES_FILE),
             str(item_dir / "patches" / "*"), str(work / ".git" / "*"),
             str(item_dir / council.REVIEW), str(item_dir / ".council" / "*"),
             str(item_dir / lab.GUIDE_DIR / "*"), str(item_dir / attachments.ATTACH / "*"),
-            str(item_dir / lab.MAP_DIR / "*")] + \
+            str(item_dir / lab.MAP_DIR / "*"), str(item_dir / investigate.NOTE),
+            str(item_dir / investigate.ANSWER), str(item_dir / investigate.OLD / "*")] + \
         [str(item_dir / f) for f in (lab.GUIDE, lab.CHANGE) if f not in allow] + \
         ([] if map_ok else [str(item_dir / maps.MAP)]) + \
         ([str(item_dir / shots.DESIGN_DIR / p) for p in sorted(shots.PICTURES)] if design else
@@ -2324,6 +2347,7 @@ def trigger(args) -> int:
             paused = (ROOT / "PAUSE").exists()       # re-read: the UI's pause button acts between runs too
             if not args.dry_run and not paused:
                 ensure_lab_audits(projects_for(args))
+                ensure_investigate_notes(projects_for(args))
                 settle_all_branches(projects_for(args))
             items = lab.load_items()
             keep_going = keep_going_slugs(proposals, items) if not args.dry_run else \

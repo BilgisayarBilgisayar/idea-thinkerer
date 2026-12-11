@@ -54,6 +54,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import activity as live                                                # noqa: E402
 import attachments                                                     # noqa: E402
 import audits                                                        # noqa: E402
+import calls                                                           # noqa: E402
 import claude_run                                                      # noqa: E402
 import conversation                                                    # noqa: E402
 import costs                                                           # noqa: E402
@@ -61,6 +62,7 @@ import council                                                         # noqa: E
 import drawings                                                        # noqa: E402
 import gemini                                                          # noqa: E402
 import idle_runner                                                     # noqa: E402
+import investigate                                                     # noqa: E402
 import lab                                                             # noqa: E402
 import maps                                                            # noqa: E402
 import mapview                                                         # noqa: E402
@@ -825,6 +827,8 @@ NOTICES = {
     "chat_sent": "Sent. Building pauses: the next run says what it understood, then changes the plan or asks you "
                  "first, here.",
     "change_chosen": "Sent. The next run applies the option you chose, then building continues.",
+    "call_reversed": "Sent as a change. Building pauses: the next run says what it understood, then changes the plan "
+                     "to reverse that call, or asks you first, here.",
     "change_dropped": "Your change is dropped: the map is back as Claude last answered it, and building continues.",
     "change_undone": "Undone: the map, the plan and the guide book are back as they were before that change.",
     "map_edited": "Changed in your draft. Save it to have Claude answer it.",
@@ -2725,12 +2729,17 @@ TABS = (("conversation", "Conversation"), ("map", "Map"), ("proposal", "Proposal
         ("progress", "Progress"), ("files", "Files"), ("rules", "Rules"))
 
 
-def bubble(m, base: str) -> str:
+def bubble(m, base: str, call_html: Callable | None = None) -> str:
+    """One message. call_html draws a call a step made with its "Reverse this" (part 6); without it
+    the calls are listed plainly."""
     who = "You" if m.who == "you" else "Claude"
     when = day_label(m.day)
     body = f'<div class="md">{md(m.text, base)}</div>' if m.block else f"<p>{inline(m.text, base)}</p>"
     if m.kind == "change" and m.who == "claude":
         body = '<span class="u">About your change</span>' + body
+    if m.calls:
+        body += '<ul class="calls">' + "".join(call_html(c) if call_html else f"<li>{call_line(c, base)}</li>"
+                                               for c in m.calls) + "</ul>"
     if m.steps:
         body += dots(*m.steps)
     if m.link:
@@ -2931,6 +2940,8 @@ def chat_action(site: Site, item_dir: Path, form: dict, files: list) -> str:
             raise EditError("There is nothing to undo now: a step was built since that change, or another change waits.")
         lab.undo_change(item_dir)
         return "change_undone"
+    if action == "reverse":
+        return reverse_call(item_dir, form.get("call", ""))
     if action != "send":
         raise EditError("Unknown action.")
     if not text:
@@ -2944,9 +2955,93 @@ def chat_action(site: Site, item_dir: Path, form: dict, files: list) -> str:
     return "chat_sent"
 
 
+# ---------- when runs make their own calls or get stuck (SPEC.md 5.8, part 6) ----------
+
+def call_line(c, base: str = "") -> str:
+    """A call a step made, in words: what it chose, instead of what, and why."""
+    if c.other:
+        return (f"<b>{inline(c.chose, base)}</b> instead of {inline(c.other, base)}"
+                + (f": {inline(c.why, base)}" if c.why else ""))
+    return inline(c.text, base)
+
+
+def can_reverse(i) -> bool:
+    """Whether "Reverse this" can send a wish now: work in development that takes wishes, while Claude
+    isn't asking you about another change."""
+    return bool(i.item_dir and not i.is_project and i.status == "APPROVED" and not i.finished and i.progress
+                and i.progress.state not in ("BLOCKED", "DONE") and i.change != "asks")
+
+
+def call_item(site: Site, i, c, done: dict, with_step: bool = False) -> str:
+    """A call with "Reverse this", or the day you asked to reverse it."""
+    text = (f"Step {c.step:02d}: " if with_step else "") + call_line(c)
+    if c.key in done:
+        tail = f' <span class="muted small">You asked to reverse it on {day_label(conversation.day_of(done[c.key]))}.</span>'
+    elif can_reverse(i):
+        tail = (f' <form method="post" action="/work/{quote(i.slug)}/chat" style="display:inline">'
+                f'{hidden(site, action="reverse", call=c.key)}<button class="btn sm">Reverse this</button></form>')
+    else:
+        tail = ""
+    return f"<li>{text}{tail}</li>"
+
+
+def part_calls(site: Site, i, m: maps.Map, part: str) -> str:
+    """On a part's panel: the calls its steps made on their own."""
+    if i.is_project or not i.progress or not i.item_dir:
+        return ""
+    mine = {s.n for s in maps.steps_of(m, part, i.progress.steps)}
+    found = [c for c in calls.of_item(i.item_dir) if c.step in mine]
+    if not found:
+        return ""
+    done = calls.reversed_calls(i.item_dir)
+    return ('<h4>Calls made here</h4><ul class="calls">' + "".join(call_item(site, i, c, done, True) for c in found)
+            + "</ul>")
+
+
+def reverse_call(item_dir: Path, key: str) -> str:
+    """ "Reverse this": the call becomes a wish for the change run. Under EDIT_LOCK; raises EditError."""
+    progress = parse_progress(read_doc(item_dir / "PROGRESS.md")[0])
+    if progress.state in ("BLOCKED", "DONE"):
+        raise EditError("This work isn't taking changes now." if progress.state == "DONE" else
+                        "A run asked you something first: answer it, then reverse the call.")
+    if lab.change_state(item_dir) == "asks":
+        raise EditError("Claude is asking you about another change first: answer it, then reverse this call.")
+    c = next((c for c in calls.of_item(item_dir) if c.key == key), None)
+    if c is None:
+        raise EditError("That call isn't in the step reports any more.")
+    if key in calls.reversed_calls(item_dir):
+        raise EditError("You asked to reverse that call already.")
+    lab.wish(item_dir, calls.wish_text(c), [], today())
+    calls.mark_reversed(item_dir, key)
+    return "call_reversed"
+
+
+def investigate_card(i: Idea) -> str:
+    """Beside a blocked item's question: work the problem out with Claude in VS Code, starting from
+    the note the runner wrote (investigate.py)."""
+    if not i.item_dir or not (i.item_dir / investigate.NOTE).exists():
+        return ""
+    return card("Investigate this with Claude",
+                "<p class=\"small\">For a problem a run can't reach: a licence, setting up your PC, hardware, an "
+                "account, or a tool that won't run in the sandbox. The runner wrote what the run knew into "
+                "<code>INVESTIGATE.md</code>. Open the folder in VS Code, start a new Claude chat there, and paste:</p>"
+                f'<textarea readonly rows="3" aria-label="What to paste">{esc(investigate.line(i.item_dir))}</textarea>'
+                f'<div class="stack" style="margin-top:10px"><a class="btn" href="{esc(vscode_link(str(i.item_dir)))}">'
+                "Open it in VS Code</a></div>"
+                '<p class="small muted">When the chat has solved or decided it, it writes its answer next to the note, '
+                "and the answer shows up in the box above for you to send.</p>")
+
+
 def answer_form(site: Site, i: Idea, answer: str) -> str:
     text = read_doc(i.item_dir / "PROGRESS.md")[0]
-    return (f'<form method="post" action="/work/{quote(i.slug)}">{hidden(site, h=text_hash(text))}'
+    found = investigate.answer(i.item_dir)
+    note = ""
+    if found and not answer:
+        answer = found[0]
+        when = time.strftime("%b %d, %H:%M", time.localtime(found[1])).replace(" 0", " ")
+        note = (f'<p class="small">Your chat in VS Code wrote this answer ({when}, in '
+                "<code>INVESTIGATE-ANSWER.md</code>). Read it, change it if you like, and send it.</p>")
+    return (f'{note}<form method="post" action="/work/{quote(i.slug)}">{hidden(site, h=text_hash(text))}'
             f'<label for="answer">Your answer</label><textarea id="answer" name="answer">{esc(answer)}</textarea>'
             '<div class="buttons"><button class="btn ok">Send answer and continue</button></div>'
             '<p class="muted small">Your answer goes into PROGRESS.md, and building continues.</p></form>')
@@ -3422,12 +3517,15 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
                    '(<a href="/activity">details</a>). This page refreshes by itself.</div>')
     out.append(f'<nav class="seg2" aria-label="This idea">{nav}</nav><div class="cols"><div>')
     if tab == "conversation":
-        out.append('<div class="chat">' + "".join(bubble(m, base) for m in msgs) + "</div>")
+        reversed_ = calls.reversed_calls(i.item_dir) if i.item_dir else {}
+        out.append('<div class="chat">' + "".join(bubble(m, base, lambda c: call_item(site, i, c, reversed_))
+                                                  for m in msgs) + "</div>")
         if i.status == "PROPOSED" or (i.proposal and (error or note) and not answer and not reply):
             out.append(f'<section class="card reply" id="reply"><h2>Your decision</h2>'
                        f"{decision_form(site, i, ptext, note, priority)}</section>")
         elif i.progress and i.progress.state == "BLOCKED":
             out.append(f'<section class="card reply" id="reply"><h2>Your answer</h2>{answer_form(site, i, answer)}</section>')
+            out.append(investigate_card(i))
         else:
             out.append(rule_change_card(site, i))
             out.append(chat_card(site, i, chat or reply))
@@ -3882,7 +3980,7 @@ def map_tab(site: Site, i, at: str, part: str, mode: str = "", text: str | None 
         out.append(card("", picture + (level_tools(site, i, m, shown, at) if editable and m is not None else "")))
         history = lab.change_history(i.item_dir)
         if m is not None and part:
-            side += last_changed(m, part, history)
+            side += last_changed(m, part, history) + part_calls(site, i, m, part)
             if editable:
                 side += part_forms(site, i, m, shown, part, at)
         if side:
@@ -5299,6 +5397,7 @@ class Handler(BaseHTTPRequestHandler):
                 write_doc(item_dir / "PROGRESS.md", answer_question(text, answer, today()), newline)
             except EditError as e:
                 return again(str(e), 400)
+            investigate.put_away(item_dir)       # answered: its note and your chat's answer are kept aside
         self.redirect(f"/idea/{quote(slug)}?done=" + ("answer_now" if kick(site, slug) else "answer"))
 
     def post_chat(self, site: Site, slug: str, form: dict, fresh: bool, here: str) -> None:

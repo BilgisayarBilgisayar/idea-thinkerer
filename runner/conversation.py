@@ -1,7 +1,7 @@
 """An idea's whole story as a conversation (PRODUCT.md section 4), built only from files that already
 exist: the idea line, the proposal and your notes in it, the runs that worked on it, the plan, the
-guide book and every discussion of a change to it, the steps as they were built, questions and your
-answers, files you attached, and the final report. Nothing new is stored to show it.
+guide book and every discussion of a change to it, the steps as they were built and the calls they
+made on their own, questions and your answers, files you attached, and the final report. Nothing new is stored to show it.
 
 Most of these carry only a date, so messages are ordered by day, and within a day by how an idea
 moves along (an idea comes before its proposal, a note before the revision it asked for).
@@ -13,6 +13,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+import calls
 import lab
 from tasks import parse_progress
 
@@ -35,6 +36,7 @@ class Message:
     steps: tuple[int, int, int] | None = None  # built steps (first, last, of how many)
     block: bool = False                       # text is a whole Markdown block (questions, discussion rounds)
     at: float = 0.0                           # the exact time, when known
+    calls: tuple = ()                         # calls.Call: the calls a step made on its own (part 6)
 
     def key(self) -> tuple:
         return (self.day or "0000", RANK.get(self.kind, 99), self.at)
@@ -267,6 +269,16 @@ def _work(item_dir: Path, runs: list[dict], home: str) -> list[Message]:
             titles = [lab.step_title(s.text, 60) for s in done if a <= s.n <= b]
             which = f"step {a:02d}" if a == b else f"steps {a:02d} to {b:02d}"
             msgs.append(Message("claude", day, "built", f"Built {which}: {names(titles)}.", steps=(a, b, len(steps))))
+    done_on = {s.n: m.group(1) for s in steps if s.done and (m := DONE_RE.search(s.text))}
+    made: dict[int, list] = {}
+    for c in calls.of_item(item_dir):
+        made.setdefault(c.step, []).append(c)
+    for n, cs in sorted(made.items()):
+        report = item_dir / "steps" / f"{n:02d}-report.md"
+        at = created(report)
+        msgs.append(Message("claude", done_on.get(n) or day_of(at), "built",
+                            f"Step {n:02d} made {len(cs)} call{'s' if len(cs) != 1 else ''} on its own:",
+                            calls=tuple(cs), at=at))
     for heading, body in lab.md_sections(ptext):
         m = re.match(r"Answered question \((\d{4}-\d{2}-\d{2})\)", heading)
         if m:

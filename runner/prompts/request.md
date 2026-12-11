@@ -19,7 +19,9 @@ Do them one after another, in this order. For each one:
    rest of the project as it is: no clean-ups, no renames, no new features.
 4. **Run the tests**: yours and the project's tests near what you changed. Fix what fails.
 {{audits}}5. **Write `reports\<id>.md`**: what you changed (file by file), what you ran (each test command with
-   its result), what you couldn't check and how the user checks it, then these two lines:
+   its result), what you couldn't check and how the user checks it, a `## Calls I made` section
+   (each choice you made on your own that the user might want the other way, one line each:
+   `- <what you chose> instead of <the other option>: <why>`, or `- None`), then these two lines:
    `Tested: yes` (your test and the project's tests ran and pass) or `Tested: no`, and
    `Done: yes` or `Done: no` (with why above them).
 

@@ -816,13 +816,14 @@ discussion below:
     most every 10 minutes) and the runner's Gemini reviews priced at API rates (`gemini.py`). The
     Gemini app's own usage can't be read.
 
-### 5.8 The map, audits that keep up, and every project (agreed 2026-12-11; parts 1 to 5 built)
+### 5.8 The map, audits that keep up, and every project (agreed 2026-12-11; parts 1 to 6 built)
 
 Agreed with you on 2026-12-11: `PRODUCT.md` section 10 and your fifteen decisions in 10.10. It is
 built in seven parts (section 8), each tested before the next. Parts 1 (audits during builds), 2
-(the map, to look at), 3 (changing the map), 4 (the guide book and the proposal around the map) and
-5 (every project) were built on 2026-12-11, and their passages below say so and how they were
-built; the rest is the agreed design, not built yet. None has had a real run yet: your choice of 2026-12-11 is that the
+(the map, to look at), 3 (changing the map), 4 (the guide book and the proposal around the map), 5
+(every project) and 6 ("Calls I made" and "Investigate this with Claude") were built on
+2026-12-11, and their passages below say so and how they were built; part 7, the look of the map,
+is not built yet. None has had a real run yet: your choice of 2026-12-11 is that the
 first real runs come once all seven parts are built.
 
 **One home per fact** (from your friend's scheme). Nothing is kept in two places:
@@ -962,7 +963,7 @@ of the map at a time as SVG on the server: no script, nothing from the internet.
   map too (part 4).
 - **Your projects:** the Map tab of `/project/<name>` (part 5). The Projects page links to the page
   with "Open its page". A project's map has no plan, so its panels show no steps.
-- *Later:* the calls runs made in a part (part 6).
+- The calls the part's steps made on their own, with "Reverse this" (part 6, below).
 
 **Changing the map on the Map tab** (part 3, built 2026-12-11, `webui.map_tab`, `map_action`, plain
 until part 7). For work in development that isn't finished, and (since part 5) for a registered
@@ -1238,25 +1239,44 @@ part 7).
   internet, and no Gemini. The page writes only in `projects\<name>\`, `projects.toml` (Register),
   and your project's `thinkerer/*` branches (Discard).
 
-**"Calls I made" and "Investigate this with Claude"** (part 6).
-- **Step reports gain `## Calls I made`:** `- <what it chose> instead of <the other option>: <why>`,
-  or `- None`. The runner reads them for free. The part's panel and the conversation show each call
-  with "Reverse this", which sends a wish to the change run.
-- **`INVESTIGATE.md`.** When an item becomes `BLOCKED`, the runner writes `lab\<slug>\INVESTIGATE.md`
-  itself, with no Claude run. It holds:
-  - the question
+**"Calls I made" and "Investigate this with Claude"** (part 6, built 2026-12-11: `runner\calls.py`,
+`runner\investigate.py`; plain until part 7).
+- **Step reports gain `## Calls I made`** (`prompts\execute_step.md`): each choice the run made on
+  its own that you might want the other way (a library, a default, how something behaves,
+  something the brief asked for that it did differently or left out), one line each,
+  `- <what it chose> instead of <the other option>: <why>`, or `- None`. Request reports have the
+  same section (`prompts\request.md`), shown in the report; their branch is how you take or drop
+  that work.
+- **Reading them** costs nothing (`calls.of_item`, from `steps\NN-report.md`). The conversation
+  shows, after the steps built, "Step NN made K calls on its own:" with each call. A part's panel on
+  the Map tab lists the calls of its steps under "Calls made here".
+- **"Reverse this"** beside each call, while the work takes wishes (in development, not blocked,
+  and Claude isn't asking about another change). It sends a wish to the change run
+  (`calls.wish_text`: "Reverse a call step NN made on its own: it chose X instead of Y, because
+  Z. I'd rather have Y."), which answers it like any change. The page keeps which calls you
+  reversed in `.map\reversed.json` and shows "You asked to reverse it on <day>" instead of the
+  button. A finished app's calls are listed without it.
+- **`INVESTIGATE.md`.** When a run leaves an item `BLOCKED`, the runner writes
+  `lab\<slug>\INVESTIGATE.md` itself, with no Claude run (`investigate.write`). Each pass also writes
+  one for a blocked item that has none, from its last run (`item.json` `last_run` now keeps the
+  run's log), and puts the note away once the item isn't blocked. It holds:
+  - the question, and where it stopped (the step and its title, or the brief, the plan...)
   - the run's notes from `PROGRESS.md`
-  - the errors from its log (the last failed commands, `claude_run.bash_commands`)
+  - the commands that failed, from its log (the last 8, `claude_run.bash_commands`)
   - each `alt-*\WHY.md`
   - where the brief is
-  - the rules in effect
-  - the part's lines of `MAP.md`, with where its audits are
+  - the rules in effect; for a strict project, also not to read its data files or send anything
+    from it anywhere, with the patterns no run reads
+  - the step's part's lines of `MAP.md`, with its audits and whether they are current
   - where the work is
-- **On the page,** the question's card gains "Investigate this with Claude": Open in VS Code on
-  the item's folder, and the line to paste. The line asks the chat to read `INVESTIGATE.md` and, once
-  the problem is solved or decided, to write the answer to the run's question into
-  `INVESTIGATE-ANSWER.md`. When that file appears, the card offers its text as your answer, and your
-  click sends it. No run may write either file.
+  - what to do when it's solved or decided: write the answer into `INVESTIGATE-ANSWER.md`
+- **On the page,** a blocked item's answer box gains the card "Investigate this with Claude": Open
+  it in VS Code (the item's folder) and the line to paste, which asks the chat to read
+  `INVESTIGATE.md` and, once the problem is solved or decided, to write the answer to the run's
+  question into `INVESTIGATE-ANSWER.md`. When that file appears, the answer box is filled with its
+  text and says where it came from. You can change it, and your click sends it. When you answer,
+  both files move to `.investigate\<time>\`.
+- No run may write either file or `.investigate\` (`idle_runner.lab_protected`).
 
 **The queue with the map.** 5.1 becomes this order (parts 1, 3 and 5 bring it in):
 1. Revising proposals you marked `REVISE`.
@@ -1307,7 +1327,7 @@ runs):
     first
   - built (part 5): `audit_refresh.md` (`{{missing}}`: the folders you added); for an idea about a
     project, the report run's `{{take}}` says the runner puts the work on its branch
-  - `execute_step.md`: "Calls I made" (part 6)
+  - built (part 6): `execute_step.md` and `request.md`, "Calls I made"
 
 **Who may write what** (adds to the table in section 6):
 
@@ -1321,7 +1341,8 @@ runs):
 | Project change | that project's `projects\<name>\CHANGE.md` and `MAP.md` (built) |
 | Request | its copy's `repo\` and `reports\` (built) |
 
-No run writes `.map\`, `requests.json`, `branches.json`, `INVESTIGATE.md` or `INVESTIGATE-ANSWER.md`.
+No run writes `.map\`, `requests.json`, `branches.json`, `INVESTIGATE.md`, `INVESTIGATE-ANSWER.md` or
+`.investigate\` (the runner writes the note, your chat in VS Code the answer).
 No run writes anything in your real projects except `.claude_audits\` (D1). The runner itself writes
 `thinkerer/*` branches, the audits a merged branch brings back, and the `CLAUDE.md` note (D3).
 
@@ -1709,7 +1730,15 @@ this order, each tested before the next:
    - Register
 
    Not yet tried on a real run: your choice is to try all parts once all seven are built.
-6. **"Calls I made" and `INVESTIGATE.md`.**
+6. **"Calls I made" and `INVESTIGATE.md`** (built 2026-12-11, `test_calls.py` and the call and
+   investigate tests in `test_webui.py`):
+   - `## Calls I made` in step and request reports, read for free; shown in the conversation and on
+     each part's panel, with "Reverse this", which sends a wish to the change run
+   - `INVESTIGATE.md` written by the runner when a run leaves an item blocked (and caught up each
+     pass), the "Investigate this with Claude" card, and the chat's `INVESTIGATE-ANSWER.md` offered
+     as your answer
+
+   Not yet tried on a real run: your choice is to try all parts once all seven are built.
 7. **The look of the map:** three looks, a pick, then the design.
 
 First real test: piano-practice. It gets its audits and its map. Then the "Improve my piano

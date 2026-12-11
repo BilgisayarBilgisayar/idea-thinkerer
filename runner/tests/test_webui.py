@@ -1214,6 +1214,59 @@ class HttpTests(unittest.TestCase):
         self.assertNotIn("Steps ·", page)                                    # a project's map has no plan
         self.assertEqual(self.request("GET", "/project/nope")[0], 404)
 
+    # --- calls runs made on their own, and a stuck run (SPEC.md 5.8, part 6) ---
+
+    def test_reverse_a_call_a_step_made(self):
+        import lab
+        self.set_status("APPROVED")
+        (self.item / "PROGRESS.md").write_text(PROGRESS.replace("State: BLOCKED", "State: ACTIVE").replace(
+            "- [x] 01 a done", "- [x] 01 a (part: a) done"), encoding="utf-8")
+        (self.item / "MAP.md").write_text("# Map: T\n\n## Parts\n- a: A | one\n", encoding="utf-8")
+        (self.item / "steps").mkdir()
+        (self.item / "steps" / "01-report.md").write_text(
+            "# Step 01\n\n## Calls I made\n- Used SQLite instead of a JSON file: it grows.\n", encoding="utf-8")
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
+        self.assertIn("Step 01 made 1 call on its own:", page)
+        self.assertIn("<b>Used SQLite</b> instead of a JSON file: it grows.", page)
+        self.assertIn('name="call" value="01.1"', page)
+        panel = self.request("GET", "/idea/throwaway-test-idea?tab=map&part=a")[3]
+        self.assertIn("Calls made here", panel)
+        self.assertIn("Step 01: <b>Used SQLite</b>", panel)
+        form = {"t": self.site.token, "action": "reverse", "call": "01.1"}
+        self.assertEqual(self.request("POST", "/work/throwaway-test-idea/chat", form)[1],
+                         "/idea/throwaway-test-idea?done=call_reversed#chat")
+        self.assertIn("Reverse a call step 01 made on its own: it chose Used SQLite instead of a JSON file",
+                      (self.item / "CHANGE.md").read_text(encoding="utf-8"))
+        self.assertEqual(lab.change_state(self.item), "review")
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
+        self.assertIn("You asked to reverse it on", page)
+        self.assertNotIn('name="call" value="01.1"', page)
+        self.assertEqual(self.request("POST", "/work/throwaway-test-idea/chat", form)[0], 409)        # asked already
+        self.assertEqual(self.request("POST", "/work/throwaway-test-idea/chat", {**form, "call": "09.1"})[0], 409)
+
+    def test_investigate_a_stuck_run(self):
+        import investigate
+        self.set_status("APPROVED")
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
+        self.assertIn("Which units?", page)
+        self.assertNotIn("Investigate this with Claude", page)                 # no note: nothing to offer
+        (self.item / "INVESTIGATE.md").write_text("# Investigate: Throwaway\n", encoding="utf-8")
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
+        self.assertIn("Investigate this with Claude", page)
+        self.assertIn(str(self.item / "INVESTIGATE.md"), page)
+        self.assertIn('href="vscode://file/', page)
+        (self.item / "INVESTIGATE-ANSWER.md").write_text("Use the units in core/.\n", encoding="utf-8")
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
+        self.assertIn("Your chat in VS Code wrote this answer", page)
+        self.assertIn(">Use the units in core/.</textarea>", page)
+        form = {"t": self.site.token, "h": self.form_hash(page), "answer": "Use the units in core/."}
+        self.assertTrue(self.request("POST", "/work/throwaway-test-idea", form)[1].startswith(
+            "/idea/throwaway-test-idea?done=answer"))
+        self.assertIn("Use the units in core/.", (self.item / "PROGRESS.md").read_text(encoding="utf-8"))
+        self.assertFalse((self.item / investigate.NOTE).exists())
+        kept = list((self.item / investigate.OLD).iterdir())
+        self.assertEqual(sorted(p.name for p in kept[0].iterdir()), sorted([investigate.NOTE, investigate.ANSWER]))
+
     # --- every project (SPEC.md 5.8, part 5): its page, requests, branches, Register ---
 
     def project_repo(self, name="p"):

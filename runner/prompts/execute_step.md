@@ -19,7 +19,11 @@ Do **step {{step}} only**: "{{step_text}}"
 - Save as you go, so that after each meaningful change the files on disk are something the next
   run can continue from.
 {{audits}}- When the step is done:
-  1. Write `steps\{{step}}-report.md` covering: {{report_checks}}
+  1. Write `steps\{{step}}-report.md` covering: {{report_checks}} End it with a `## Calls I made`
+     section: each choice you made on your own that the user might want the other way (a library,
+     a default, how something behaves, something the brief asked for that you did differently or
+     left out), one line each: `- <what you chose> instead of <the other option>: <why>`. Write
+     `- None` if there were none. The user can reverse each one from the page.
   2. In `PROGRESS.md`, tick the step's box (`- [ ]` becomes `- [x]`) and add the date at the
      **end** of the line, keeping the number right after the box:
      `- [x] {{step}} <step text unchanged> done {{date}}`.

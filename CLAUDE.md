@@ -9,9 +9,10 @@ agreed design and wins over everything else. `STATUS.md` (generated) shows the l
   thinkerer"; SPEC.md 5.7). It writes only:
   - proposals' Status, Priority and notes, new lines in `ideas\inbox.md`, and `ideas\about-me.md`
     (Settings, About you)
-  - attachments; for an approved item: your side of a change (`CHANGE.md`, `.map\`), its map
-    (`MAP.md`, saved from the Map tab's draft), the guide's approval (`.guide\`), its look picks,
-    a blocked item's PROGRESS.md answer, and its `rules.json`
+  - attachments; for an approved item: your side of a change (`CHANGE.md`, `.map\`, including
+    the calls you reversed), its map (`MAP.md`, saved from the Map tab's draft), the guide's
+    approval (`.guide\`), its look picks, a blocked item's PROGRESS.md answer (which also moves
+    `INVESTIGATE.md` and its answer into `.investigate\`), and its `rules.json`
   - `projects.toml`, only for "Apply to all work on <project>" on a rule-change card, and Register
     (it adds a project)
   - on a project's page (`/project/<name>`): your side of a change (`projects\<name>\CHANGE.md`,

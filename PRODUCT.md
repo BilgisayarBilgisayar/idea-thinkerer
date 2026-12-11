@@ -489,7 +489,7 @@ working (they redirect), and no file on disk changes format.
 
 ## 10. The map: a project's parts, audits that keep up, and every project (agreed 2026-12-11)
 
-**Agreed with you on 2026-12-11. Parts 1 to 5 are built; parts 6 and 7 are not built yet (10.9).** It grew from a friend's way of organizing big
+**Agreed with you on 2026-12-11. Parts 1 to 6 are built; part 7, the look of the map, is not built yet (10.9).** It grew from a friend's way of organizing big
 projects and from three projects on GitHub (archify, visual-explainer and Understand-Anything),
 used as ideas only: nothing of theirs is installed or run. It replaces the two proposals that were
 here, fixes and changes for every project (now 10.6) and how runs handle problems (now 10.7), with
@@ -725,6 +725,20 @@ search), they know only what's written down, and they have about 45 minutes. Two
    - When the chat has solved or decided it, it writes its answer next to the note. The page offers
      that answer as your reply to the run's question, and your click sends it.
 
+*As built on 2026-12-11 (plain until part 7):*
+- **Calls in the conversation.** After the steps built, the conversation says "Step 05 made 2 calls on
+  its own:" and lists them: what it chose, instead of what, and why.
+- **Calls on the map.** A part's panel lists the calls its steps made, under "Calls made here".
+- **Reversing a call.** "Reverse this" sends the call to Claude as a change: "it chose X instead of Y,
+  because Z; I'd rather have Y". Claude answers it like any change, and the call then shows when you
+  asked.
+- **Requests too.** Request reports on a project's page list their calls as well. There you reverse
+  one by discarding the branch or writing to Claude.
+- **Investigate.** When a run gets stuck, a card next to your answer box says what to do: open the
+  item's folder in VS Code and paste the line it shows. The runner's note tells the chat what the run
+  knew, including, for a private project, not to read its data. Once the chat writes its answer,
+  your answer box is filled with it, for you to check and send.
+
 ### 10.8 The page
 - **A Map tab** next to Conversation, Proposal, Guide book, Progress and Files. While an idea is
   still a proposal, it shows the rough map.
@@ -769,7 +783,12 @@ Seven parts. Each works on its own and is tested before the next.
    - small requests done by themselves and coming back as a branch; bigger ones as a short proposal
    - ideas about a project coming back as a branch, with their map merged into the project's
    - growing folders, and Register (from part 4 of section 9)
-6. **"Calls I made", and "Investigate this with Claude".**
+6. **"Calls I made", and "Investigate this with Claude".** Built on 2026-12-11, not yet tried on a
+   real run.
+   - the calls each step made on its own, in the conversation and on its part's panel, with "Reverse
+     this"
+   - the runner's note when a run gets stuck, the card that leads to a chat in VS Code, and that
+     chat's answer offered as yours
 7. **The look of the map.**
 
 **First real test:** piano-practice. It gets its audits and its map. Today's "Improve my piano
