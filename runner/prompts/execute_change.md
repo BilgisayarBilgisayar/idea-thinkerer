@@ -52,8 +52,12 @@ changed, answer it and change nothing (`Outcome: no change`).
    step.** You may change, reorder, remove or add unfinished steps. Number them on from the last
    finished step without gaps, each with its "(about N% of a window)" estimate.{{tag_rule}} Under
    "## Notes for the next run", add one line saying what changed and why.
-4. `GUIDE.md`, if there is one: so it describes the changed result. Keep the user's wording where it
-   stands, and remove the open questions that are now answered.
+4. `GUIDE.md`, if there is one: so it describes the changed result, and remove the open questions
+   that are now answered. Keep it arranged around the map: the general sections first, then a
+   `## Part: <id>` section for each part that steps build, in the map's order, ending with its step
+   numbers. Give a new part its section, take out the section of a part you removed, and add to
+   `## Before you approve` anything the change brings that would surprise the user. Change only
+   what the change concerns: the user has read the rest.
 5. The look. If `DESIGN.md` exists and the change touches how it looks (a new screen, other colours,
    other pictures), update `DESIGN.md` and `design\mock.html` to match, as "How it looks" below
    describes. If there is no `DESIGN.md` yet, don't write one: the look is designed later. New

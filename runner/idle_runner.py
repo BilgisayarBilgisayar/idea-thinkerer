@@ -809,6 +809,39 @@ def settle_brief_map(item_dir: Path, map_before: str | None) -> str:
     return "the brief changed more than code: lines in MAP.md, so the map was put back"
 
 
+GUIDE_ARRANGE = """4. `GUIDE.md` is the user's guide book, written before maps, feature by feature. Arrange it
+   around your map, so that each part's panel on the Map tab shows its part of the guide: give each
+   part that steps build a `## Part: <id>` section (the id from `MAP.md`), after the other sections
+   and in the map's order, and move into it what the guide says about that part (from "Every
+   feature", "Everyday use" and anywhere else), ending with its step numbers. Then add
+   `## Before you approve` right under the title: the 3 to 5 points in the guide most likely to
+   surprise the user. Keep everything else as it is, in its own words: add no feature, drop
+   nothing, decide nothing new. The user has read it already; this only arranges it.
+"""
+
+
+def settle_map_guide(item_dir: Path, before: str | None, ok: bool) -> str:
+    """After a map run that arranged the guide book around its map (SPEC.md 5.8, part 4): the guide
+    goes back as it was if the map run was undone, if it lost much of its text, or if no section
+    names a part on the map. Its approval stands either way. Returns a note, "" if fine."""
+    if before is None:
+        return ""
+    guide = item_dir / lab.GUIDE
+    after = guide.read_text(encoding="utf-8") if guide.exists() else ""
+    if after == before:
+        return "the guide book wasn't arranged around the map" if ok else ""
+    problem = ""
+    if ok and len(after.strip()) < len(before.strip()) // 2:
+        problem = "it lost much of its text"
+    elif ok and not lab.split_guide(after, lab.item_map(item_dir)).parts:
+        problem = "no section of it names a part on the map"
+    if problem or not ok:
+        write_text(guide, before)
+        return f"the guide book was put back as it was: {problem}" if problem else ""
+    lab.guide_agreed(item_dir, approved=bool(lab.guide_record(item_dir).get("approved")))
+    return ""
+
+
 def settle_map_run(item_dir: Path, map_before: str | None, progress_before: str) -> str:
     """After a map run: MAP.md must read as a map, every tag must name one of its parts, and
     PROGRESS.md may differ only by its tags. Otherwise both files go back as they were. "" if fine."""
@@ -894,7 +927,10 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     map_before = lab.start_map(item_dir, item) if drawing else (
         map_file.read_text(encoding="utf-8") if map_file.exists() else None)
     values.update(map_values(phase, item, drawing, map_file.exists(), work.name, has_audits))
-    allow = {"guide": (lab.GUIDE,), "change": (lab.GUIDE, lab.CHANGE)}.get(phase, ())
+    # A map run also arranges a guide book written before maps around the map it draws (part 4).
+    arrange = lab.guide_unarranged(item_dir) if phase == "map" else None
+    allow = {"guide": (lab.GUIDE,), "change": (lab.GUIDE, lab.CHANGE),
+             "map": (lab.GUIDE,) if arrange is not None else ()}.get(phase, ())
     protected = lab_protected(item_dir, work, allow=allow, design=phase in DESIGN_PHASES,
                               map_ok=phase in MAP_WRITERS)
     watch_user = not (opts.force or d.get("keep_going"))
@@ -924,7 +960,7 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         prompt = render_prompt("execute_council.md", **values, plan_format=plan_format)
         label = "council"
     elif phase == "map":
-        prompt = render_prompt("execute_map.md", **values)
+        prompt = render_prompt("execute_map.md", **values, guide_arrange=GUIDE_ARRANGE if arrange is not None else "")
         label = "map"
         progress_before = progress_file.read_text(encoding="utf-8")
     elif phase == "group":
@@ -989,7 +1025,8 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     looks = [str(item_dir / shots.DESIGN_DIR / p) for p in (shots.LOOKS_NOTE, *shots.LOOK_PAGES)]
     writable = ([str(progress_file), str(item_dir / "PLAN.md")] + ([str(map_file)] if drawing else [])
                 if phase in ("plan", "outline") else
-                [str(progress_file), str(map_file)] if phase == "map" else
+                [str(progress_file), str(map_file)] + ([str(item_dir / lab.GUIDE)] if arrange is not None else [])
+                if phase == "map" else
                 [str(item_dir / "PLAN.md")] if phase == "group" else
                 [str(item_dir / lab.GUIDE)] if phase == "guide" else
                 [str(progress_file), str(item_dir / "PLAN.md"), str(item_dir / lab.GUIDE),
@@ -1035,6 +1072,7 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     elif phase == "map":
         map_note = settle_map_run(item_dir, map_before, progress_before)
         ok = not map_note and not stopped_early
+        arranged_note = settle_map_guide(item_dir, arrange, ok)
         progress = parse_progress(progress_file.read_text(encoding="utf-8"))
     elif phase == "brief":
         written = brief.exists() and brief.stat().st_size > 0 and brief.stat().st_mtime >= res.started - 1
@@ -1064,6 +1102,8 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     note = "" if ok else f"{label} not finished"
     if phase == "map" and not ok and map_note:
         note = map_note
+    elif phase == "map" and arranged_note:
+        note = "; ".join(n for n in (note, arranged_note) if n)
     elif phase in MAP_KEEPERS:                   # a broken map is put back; the run's own work stands
         note = "; ".join(n for n in (note, lab.settle_map(item_dir, map_before)) if n)
     elif phase == "brief" and brief_map_note:
@@ -1212,14 +1252,51 @@ def settle_look(phase: str, item_dir: Path, res, stopped_early: bool, had_design
     return False, ""
 
 
+GUIDE_PARTS = """
+## Part: <id>
+What this part does for you; how you use it, as walkthroughs from your side; what its screens show
+and what each is for; and its steps ("steps 12–16"). One section for each part listed below."""
+GUIDE_FEATURES = """
+## Every feature
+Each feature: what it does, where you find it, how you use it, and its step numbers ("steps 12–16")."""
+GUIDE_PART_LIST = """
+The `## Part:` sections come last, one for each of these parts, in this order, each headed exactly
+`## Part: <id>` with the id from `MAP.md`. The user reads each one in its part's panel on the Map
+tab, beside its steps, so it must make sense on its own. A part that holds others may get a short
+section of its own too, if there is something to say about it as a whole.
+{parts}
+"""
+
+
+def step_numbers(numbers: list[int]) -> str:
+    """[3, 4, 5, 9] -> "steps 03–05, 09"."""
+    spans: list[list[int]] = []
+    for n in sorted(numbers):
+        if spans and n == spans[-1][1] + 1:
+            spans[-1][1] = n
+        else:
+            spans.append([n, n])
+    return ("step " if len(numbers) == 1 else "steps ") + ", ".join(
+        f"{a:02d}" if a == b else f"{a:02d}–{b:02d}" for a, b in spans)
+
+
 def guide_prompt(item_dir: Path, values: dict) -> str:
-    """The prompt of the run that writes the guide book."""
+    """The prompt of the run that writes the guide book: around the map when there is one (SPEC.md
+    5.8, part 4), with a section per part that steps build."""
     progress_file = item_dir / "PROGRESS.md"
     steps = parse_progress(progress_file.read_text(encoding="utf-8")).steps if progress_file.exists() else []
     built = sum(s.done for s in steps)
     draft = item_dir / lab.GUIDE_DIR / "draft.md"
+    m = lab.item_map(item_dir)
+    parts = maps.built_by(m, steps) if m else []
     return render_prompt(
         "execute_guide.md", **values,
+        with_map=" with its map (the parts the user sees on the Map tab)" if parts else "",
+        read_map="`MAP.md` (the product's parts, as the user sees them on the Map tab), " if m else "",
+        question_part=", naming the part it is about" if parts else "",
+        feature_sections=GUIDE_PARTS if parts else GUIDE_FEATURES,
+        part_list=GUIDE_PART_LIST.format(parts="\n".join(f"- `{p.id}` ({p.name}): {step_numbers(ns)}"
+                                                         for p, ns in parts)) if parts else "",
         built_note=(f"{built} of the {len(steps)} steps are already built: where the guide describes "
                     "something they built, read their reports in `steps\\` so you describe it as it was "
                     "actually built. " if built else ""),
@@ -1237,7 +1314,9 @@ def settle_guide(item_dir: Path, res, stopped_early: bool) -> tuple[bool, str]:
     if written and not stopped_early:
         lab.guide_agreed(item_dir, approved=False)
         draft.unlink(missing_ok=True)
-        return True, "the guide book is written and waits for your OK"
+        gaps = lab.guide_gaps(item_dir)
+        return True, "the guide book is written and waits for your OK" + (
+            f"; it has no section for {', '.join(gaps)}" if gaps else "")
     if written:
         draft.parent.mkdir(parents=True, exist_ok=True)
         os.replace(guide, draft)

@@ -4,8 +4,9 @@
 One level of the map at a time: the parts inside the part you opened (the top parts to start
 with), as boxes in a grid, with the connections between them. A connection to a part inside a box
 is drawn to that box; one to a part outside what's shown is listed under the map. Clicking a box
-shows its panel (what it is, its steps and how many are done, its code and whether those audits are
-current, its connections); opening a box goes inside it, and the path at the top leads back up.
+shows its panel (what it is, its section of the guide book, its steps and how many are done, its
+code and whether those audits are current, its connections); opening a box goes inside it, and the
+path at the top leads back up.
 
 Everything is drawn here, on the server, as SVG: no script, nothing from the internet.
 """
@@ -161,8 +162,9 @@ def elsewhere(m: maps.Map, inside: str) -> list[str]:
 
 
 def panel(m: maps.Map, selected: str, inside: str, steps, units: dict | None,
-          link: Callable[[str, str], str]) -> str:
-    """What you see beside the map: the part you clicked, or the level you're at."""
+          link: Callable[[str, str], str], guide: dict[str, str] | None = None) -> str:
+    """What you see beside the map: the part you clicked, or the level you're at. guide: the part's
+    section of the guide book, as HTML, by part id (part 4)."""
     counts = maps.progress(m, steps) if steps is not None else None
     if not selected:
         out = ['<div class="mp-panel"><p class="muted">Click a part to see what it is, its steps and its code. '
@@ -182,6 +184,8 @@ def panel(m: maps.Map, selected: str, inside: str, steps, units: dict | None,
         out.append(f'<p><a class="btn sm" href="{esc(link(p.id, ""))}">Open it ▸</a> '
                    f'<span class="muted small">{len(p.parts)} parts inside: '
                    f'{esc(", ".join(c.name for c in p.parts))}</span></p>')
+    if guide and guide.get(p.id):
+        out.append(f'<h4>In the guide book</h4><div class="md">{guide[p.id]}</div>')
     if steps is not None:
         mine = maps.steps_of(m, p.id, steps)
         out.append(f"<h4>Steps · {progress_text(*counts[p.id]) or 'none yet'}</h4>")
@@ -219,7 +223,7 @@ def step_list(steps) -> str:
 
 
 def view(text: str, inside: str, selected: str, steps, units: dict | None,
-         link: Callable[[str, str], str]) -> tuple[str, str]:
+         link: Callable[[str, str], str], guide: dict[str, str] | None = None) -> tuple[str, str]:
     """(the map, the panel) as HTML for MAP.md's text at one level; steps None for a project's map
     (no plan, so no progress). A map that can't be read shows why, instead of a picture."""
     try:
@@ -238,4 +242,4 @@ def view(text: str, inside: str, selected: str, steps, units: dict | None,
         picture += ('<p class="small muted" style="margin-top:10px">Connections outside '
                     f'{esc(m.index[inside].name)}:</p><ul class="small muted">'
                     + "".join(f"<li>{esc(o)}</li>" for o in others) + "</ul>")
-    return picture, panel(m, selected, inside, steps, units, link)
+    return picture, panel(m, selected, inside, steps, units, link, guide)

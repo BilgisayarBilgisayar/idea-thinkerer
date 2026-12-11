@@ -1031,6 +1031,34 @@ class BaseConversationTests(unittest.TestCase):
 GUIDE_TEXT = "# Guide: A\n\n## In short\nA thing.\n\n## Open questions for you\n- Which colour?\n"
 
 
+class GuideAroundTheMapTests(unittest.TestCase):
+    """SPEC.md 5.8, part 4: GUIDE.md as a general page and a section per part of the map."""
+
+    def setUp(self):
+        import maps
+        self.map = maps.parse("# Map: A\n\n## Parts\n- dl: Downloads | gets them\n  - engine: Download engine | resumes\n")
+
+    def test_the_general_page_and_the_parts(self):
+        text = ("# Guide: A\n\n## Before you approve\n- No phone app.\n\n## In short\nA thing.\n\n"
+                "## Part: engine\nResumes.\n### Its screen\nOne.\n\n## Part: Downloads (dl)\nGets them.\n\n"
+                "## Part: Download engine\nTwice.\n\n## Part: gone\nOld.\n")
+        book = lab.split_guide(text, self.map)
+        self.assertEqual(book.parts, {"engine": "Resumes.\n### Its screen\nOne.", "dl": "Gets them."})
+        self.assertEqual(book.loose, [("Download engine", "Twice."), ("gone", "Old.")])   # a second one; not a part
+        self.assertTrue(book.general.startswith("# Guide: A\n\n## Before you approve\n\n- No phone app."))
+        self.assertIn("## In short\n\nA thing.", book.general)
+        self.assertNotIn("Part:", book.general)
+        old = lab.split_guide(GUIDE_TEXT, self.map)                         # written before maps: all general
+        self.assertEqual((old.parts, old.loose), ({}, []))
+        self.assertIn("Which colour?", old.general)
+
+    def test_how_a_heading_names_its_part(self):
+        for named in ("engine", "`engine`", "engine: Download engine", "Download engine (engine)", "download engine"):
+            self.assertEqual(lab.guide_part(named, self.map), "engine", named)
+        self.assertEqual(lab.guide_part("Uploads", self.map), "")
+        self.assertEqual(lab.guide_part("engine: x", None), "engine")       # no map: its first word
+
+
 class GuideBookTests(unittest.TestCase):
     """The user's request of 2026-12-06: a guide to the finished product before more is built, which
     they approve. Changes come as wishes, files or map changes, which one run answers and applies, or
@@ -1633,6 +1661,84 @@ class GuideBookTests(unittest.TestCase):
         self.assertIn("so the map was put back", record["note"])
         self.assertEqual(self.read("MAP.md"), self.MAP)
         self.assertEqual(self.change(), "")
+
+    def test_the_guide_book_is_written_around_the_map(self):
+        """SPEC.md 5.8, part 4: the guide run reads the map and writes a section per part that steps
+        build, in the map's order, after "Before you approve" and the general page."""
+        self.write("MAP.md", self.MAP)
+        self.write("PROGRESS.md", self.read("PROGRESS.md").replace("- [ ] 02 b", "- [ ] 02 b (part: dl)")
+                   .replace("- [ ] 03 c", "- [ ] 03 c (part: dl)").replace("- [ ] 05 e", "- [ ] 05 e (part: lib)"))
+        self.do = lambda spec: self.write("GUIDE.md", GUIDE_TEXT + "\n## Part: lib\nYour films. Step 05.\n")
+        record, _ = self.run_phase("guide")
+        prompt = self.specs[0].prompt
+        self.assertIn("`MAP.md` (the product's parts", prompt)
+        self.assertIn("## Before you approve", prompt)
+        self.assertIn("## Part: <id>", prompt)
+        self.assertNotIn("## Every feature", prompt)
+        self.assertIn("- `lib` (Library): step 05\n- `dl` (Downloads): steps 02–03\n", prompt)   # the map's order
+        self.assertTrue(record["ok"])
+        self.assertIn("it has no section for Downloads", record["note"])
+        self.assertEqual(lab.guide_record(self.item_dir)["map"], lab.map_hash(self.item_dir))
+        (self.item_dir / "MAP.md").unlink()                                 # no map: feature by feature
+        self.run_phase("guide")
+        self.assertIn("## Every feature", self.specs[1].prompt)
+        self.assertNotIn("## Part: <id>", self.specs[1].prompt)
+
+    def test_the_map_run_arranges_an_old_guide_book(self):
+        """Part 4: an item planned before maps gets its guide book arranged around the map its map run
+        draws. It stays approved; a bad arrangement is put back, and the map stands."""
+        old = GUIDE_TEXT + "\n## Every feature\n- Your films (step 02).\n"
+        progress = self.read("PROGRESS.md")
+
+        def draw(guide=None):
+            def do(spec):
+                self.write("MAP.md", self.MAP)
+                self.write("PROGRESS.md", progress.replace("- [ ] 02 b", "- [ ] 02 b (part: lib)"))
+                if guide is not None:
+                    self.write("GUIDE.md", guide)
+            return do
+
+        def run(guide):
+            self.write("GUIDE.md", old)
+            self.write("PROGRESS.md", progress)
+            (self.item_dir / "MAP.md").unlink(missing_ok=True)
+            lab.guide_agreed(self.item_dir, approved=True)
+            self.do = draw(guide)
+            return self.run_phase("map")[0]
+
+        arranged = ("# Guide: A\n\n## Before you approve\n- The colour is open.\n\n## In short\nA thing.\n\n"
+                    "## Open questions for you\n- Which colour?\n\n## Part: lib\nYour films (step 02).\n")
+        record = run(arranged)
+        spec = self.specs[-1]
+        self.assertIn(str(self.item_dir / "GUIDE.md"), spec.writable)
+        self.assertNotIn(str(self.item_dir / "GUIDE.md"), spec.protected)
+        self.assertIn("written before maps, feature by feature", spec.prompt)
+        self.assertTrue(record["ok"], record["note"])
+        self.assertEqual(self.read("GUIDE.md"), arranged)
+        self.assertEqual(self.state(), "ok")                                # still approved
+        self.assertEqual(lab.guide_record(self.item_dir)["agreed"], lab.guide_hash(arranged))
+        self.assertIsNone(lab.guide_unarranged(self.item_dir))
+        record = run("# Guide: A\n\n## Part: lib\nx\n")                     # lost most of it
+        self.assertTrue(record["ok"])
+        self.assertIn("the guide book was put back as it was: it lost much of its text", record["note"])
+        self.assertEqual(self.read("GUIDE.md"), old)
+        record = run(old.replace("## Every feature", "## All of it"))       # no part sections
+        self.assertIn("no section of it names a part on the map", record["note"])
+        self.assertEqual(self.read("GUIDE.md"), old)
+        record = run(None)
+        self.assertIn("the guide book wasn't arranged around the map", record["note"])
+        self.write("GUIDE.md", old)                                         # a map run that fails puts it back too
+        self.write("PROGRESS.md", progress)
+        (self.item_dir / "MAP.md").unlink()
+        self.do = lambda spec: self.write("GUIDE.md", arranged)
+        record, _ = self.run_phase("map")
+        self.assertFalse(record["ok"])
+        self.assertEqual(self.read("GUIDE.md"), old)
+        self.write("GUIDE.md", arranged)                                    # arranged already: GUIDE.md is off limits
+        self.do = draw()
+        self.run_phase("map")
+        self.assertIn(str(self.item_dir / "GUIDE.md"), self.specs[-1].protected)
+        self.assertNotIn("written before maps", self.specs[-1].prompt)
 
     def test_attachments_go_with_the_proposal_to_the_work(self):
         import attachments

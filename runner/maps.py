@@ -405,6 +405,55 @@ def steps_of(m: Map, pid: str, steps) -> list:
     return [s for s in steps if part_tag(s.text) in ids]
 
 
+def walk(m: Map) -> list[Part]:
+    """Every part in the map's order: each part, then the parts inside it."""
+    out: list[Part] = []
+
+    def down(parts: list[Part]) -> None:
+        for p in parts:
+            out.append(p)
+            down(p.parts)
+    down(m.parts)
+    return out
+
+
+def built_by(m: Map, steps) -> list[tuple[Part, list[int]]]:
+    """The parts that steps name themselves (not through a part inside them), in the map's order,
+    each with the numbers of its steps: the parts the guide book has a section for (part 4)."""
+    own: dict[str, list[int]] = {}
+    for s in steps:
+        tag = part_tag(s.text)
+        if tag in m.index:
+            own.setdefault(tag, []).append(s.n)
+    return [(p, own[p.id]) for p in walk(m) if p.id in own]
+
+
+# ---------- a proposal's rough map (part 4) ----------
+#
+# A proposal's "## Map" section holds its 3 to 7 top parts in the map's own lines, and how they work
+# together, in any order, with prose around them if the run wrote some:
+#     - library: Library | your films and what you've watched
+#     - downloads: Downloads | gets each film to this PC
+#     - library -> downloads: asks for a film
+# The plan run starts its MAP.md from these parts (prompts\map_plan.md).
+
+def rough_text(section: str, title: str = "") -> str:
+    """MAP.md's text for a proposal's "## Map" section: its part lines under "## Parts" and its
+    connection lines under "## Connections". Lines that are neither (prose) are left out."""
+    parts, conns = [], []
+    for raw in section.splitlines():
+        line = raw.replace("\t", "    ").rstrip()
+        if CONN_RE.match(line):
+            conns.append(line.strip())
+        elif PART_RE.match(line) or (FIELD_RE.match(line) and parts):
+            parts.append(line)
+    if parts:                                   # the section may be indented as a whole
+        cut = min(len(p) - len(p.lstrip(" ")) for p in parts if PART_RE.match(p))
+        parts = [p[cut:] if p[:cut].strip() == "" else p.lstrip() for p in parts]
+    return (f"# Map: {title}\n\n## Parts\n" + "\n".join(parts)
+            + ("\n\n## Connections\n" + "\n".join(conns) if conns else "") + "\n")
+
+
 def shown_at(m: Map, pid: str, inside: str = "") -> str:
     """The box that stands for pid when the page shows the parts inside `inside`: pid itself, or the
     part at that level that holds it. "" when pid is outside what's shown (or is `inside` itself)."""

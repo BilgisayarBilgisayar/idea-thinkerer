@@ -173,6 +173,30 @@ class ProgressTests(unittest.TestCase):
         self.assertEqual(maps.code_units(["Piano Edu.py"], scopes), ["Piano Edu.py"])
         self.assertEqual(maps.code_units(["."], scopes), scopes)
 
+    def test_the_parts_the_guide_book_describes(self):
+        """Part 4: a section per part that steps name themselves, in the map's order."""
+        m = maps.parse(SAMPLE)
+        self.assertEqual([p.id for p in maps.walk(m)],
+                         ["library", "downloads", "net-rules", "engine", "caps", "advice"])
+        self.assertEqual([(p.id, ns) for p, ns in maps.built_by(m, self.STEPS)],
+                         [("library", [2]), ("engine", [3]), ("caps", [4])])       # not "downloads": no step of its own
+
+
+class RoughMapTests(unittest.TestCase):
+    """Part 4: a proposal's "## Map" section, drawn on its page."""
+
+    def test_parts_and_connections_with_prose_around_them(self):
+        section = ("The parts, roughly:\n\n  - lib: Library | your films\n    note: kept in step\n"
+                   "  - dl: Downloads | gets them\n  - lib -> dl: asks for one\n\nThat's all.\n")
+        m = maps.parse(maps.rough_text(section, "Films"))
+        self.assertEqual((m.title, [p.id for p in m.parts]), ("Films", ["lib", "dl"]))
+        self.assertEqual(m.index["lib"].note, "kept in step")
+        self.assertEqual([(c.a, c.b, c.label) for c in m.connections], [("lib", "dl", "asks for one")])
+
+    def test_a_section_without_parts_draws_nothing(self):
+        self.assertTrue(maps.problems(maps.rough_text("Just prose, no parts.\n")))
+        self.assertTrue(maps.problems(maps.rough_text("- Library: your films\n")))     # not an id
+
 
 if __name__ == "__main__":
     unittest.main()

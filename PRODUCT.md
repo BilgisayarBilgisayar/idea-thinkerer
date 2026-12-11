@@ -3,9 +3,9 @@
 Agreed with you on 2026-12-07; it is the plan for the redesign. Parts 1 and 2 are built (section 9,
 and `SPEC.md` 5.7 describes them); parts 3 and 4 are not built yet. Section 10, agreed on 2026-12-11,
 adds a map of each project's parts, audits that keep up while an app is built, and a page for every
-project. It takes in part 3 and some of part 4. Its first three parts, audits during builds, the
-map to look at, and changing the map (with the wishes of part 3), were built the same day; the rest
-is not built yet.
+project. It takes in part 3 and some of part 4. Its first four parts, audits during builds, the
+map to look at, changing the map (with the wishes of part 3), and the guide book and the proposal
+around the map, were built the same day; the rest is not built yet.
 
 ---
 
@@ -489,7 +489,7 @@ working (they redirect), and no file on disk changes format.
 
 ## 10. The map: a project's parts, audits that keep up, and every project (agreed 2026-12-11)
 
-**Agreed with you on 2026-12-11. Parts 1 to 3 are built; parts 4 to 7 are not built yet (10.9).** It grew from a friend's way of organizing big
+**Agreed with you on 2026-12-11. Parts 1 to 4 are built; parts 5 to 7 are not built yet (10.9).** It grew from a friend's way of organizing big
 projects and from three projects on GitHub (archify, visual-explainer and Understand-Anything),
 used as ideas only: nothing of theirs is installed or run. It replaces the two proposals that were
 here, fixes and changes for every project (now 10.6) and how runs handle problems (now 10.7), with
@@ -600,6 +600,16 @@ last changed and why.
 - **The general page starts with "Before you approve":** the 3–5 points that would surprise you
   most, like "there is no phone app". Nothing important can hide inside a box.
 - **Approving the guide book approves the map** with it.
+
+*As built on 2026-12-11 (plain until part 7):* the Guide book tab shows "Before you approve" first,
+then the general page, then "Part by part", each part folded with a way to it on the map. Clicking
+a part on the map shows its section under "In the guide book". If you have unsaved map edits, or a
+change still waiting for Claude's answer, Approve waits until that is settled, since the answer can
+change the guide book. A proposal waiting for you opens on its Proposal tab: the rough map as boxes
+and lines, "What it is", "Before you decide", then the whole proposal folded and your decision. Until
+the plan draws the full map, the Map tab shows the rough one. Guide books and proposals written
+before this show whole, as they always did. When the map of an item planned before maps is drawn,
+its guide book is arranged around that map in the same run, without changing what it says.
 
 ### 10.5 Audits that keep up
 **Why it matters (your point of 2026-12-11):** the map's biggest advantage is that runs can reach
@@ -723,7 +733,13 @@ Seven parts. Each works on its own and is tested before the next.
    - wishes in the message box (part 3 of section 9), with options as buttons, Drop and Undo
    - "What changed", and when each part last changed
    - briefs noting where each part's code is
-4. **The proposal and the guide book around the map.**
+4. **The proposal and the guide book around the map.** Built on 2026-12-11, not yet tried on a real
+   run.
+   - the guide book: "Before you approve", the general page, and a section for each part, which
+     shows when you click the part
+   - approving the guide book approves the map
+   - an older guide book arranged around the map when its map is drawn
+   - proposals with a rough map and "Before you decide", which the proposal's page opens with
 5. **Every project:** project pages, requests, branches, and Register (from part 4 of section 9).
 6. **"Calls I made", and "Investigate this with Claude".**
 7. **The look of the map.**

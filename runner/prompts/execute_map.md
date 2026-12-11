@@ -13,7 +13,8 @@ This item was planned before plans had a map. Draw it now: write `MAP.md`, and n
    project (setting up, a checkpoint across parts, the final report, the Look steps) names none.
    Add nothing else and change nothing else in that file: the runner compares it with the file as
    it was, tags aside, and undoes the run if anything else changed.
-4. Change no other file. Reply with one sentence.
+{{guide_arrange}}
+Change no other file. Reply with one sentence.
 
 ## The map
 

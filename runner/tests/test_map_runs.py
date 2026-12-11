@@ -155,7 +155,8 @@ class PromptTests(unittest.TestCase):
         self.assertIn("It starts as a copy of the map of p", v["map"])
         self.assertIn("except to add their `(part: <id>)` tags", v["map_ticked"])
         self.assertIn(".claude_audits", v["read_code"])
-        text = idle_runner.render_prompt("execute_map.md", date="d", slug="s", workdir="repo", workdir_note="", **v)
+        text = idle_runner.render_prompt("execute_map.md", date="d", slug="s", workdir="repo", workdir_note="",
+                                         guide_arrange="", **v)
         self.assertNotIn("{{", text)
         self.assertIn("It starts as a copy of the map of p", text)
 

@@ -286,8 +286,12 @@ New app in lab\<slug>\app\, or a copy of <project> in lab\<slug>\repo\ delivered
 - When you approve a proposal, the runner copies it to `lab\<slug>\PROPOSAL.md`. That frozen copy
   is what gets built.
 
-**Changes with the map (5.8, part 4):** proposals also get `## Map` (the top parts, one line each)
-and `## Before you decide`.
+**With the map (5.8, part 4, built 2026-12-11):** after "What it is", the template has `## Map` (the
+3 to 7 top parts in `MAP.md`'s own lines, `- <id>: <Name> | <one line>`, and how they work together,
+`- <id> -> <id>: <label>`) and `## Before you decide` (the 2 to 5 points most likely to change your
+mind). The propose, suggest and revise runs write them; a revision adds them to a proposal from
+before. The plan run starts `MAP.md` from these parts. The page shows the rough map as boxes and
+lines (`maps.rough_text`); one that can't be read shows as written.
 
 ### 5.3 Executing approved items
 
@@ -401,27 +405,44 @@ review. Projects with `privacy = "strict"` are never offered it and never sent. 
 Google's quota, and the revision costs `[costs] council_revise`.
 
 **The guide book (your request of 2026-12-06).** `GUIDE.md` describes the finished product from
-your side: what you'll have and where it runs (whether there is a phone app, and if not how the
-phone is used), setting it up, everyday use as walkthroughs, every feature with its step numbers,
-what it won't do, your data, what to do when something goes wrong, and the open questions the plan
-leaves. It is the agreement between you and the build (`lab.guide_state`):
+your side. Since part 4 (5.8, built 2026-12-11) it is arranged around the map:
+`## Before you approve` (the 3 to 5 points that would surprise you most), then the general page (in
+short, what you'll have and where it runs, whether there is a phone app, setting it up, everyday use
+across the parts, what it won't do, your data, what to do when something goes wrong, and the open
+questions the plan leaves), then one `## Part: <id>` section per part that steps build, in the
+map's order: what it does for you, how you use it, its screens and its step numbers. Without a map
+(a copy of a project waiting for the project's map) it lists every feature instead. It is the
+agreement between you and the build (`lab.guide_state`):
 1. **Written** after the plan (and the Gemini review, if any) by a "guide" run (`[models]/[effort]
-   guide`: Opus, high, `[costs] guide`), which reads the proposal, the plan, and the reports of
-   steps already built, and may write only `GUIDE.md`. A guide cut short becomes
-   `.guide\draft.md`, which the next guide run finishes; it is never offered for approval.
-2. **Approved** by you on the item's page. Nothing more is built until then ("Wait for my OK", your
-   choice). An item with every step done gets no guide.
+   guide`: Opus, high, `[costs] guide`), which reads the proposal, `MAP.md`, the plan, and the
+   reports of steps already built, and may write only `GUIDE.md`. The prompt lists the parts to
+   write about, with their steps (`maps.built_by`); the run's note names any it left out
+   (`lab.guide_gaps`). A guide cut short becomes `.guide\draft.md`, which the next guide run
+   finishes; it is never offered for approval.
+2. **Approved** by you on the item's page, and **the map with it**. Nothing more is built until
+   then ("Wait for my OK", your choice). The form carries the hashes of the guide and the map you
+   saw. While your map edits aren't saved, or a change of yours waits for its answer, approving
+   waits (`lab.approval_waits`): the answer may change the guide book. An item with every step done
+   gets no guide.
 3. **Changed** the way anything is changed (since 2026-12-11, 5.8 part 3): you ask for a change in
    your own words in the conversation's message box ("Ask for a change" on the Guide book tab
    leads there), attach files, or change the map. The change run answers, and changes the guide
    book with the plan, or asks you first. The page has no editor for the guide's text any more. A
    guide you had approved stays approved; a first guide changed before you approved it waits for
-   your OK again. *In part 4 the guide book gets a section per part.*
+   your OK again. The change run keeps the part sections in step with the map.
 
-`.guide\` holds `state.json` (the agreed version's hash, approved and when), `agreed.md`, the briefs
+**On the page** (plain until part 7): the Guide book tab shows the general page, then "Part by
+part" (each part's section, folded, with "See it on the map"). Each part's panel on the Map tab
+shows its section under "In the guide book" (`lab.split_guide`; a heading may name its part by id,
+by "Name (id)" or by name). A guide from before part 4 shows whole, as before; the map run that
+draws the map of an item planned before maps also arranges its guide book (5.8).
+
+`.guide\` holds `state.json` (the agreed version's hash, the map's hash beside it, approved and
+when), `agreed.md`, the briefs
 put aside when their steps changed (`old-briefs\`), looks put aside (`old-looks\`), and discussions
 of the guide from before 2026-12-11 (`change-<time>.md`, still shown in the conversation). Only the
-guide run and the change run may write `GUIDE.md`, and no run may write `.guide\`.
+guide run and the change run may write `GUIDE.md` (and the map run, once, to arrange a guide from
+before maps), and no run may write `.guide\`.
 
 **The look (your requests of 2026-12-07: apps looked plain, no step ever looked at them; one look
 doesn't suit every app; and of 2026-12-09: the look comes last, once the app is built, so working
@@ -740,9 +761,10 @@ discussion below:
   written), from the idea to the finished app: a cover, its five stages as moon phases with their
   dates, and tabs: Conversation (the idea, the proposal, your notes, the guide book, each day's
   built steps, questions and answers, put together from the files by `runner\conversation.py`,
-  with the form for whatever waits for you), Proposal, Guide book, Progress, Files. Beside it: what
-  you can do now, Build and Gemini review controls, the cost so far, and the steps by the day they
-  were built. The old addresses (`/proposals/<name>.md`, `/work/<slug>`) redirect here; the forms
+  with the form for whatever waits for you), Map, Proposal, Guide book, Progress, Files, Rules. A
+  proposal waiting for you opens on the Proposal tab, with the decision there too (5.8, part 4);
+  everything else opens on the conversation. Beside it: what you can do now, Build and Gemini
+  review controls, the cost so far, and the steps by the day they were built. The old addresses (`/proposals/<name>.md`, `/work/<slug>`) redirect here; the forms
   still post to them.
 - **It updates itself** every 10 seconds through `/static/live.js`, the app's only script. The
   script fetches `/live/<part>` (side, home, activity, work) and replaces that part of the page. It
@@ -790,13 +812,14 @@ discussion below:
     most every 10 minutes) and the runner's Gemini reviews priced at API rates (`gemini.py`). The
     Gemini app's own usage can't be read.
 
-### 5.8 The map, audits that keep up, and every project (agreed 2026-12-11; parts 1 to 3 built)
+### 5.8 The map, audits that keep up, and every project (agreed 2026-12-11; parts 1 to 4 built)
 
 Agreed with you on 2026-12-11: `PRODUCT.md` section 10 and your fifteen decisions in 10.10. It is
 built in seven parts (section 8), each tested before the next. Parts 1 (audits during builds), 2
-(the map, to look at) and 3 (changing the map) were built on 2026-12-11, and their passages below
-say so and how they were built; the rest is the agreed design, not built yet. None has had a real
-run yet: your choice of 2026-12-11 is that the first real runs come once all seven parts are built.
+(the map, to look at), 3 (changing the map) and 4 (the guide book and the proposal around the map)
+were built on 2026-12-11, and their passages below say so and how they were built; the rest is the
+agreed design, not built yet. None has had a real run yet: your choice of 2026-12-11 is that the
+first real runs come once all seven parts are built.
 
 **One home per fact** (from your friend's scheme). Nothing is kept in two places:
 
@@ -804,7 +827,7 @@ run yet: your choice of 2026-12-11 is that the first real runs come once all sev
 |---|---|---|
 | A project's parts, what's inside what, connections, notes | `MAP.md` | plan, outline, map and change runs; you on the Map tab |
 | Where the boxes sit on the page | `.map\layout.json` | the page only; no run reads it |
-| What a part does for you | its section of `GUIDE.md` | guide and change runs |
+| What a part does for you | its section of `GUIDE.md` | guide and change runs (and a map run arranging a guide from before maps) |
 | The steps, their order, the part each builds | `PLAN.md`, `PROGRESS.md` | plan, outline and change runs; steps tick their own |
 | How far a part has come | nowhere: counted from `PROGRESS.md` when shown | the runner |
 | What the code does, and where | the audits (`.claude_audits\`) | steps, audit runs |
@@ -879,14 +902,20 @@ compare two versions (the idea of archify's before/after compare):
   that writes `MAP.md` and adds the tags. It comes before the next brief, never between the steps
   of one brief, and is skipped after 2 failed tries. The runner checks that `PROGRESS.md` changed
   only by its tags, that every tag names a part on the map, and that some step got one; otherwise
-  both files go back as they were.
+  both files go back as they were. If the item's guide book is from before maps (no `## Part:`
+  section), the same run arranges it around the map (part 4, `GUIDE_ARRANGE`): each part's section
+  from what the guide already says, and "Before you approve" from its own points, adding and
+  dropping nothing. The guide goes back as it was if the map run is undone, if it lost half its
+  text, or if no section names a part on the map (`settle_map_guide`); otherwise it stays approved
+  as it was.
 - Gemini's revision keeps the tags and tags the steps it adds, and may add a part to `MAP.md` only
   for something new (the `{{map_keep}}` text). The change run tags the steps it adds or rewrites
   (`{{tag_rule}}`).
 
 **Who draws.**
-- **Proposal and revise runs** write the rough map (3 to 7 top parts, one line each) and
-  `## Before you decide`: the few points most likely to change your mind.
+- **Proposal, suggestion and revise runs** write the rough map (3 to 7 top parts, one line each)
+  and `## Before you decide`: the few points most likely to change your mind (built in part 4:
+  `prompts\proposal_template.md`, 5.2).
 - **Plan and outline runs** write `MAP.md` (built: `prompts\map_plan.md`, with the format and how to
   draw in `prompts\map_format.md`): the rough map's parts, opened into inner parts where that helps.
   They tag the steps. The `code:` lines come from the files each step's outline names.
@@ -911,16 +940,21 @@ of the map at a time as SVG on the server: no script, nothing from the internet.
 - Connections are labelled lines with arrows. One whose end sits inside a box is drawn to that box.
   Inside a part, connections to parts outside it are listed under the map.
 - Clicking a box opens its panel: its line and note, the parts inside it with "Open it ▸", its
-  steps with ticks, its `code:` paths and whether their audits are current, and its connections.
-  With nothing clicked, the panel lists the steps for the whole project.
+  section of the guide book ("In the guide book", part 4), its steps with ticks, its `code:` paths
+  and whether their audits are current, and its connections. With nothing clicked, the panel lists
+  the steps for the whole project.
 - The path at the top (`Map › Downloads › Engine`) leads back up. Addresses:
   `/idea/<slug>?tab=map&in=<part>&part=<part>`.
-- A finished app registered as a project shows that project's map. Without a map the tab says why:
-  still a proposal, not planned, planned before maps (the map run comes next), or a copy of a
-  project waiting for the project's map. A map that can't be read shows its problems.
+- A finished app registered as a project shows that project's map. Until planning draws the map, a
+  proposal with a rough map shows that (part 4), saying the full one comes with the plan. Without
+  any map the tab says why: still a proposal, not planned, planned before maps (the map run comes
+  next), or a copy of a project waiting for the project's map. A map that can't be read shows its
+  problems.
+- While the guide book waits for your OK, a note above the map says that approving it approves the
+  map too (part 4).
 - **Your projects:** `/project/<name>` shows a project's map (*part 5* adds the rest of that page).
   The Projects page links to it with "See its map".
-- *Later:* the guide book's section for the part (part 4) and the calls runs made in it (part 6).
+- *Later:* the calls runs made in a part (part 6).
 
 **Changing the map on the Map tab** (part 3, built 2026-12-11, `webui.map_tab`, `map_action`, plain
 until part 7). Only for work in development that isn't finished, and not while Claude answers a
@@ -1007,22 +1041,36 @@ and the Send, Agree and Close box of 5.7.
 10. **Who may write what.** `CHANGE.md` only the change run; `.map\` no run; the user's side of it
    only the page (`/work/<slug>/chat`, `/work/<slug>/map`), under the page's edit lock.
 
-**The guide book and the proposal around the map** (part 4). `GUIDE.md` becomes:
+**The guide book and the proposal around the map** (part 4, built 2026-12-11: `prompts\execute_guide.md`,
+`lab.split_guide`, `webui.guide_card`, `webui.proposal_tab`, plain until part 7). `GUIDE.md` is:
 
 ```
 # Guide: <title>
 ## Before you approve   the 3 to 5 points that would surprise you most
-## What you'll have     where it runs, setting it up, your data, when something breaks, open questions
-## Part: <id>           one per part that has steps, in the map's order: what it does for you,
-                        how you use it, its step numbers
+## In short, What you'll have, Setting it up (once), Everyday use, What it won't do, Your data,
+## When something goes wrong, Open questions for you          (the general page)
+## Part: <id>           one per part that steps build, in the map's order: what it does for you,
+                        how you use it, its screens, its step numbers
 ```
 
-- The page shows the first two sections as the general page, and each part's section in that
-  part's panel. The guide run reads `MAP.md` to write it.
-- Approving the guide book approves the map: `.guide\state.json` keeps the map's hash next to the
-  guide's.
-- A proposal's page opens with its rough map, its "What it is" and `## Before you decide`. The full
-  text is one click away.
+- **The guide run** reads `MAP.md` and gets the parts to write about, with their steps. Without a
+  map it writes `## Every feature` instead of the part sections. Its note names a part it left out.
+- **On the page:** the Guide book tab shows the general page, then "Part by part", each section
+  folded, with "See it on the map". Each part's panel on the Map tab shows its section under "In the
+  guide book". A section whose heading names no part on the map is still shown, under its heading.
+- **Approving the guide book approves the map.** `.guide\state.json` keeps the map's hash (`map`)
+  next to the guide's (`agreed`), set when a run agrees the guide and when you approve. The form
+  carries the hashes of the guide and the map you saw; approving waits while your map edits aren't
+  saved or a change of yours isn't answered. The Map tab says so while the guide waits.
+- **The change run** keeps the sections in step: a new part gets its section, a removed part loses
+  its section, and "Before you approve" gains what would surprise you.
+- **A guide from before maps** shows whole, as before. The map run that draws an old item's map
+  also arranges its guide (above, "Steps name their part").
+- **A proposal's page opens on the Proposal tab** while it waits for you or is being revised: its
+  rough map as boxes and lines (a click opens the part on the Map tab), "What it is", then "Before
+  you decide", then "The whole proposal" (folded), then your decision. The Decide button leads
+  there. A proposal without a rough map or "Before you decide" shows whole, as before. Approved work
+  still opens on the conversation.
 
 **Audits during a build** (part 1, built 2026-12-11). Lab copies are git repos (5.3), so the audit
 tools work in them. `.claude_audits\` holds a `.gitignore` of `*`, so audits never reach an item's
@@ -1168,12 +1216,15 @@ runs):
     `audit_verify.md`, `audit_format.md`, `audit_step.md`, `audit_lab.md` (part 1)
   - `request.md`
 - **Changed:**
-  - `propose.md`, `revise.md` and `proposal_template.md`: the rough map and "Before you decide"
+  - built (part 4): `proposal_template.md` (`## Map` and `## Before you decide`, which propose,
+    suggest and revise follow) and `revise.md` (adds them to an older proposal)
   - built: `execute_plan.md` and `execute_outline.md` (`{{map}}`), `execute_council.md`
     (`{{map_keep}}`): `MAP.md` and the part tags
   - built (part 3): `execute_brief.md` (`{{map_code}}`), `rule_change.md` (the section goes before
     the `Outcome:` line)
-  - `execute_guide.md`: a section per part
+  - built (part 4): `execute_guide.md` ("Before you approve" and a section per part:
+    `{{feature_sections}}`, `{{part_list}}`), `execute_map.md` (`{{guide_arrange}}`) and
+    `execute_change.md` (keeps the sections in step with the map)
   - `execute_brief.md`, and the prompts that tell steps and shared starts what to read: audits
     first
   - `execute_step.md`: keep the audits, and "Calls I made"
@@ -1185,7 +1236,7 @@ runs):
 |---|---|
 | Change | `MAP.md`, `GUIDE.md`, `PLAN.md`, the unfinished steps in `PROGRESS.md`, `CHANGE.md`, and `DESIGN.md` and `design\mock.html` when a change touches the look (built) |
 | Brief | its brief and `PROGRESS.md` as before, and only `code:` lines in `MAP.md` (built) |
-| Map | that project's `MAP.md` (or the item's, for an item planned before maps) |
+| Map | that project's `MAP.md` (or the item's, for an item planned before maps, with its tags in `PROGRESS.md`, and its `GUIDE.md` when that is from before maps: built) |
 | Verify | `.claude_audits\` only |
 | Step, request | as a step today; the copy's `.claude_audits\` is inside its folder already |
 
@@ -1556,7 +1607,16 @@ this order, each tested before the next:
    - brief runs adding `code:` lines
 
    Not yet tried on a real run: your choice is to try all parts once all seven are built.
-4. **The guide book and the proposal around the map.**
+4. **The guide book and the proposal around the map** (built 2026-12-11, `GuideAroundTheMapTests`
+   and the guide and map-run tests in `test_lab.py`, `test_maps.py`, and the guide and proposal
+   tests in `test_webui.py`):
+   - the guide book with "Before you approve", the general page and a section per part, written
+     around the map; each part's section in its panel; approving it approves the map
+   - the map run arranging a guide from before maps, and the change run keeping the sections
+   - proposals with a rough map and "Before you decide"; the proposal's page opening on them, and
+     the rough map on the Map tab until the plan
+
+   Not yet tried on a real run: your choice is to try all parts once all seven are built.
 5. **Every project:** project pages, requests, branches, and Register.
 6. **"Calls I made" and `INVESTIGATE.md`.**
 7. **The look of the map:** three looks, a pick, then the design.

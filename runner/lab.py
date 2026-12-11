@@ -7,8 +7,10 @@ All of this is the runner's own deterministic code; Claude never runs git. Layou
   lab\\<slug>\\PLAN.md       the outline of every step, written by the plan (or outline) run
   lab\\<slug>\\steps\\NN-brief.md or NN-MM-brief.md   instructions for one step or a group of steps,
                                    written by a brief run; NN-report.md after each step
-  lab\\<slug>\\GUIDE.md      the guide book: the finished product from the user's side
-  lab\\<slug>\\.guide\\      the runner's guide records
+  lab\\<slug>\\GUIDE.md      the guide book: the finished product from the user's side, a general
+                                   page and a section per part of the map
+  lab\\<slug>\\.guide\\      the runner's guide records (state.json: the agreed guide's and map's
+                                   hashes, approved and when)
   lab\\<slug>\\MAP.md        the map: the work's parts, what's inside what, connections (maps.py)
   lab\\<slug>\\CHANGE.md, .map\\   the change waiting for an answer (your wish, Claude's answer); the
                                    runner's map records: the answered map, your draft, Undo, What changed
@@ -29,6 +31,7 @@ import shutil
 import subprocess
 import tarfile
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 import attachments
@@ -482,13 +485,119 @@ def guide_state(item_dir: Path) -> str:
 
 def guide_agreed(item_dir: Path, approved: bool) -> None:
     """GUIDE.md as it stands is agreed: written by a guide run (it waits for your OK), or changed by a
-    change run (a guide book you had approved stays approved; a first one waits for your OK again)."""
+    change run (a guide book you had approved stays approved; a first one waits for your OK again).
+    The map goes with it: its hash is kept next to the guide's."""
     text = (item_dir / GUIDE).read_text(encoding="utf-8")
     write_text(item_dir / GUIDE_DIR / "agreed.md", text)
     g = guide_record(item_dir)
-    g.update(agreed=guide_hash(text), approved=approved, agreed_at=time.time())
+    g.update(agreed=guide_hash(text), map=map_hash(item_dir), approved=approved, agreed_at=time.time())
     g.pop("change", None)
     g.pop("attached", None)
+    save_guide_record(item_dir, g)
+
+
+# ---------- the guide book around the map (SPEC.md 5.8, part 4; PRODUCT.md 10.4) ----------
+#
+# GUIDE.md opens with "## Before you approve" (the 3 to 5 points that would surprise you most), then
+# the general page (in short, what you'll have, setting it up, your data, when something goes wrong,
+# open questions), then one "## Part: <id>" section per part that steps build, in the map's order.
+# The page shows the general page on the Guide book tab and each part's section in that part's panel
+# on the Map tab. Approving the guide book approves the map with it.
+
+PART_HEAD_RE = re.compile(r"^Part\s*:\s*(.*)$", re.IGNORECASE)
+
+
+@dataclass
+class GuideBook:
+    general: str                                   # the title and every section that isn't a part's
+    parts: dict[str, str]                          # part id -> its section, without the heading
+    loose: list[tuple[str, str]]                   # "## Part:" sections naming no part on the map
+
+
+def guide_part(named: str, m: maps.Map | None) -> str:
+    """The part a "## Part: ..." heading names: "engine", "engine: Download engine", "Download
+    engine (engine)" or "Download engine" all give "engine". "" when it names none on the map."""
+    rest = named.strip().strip("`*_ ")
+    first = re.match(r"`?([A-Za-z0-9-]+)", rest)
+    tries = ([first.group(1).lower()] if first else []) + \
+        [x.lower() for x in re.findall(r"[(`]([A-Za-z0-9-]+)[)`]", rest)]
+    if m is None:
+        return tries[0] if tries else ""
+    for t in tries:
+        if t in m.index:
+            return t
+    bare = re.sub(r"\s*\(.*?\)\s*", " ", rest).strip().lower()
+    return next((p.id for p in m.index.values() if p.name.lower() in (bare, rest.lower())), "")
+
+
+def split_guide(text: str, m: maps.Map | None = None) -> GuideBook:
+    """GUIDE.md as the general page and a section per part. Without a map, a "## Part:" section is
+    filed under the first word of its heading. A guide written before maps is all general page."""
+    chunks = re.split(r"^(## +.*?)\s*$", text.replace("\r\n", "\n"), flags=re.MULTILINE)
+    general, parts, loose = [chunks[0].strip()], {}, []
+    for k in range(1, len(chunks) - 1, 2):
+        heading, body = chunks[k][2:].strip(), chunks[k + 1].strip()
+        h = PART_HEAD_RE.match(heading)
+        if not h:
+            general.append(f"{chunks[k].strip()}\n\n{body}".strip())
+            continue
+        pid = guide_part(h.group(1), m)
+        if pid and pid not in parts:
+            parts[pid] = body
+        else:
+            loose.append((h.group(1).strip() or heading, body))
+    return GuideBook("\n\n".join(g for g in general if g) + "\n", parts, loose)
+
+
+def item_map(item_dir: Path) -> maps.Map | None:
+    """The item's MAP.md, or None when it has none or it can't be read."""
+    f = item_dir / maps.MAP
+    try:
+        return maps.parse(f.read_text(encoding="utf-8")) if f.exists() else None
+    except maps.MapError:
+        return None
+
+
+def map_hash(item_dir: Path) -> str:
+    f = item_dir / maps.MAP
+    return guide_hash(f.read_text(encoding="utf-8")) if f.exists() else ""
+
+
+def guide_gaps(item_dir: Path) -> list[str]:
+    """The parts that steps build but the guide book has no section for (names), for the run's note."""
+    m, guide, progress = item_map(item_dir), item_dir / GUIDE, item_dir / "PROGRESS.md"
+    if m is None or not guide.exists() or not progress.exists():
+        return []
+    book = split_guide(guide.read_text(encoding="utf-8"), m)
+    return [p.name for p, _ in maps.built_by(m, parse_progress(progress.read_text(encoding="utf-8")).steps)
+            if p.id not in book.parts]
+
+
+def guide_unarranged(item_dir: Path) -> str | None:
+    """A guide book written before maps (no "## Part:" section), which the map run arranges around
+    the map it draws: its text, or None."""
+    f = item_dir / GUIDE
+    text = f.read_text(encoding="utf-8") if f.exists() else ""
+    book = split_guide(text)
+    return text if text.strip() and not book.parts and not book.loose else None
+
+
+def approval_waits(item_dir: Path) -> str:
+    """Why the guide book can't be approved right now, or "". Approving it approves the map, so a map
+    change of yours must be saved and answered first: the answer may change the guide book."""
+    if load_draft(item_dir):
+        return ("Your changes to the map aren't saved yet. Save them on the Map tab (Claude answers them first) "
+                "or discard them, then approve the guide book and the map together.")
+    if change_state(item_dir):
+        return ("Claude hasn't finished with your change yet, and it may change this guide book. Approve it once "
+                "the change is answered.")
+    return ""
+
+
+def approve_guide(item_dir: Path) -> None:
+    """You approved the guide book, and the map with it (SPEC.md 5.8, part 4)."""
+    g = guide_record(item_dir)
+    g.update(approved=True, approved_at=time.time(), map=map_hash(item_dir))
     save_guide_record(item_dir, g)
 
 

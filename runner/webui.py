@@ -798,7 +798,8 @@ NOTICES = {
     "attach_removed": "Removed.",
     "answer": "Answer saved, and the item is active again. The next idle run continues from it.",
     "answer_now": "Answer saved. The build continues right now from where it stopped.",
-    "guide_approved": "Guide book approved. Building continues when the limits allow; the look comes last.",
+    "guide_approved": "Guide book approved, and the map with it. Building continues when the limits allow; the look "
+                      "comes last.",
     "design_tried": "Thanks. Claude designs three looks for it next, for you to pick from.",
     "design_picked": "Look picked. The next run writes the design from it, for your OK.",
     "design_approved": "Design approved. The styling steps start when the limits allow.",
@@ -2778,6 +2779,37 @@ def decision_form(site: Site, i: Idea, text: str, note: str, priority: str) -> s
             + "</div></form>")
 
 
+def proposal_tab(site: Site, i: Idea, ptext: str, note: str, priority: str, opened: bool = False) -> str:
+    """The Proposal tab (SPEC.md 5.8, part 4; PRODUCT.md 10.4): the rough map, what it is and "Before
+    you decide" first, the whole proposal one click away, then your decision. A proposal written
+    before maps shows whole, as it always did."""
+    if not ptext:
+        return card("", "<p class=\"muted\">The proposal isn't written yet. It says what would be built, why it "
+                        "fits you, the plan, the risks, and what it needs from you.</p>")
+    title, fields, body = split_head(ptext)
+    meta = "".join(f"<div><dt>{esc(k)}</dt><dd>{esc(v)}</dd></div>"
+                   for k in ("Origin", "Cost estimate", "Priority", "Kind", "Project") if (v := fields.get(k)))
+    head = f'<dl class="fields">{meta}</dl>' if meta else ""
+    whole = f'<div class="md">{md(body, "ideas/proposals")}</div>'
+    form = decision_form(site, i, ptext, note, priority)
+    decide = (f'<section class="card reply" id="reply"><h2>Your decision</h2>{form}</section>' if i.status == "PROPOSED"
+              else card("", f'<details{" open" if opened else ""}><summary>Change your decision</summary>{form}</details>'))
+    rough, what = conversation.section(ptext, "Map"), conversation.section(ptext, "What it is")
+    before = conversation.section(ptext, "Before you decide")
+    if not rough and not before:
+        return card(esc(title), head + whole) + decide
+    picture, drawn = "", rough_map(ptext)
+    if drawn:                                    # a click opens the part on the Map tab
+        link = lambda inside, pid: "?tab=map" + (f"&part={quote(pid)}" if pid else "")         # noqa: E731
+        picture = f'<div class="mp">{mapview.svg(maps.parse(drawn), "", "", None, link)}</div>'
+    elif rough:
+        picture = f'<div class="md">{md(rough, "ideas/proposals")}</div>'
+    return (card(esc(title), head + picture + (f'<div class="md">{md(what, "ideas/proposals")}</div>' if what else ""))
+            + (card("Before you decide", f'<div class="md">{md(before, "ideas/proposals")}</div>') if before else "")
+            + card("", f"<details><summary>The whole proposal</summary>{whole}</details>")
+            + decide)
+
+
 def chat_card(site: Site, i: Idea, text: str = "") -> str:
     """The message box at the end of the conversation of work in development (PRODUCT.md 3C): a wish in
     plain words, with files. Claude says what it understood, then changes the plan itself or asks you
@@ -2905,8 +2937,7 @@ def status_card(site: Site, cfg: dict, st: dict, i: Idea, here: str) -> str:
         waited = days_since(i.since, now)
         return card("Ready for you", f"<p>The proposal is waiting for your decision"
                     + (f" since {day_label(time.strftime('%Y-%m-%d', time.localtime(i.since)))}" if waited > 1 else "")
-                    + '.</p><div class="stack"><a class="btn lamp" href="?tab=conversation#reply">Decide</a>'
-                    '<a class="btn" href="?tab=proposal">Read the proposal</a></div>')
+                    + '.</p><div class="stack"><a class="btn lamp" href="?tab=proposal#reply">Decide</a></div>')
     if status == "REVISE":
         task = None if working else task_for(next_tasks(site, cfg, st), "revise", proposal=i.proposal.name)
         return card("Being revised", "<p>An idle run rewrites it from your notes; then it comes back to you.</p>"
@@ -3321,10 +3352,11 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
     i = find_idea(site, st, slug)
     if i is None:
         return None
-    tab = tab if tab in dict(TABS) else "conversation"
     here = i.href
     path = site.proposals / i.proposal.name if i.proposal else None
     ptext = read_doc(path)[0] if path and path.exists() else ""
+    # A proposal's page opens on the proposal: its rough map, what it is, "Before you decide" (part 4).
+    tab = tab if tab in dict(TABS) else "proposal" if ptext and i.status in ("PROPOSED", "REVISE") else "conversation"
     base = f"lab/{i.slug}" if i.item_dir else "ideas/proposals"
     place, attached = attach_of(site, i)
     written = next((float(e.get("at") or 0) for e in st["inbox_map"].values()
@@ -3368,18 +3400,7 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
     elif tab == "map":
         out.append(map_tab(site, i, at, part, mode, map_text))
     elif tab == "proposal":
-        if not ptext:
-            out.append(card("", "<p class=\"muted\">The proposal isn't written yet. It says what would be built, why it "
-                                "fits you, the plan, the risks, and what it needs from you.</p>"))
-        else:
-            title, fields, body = split_head(ptext)
-            meta = "".join(f"<div><dt>{esc(k)}</dt><dd>{esc(v)}</dd></div>"
-                           for k in ("Origin", "Cost estimate", "Priority", "Kind", "Project") if (v := fields.get(k)))
-            head = f'<dl class="fields">{meta}</dl>' if meta else ""
-            if i.status != "PROPOSED":
-                head += (f"<details><summary>Change your decision</summary>"
-                         f"{decision_form(site, i, ptext, note, priority)}</details>")
-            out.append(card(esc(title), head + f'<div class="md">{md(body, "ideas/proposals")}</div>'))
+        out.append(proposal_tab(site, i, ptext, note, priority, opened=bool(error or note)))
     elif tab == "guide":
         if i.guide == "missing" and running_phase(site, st, i.slug) == "guide":
             out.append(card("", f"<p>{GUIDE_WRITING}</p>"))
@@ -3433,10 +3454,11 @@ GUIDE_STATES = {
     "missing": "The guide book is written by the next run on this item, before anything more is built. It "
                "describes the finished product from your side: what you'll have, where it runs, how you use it. "
                "How it looks comes last, once every function is built and you've tried it.",
-    "unapproved": "Read the guide book below. <b>Nothing more is built until you approve it.</b> If something "
-                  "isn't what you want, say so on the Conversation tab or change the map: Claude says what it "
-                  "understood, then changes the plan and this guide book, or asks you first. How it looks comes "
-                  "last: once every function is built and you've tried it, you pick one of three looks.",
+    "unapproved": "Read the guide book below: first what would surprise you, then the whole product, then each "
+                  "part. <b>Nothing more is built until you approve it.</b> If something isn't what you want, say "
+                  "so on the Conversation tab or change the map: Claude says what it understood, then changes the "
+                  "plan and this guide book, or asks you first. How it looks comes last: once every function is "
+                  "built and you've tried it, you pick one of three looks.",
     "ok": "Approved: this is what gets built. To change something, write to Claude on the Conversation tab or "
           "change the map. Claude says what it understood, then changes the plan and this guide book, or asks "
           "you first.",
@@ -3444,21 +3466,55 @@ GUIDE_STATES = {
 
 
 def guide_card(site: Site, item_dir: Path, slug: str) -> str:
-    """The guide book on an item's page: its state, the book, and Approve while it waits for your OK."""
+    """The guide book on an item's page, around the map (SPEC.md 5.8, part 4): its state, Approve
+    while it waits for your OK (which approves the map too), the general page, then part by part."""
     if not (item_dir / "PLAN.md").exists():
         return ""
     state = lab.guide_state(item_dir)
-    base, path = f"lab/{slug}", item_dir / lab.GUIDE
+    base, path, map_file = f"lab/{slug}", item_dir / lab.GUIDE, item_dir / maps.MAP
     text = read_doc(path)[0] if path.exists() else ""
+    m = lab.item_map(item_dir)
     out = [f'<p>{GUIDE_STATES[state]}</p>']
     if state == "unapproved":
-        out.append(f'<form method="post" action="/work/{quote(slug)}/guide">{hidden(site, h=text_hash(text))}'
-                   '<div class="buttons"><button class="btn ok" name="action" value="approve">Approve: build it '
-                   'like this</button><a class="btn" href="?tab=conversation#chat">Ask for a change</a></div></form>')
+        waits = lab.approval_waits(item_dir)
+        if waits:
+            out.append(f'<div class="banner info">{esc(waits)}</div>')
+        else:
+            seen = text_hash(read_doc(map_file)[0]) if map_file.exists() else ""
+            out.append(f'<form method="post" action="/work/{quote(slug)}/guide">{hidden(site, h=text_hash(text), m=seen)}'
+                       '<div class="buttons"><button class="btn ok" name="action" value="approve">Approve: build it '
+                       'like this</button><a class="btn" href="?tab=conversation#chat">Ask for a change</a></div></form>')
+        if m is not None:
+            out.append('<p class="small">Approving it approves <a href="?tab=map">the map</a> too: the parts, and '
+                       "which steps build each.</p>")
+    elif state == "ok" and lab.guide_record(item_dir).get("approved_at"):
+        g = lab.guide_record(item_dir)
+        out.append(f'<p class="small muted">You approved it on {local(g["approved_at"], "%d %b")}'
+                   + (", with the map" if g.get("map") else "") + ".</p>")
     if text:
+        book = lab.split_guide(text, m)
         opened = " open" if state == "unapproved" else ""
-        out.append(f'<details{opened}><summary>The guide book</summary><div class="md">{md(text, base)}</div></details>')
+        out.append(f'<details{opened}><summary>The guide book</summary><div class="md">{md(book.general, base)}</div>'
+                   f"{guide_parts(book, m, base)}</details>")
     return card("Guide book", "".join(out))
+
+
+def guide_parts(book, m: maps.Map | None, base: str) -> str:
+    """The guide book's section for each part, in the map's order, each with a way to its part on the
+    map; then sections naming no part on the map, as written."""
+    rows = []
+    order = [p for p in maps.walk(m) if p.id in book.parts] if m else []
+    for p in order:
+        where = "?tab=map" + (f"&in={quote(p.parent)}" if p.parent else "") + f"&part={quote(p.id)}"
+        rows.append(f"<details><summary><b>{esc(p.name)}</b>"
+                    + (f' <span class="muted">· {esc(p.line)}</span>' if p.line else "")
+                    + f'</summary><div class="md">{md(book.parts[p.id], base)}</div>'
+                    f'<p class="small"><a href="{esc(where)}">See it on the map</a></p></details>')
+    shown = {p.id for p in order}
+    rest = [(pid, body) for pid, body in book.parts.items() if pid not in shown] + list(book.loose)
+    rows += [f'<details><summary><b>{esc(heading)}</b></summary><div class="md">{md(body, base)}</div></details>'
+             for heading, body in rest]
+    return "<h3>Part by part</h3>" + "".join(rows) if rows else ""
 
 
 def mock_pictures(item_dir: Path, slug: str, page: str = shots.MOCK, link: bool = True) -> str:
@@ -3617,12 +3673,16 @@ def guide_action(site: Site, item_dir: Path, form: dict) -> str:
     or raises EditError. Changes to the guide book come through the change run (chat_action)."""
     action, state = form.get("action", ""), lab.guide_state(item_dir)
     path = item_dir / lab.GUIDE
-    if action == "approve":
+    if action == "approve":                      # the guide book, and the map with it (part 4)
         if state != "unapproved" or form.get("h") != text_hash(read_doc(path)[0]):
             raise EditError("The guide book changed after you opened this page. Read it again before approving.")
-        g = lab.guide_record(item_dir)
-        g["approved"], g["approved_at"] = True, time.time()
-        lab.save_guide_record(item_dir, g)
+        map_file = item_dir / maps.MAP
+        if form.get("m", "") != (text_hash(read_doc(map_file)[0]) if map_file.exists() else ""):
+            raise EditError("The map changed after you opened this page. Look at it again before approving.")
+        waits = lab.approval_waits(item_dir)
+        if waits:
+            raise EditError(waits)
+        lab.approve_guide(item_dir)
         return "guide_approved"
     if action in ("tried", "pick", "design_ok", "design_change"):
         return design_action(item_dir, action, form, state)
@@ -3739,8 +3799,12 @@ def map_tab(site: Site, i, at: str, part: str, mode: str = "", text: str | None 
             m = None
         at = at if m and at in m.index else ""
         part = part if m and part in m.index else ""
-        picture, side = mapview.view(shown, at, part, i.progress.steps if i.progress else [], map_units(work), link)
+        picture, side = mapview.view(shown, at, part, i.progress.steps if i.progress else [], map_units(work), link,
+                                     part_guide(i, m, part))
         out = []
+        if i.guide == "unapproved":
+            out.append('<div class="banner info">This map waits for your OK with the guide book: approving the guide '
+                       'book approves the map too. <a href="?tab=guide">Read the guide book</a></div>')
         if draft:
             out.append(draft_bar(site, i, current, shown, at, part))
         if editable and m is not None and mode == "text":
@@ -3762,6 +3826,14 @@ def map_tab(site: Site, i, at: str, part: str, mode: str = "", text: str | None 
         picture, side = mapview.view(read_doc(theirs)[0], at, part, None, map_units(path), link)
         return (card("", f'<p class="small muted" style="margin:0 0 8px">The map of {esc(home)}, drawn from its '
                          f'audits.</p>{picture}') + (card("", side) if side else ""))
+    rough = rough_map(read_doc(site.proposals / i.proposal.name)[0]) \
+        if i.proposal and not i.progress and (site.proposals / i.proposal.name).exists() else ""
+    if rough:                                   # a proposal's rough map, until planning draws the full one
+        picture, side = mapview.view(rough, at, part, None, None, link)
+        later = "Once you approve it, the planning run" if i.status != "APPROVED" else "The planning run"
+        return (card("", f'<p class="small muted" style="margin:0 0 8px">A rough map from the proposal: its big '
+                         f"parts and how they work together. {later} draws the full map from these parts, and names "
+                         f"the part each step builds.</p>{picture}") + (card("", side) if side else ""))
     if i.status != "APPROVED":
         why = ("Once you approve it, the planning run draws its map: its parts, and which step builds "
                "which.")
@@ -3777,6 +3849,25 @@ def map_tab(site: Site, i, at: str, part: str, mode: str = "", text: str | None 
         why = ("It was planned before maps. The next run on it, before its next brief, draws the map and "
                "names the part each step builds.")
     return card("", f'<p class="muted">No map yet. {why}</p>')
+
+
+def part_guide(i, m: maps.Map | None, part: str) -> dict[str, str]:
+    """The guide book's section for the part you clicked, as HTML for its panel (part 4)."""
+    path = i.item_dir / lab.GUIDE if i.item_dir else None
+    if not part or m is None or path is None or not path.exists():
+        return {}
+    body = lab.split_guide(read_doc(path)[0], m).parts.get(part)
+    return {part: md(body, f"lab/{i.slug}")} if body else {}
+
+
+def rough_map(ptext: str) -> str:
+    """A proposal's rough map (its "## Map" section) as MAP.md's text; "" when it has none, or none
+    that can be read."""
+    section = conversation.section(ptext, "Map")
+    if not section:
+        return ""
+    text = maps.rough_text(section, split_head(ptext)[0])
+    return "" if maps.problems(text) else text
 
 
 def map_editable(i) -> bool:

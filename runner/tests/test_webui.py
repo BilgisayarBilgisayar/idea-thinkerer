@@ -677,6 +677,87 @@ class HttpTests(unittest.TestCase):
         self.assertIn("Guide book approved", self.request("GET", location)[3])
         self.assertEqual(self.request("POST", action, {**form, "action": "save", "text": "x"})[0], 409)
 
+    def test_the_guide_book_around_the_map(self):
+        """SPEC.md 5.8, part 4: the general page and then part by part on the Guide book tab, each part's
+        section in its panel on the Map tab, and approving the guide book approves the map."""
+        import lab
+        self.set_status("APPROVED")
+        (self.item / "PROGRESS.md").write_text("State: ACTIVE\n- [x] 01 a (part: lib)\n- [ ] 02 b (part: engine)\n",
+                                               encoding="utf-8")
+        (self.item / "MAP.md").write_text("# Map: T\n\n## Parts\n- lib: Library | your films\n"
+                                          "- dl: Downloads | gets each file\n  - engine: Engine | resumes\n",
+                                          encoding="utf-8")
+        lab.keep_answered(self.item)
+        (self.item / "GUIDE.md").write_text(
+            "# Guide: T\n\n## Before you approve\n- There is no phone app.\n\n## In short\nA thing.\n\n"
+            "## Part: engine\nPick a film and press Get. Step 02.\n\n## Part: gone\nAn old part.\n", encoding="utf-8")
+        lab.guide_agreed(self.item, approved=False)
+        guide, url = "/idea/throwaway-test-idea?tab=guide", "/work/throwaway-test-idea/guide"
+        page = self.request("GET", guide)[3]
+        self.assertLess(page.index("There is no phone app"), page.index("Part by part"))
+        self.assertIn("<b>Engine</b> <span class=\"muted\">· resumes</span>", page)
+        self.assertIn('href="?tab=map&amp;in=dl&amp;part=engine">See it on the map', page)
+        self.assertIn("<b>gone</b>", page)                                # a section naming no part: kept
+        self.assertIn("Approving it approves", page)
+        panel = self.request("GET", "/idea/throwaway-test-idea?tab=map&in=dl&part=engine")[3]
+        self.assertIn("In the guide book", panel)
+        self.assertIn("Pick a film and press Get", panel)
+        self.assertIn("This map waits for your OK with the guide book", panel)
+        self.assertNotIn("In the guide book", self.request("GET", "/idea/throwaway-test-idea?tab=map&part=lib")[3])
+
+        seen = re.search(r'name="m" value="([0-9a-f]*)"', page).group(1)
+        form = {"t": self.site.token, "h": self.form_hash(page), "m": seen, "action": "approve"}
+        self.assertEqual(self.request("POST", url, {**form, "m": "0"})[0], 409)          # the map changed since
+        lab.save_draft(self.item, (self.item / "MAP.md").read_text(encoding="utf-8") + "- subs: Subtitles\n")
+        self.assertIn("Save them on the Map tab", self.request("GET", guide)[3])
+        self.assertEqual(self.request("POST", url, form)[0], 409)                         # your edits come first
+        lab.discard_draft(self.item)
+        lab.wish(self.item, "add subtitles", [], "2026-12-11")
+        self.assertIn("it may change this guide book", self.request("GET", guide)[3])
+        self.assertEqual(self.request("POST", url, form)[0], 409)
+        lab.drop_change(self.item)
+        status, location, _, _ = self.request("POST", url, form)
+        self.assertEqual((status, location), (303, f"{guide}&done=guide_approved"))
+        self.assertEqual(lab.guide_record(self.item)["map"], lab.map_hash(self.item))
+        page = self.request("GET", location)[3]
+        self.assertIn("and the map with it", page)
+        self.assertIn(", with the map.", page)
+        self.assertNotIn("This map waits for your OK", self.request("GET", "/idea/throwaway-test-idea?tab=map")[3])
+
+    def test_a_proposals_page_opens_on_the_proposal(self):
+        """SPEC.md 5.8, part 4: its rough map, what it is and "Before you decide" first, the whole text one
+        click away, and the decision; the Map tab shows the rough map until planning draws the full one."""
+        rough = PROPOSAL.replace("## Plan", "## Map\nThe parts:\n- lib: Library | your films\n- dl: Downloads | gets "
+                                            "them\n- lib -> dl: asks for one\n\n## Before you decide\n- No phone "
+                                            "app.\n\n## Plan")
+        self.proposal.write_text(rough, encoding="utf-8")
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]                # no tab: the proposal
+        self.assertIn('aria-current="page">Proposal', page)
+        self.assertIn('<text class="n"', page)                                    # the boxes
+        self.assertIn(">Downloads</text>", page)
+        self.assertIn('href="?tab=map&amp;part=dl"', page)
+        self.assertLess(page.index("A &lt;b&gt;test&lt;/b&gt;"), page.index("Before you decide"))
+        self.assertLess(page.index("Before you decide"), page.index("The whole proposal"))
+        self.assertIn("No phone app.", page)
+        self.assertIn('id="reply"><h2>Your decision</h2>', page)
+        self.assertIn('href="?tab=proposal#reply">Decide</a>', page)
+        page = self.request("GET", "/idea/throwaway-test-idea?tab=map&part=dl")[3]
+        self.assertIn("A rough map from the proposal", page)
+        self.assertIn("Once you approve it, the planning run", page)
+        self.assertIn("<h3>Downloads</h3>", page)                                  # its panel
+        # a rough map that can't be read shows as written; an old proposal shows whole, as before
+        self.proposal.write_text(rough.replace("- dl: Downloads", "- DL: Downloads"), encoding="utf-8")
+        page = self.request("GET", "/idea/throwaway-test-idea?tab=proposal")[3]
+        self.assertNotIn('<text class="n"', page)
+        self.assertIn("DL: Downloads", page)
+        self.assertNotIn("A rough map", self.request("GET", "/idea/throwaway-test-idea?tab=map")[3])
+        self.proposal.write_text(PROPOSAL, encoding="utf-8")
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
+        self.assertNotIn("The whole proposal", page)
+        self.assertIn("Step one", page)
+        self.set_status("APPROVED")                                               # work opens on the conversation
+        self.assertIn('aria-current="page">Conversation', self.request("GET", "/idea/throwaway-test-idea")[3])
+
     def test_picking_a_look(self):
         """The user's choices of 2026-12-07 and 2026-12-09: once every function is built, you try the
         app, then pick one of three looks (with a note), then approve the design or ask for changes."""

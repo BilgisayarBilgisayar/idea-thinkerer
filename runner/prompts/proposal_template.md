@@ -11,6 +11,20 @@ Cost estimate: about <N> windows over <M> steps
 ## What it is
 <Two or three sentences.>
 
+## Map
+<The 3 to 7 big parts of what would be built, named the way the user would name them (Downloads,
+Advice, Library), not layers of code; each with what it does for them in a few words. Then how they
+work together. For work on an existing project: the parts of it this work changes or adds. Ids are
+the name in lower case, words joined by hyphens. The user sees this as boxes and lines, first thing
+on the proposal's page.>
+- <id>: <Name> | <what it does for you>
+- <id> -> <id>: <how they work together>
+
+## Before you decide
+<The 2 to 5 points most likely to change the user's mind, most important first, one line each:
+what it won't do that they might expect, what it needs from them or costs, the biggest risk. The
+user reads these before the rest.>
+
 ## Why it fits you
 <Tie it to the profile: interests, goals, constraints. Be specific.>
 
