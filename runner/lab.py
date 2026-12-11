@@ -8,7 +8,10 @@ All of this is the runner's own deterministic code; Claude never runs git. Layou
   lab\\<slug>\\steps\\NN-brief.md or NN-MM-brief.md   instructions for one step or a group of steps,
                                    written by a brief run; NN-report.md after each step
   lab\\<slug>\\GUIDE.md      the guide book: the finished product from the user's side
-  lab\\<slug>\\GUIDE-CHANGE.md, .guide\\   the discussion of the user's edit; the runner's guide records
+  lab\\<slug>\\.guide\\      the runner's guide records
+  lab\\<slug>\\MAP.md        the map: the work's parts, what's inside what, connections (maps.py)
+  lab\\<slug>\\CHANGE.md, .map\\   the change waiting for an answer (your wish, Claude's answer); the
+                                   runner's map records: the answered map, your draft, Undo, What changed
   lab\\<slug>\\DESIGN.md, design\\   the look: three looks offered, the mock written from the pick, and
                                    the runner's pictures of them (shots.py)
   lab\\<slug>\\attachments\\  files you attached, with NOTES.md (attachments.py); never changed by runs
@@ -17,7 +20,6 @@ All of this is the runner's own deterministic code; Claude never runs git. Layou
 """
 from __future__ import annotations
 
-import difflib
 import hashlib
 import io
 import json
@@ -264,7 +266,11 @@ def load_items(lab: Path = LAB) -> dict[str, Item]:
                                     guide=guide_state(item_dir) if plan_file.exists() else "",
                                     design=look_gate(item_dir, progress) if plan_file.exists() else "",
                                     audits=audit_todo(item_dir, item) if building else {},
-                                    needs_map=needs_map)
+                                    needs_map=needs_map,
+                                    change=change_state(item_dir) if progress is not None and progress.state != "DONE"
+                                    else "")
+        if items[item_dir.name].change:
+            items[item_dir.name].change_key = change_key(item_dir)
     return items
 
 
@@ -443,12 +449,12 @@ def fork_changes(item_dir: Path, work: Path, base: dict) -> str:
 #
 # GUIDE.md describes the finished product from the user's side: what they will have, where it runs,
 # how they use it. An Opus run writes it after the plan, and nothing is built until the user approves
-# it. The user may edit it at any time; building then pauses, an Opus run checks the edit against the
-# finished steps and the plan and argues for a better way if it sees one (GUIDE-CHANGE.md), and the
-# plan only changes once the user agrees. .guide\ holds the runner's records: state.json, the agreed
-# version (agreed.md), a draft cut short, and past discussions.
+# it. It changes through the change run below, never by editing its text on the page (PRODUCT.md 3C).
+# .guide\ holds the runner's guide records: state.json, the agreed version (agreed.md), a draft cut
+# short, the briefs a change made stale, the looks put aside, and the discussions of before
+# 2026-12-11 (change-<time>.md, from when the guide book was edited and discussed in GUIDE-CHANGE.md).
 
-GUIDE, GUIDE_CHANGE, GUIDE_DIR = "GUIDE.md", "GUIDE-CHANGE.md", ".guide"
+GUIDE, GUIDE_DIR = "GUIDE.md", ".guide"
 
 
 def guide_hash(text: str) -> str:
@@ -467,98 +473,432 @@ def save_guide_record(item_dir: Path, data: dict) -> None:
 
 
 def guide_state(item_dir: Path) -> str:
-    """"missing" (to be written), "unapproved" (waits for your OK), "review" (you edited it, or attached
-    files to the planned work: Claude answers next), "waiting_you" (Claude answered your edit),
-    "apply" (you agreed: the plan is changed next) or "ok" (approved, unchanged since)."""
+    """"missing" (to be written), "unapproved" (waits for your OK) or "ok" (approved)."""
     path = item_dir / GUIDE
     if not path.exists() or not path.read_text(encoding="utf-8").strip():
         return "missing"
-    g = guide_record(item_dir)
-    change = (g.get("change") or {}).get("state")
-    if change in ("apply", "waiting_you"):
-        return change
-    if change == "review" or g.get("attached") or guide_hash(path.read_text(encoding="utf-8")) != g.get("agreed"):
-        return "review"
-    return "ok" if g.get("approved") else "unapproved"
+    return "ok" if guide_record(item_dir).get("approved") else "unapproved"
 
 
-def guide_agreed(item_dir: Path, approved: bool, clear_attached: bool = True) -> None:
-    """GUIDE.md as it stands is agreed: written by a guide run (waits for your OK; files you attached
-    meanwhile still wait to be discussed: clear_attached=False) or the result of a change you agreed to
-    (approved). Any discussion is archived."""
+def guide_agreed(item_dir: Path, approved: bool) -> None:
+    """GUIDE.md as it stands is agreed: written by a guide run (it waits for your OK), or changed by a
+    change run (a guide book you had approved stays approved; a first one waits for your OK again)."""
     text = (item_dir / GUIDE).read_text(encoding="utf-8")
     write_text(item_dir / GUIDE_DIR / "agreed.md", text)
-    archive_guide_change(item_dir)
     g = guide_record(item_dir)
-    g.update(agreed=guide_hash(text), approved=approved, agreed_at=time.time(), change=None)
-    if clear_attached:
-        g.pop("attached", None)
+    g.update(agreed=guide_hash(text), approved=approved, agreed_at=time.time())
+    g.pop("change", None)
+    g.pop("attached", None)
     save_guide_record(item_dir, g)
 
 
-def pending_attachments(item_dir: Path) -> list[str]:
-    """Files you attached to planned work that Claude and you haven't agreed on yet."""
-    return [n for n in guide_record(item_dir).get("attached") or [] if isinstance(n, str)]
+# ---------- changing the map, and wishes (SPEC.md 5.8, part 3; PRODUCT.md 3C and 10.3) ----------
+#
+# You change work in development by saving its map or by writing a wish in plain words, with files
+# if they help; files attached to planned work count too. You never name parts. One change run
+# answers in CHANGE.md, starting with "What I understood:". It applies a straightforward change
+# itself (the map, the plan, the guide book; Undo reverses it) or asks you first, with its options as
+# buttons, Reply and "Drop my change". Building pauses until then. .map\ holds the runner's records,
+# which no run writes:
+#   answered.md      the map as Claude last answered it: what you changed is MAP.md against this
+#   draft.md         your edits on the Map tab until you save them (draft.json: the map they began from)
+#   state.json       {"change": {"state": "review" or "asks", "round", "since", "answered"},
+#                     "attached": [files attached for the change], "undo": {the last change applied}}
+#   before-<time>\   MAP.md, GUIDE.md, PLAN.md, PROGRESS.md, CHANGE.md and answered.md before a change
+#                    run, with the briefs it made stale (briefs\), for Undo
+#   changes\<time>.md and .json   each change: the discussion, and what it did (the What changed list)
+
+CHANGE, MAP_DIR = "CHANGE.md", ".map"
+CHANGE_FILES = (maps.MAP, GUIDE, "PLAN.md", "PROGRESS.md", CHANGE)
+OUTCOME_RE = re.compile(r"^\W*Outcome:\W*(applied|asks|no change)\b", re.IGNORECASE | re.MULTILINE)
+UNDERSTOOD_RE = re.compile(r"What I understood:\**\s*(.+?)\s*(?=\n\s*\n|\n#|\Z)", re.IGNORECASE | re.DOTALL)
+OPTIONS_RE = re.compile(r"^#+\s*Options\s*$(.*?)(?=^#|^\W*Outcome:|\Z)", re.IGNORECASE | re.MULTILINE | re.DOTALL)
+OPTION_RE = re.compile(r"^\s*(?:[-*]|\d+[.)])\s+(.+?)\s*$")
+NEW_LOOK_RE = re.compile(r"^\W*New look:\W*yes\b", re.IGNORECASE | re.MULTILINE)
+DRAFT, DRAFT_BASE = "draft.md", "draft.json"
+
+
+def change_record(item_dir: Path) -> dict:
+    data = read_json(item_dir / MAP_DIR / "state.json", {})
+    return data if isinstance(data, dict) else {}
+
+
+def save_change_record(item_dir: Path, data: dict) -> None:
+    write_json(item_dir / MAP_DIR / "state.json", data)
+
+
+def answered_map(item_dir: Path) -> str | None:
+    """The map as Claude last answered it (None: no map was answered yet)."""
+    f = item_dir / MAP_DIR / "answered.md"
+    return f.read_text(encoding="utf-8") if f.exists() else None
+
+
+def keep_answered(item_dir: Path) -> None:
+    """MAP.md as it stands is answered: after every run that writes it, so the runs' own maps never
+    count as a change of yours."""
+    src, dest = item_dir / maps.MAP, item_dir / MAP_DIR / "answered.md"
+    if src.exists():
+        write_text(dest, src.read_text(encoding="utf-8"))
+    else:
+        dest.unlink(missing_ok=True)
+
+
+def map_changes(item_dir: Path) -> list[dict]:
+    """What you changed on the map since Claude last answered it (maps.compare: {"text", "parts"}).
+    [] when nothing changed, or when either map can't be read."""
+    old, f = answered_map(item_dir), item_dir / maps.MAP
+    if old is None or not f.exists():
+        return []
+    try:
+        return maps.compare(maps.parse(old), maps.parse(f.read_text(encoding="utf-8")))
+    except maps.MapError:
+        return []
+
+
+def change_state(item_dir: Path) -> str:
+    """"" (nothing waits), "review" (a wish, files or a map change wait for the change run, and
+    building pauses) or "asks" (Claude asked you first: building waits for your answer)."""
+    state = (change_record(item_dir).get("change") or {}).get("state")
+    if state in ("review", "asks"):
+        return state
+    return "review" if map_changes(item_dir) else ""
+
+
+def change_key(item_dir: Path) -> int:
+    """Which change the change run's tries count for: anything new you write or save is a new change,
+    with fresh tries, so one that failed twice never blocks the next."""
+    texts = [(item_dir / f).read_text(encoding="utf-8") if (item_dir / f).exists() else "" for f in (CHANGE, maps.MAP)]
+    return int(hashlib.sha256("\0".join(texts).encode("utf-8")).hexdigest()[:7], 16)
+
+
+def _add_section(item_dir: Path, heading: str, body: str) -> None:
+    path = item_dir / CHANGE
+    old = path.read_text(encoding="utf-8").rstrip("\n") if path.exists() else "# Your change"
+    write_text(path, f"{old}\n\n## {heading}\n\n{body.strip()}\n")
+
+
+def _now_waiting(rec: dict) -> None:
+    """Your words or your map now wait for the change run. While Claude was asking you, they are your
+    reply, and the next answer is a new round."""
+    old = rec.get("change") or {}
+    asks = old.get("state") == "asks"
+    rec["change"] = {"state": "review", "round": int(old.get("round") or 1) + (1 if asks else 0),
+                     "since": old.get("since") if old.get("state") == "review" else time.time()}
+
+
+def _attached_text(names: list[str]) -> str:
+    return ("I attached " + ", ".join(f"`attachments\\{n}`" for n in names)
+            + " (my comments are in `attachments\\NOTES.md`).")
+
+
+def wish(item_dir: Path, text: str, names: list[str], day: str) -> None:
+    """A wish in plain words from the message box, maybe with files (attachments\\, already added).
+    While Claude asks you, it is your reply; before Claude has answered, it adds to what you said."""
+    rec = change_record(item_dir)
+    asks = (rec.get("change") or {}).get("state") == "asks"
+    body = text.strip() + ("\n\n" + _attached_text(names) if names else "")
+    _add_section(item_dir, f"{'Your reply' if asks else 'Your wish'} ({day})", body)
+    if names:
+        rec["attached"] = list(dict.fromkeys([*pending_attachments(item_dir), *names]))
+    _now_waiting(rec)
+    save_change_record(item_dir, rec)
 
 
 def attach_pending(item_dir: Path, names: list[str], day: str) -> None:
-    """Files you attached to work that is already planned wait, like an edit of the guide book: the
-    next run checks them against what's built and the plan and answers you, and the plan changes only
-    once you agree. While Claude's answer waits for you, attaching counts as your reply."""
+    """Files you attached to work that is already planned (the Files tab) are a change too: the change
+    run says how they fit, and changes the plan or asks you first."""
     if not names or not (item_dir / "PLAN.md").exists():
         return
-    g = guide_record(item_dir)
-    g["attached"] = list(dict.fromkeys([*pending_attachments(item_dir), *names]))
-    change = g.get("change") or {}
-    if change.get("state") == "waiting_you":
-        n = int(change.get("round") or 1)
-        path = item_dir / GUIDE_CHANGE
-        text = path.read_text(encoding="utf-8") if path.exists() else ""
-        listed = ", ".join(f"`{x}`" for x in names)
-        write_text(path, text.rstrip("\n") + f"\n\n## Round {n}: your reply ({day})\n\nI attached {listed} "
-                   "(my comments are in `attachments\\NOTES.md`).\n")
-        g["change"] = {"state": "review", "round": n + 1, "since": time.time()}
-    save_guide_record(item_dir, g)
+    wish(item_dir, "", names, day)
 
 
-def discuss(item_dir: Path, text: str, names: list[str], day: str) -> None:
-    """You wrote to Claude about planned work, from the box on its Conversation tab, maybe with files
-    (the user's request of 2026-12-09). Like an edit of the guide book: the next run answers you in
-    GUIDE-CHANGE.md, and the plan changes only once you agree. While Claude's answer waits for you,
-    your message is your reply; while Claude hasn't answered yet, it adds to what you said."""
-    g = guide_record(item_dir)
-    change = g.get("change") or {}
-    path = item_dir / GUIDE_CHANGE
-    old = path.read_text(encoding="utf-8").rstrip("\n") if path.exists() else ""
-    files = ("\n\nI attached " + ", ".join(f"`attachments\\{n}`" for n in names)
-             + " (my comments are in `attachments\\NOTES.md`).") if names else ""
-    if change.get("state") == "waiting_you":
-        n = int(change.get("round") or 1)
-        write_text(path, f"{old}\n\n## Round {n}: your reply ({day})\n\n{text}{files}\n")
-        g["change"] = {"state": "review", "round": n + 1, "since": time.time()}
-    else:
-        write_text(path, (old or "# Your message") + f"\n\n## Your message ({day})\n\n{text}{files}\n")
-        if change.get("state") != "review":
-            g["change"] = {"state": "review", "round": 1, "since": time.time(), "chat": True}
-    if names:
-        g["attached"] = list(dict.fromkeys([*pending_attachments(item_dir), *names]))
-    save_guide_record(item_dir, g)
+def pending_attachments(item_dir: Path) -> list[str]:
+    """Files attached for the change that waits, until it is answered."""
+    return [n for n in change_record(item_dir).get("attached") or [] if isinstance(n, str)]
 
 
 def unattach_pending(item_dir: Path, name: str) -> None:
-    """A pending attachment was removed. If nothing else was waiting to be discussed, the guide book
-    is back to agreed."""
-    g = guide_record(item_dir)
-    if name not in (g.get("attached") or []):
+    """A file attached for the change was removed before Claude answered. If attaching files was the
+    whole change, nothing waits any more."""
+    rec = change_record(item_dir)
+    if name not in (rec.get("attached") or []):
         return
-    g["attached"] = [n for n in g["attached"] if n != name]
-    if not g["attached"]:
-        g.pop("attached")
-        guide = item_dir / GUIDE
-        unchanged = guide.exists() and guide_hash(guide.read_text(encoding="utf-8")) == g.get("agreed")
-        if unchanged and (g.get("change") or {}).get("state") == "review" and not (item_dir / GUIDE_CHANGE).exists():
-            g["change"] = None
-    save_guide_record(item_dir, g)
+    rec["attached"] = [n for n in rec["attached"] if n != name]
+    if not rec["attached"]:
+        rec.pop("attached")
+        path = item_dir / CHANGE
+        said = [body for _, body in md_sections(path.read_text(encoding="utf-8"))] if path.exists() else []
+        only_files = all(b.startswith("I attached ") for b in said)
+        if only_files and (rec.get("change") or {}).get("state") == "review" and int(rec["change"].get("round") or 1) == 1:
+            path.unlink(missing_ok=True)
+            rec["change"] = None
+    save_change_record(item_dir, rec)
+
+
+def note_map_changes(item_dir: Path, changed: list[dict], day: str) -> None:
+    """Before the change run: what you changed on the map goes into CHANGE.md as your words, so the
+    discussion and What changed keep it. Not again when the last list there says the same."""
+    if not changed:
+        return
+    body = "\n".join(f"- {c['text']}" for c in changed)
+    path = item_dir / CHANGE
+    said = [b for h, b in md_sections(path.read_text(encoding="utf-8"))
+            if h.lower().startswith("your map changes")] if path.exists() else []
+    if not said or said[-1].strip() != body.strip():
+        _add_section(item_dir, f"Your map changes ({day})", body)
+
+
+def choose_option(item_dir: Path, n: int, day: str, words: str = "") -> str:
+    """You pressed one of the options Claude offered (with words of yours, if you wrote any): the
+    change run applies it next. Returns the option's text ("" if there is no such option)."""
+    offered = options(last_answer(item_dir))
+    if (change_record(item_dir).get("change") or {}).get("state") != "asks" or not 1 <= n <= len(offered):
+        return ""
+    wish(item_dir, f"I choose option {n}: {offered[n - 1]}" + (f"\n\n{words.strip()}" if words.strip() else ""),
+         [], day)
+    return offered[n - 1]
+
+
+# --- the map's draft, while you edit it on the Map tab ---
+
+def load_draft(item_dir: Path) -> tuple[str, str] | None:
+    """Your unsaved edits of the map: (the draft's text, the hash of the map it began from)."""
+    f = item_dir / MAP_DIR / DRAFT
+    if not f.exists():
+        return None
+    base = read_json(item_dir / MAP_DIR / DRAFT_BASE, {})
+    return f.read_text(encoding="utf-8"), str(base.get("base", "") if isinstance(base, dict) else "")
+
+
+def save_draft(item_dir: Path, text: str) -> None:
+    """Keep an edit of the map as a draft. The first edit notes the map it began from, so saving can
+    tell whether a run changed the map meanwhile."""
+    if not (item_dir / MAP_DIR / DRAFT).exists():
+        current = item_dir / maps.MAP
+        write_json(item_dir / MAP_DIR / DRAFT_BASE,
+                   {"base": guide_hash(current.read_text(encoding="utf-8")) if current.exists() else "",
+                    "since": time.time()})
+    write_text(item_dir / MAP_DIR / DRAFT, text)
+
+
+def discard_draft(item_dir: Path) -> None:
+    for name in (DRAFT, DRAFT_BASE):
+        (item_dir / MAP_DIR / name).unlink(missing_ok=True)
+
+
+class DraftError(ValueError):
+    """Your draft can't be saved; the message says why."""
+
+
+def save_map(item_dir: Path, day: str) -> list[dict]:
+    """Save: your draft becomes MAP.md. While Claude asks you, saving is your reply. Returns what you
+    changed since Claude last answered the map ([]: nothing that needs an answer). Raises DraftError."""
+    d = load_draft(item_dir)
+    if d is None:
+        raise DraftError("There is nothing to save: you haven't changed the map.")
+    text, base = d
+    f = item_dir / maps.MAP
+    current = f.read_text(encoding="utf-8") if f.exists() else ""
+    if guide_hash(current) != base:
+        raise DraftError("The map changed while you were editing it (a run updated it). Your edits are "
+                         "kept as a draft: discard them and make them again on the new map.")
+    found = maps.problems(text)
+    if found:
+        raise DraftError("Your map can't be read: " + "; ".join(found[:3]))
+    if answered_map(item_dir) is None and current:
+        keep_answered(item_dir)                   # the first change on a map from before part 3
+    write_text(f, text.rstrip("\n") + "\n")
+    discard_draft(item_dir)
+    changed = map_changes(item_dir)
+    rec = change_record(item_dir)
+    if (rec.get("change") or {}).get("state") == "asks":
+        _add_section(item_dir, f"Your reply ({day})", "I changed the map again: the list of map changes "
+                     "now shows everything I changed since your last answer.")
+        _now_waiting(rec)
+        save_change_record(item_dir, rec)
+    return changed
+
+
+# --- Claude's answer ---
+
+def last_answer(item_dir: Path, text: str | None = None) -> str:
+    """Claude's latest answer in the discussion (CHANGE.md, or the text given), or ""."""
+    if text is None:
+        path = item_dir / CHANGE
+        text = path.read_text(encoding="utf-8") if path.exists() else ""
+    answers = [body for heading, body in md_sections(text) if re.search(r"my answer", heading, re.IGNORECASE)]
+    return answers[-1] if answers else ""
+
+
+def outcome(answer: str) -> str:
+    """"applied", "asks", "no change", or "" when the answer doesn't say."""
+    found = OUTCOME_RE.findall(answer)
+    return found[-1].lower() if found else ""
+
+
+def understood(answer: str) -> str:
+    m = UNDERSTOOD_RE.search(answer)
+    return " ".join(m.group(1).split()) if m else ""
+
+
+def options(answer: str) -> list[str]:
+    """The options Claude offers when it asks you first: one button each."""
+    m = OPTIONS_RE.search(answer)
+    lines = [OPTION_RE.match(line) for line in m.group(1).splitlines()] if m else []
+    return [x.group(1).strip("* ") for x in lines if x][:6]
+
+
+def asks_new_look(answer: str) -> bool:
+    """Whether the change settles on a new look: the answer has the line "New look: yes"
+    (prompts\\execute_change.md)."""
+    return bool(NEW_LOOK_RE.search(answer))
+
+
+# --- Undo, Drop my change, and What changed ---
+
+def snapshot(item_dir: Path) -> str:
+    """Before a change run: the files it may change, and the answered map, in .map\\before-<time>\\.
+    Returns the folder's name."""
+    name = "before-" + time.strftime("%Y%m%d-%H%M%S")
+    folder = item_dir / MAP_DIR / name
+    n = 2
+    while folder.exists():
+        folder = item_dir / MAP_DIR / f"{name}-{n}"
+        n += 1
+    folder.mkdir(parents=True)
+    for f in CHANGE_FILES:
+        if (item_dir / f).is_file():
+            shutil.copy2(item_dir / f, folder / f)
+    if (item_dir / MAP_DIR / "answered.md").is_file():
+        shutil.copy2(item_dir / MAP_DIR / "answered.md", folder / "answered.md")
+    return folder.name
+
+
+def restore(item_dir: Path, name: str, files=CHANGE_FILES) -> None:
+    """Put the files back as the snapshot has them; one the snapshot doesn't hold didn't exist."""
+    folder = item_dir / MAP_DIR / name
+    for f in files:
+        if (folder / f).is_file():
+            shutil.copy2(folder / f, item_dir / f)
+        else:
+            (item_dir / f).unlink(missing_ok=True)
+
+
+def drop_snapshots(item_dir: Path, keep: str = "") -> None:
+    folder = item_dir / MAP_DIR
+    for p in folder.glob("before-*") if folder.is_dir() else []:
+        if p.is_dir() and p.name != keep:
+            shutil.rmtree(p, ignore_errors=True)
+
+
+def archive_change(item_dir: Path, result: str, **facts) -> str:
+    """The change is settled ("applied", "no change" or "dropped"): CHANGE.md goes to What changed as
+    .map\\changes\\<time>.md, next to a record of what the change did. Returns the record's name."""
+    folder = item_dir / MAP_DIR / "changes"
+    folder.mkdir(parents=True, exist_ok=True)
+    name, n = time.strftime("%Y%m%d-%H%M%S"), 2
+    while (folder / f"{name}.json").exists():
+        name, n = f"{time.strftime('%Y%m%d-%H%M%S')}-{n}", n + 1
+    path = item_dir / CHANGE
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    if path.exists():
+        os.replace(path, folder / f"{name}.md")
+    write_json(folder / f"{name}.json", {"at": time.time(), "outcome": result,
+                                         "understood": understood(last_answer(item_dir, text)), **facts})
+    return name
+
+
+def change_history(item_dir: Path) -> list[dict]:
+    """What changed, newest first: each record with its "name" (and its discussion in <name>.md)."""
+    folder = item_dir / MAP_DIR / "changes"
+    out = []
+    for f in folder.glob("*.json") if folder.is_dir() else []:
+        rec = read_json(f, {})
+        if isinstance(rec, dict):
+            out.append({**rec, "name": f.stem})
+    return sorted(out, key=lambda r: (float(r.get("at") or 0), r["name"]), reverse=True)
+
+
+def done_count(item_dir: Path) -> int:
+    progress = item_dir / "PROGRESS.md"
+    return sum(s.done for s in parse_progress(progress.read_text(encoding="utf-8")).steps) if progress.exists() else 0
+
+
+def can_undo(item_dir: Path) -> bool:
+    """Undo is offered for the last change Claude applied, as long as no step was built since and no
+    other change waits."""
+    u = change_record(item_dir).get("undo")
+    return (isinstance(u, dict) and (item_dir / MAP_DIR / str(u.get("snapshot", "-"))).is_dir()
+            and change_state(item_dir) == "" and done_count(item_dir) == int(u.get("done", -1)))
+
+
+def undo_change(item_dir: Path) -> list[str]:
+    """Undo the last change Claude applied: the map goes back to how it was before your change, the
+    guide book, the plan and the steps to how they were before the run, and the briefs it put aside
+    come back. Briefs written since for the steps it changed are put aside. Returns those."""
+    rec = change_record(item_dir)
+    u = rec["undo"]
+    folder = item_dir / MAP_DIR / u["snapshot"]
+    before = plan_steps(item_dir)
+    restore(item_dir, u["snapshot"], (GUIDE, "PLAN.md", "PROGRESS.md"))
+    old_map = folder / "answered.md" if (folder / "answered.md").is_file() else folder / maps.MAP
+    if old_map.is_file():
+        write_text(item_dir / maps.MAP, old_map.read_text(encoding="utf-8"))
+    else:
+        (item_dir / maps.MAP).unlink(missing_ok=True)
+    keep_answered(item_dir)
+    moved = drop_stale_briefs(item_dir, before)
+    for brief in sorted((folder / "briefs").glob("*.md")) if (folder / "briefs").is_dir() else []:
+        (item_dir / "steps").mkdir(exist_ok=True)
+        shutil.copy2(brief, item_dir / "steps" / brief.name)
+    if u.get("look"):
+        undo_new_look(item_dir, Path(u["look"]))
+    if (item_dir / GUIDE).exists():
+        guide_agreed(item_dir, approved=bool(guide_record(item_dir).get("approved")))
+    record = item_dir / MAP_DIR / "changes" / f"{u.get('record')}.json"
+    if record.exists():
+        data = read_json(record, {})
+        write_json(record, {**(data if isinstance(data, dict) else {}), "undone": time.time()})
+    rec.pop("undo")
+    save_change_record(item_dir, rec)
+    drop_snapshots(item_dir)
+    return moved
+
+
+def undo_new_look(item_dir: Path, aside: Path) -> None:
+    """Undo of a change that started the look again: the design it put aside comes back."""
+    if not aside.is_dir():
+        return
+    earlier = design_record(item_dir).get("earlier") or []
+    folder = item_dir / shots.DESIGN_DIR
+    if (item_dir / shots.DESIGN).exists() or any(folder.iterdir() if folder.is_dir() else []):
+        new_look(item_dir, keep_tried=True)       # anything made since goes aside in turn
+    folder.mkdir(exist_ok=True)
+    for p in sorted(aside.iterdir()):
+        os.replace(p, item_dir / shots.DESIGN if p.name == shots.DESIGN else folder / p.name)
+    if earlier:
+        record = dict(earlier[-1])
+        if earlier[:-1]:
+            record["earlier"] = earlier[:-1]
+        save_design_record(item_dir, record)
+
+
+def drop_change(item_dir: Path) -> None:
+    """Drop my change: the map goes back to the version Claude last answered, the files you attached
+    for it are removed, and the discussion goes to What changed as dropped."""
+    rec = change_record(item_dir)
+    changed = map_changes(item_dir)
+    old = answered_map(item_dir)
+    if old is not None:
+        write_text(item_dir / maps.MAP, old)
+    for name in pending_attachments(item_dir):
+        attachments.remove(item_dir / attachments.ATTACH, name)
+    if (item_dir / CHANGE).exists() or changed:
+        archive_change(item_dir, "dropped", map_changes=[c["text"] for c in changed],
+                       parts=sorted({p for c in changed for p in c["parts"]}))
+    rec.pop("attached", None)
+    rec["change"] = None
+    save_change_record(item_dir, rec)
 
 
 # ---------- the look (the user's choices of 2026-12-07 and 2026-12-09; SPEC.md 5.3) ----------
@@ -629,25 +969,6 @@ def pick_look(item_dir: Path, n: int, note: str) -> None:
     save_design_record(item_dir, d)
 
 
-NEW_LOOK_RE = re.compile(r"^\W*New look:\W*yes\b", re.IGNORECASE | re.MULTILINE)
-
-
-def last_answer(item_dir: Path) -> str:
-    """Claude's latest answer in the discussion (GUIDE-CHANGE.md), or ""."""
-    path = item_dir / GUIDE_CHANGE
-    if not path.exists():
-        return ""
-    answers = [body for heading, body in md_sections(path.read_text(encoding="utf-8"))
-               if re.search(r"my answer", heading, re.IGNORECASE)]
-    return answers[-1] if answers else ""
-
-
-def asks_new_look(item_dir: Path) -> bool:
-    """Whether Claude's last answer in the discussion you agreed to settles on a new look: it ends its
-    plan with the line "New look: yes" (prompts\\execute_guide_review.md)."""
-    return bool(NEW_LOOK_RE.search(last_answer(item_dir)))
-
-
 def new_look(item_dir: Path, keep_tried: bool) -> str:
     """You agreed to a new look (the user's request of 2026-12-09): the design so far, its looks and
     their pictures are put aside in .guide\\old-looks\\<time>\\, and the look stage starts again with
@@ -682,22 +1003,6 @@ def approve_design(item_dir: Path) -> None:
     save_design_record(item_dir, d)
 
 
-def archive_guide_change(item_dir: Path) -> None:
-    change = item_dir / GUIDE_CHANGE
-    if change.exists():
-        dest = item_dir / GUIDE_DIR / f"change-{time.strftime('%Y%m%d-%H%M%S')}.md"
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        os.replace(change, dest)
-
-
-def guide_diff(item_dir: Path) -> str:
-    """Your edit: the agreed guide against GUIDE.md now, as a unified diff."""
-    agreed = item_dir / GUIDE_DIR / "agreed.md"
-    old = agreed.read_text(encoding="utf-8").splitlines() if agreed.exists() else []
-    new = (item_dir / GUIDE).read_text(encoding="utf-8").splitlines()
-    return "\n".join(difflib.unified_diff(old, new, "agreed GUIDE.md", "GUIDE.md now", lineterm="", n=2))
-
-
 def plan_steps(item_dir: Path) -> dict[int, str]:
     """{step: its line in PROGRESS.md and its section in PLAN.md}, to see which steps a change touched."""
     out: dict[int, str] = {}
@@ -712,7 +1017,7 @@ def plan_steps(item_dir: Path) -> dict[int, str]:
 
 
 def drop_stale_briefs(item_dir: Path, before: dict[int, str]) -> list[str]:
-    """After the plan changed to match the guide: move aside every brief that covers a step whose
+    """After a change to the plan (or its Undo): move aside every brief that covers a step whose
     line or outline changed, so a new brief is written for it. Returns the briefs moved."""
     after = plan_steps(item_dir)
     changed = {n for n in set(before) | set(after) if before.get(n) != after.get(n)}
@@ -729,9 +1034,12 @@ def drop_stale_briefs(item_dir: Path, before: dict[int, str]) -> list[str]:
 
 
 def finished_steps_kept(before: dict[int, str], after: dict[int, str]) -> bool:
-    """A plan change may not untick, drop or reword a finished step."""
-    done = {n: t.split("\n", 1)[0] for n, t in before.items() if t.startswith("x ")}
-    return all(after.get(n, "").split("\n", 1)[0] == line for n, line in done.items())
+    """A plan change may not untick, drop or reword a finished step. Its part tag may change, when
+    the part it built was renamed into another or removed (SPEC.md 5.8)."""
+    def line(t: str) -> str:
+        return maps.strip_tags(t.split("\n", 1)[0]).strip()
+    done = {n: line(t) for n, t in before.items() if t.startswith("x ")}
+    return all(after.get(n, "").startswith("x ") and line(after[n]) == text for n, text in done.items())
 
 
 # ---------- taking a finished new app home ----------

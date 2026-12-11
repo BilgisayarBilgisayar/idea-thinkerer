@@ -439,7 +439,7 @@ LIST_KINDS = ("sites", "tools", "never_read")
 NAMES = {"commands": "commands", "command": "commands", "internet": "internet", "sites": "sites",
          "site": "sites", "extra sites": "sites", "tools": "tools", "tool": "tools", "extra tools": "tools",
          "never read": "never_read", "files never read": "never_read", "privacy": "privacy"}
-SECTION_RE = re.compile(r"^###[ \t]*Rule change[ \t]*:?[ \t]*\n(.*?)(?=^#{1,3}[ \t]|\Z)",
+SECTION_RE = re.compile(r"^###[ \t]*Rule change[ \t]*:?[ \t]*\n(.*?)(?=^#{1,3}[ \t]|^\W*(?:Outcome|New look)[ \t]*:|\Z)",
                         re.MULTILINE | re.DOTALL | re.IGNORECASE)
 BULLET_RE = re.compile(r"^\s*[-*][ \t]+(.*?)\s*$")
 NOTE_RE = re.compile(r"^\s*(?:[-*][ \t]+)?\**(why|risk)\**[ \t]*:\**[ \t]*(.*?)\s*$", re.IGNORECASE)

@@ -48,7 +48,8 @@ apps_home = 'C:\Projects'          # a finished new app is copied here, into a f
 proposal = "opus"
 plan = "opus"                      # 1. the whole-project outline
 brief = "opus"                     # 2. one step's instructions
-guide = "opus"                     # the guide book, and answering / applying your edits of it
+guide = "opus"                     # the guide book
+change = "opus"                    # answering your change: a map you saved, a wish, files (SPEC 5.8)
 execute = "sonnet"                 # 3. the code
 execute_retry = "opus"             # a step that failed once is retried on this model
 audit = "sonnet"
@@ -59,6 +60,7 @@ proposal = "high"
 plan = "xhigh"                     # your choice of 2026-12-03: plan very carefully
 brief = "high"                     # one step only, so less thinking is needed
 guide = "high"
+change = "high"
 execute = "high"
 audit = "medium"
 
@@ -74,8 +76,8 @@ brief_per_extra_step = 1.5         # ...plus this for each further step in a gro
                                    # 8% for 3 steps, 13% for 6, 16% for 5, 14% for 7)
 council_revise = 6                 # revising PLAN.md from Gemini's review (the review itself uses no Claude quota)
 guide = 6                          # the guide book, written after the plan (measured 4% twice; kept with margin)
-guide_review = 6                   # answering your edit of the guide: checks finished steps and the plan
-guide_apply = 6                    # changing the plan to match a guide change you agreed to
+change = 6                         # answering your change, and applying it when it's straightforward (SPEC 5.8;
+                                   # one run, about what each of the two guide-change runs cost; to measure)
 step = 4                           # a step without its own "(about N% of a window)" estimate (33 Sonnet
                                    # steps by 12-10: mean 3.4%, most 8%)
 report = 3                         # last run on approved work: REPORT.md
@@ -84,6 +86,11 @@ audit = 3                          # refreshing a project's stale audits (also a
 audit_setup = 10                   # writing a project's first audits after you approve the units
 audit_verify = 3                   # checking one audit against its code (SPEC 5.8; a first guess, to measure)
 map = 5                            # drawing a map: a project's from its audits, or an item planned before maps
+
+[change]                           # SPEC 5.8: the change run (PRODUCT.md 3C)
+ask_above = 75                     # it asks you first if the change would cost more than this, in % of a
+                                   # 5-hour window: about 10% of a week (1% of a week was 7-8% of a window,
+                                   # from the decisions logs of 12-02 to 12-10)
 
 [audits]                           # SPEC 5.8: audits during builds and the second check (2026-12-11)
 verify_days = 30                   # your projects: an audit whose code changed is checked again at most this often

@@ -94,14 +94,17 @@ class PromptTests(unittest.TestCase):
                  "base_line", "take", "project", "file", "layout", "scopes", "proposal", "config_rule",
                  "project_note", "plan_format", "groups_format", "steps_label", "step_lines", "previous_report",
                  "draft_note", "brief_file", "context", "brief", "read_first", "changes", "built_note",
-                 "guide_draft", "diff", "discussion_note", "round_note", "round", "attachments", "attached",
+                 "guide_draft", "attachments", "attached",
                  "ui_guide", "looks_draft", "task", "report_checks", "internet", "tools", "rule_change",
                  "current_rules", "tool_list", "strict_note",
                  # audits during builds (SPEC.md 5.8, part 1)
                  "audits", "audits_read", "audit_format", "missing", "stale", "what", "where",
                  # the map (SPEC.md 5.8, part 2)
                  "map", "map_also", "map_except", "map_ticked", "map_keep", "map_start", "map_format",
-                 "read_code"}
+                 "read_code",
+                 # changing the map, and wishes (SPEC.md 5.8, part 3)
+                 "map_code", "built", "map_changes", "wrote", "step_cost", "brief_cost", "ask_above", "map_apply",
+                 "tag_rule"}
         for f in idle_runner.PROMPTS.glob("*.md"):
             used = set(re.findall(r"\{\{(\w+)\}\}", f.read_text(encoding="utf-8")))
             self.assertLessEqual(used, known, f.name)

@@ -128,13 +128,16 @@ class Item:
     briefs: dict = field(default_factory=dict)   # step -> the brief file covering it (lab.briefs_written)
     groups: tuple = ()             # (first, last) step ranges that share one brief (PLAN.md "Brief groups")
     needs_groups: bool = False     # PLAN.md has no "Brief groups" yet: a "group" run adds them first
-    guide: str = ""                # GUIDE.md (lab.guide_state): "missing", "unapproved", "review",
-                                   # "waiting_you", "apply", "ok"; "" before the plan exists
+    guide: str = ""                # GUIDE.md (lab.guide_state): "missing", "unapproved", "ok"; "" before
+                                   # the plan exists
     design: str = ""               # the look (lab.look_gate), once the next step to build is a Look step:
                                    # "try", "looks", "pick", "design", "unapproved" or "ok"; "" before
     audits: dict = field(default_factory=dict)   # the copy's audits (audits.lab_state): lists of scopes
                                    # "missing", "stale" and "unverified"; empty for finished items
     needs_map: bool = False        # planned before maps: a "map" run draws MAP.md and tags the steps
+    change: str = ""               # your change (lab.change_state): "review" (the change run answers it
+                                   # next), "asks" (Claude asked you first) or "" (nothing waits)
+    change_key: int = 0            # which change its tries count for (lab.change_key)
 
     def group_of(self, n: int) -> tuple[int, int]:
         """The steps that share a brief with step n: its group from PLAN.md, or just n."""
@@ -249,6 +252,8 @@ def plan_execute(proposals: list[Proposal], items: dict[str, Item], seen: dict, 
             continue
         elif item.needs_outline and any(not s.done for s in progress.steps):
             phase, cost, step, label = "outline", costs["outline"], 0, "outline the plan"
+        elif item.change:
+            continue                               # your change is answered first (plan_changes), or waits for you
         elif item.council == "wait":
             continue                               # the privacy gate wants your OK first
         elif item.council in ("ask", "ask_accept"):
@@ -256,16 +261,11 @@ def plan_execute(proposals: list[Proposal], items: dict[str, Item], seen: dict, 
             phase, cost, step, label = "council", 0, 0, "Gemini reviews the plan"
         elif item.council == "revise":
             phase, cost, step, label = "council_revise", costs["council_revise"], 0, "revise the plan from Gemini's review"
-        # The guide book (the user's choice of 2026-12-06): nothing is built before you approve it,
-        # and an edit of yours is discussed before the plan changes.
+        # The guide book (the user's choice of 2026-12-06): nothing is built before you approve it.
         elif item.guide == "missing" and any(not s.done for s in progress.steps):
             phase, cost, step, label = "guide", costs["guide"], 0, "write the guide book"
-        elif item.guide in ("unapproved", "waiting_you"):
-            continue                               # waits for you to read, approve or answer
-        elif item.guide == "review":
-            phase, cost, step, label = "guide_review", costs["guide_review"], 0, "answer your guide change"
-        elif item.guide == "apply":
-            phase, cost, step, label = "guide_apply", costs["guide_apply"], 0, "change the plan to match the guide"
+        elif item.guide == "unapproved":
+            continue                               # waits for you to read and approve it
         # The look (the user's choice of 2026-12-09): the functions are built first; before the first
         # Look step, the user tries the app, picks one of three looks and approves the design.
         elif item.design == "looks":
@@ -331,6 +331,29 @@ def plan_execute(proposals: list[Proposal], items: dict[str, Item], seen: dict, 
     return None
 
 
+def plan_changes(proposals: list[Proposal], items: dict[str, Item], attempts: dict, cfg: dict,
+                 keep_going=()) -> list[Task]:
+    """The change run for each change of yours that waits: a map you saved, a wish, files attached to
+    planned work, or your reply (SPEC.md 5.8, part 3). It comes right after revisions, ahead of every
+    build step, so a change never waits for a build to finish; the item's building pauses until then
+    (plan_execute). After two failed tries it waits for you: anything new you write or save is a new
+    change, with fresh tries (lab.change_key), or you drop it."""
+    out = []
+    for p in proposals:
+        item = items.get(p.name[:-3])
+        if (p.status != "APPROVED" or p.kind == SETUP_KIND or not item or item.change != "review"
+                or not item.progress or item.progress.state == "DONE" or item.needs_outline):
+            continue
+        slug, key = item.slug, item.change_key
+        if attempts.get(f"execute:{slug}:change:{key}", 0) >= cfg["runs"]["max_attempts"]:
+            continue
+        out.append(Task("execute", f"{p.title}: answer your change", cfg["costs"].get("change", 6),
+                        {"slug": slug, "proposal": p.name, "phase": "change", "step": key, "step_text": "",
+                         "interrupted": item.interrupted, "keep_going": slug in keep_going,
+                         "accept_warnings": False}))
+    return out
+
+
 def plan_audits(projects: list, proposals: list[Proposal], attempts: dict, cfg: dict,
                 open_count: int) -> list[Task]:
     """Audit work for registered git projects (projects: audits.ProjectAudits records).
@@ -393,13 +416,14 @@ def plan_tasks(inbox: list[tuple[str, str]], proposals: list[Proposal], inbox_ma
     and of 2026-12-11: audit work ahead of builds, SPEC.md 5.8):
 
     1. revise: proposals you asked to change
-    2. propose, when the next inbox line is one of *your* ideas
-    3. audits on your projects: approved setups, setup proposals, stale refreshes, then the first
+    2. change: answer a change of yours to work in development (a map you saved, a wish, files)
+    3. propose, when the next inbox line is one of *your* ideas
+    4. audits on your projects: approved setups, setup proposals, stale refreshes, then the first
        map of a project whose audits are current
-    4. execute: the next run on approved work (which keeps its own audits)
-    5. propose, when the next inbox line is Gemini's
-    6. audit_verify: a second check of one of your projects' audits
-    7. suggest
+    5. execute: the next run on approved work (which keeps its own audits)
+    6. propose, when the next inbox line is Gemini's
+    7. audit_verify: a second check of one of your projects' audits
+    8. suggest
     Proposals are cheap (a few %) and builds are long, so your new ideas aren't stuck behind a build.
     Audits came after builds until 2026-12-11 and never once ran, since a build always had a next step.
     """
@@ -409,6 +433,7 @@ def plan_tasks(inbox: list[tuple[str, str]], proposals: list[Proposal], inbox_ma
     for p in proposals:
         if p.status == "REVISE" and attempts.get(f"revise:{p.name}", 0) < runs["max_attempts"]:
             tasks.append(Task("revise", p.title, costs["revise"], {"proposal": p.name}))
+    tasks += plan_changes(proposals, items or {}, attempts, cfg, keep_going)
 
     open_count = sum(1 for p in proposals if p.status == "PROPOSED")
     pending = [(o, line) for o, line in inbox if line not in inbox_map]

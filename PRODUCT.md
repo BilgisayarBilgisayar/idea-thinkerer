@@ -3,8 +3,9 @@
 Agreed with you on 2026-12-07; it is the plan for the redesign. Parts 1 and 2 are built (section 9,
 and `SPEC.md` 5.7 describes them); parts 3 and 4 are not built yet. Section 10, agreed on 2026-12-11,
 adds a map of each project's parts, audits that keep up while an app is built, and a page for every
-project. It takes in part 3 and some of part 4. Its first two parts, audits during builds and the
-map to look at, were built the same day; the rest is not built yet.
+project. It takes in part 3 and some of part 4. Its first three parts, audits during builds, the
+map to look at, and changing the map (with the wishes of part 3), were built the same day; the rest
+is not built yet.
 
 ---
 
@@ -120,7 +121,8 @@ lists it changes.
     - redo finished steps,
     - cost a lot (more than about 10% of a week),
     - or take a way Claude thinks is worse than an alternative it would suggest.
-  - Editing the guide's text yourself is no longer offered on the page.
+  - Editing the guide's text yourself is no longer offered on the page. *(All of this was built on
+    2026-12-11 with section 10, part 3: the same run answers a wish and a change on the map.)*
   - **Guarding against misunderstandings** (your concern: "I'm not sure I can explain what I have
     in mind well each time"):
     - Every answer starts with **"What I understood:"** in one or two lines, before what Claude
@@ -411,9 +413,10 @@ scheduler's health.
 Almost nothing. The runner, the files and the rules stay as they are. The page reads and writes
 the same files. Five small changes:
 
-1. **Wishes in plain words for planned work.** Your message starts the guide-change run instead
-   of a diff of the guide's text. That run applies a straightforward change itself (guide book
-   and plan) and asks you first only in the cases listed in 3C.
+1. **Wishes in plain words for planned work.** Your message starts the change run instead of a
+   diff of the guide's text. That run applies a straightforward change itself (map, guide book and
+   plan) and asks you first only in the cases listed in 3C. *Built 2026-12-11 with section 10,
+   part 3.*
 2. **Messages on an idea before its proposal** are stored with its attachments (a message is an
    attachment without a file), and the proposal run reads them.
 3. **Suggestions stop being proposed by themselves.** The suggest run writes 5 one-line ideas to the shelf, not a full proposal. It runs weekly and from the button.
@@ -466,12 +469,14 @@ working (they redirect), and no file on disk changes format.
 2. **The three stages.** *Done 2026-12-07 in look 4 (SPEC.md 5.7, `design\DESIGN.md`).* The
    Ideas, In development and Projects tabs, plus one page per item with its tabs and conversation.
    These replace the Ideas, Proposals and Work pages.
-3. **The message box.** *Not built yet.* One box with stage buttons. Plain-words changes for
+3. **The message box.** *Partly built.* One box with stage buttons. Plain-words changes for
    planned ideas (the runner change in 7.1). Idea messages, editing and removing ideas.
-   - Built ahead of it on 2026-12-09: a message box on an approved idea's Conversation tab. It
-     still uses the guide discussion (Send, Agree, Close), not the wish flow of 3C.
-   - *Since 2026-12-11:* the wish flow is built with part 3 of section 10, where the same run
-     answers a wish and a change on the map.
+   - Built on 2026-12-09: a message box on an approved idea's Conversation tab.
+   - *Built 2026-12-11* with part 3 of section 10: the wish flow of 3C in that box. The change run
+     answers a wish and a change on the map alike; its options are buttons, with Reply, "Drop my
+     change" and Undo.
+   - Not built yet: the box with stage buttons, messages on an idea before its proposal, editing
+     and removing ideas.
 4. **The rest.** *Not built yet, except as noted.*
    - Projects with Register and Open in VS Code (Open in VS Code is done). *Since 2026-12-11:*
      part 5 of section 10, with a page for every project.
@@ -484,7 +489,7 @@ working (they redirect), and no file on disk changes format.
 
 ## 10. The map: a project's parts, audits that keep up, and every project (agreed 2026-12-11)
 
-**Agreed with you on 2026-12-11. Parts 1 and 2 are built; parts 3 to 7 are not built yet (10.9).** It grew from a friend's way of organizing big
+**Agreed with you on 2026-12-11. Parts 1 to 3 are built; parts 4 to 7 are not built yet (10.9).** It grew from a friend's way of organizing big
 projects and from three projects on GitHub (archify, visual-explainer and Understand-Anything),
 used as ideas only: nothing of theirs is installed or run. It replaces the two proposals that were
 here, fixes and changes for every project (now 10.6) and how runs handle problems (now 10.7), with
@@ -574,6 +579,12 @@ This is only an example; the real map is Claude's to draw.
 7. **"What changed"** is a short list beside the map: each change with its date, "What I
    understood:", and the parts and steps it touched. It's made from the answers already kept, so it
    costs nothing, and no run reads it.
+
+*As built on 2026-12-11 (plain until part 7):* the boxes sit in a grid, so there is nothing to drag
+yet. You add a part with "+ Part" under the map; you change, move, remove or connect a part from
+its panel; or you edit the whole map as text. Your edits wait as a draft, listed in words at the top
+("Your changes, not saved yet"), until you press Save or Discard. A part's panel also says when it
+last changed and why.
 
 **The same run answers a wish you write** in the message box. So it is also the wish flow of 3C
 (part 3 of section 9), and the two are built together. It replaces today's guide-change discussion
@@ -706,8 +717,12 @@ Seven parts. Each works on its own and is tested before the next.
    - planning draws it and names each step's part
    - a map drawn for projects you already have
    - the Map tab, with travel inside parts and progress per part
-3. **Changing the map.** Editing and saving, the free comparison, and the run that answers. This
-   takes in part 3 of section 9 (the message box with wishes).
+3. **Changing the map.** Built on 2026-12-11, not yet tried on a real run.
+   - editing the map on its tab, saving and discarding
+   - the free comparison, and the run that answers (it replaced the guide discussion)
+   - wishes in the message box (part 3 of section 9), with options as buttons, Drop and Undo
+   - "What changed", and when each part last changed
+   - briefs noting where each part's code is
 4. **The proposal and the guide book around the map.**
 5. **Every project:** project pages, requests, branches, and Register (from part 4 of section 9).
 6. **"Calls I made", and "Investigate this with Claude".**
@@ -716,7 +731,8 @@ Seven parts. Each works on its own and is tested before the next.
 **First real test:** piano-practice. It gets its audits and its map. Today's "Improve my piano
 practice" work (1 of 19 steps built) then goes onto that map: its steps reshape the parts they
 change, and new parts appear only for what it adds. Then comes Watch Companion's map, where everything is built and
-you can play freely. Idle runs stay paused until you give the go.
+you can play freely. Idle runs stay paused until you give the go; your choice of 2026-12-11 is to
+start these first runs once all seven parts are built.
 
 ### 10.10 Your decisions (2026-12-11)
 All fifteen as recommended:

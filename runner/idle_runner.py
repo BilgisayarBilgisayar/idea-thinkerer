@@ -338,8 +338,8 @@ def cost_key(record: dict) -> str:
                 else "group" if title.endswith("group the steps for their briefs")
                 else "council_revise" if title.endswith("revise the plan from Gemini's review")
                 else "guide" if title.endswith("write the guide book")
-                else "guide_review" if title.endswith("answer your guide change")
-                else "guide_apply" if title.endswith("change the plan to match the guide")
+                else "change" if title.endswith(("answer your change", "answer your guide change",
+                                                 "change the plan to match the guide"))   # the two old runs
                 else "looks" if title.endswith("design three looks")
                 else "design" if title.endswith("write the design from the look you picked")
                 else "audit" if title.endswith("write and update the audits")
@@ -642,7 +642,7 @@ ATTACH_USE = {
     "outline": "Plan with them, and in each step's outline name the attachments that step uses.",
     "guide": "Where one shapes what the user gets (a screen they drew, their own code reused), say so in "
              "the guide.",
-    "guide_apply": "In PLAN.md, name in each step's outline the attachments that step uses.",
+    "change": "In PLAN.md, name in each step's outline the attachments that step uses.",
     "looks": "Where one shows a look, a screen or an app the user likes, let it shape the looks, and say in "
              "`design\\looks.md` which look takes what from it.",
     "design": "Where one shows a look, a screen or an app the user likes, keep what the picked look took "
@@ -749,16 +749,24 @@ def copy_data_problems(lab_dir: Path = LAB, projects: dict | None = None) -> lis
 
 
 MAP_DRAWERS = ("plan", "outline", "map")                          # runs that draw this work's map
-MAP_KEEPERS = ("plan", "outline", "council_revise", "guide_apply")  # runs whose map the runner checks after
+MAP_KEEPERS = ("plan", "outline", "council_revise")   # runs whose map the runner checks after
+MAP_WRITERS = MAP_DRAWERS + ("council_revise", "change", "brief")   # runs that may write MAP.md
 MAP_KEEP = ("\n   Each step line ends with the part it builds, `(part: <id>)`, from `MAP.md`: keep the tags, and give "
             "every new or rewritten step one. If a step builds something no part covers, add that part to "
             "`MAP.md` in its format (`- <id>: <name> | <one line>`, two spaces deeper per level inside another "
             "part) and change nothing else there.")
 
 
+# Briefs add the folders their steps create to the map (SPEC.md 5.8, part 3), so later runs find
+# their audits; the runner checks they changed nothing else there (settle_brief_map).
+MAP_CODE = ("\n   If these steps create folders or files that no `code:` line in `MAP.md` names yet, add them to "
+            "the `code:` line of the part each step builds (its `(part: <id>)` tag), relative to `{workdir}\\`. "
+            "Change nothing else in `MAP.md`.")
+
+
 def map_values(phase: str, item: dict, drawing: bool, has_map: bool, workdir: str, has_audits: bool) -> dict:
     """The map's parts of the build prompts (SPEC.md 5.8): drawing it (plan, outline, map) and keeping
-    the step tags (Gemini's revision, the guide change). Empty where this work has no map."""
+    the step tags (Gemini's revision), and the code: lines briefs add. Empty where this work has no map."""
     project = item.get("project") if item.get("kind") == "repo" else None
     start = (f"It starts as a copy of the map of {project}, already in `MAP.md`: keep its parts and their ids. "
              "Reshape the parts this work changes (their lines, the parts inside them, their connections), "
@@ -777,9 +785,28 @@ def map_values(phase: str, item: dict, drawing: bool, has_map: bool, workdir: st
         "map_also": ", plus `MAP.md` (\"The map\", below)," if on else "",
         "map_except": " except `MAP.md`" if on or (phase == "council_revise" and has_map) else "",
         "map_ticked": ", except to add their `(part: <id>)` tags (\"The map\", below)" if on else "",
-        "map_keep": MAP_KEEP if has_map and phase in ("council_revise", "guide_apply") else "",
+        "map_keep": MAP_KEEP if has_map and phase == "council_revise" else "",
+        "map_code": MAP_CODE.format(workdir=workdir) if has_map and phase == "brief" else "",
         "map_start": start, "map_format": fmt, "read_code": read_code,
     }
+
+
+def settle_brief_map(item_dir: Path, map_before: str | None) -> str:
+    """After a brief run: it may only add code: lines to MAP.md. Anything else there, or a map that
+    can't be read, is put back as it was. Returns a note, "" if fine."""
+    map_file = item_dir / maps.MAP
+    if map_before is None or not map_file.exists():
+        return ""
+    after = map_file.read_text(encoding="utf-8")
+    if after == map_before:
+        return ""
+    try:
+        if maps.only_code_changed(maps.parse(map_before), maps.parse(after)):
+            return ""
+    except maps.MapError:
+        pass
+    write_text(map_file, map_before)
+    return "the brief changed more than code: lines in MAP.md, so the map was put back"
 
 
 def settle_map_run(item_dir: Path, map_before: str | None, progress_before: str) -> str:
@@ -867,15 +894,16 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     map_before = lab.start_map(item_dir, item) if drawing else (
         map_file.read_text(encoding="utf-8") if map_file.exists() else None)
     values.update(map_values(phase, item, drawing, map_file.exists(), work.name, has_audits))
-    own_file = {"guide": lab.GUIDE, "guide_apply": lab.GUIDE, "guide_review": lab.GUIDE_CHANGE}.get(phase)
-    protected = lab_protected(item_dir, work, allow=own_file, design=phase in DESIGN_PHASES)
+    allow = {"guide": (lab.GUIDE,), "change": (lab.GUIDE, lab.CHANGE)}.get(phase, ())
+    protected = lab_protected(item_dir, work, allow=allow, design=phase in DESIGN_PHASES,
+                              map_ok=phase in MAP_WRITERS)
     watch_user = not (opts.force or d.get("keep_going"))
     # Three phases (the user's choice of 2026-12-04): outline the whole project ([models]/[effort]
     # "plan": Opus, xhigh), brief each group of steps just before it ("brief": Opus), write the code
     # ("execute": Sonnet). Planning runs may write only their own files, never the code.
     role = ("plan" if phase in ("plan", "outline", "council_revise") else "brief" if phase in ("brief", "group")
-            else "guide" if phase.startswith("guide") or phase in LOOK_PHASES else "map" if phase == "map"
-            else "execute")
+            else "guide" if phase == "guide" or phase in LOOK_PHASES else "map" if phase == "map"
+            else "change" if phase == "change" else "execute")
     tries = st["attempts"].get(key, 0)
     model = opts.model or execute_model(cfg, role, tries)
     effort = opts.effort or cfg["effort"].get(role)
@@ -902,11 +930,13 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     elif phase == "group":
         prompt = render_prompt("execute_group.md", **values, groups_format=groups_format)
         label = "groups"
-    elif phase.startswith("guide"):
-        prompt, label = guide_prompt(phase, item_dir, values, eff), phase.replace("_", " ")
-        guide_before = lab.plan_steps(item_dir)
-        saved = {f: (item_dir / f).read_text(encoding="utf-8") for f in ("PLAN.md", "PROGRESS.md", lab.GUIDE)
-                 if (item_dir / f).exists()}
+    elif phase == "guide":
+        prompt, label = guide_prompt(item_dir, values), "guide"
+    elif phase == "change":
+        # Your change (SPEC.md 5.8, part 3): one run answers it, and applies it or asks you first.
+        # The files it may change are kept first, for Undo and in case it fails.
+        change_before = start_change(item_dir)
+        prompt, label = change_prompt(item_dir, values, eff, cfg, has_audits, work.name), "change"
     elif phase in LOOK_PHASES:
         prompt, label = look_prompt(phase, item_dir, values), phase
         had_design = (item_dir / shots.DESIGN).exists()
@@ -961,13 +991,13 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
                 if phase in ("plan", "outline") else
                 [str(progress_file), str(map_file)] if phase == "map" else
                 [str(item_dir / "PLAN.md")] if phase == "group" else
-                [str(item_dir / own_file)] if phase in ("guide", "guide_review") else
-                [str(progress_file), str(item_dir / "PLAN.md"), str(item_dir / lab.GUIDE)] + design
-                + ([str(map_file)] if map_before is not None else [])
-                if phase == "guide_apply" else
+                [str(item_dir / lab.GUIDE)] if phase == "guide" else
+                [str(progress_file), str(item_dir / "PLAN.md"), str(item_dir / lab.GUIDE),
+                 str(item_dir / lab.CHANGE), str(map_file)] + design if phase == "change" else
                 design + looks if phase == "looks" else
                 design if phase == "design" else
-                [str(brief), str(progress_file)] if brief else [str(item_dir / "*")])
+                [str(brief), str(progress_file)] + ([str(map_file)] if map_before is not None else [])
+                if brief else [str(item_dir / "*")])
     spec = claude_run.RunSpec(
         kind="execute", prompt=prompt, cwd=item_dir, tools=tools, model=model, effort=effort,
         ubuntu=bool(ubuntu), shell=bool(ubuntu), network=network,
@@ -1010,6 +1040,7 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         written = brief.exists() and brief.stat().st_size > 0 and brief.stat().st_mtime >= res.started - 1
         ok = bool(progress and (progress.state == "BLOCKED" or (written and not stopped_early)))
         lab.settle_brief(brief, draft, ok, written)
+        brief_map_note = settle_brief_map(item_dir, map_before)
     elif phase == "council_revise":
         synthesis = item_dir / council.SYNTHESIS
         ok = bool(progress and progress.steps and synthesis.exists()
@@ -1019,9 +1050,10 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     elif phase == "step":
         ok = bool(progress and (progress.state == "BLOCKED"
                                 or any(s.n == step and s.done for s in progress.steps)))
-    elif phase.startswith("guide") or phase in LOOK_PHASES:
-        ok, guide_note = (settle_guide(phase, item_dir, item, res, stopped_early, guide_before, saved)
-                          if phase.startswith("guide") else settle_look(phase, item_dir, res, stopped_early, had_design))
+    elif phase in ("guide", "change") or phase in LOOK_PHASES:
+        ok, guide_note = (settle_guide(item_dir, res, stopped_early) if phase == "guide" else
+                          settle_change(item_dir, item, res, stopped_early, change_before) if phase == "change" else
+                          settle_look(phase, item_dir, res, stopped_early, had_design))
         progress = parse_progress(progress_file.read_text(encoding="utf-8")) if progress_file.exists() else None
         if ok and phase in DESIGN_PHASES:          # pictures of the looks, shown on the Guide book tab
             guide_note = "; ".join(n for n in (guide_note, shots.design_shots(item_dir)) if n)
@@ -1034,6 +1066,10 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         note = map_note
     elif phase in MAP_KEEPERS:                   # a broken map is put back; the run's own work stands
         note = "; ".join(n for n in (note, lab.settle_map(item_dir, map_before)) if n)
+    elif phase == "brief" and brief_map_note:
+        note = "; ".join(n for n in (note, brief_map_note) if n)
+    if phase in MAP_KEEPERS + ("map", "brief"):  # the runs' own maps are never a change of yours
+        lab.keep_answered(item_dir)
     if audit_before is not None and progress and any(s.n == step and s.done for s in progress.steps):
         # The step kept the audits of the folders it changed (prompts\audit_step.md); they describe the
         # code as just committed. One that was behind before the step stays behind: a catch-up run fixes
@@ -1043,7 +1079,7 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     if ubuntu and res.commands and progress and any(s.n == step and s.done for s in progress.steps):
         # A step done in Ubuntu tested its own work there; the handoff says which (lab.run_status).
         item["tested_steps"] = sorted(set(item.get("tested_steps") or []) | {step})
-    if (phase.startswith("guide") or phase in LOOK_PHASES) and guide_note:
+    if (phase in ("guide", "change") or phase in LOOK_PHASES) and guide_note:
         note = guide_note
     if copy_failed:
         note = "the step couldn't start as a copy of its base conversation; the next run starts fresh"
@@ -1076,22 +1112,26 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
 
 
 # The runs that design the look once the guide book is approved (lab.design_state), and every run
-# that may write the design (DESIGN.md and design\): those two, and a guide change you agreed to.
+# that may write the design (DESIGN.md and design\): those two, and the change run.
 LOOK_PHASES = ("looks", "design")
-DESIGN_PHASES = LOOK_PHASES + ("guide_apply",)
+DESIGN_PHASES = LOOK_PHASES + ("change",)
 
 
-def lab_protected(item_dir: Path, work: Path, allow: str | None = None, design: bool = False) -> list[str]:
+def lab_protected(item_dir: Path, work: Path, allow=(), design: bool = False, map_ok: bool = False) -> list[str]:
     """Files in a lab item that no Claude run may change, whatever else it may write. The guide book
-    and its discussion belong to the user and the guide runs: allow names the one a guide run writes.
+    and the change's discussion belong to the user and the runs that write them: allow names those a
+    run writes. MAP.md is written only by the runs that may (map_ok); no run writes .map\\, the
+    runner's records of your changes (SPEC.md 5.8).
     The design (DESIGN.md and design\\) is agreed with the user: only the runs that write it
     (design=True) may change it, and no run may touch the runner's pictures of it. The user's
     attachments are never changed by any run, nor are the idea's rules (rules.py)."""
     return [str(item_dir / "PROPOSAL.md"), str(item_dir / "item.json"), str(item_dir / rules.RULES_FILE),
             str(item_dir / "patches" / "*"), str(work / ".git" / "*"),
             str(item_dir / council.REVIEW), str(item_dir / ".council" / "*"),
-            str(item_dir / lab.GUIDE_DIR / "*"), str(item_dir / attachments.ATTACH / "*")] + \
-        [str(item_dir / f) for f in (lab.GUIDE, lab.GUIDE_CHANGE) if f != allow] + \
+            str(item_dir / lab.GUIDE_DIR / "*"), str(item_dir / attachments.ATTACH / "*"),
+            str(item_dir / lab.MAP_DIR / "*")] + \
+        [str(item_dir / f) for f in (lab.GUIDE, lab.CHANGE) if f not in allow] + \
+        ([] if map_ok else [str(item_dir / maps.MAP)]) + \
         ([str(item_dir / shots.DESIGN_DIR / p) for p in sorted(shots.PICTURES)] if design else
          [str(item_dir / shots.DESIGN), str(item_dir / shots.DESIGN_DIR / "*")])
 
@@ -1106,49 +1146,6 @@ def rule_change_note(eff: rules.Effective) -> str:
               if eff.project_privacy == "strict" else
               " This idea is strict, so it has no open internet." if eff.strict else "")
     return render_prompt("rule_change.md", current_rules=current, tool_list=tools, strict_note=strict)
-
-
-def guide_prompt(phase: str, item_dir: Path, values: dict, eff: rules.Effective | None = None) -> str:
-    """The prompt of a guide run: write the guide, answer your edit of it, or apply the agreed change.
-    eff: the idea's rules, which a review may suggest changing."""
-    if phase == "guide":
-        progress_file = item_dir / "PROGRESS.md"
-        steps = parse_progress(progress_file.read_text(encoding="utf-8")).steps if progress_file.exists() else []
-        built = sum(s.done for s in steps)
-        draft = item_dir / lab.GUIDE_DIR / "draft.md"
-        return render_prompt(
-            "execute_guide.md", **values,
-            built_note=(f"{built} of the {len(steps)} steps are already built: where the guide describes "
-                        "something they built, read their reports in `steps\\` so you describe it as it was "
-                        "actually built. " if built else ""),
-            guide_draft=(f"\n**An earlier run started this guide and was cut short.** Its draft is "
-                         f"`{lab.GUIDE_DIR}\\draft.md`: read it and finish it as `GUIDE.md` rather than "
-                         "starting again.\n" if draft.exists() else ""))
-    if phase == "guide_review":
-        g = lab.guide_record(item_dir)
-        change = g.get("change") or {}
-        if change.get("state") != "review":                 # an edit noticed by the runner, not a reply
-            change = {"state": "review", "round": 1, "since": time.time()}
-            g["change"] = change
-            lab.save_guide_record(item_dir, g)
-        n = int(change.get("round") or 1)
-        pending = lab.pending_attachments(item_dir)
-        written = (item_dir / lab.GUIDE_CHANGE).exists()   # the user's messages, or earlier rounds
-        diff = lab.guide_diff(item_dir) or (
-            "(no line differs: the change is what the user wrote to you in `GUIDE-CHANGE.md`"
-            + (" and the files they attached, below)" if pending else ")") if written else
-            "(no line differs: the change is the files the user attached, below)" if pending else
-            "(no line differs: the user may only have changed spacing)")
-        return render_prompt(
-            "execute_guide_review.md", **values, diff=diff[:30000], round=str(n),
-            attached=attached_note(item_dir, pending), rule_change=rule_change_note(eff) if eff else "",
-            discussion_note=("" if not written else
-                             ("\n" if n == 1 else f"\nThis is round {n}. ") + "`GUIDE-CHANGE.md` holds what the user wrote to you"
-                             + (" and your earlier answers" if n > 1 else "")
-                             + ": read it first, and answer each point of their latest message or reply.\n"),
-            round_note="" if not written else (f", adding a `## Round {n}: my answer` section at the end and "
-                                               "keeping everything above it as it is"))
-    return render_prompt("execute_guide_apply.md", **values)
 
 
 def look_prompt(phase: str, item_dir: Path, values: dict) -> str:
@@ -1215,65 +1212,213 @@ def settle_look(phase: str, item_dir: Path, res, stopped_early: bool, had_design
     return False, ""
 
 
+def guide_prompt(item_dir: Path, values: dict) -> str:
+    """The prompt of the run that writes the guide book."""
+    progress_file = item_dir / "PROGRESS.md"
+    steps = parse_progress(progress_file.read_text(encoding="utf-8")).steps if progress_file.exists() else []
+    built = sum(s.done for s in steps)
+    draft = item_dir / lab.GUIDE_DIR / "draft.md"
+    return render_prompt(
+        "execute_guide.md", **values,
+        built_note=(f"{built} of the {len(steps)} steps are already built: where the guide describes "
+                    "something they built, read their reports in `steps\\` so you describe it as it was "
+                    "actually built. " if built else ""),
+        guide_draft=(f"\n**An earlier run started this guide and was cut short.** Its draft is "
+                     f"`{lab.GUIDE_DIR}\\draft.md`: read it and finish it as `GUIDE.md` rather than "
+                     "starting again.\n" if draft.exists() else ""))
+
+
+def settle_guide(item_dir: Path, res, stopped_early: bool) -> tuple[bool, str]:
+    """After the guide run: a finished guide book waits for your OK; one cut short is kept as a draft
+    for the next run to finish, never as a guide to approve. Returns (ok, note)."""
+    guide = item_dir / lab.GUIDE
+    draft = item_dir / lab.GUIDE_DIR / "draft.md"
+    written = guide.exists() and guide.stat().st_size > 0 and guide.stat().st_mtime >= res.started - 1
+    if written and not stopped_early:
+        lab.guide_agreed(item_dir, approved=False)
+        draft.unlink(missing_ok=True)
+        return True, "the guide book is written and waits for your OK"
+    if written:
+        draft.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(guide, draft)
+    return False, ""
+
+
 def attached_note(item_dir: Path, pending: list[str]) -> str:
-    """For a guide review: the files the user attached to the planned work, which are part of the change."""
+    """For the change run: the files the user attached for this change, with their comments."""
     if not pending:
         return ""
     notes = {e["name"]: e.get("note", "") for e in attachments.load(item_dir / attachments.ATTACH)}
     lines = "\n".join(f"- `attachments\\{n}`: {' '.join((notes.get(n) or '(no comment)').split())[:1500]}"
                       for n in pending)
-    return ("\n**The user attached files to this work** (part of the change you are reviewing, with their "
-            f"comments):\n{lines}\n\nOpen them (images and PDFs can be read too). Say how each fits what is "
-            "already built and the plan: which steps would use it and how, what it changes, and anything that "
-            "conflicts with finished steps. Never change the attachments.\n")
+    return ("\n\n**The user attached files for this change** (with their comments):\n"
+            f"{lines}\n\nOpen them (images and PDFs can be read too). Say how each fits what is already "
+            "built and the plan: which steps use it and how, what it changes, and anything that conflicts "
+            "with finished steps. Never change the attachments.")
 
 
-def settle_guide(phase: str, item_dir: Path, item: dict, res, stopped_early: bool, before: dict,
-                 saved: dict) -> tuple[bool, str]:
-    """After a guide run: record what it settled. Returns (ok, note)."""
-    guide, change = item_dir / lab.GUIDE, item_dir / lab.GUIDE_CHANGE
-    draft = item_dir / lab.GUIDE_DIR / "draft.md"
-    if phase == "guide":
-        written = guide.exists() and guide.stat().st_size > 0 and guide.stat().st_mtime >= res.started - 1
-        if written and not stopped_early:
-            lab.guide_agreed(item_dir, approved=False, clear_attached=False)
-            draft.unlink(missing_ok=True)
-            return True, "the guide book is written and waits for your OK"
-        if written:                         # cut short: keep it as a draft, never as a guide to approve
-            draft.parent.mkdir(parents=True, exist_ok=True)
-            os.replace(guide, draft)
-        return False, ""
-    if phase == "guide_review":
-        if change.exists() and change.stat().st_mtime >= res.started - 1 and not stopped_early:
-            g = lab.guide_record(item_dir)
-            g["change"] = {**(g.get("change") or {}), "state": "waiting_you", "answered": time.time()}
-            lab.save_guide_record(item_dir, g)
-            return True, "Claude answered your guide change; building waits for your reply"
-        return False, ""
-    after = lab.plan_steps(item_dir)                          # guide_apply
+# The change run (SPEC.md 5.8, part 3; PRODUCT.md 3C and 10.3). It answers a map you saved, a wish,
+# files you attached, or your reply, and applies the change itself or asks you first.
+MAP_APPLY = ("reshape every part the change touches: its one line, the parts inside it, its connections "
+             "and notes. Keep every id, even when a part is renamed. Add a part only for something new the "
+             "change brings, never as a container for the change itself. Keep the user's own map changes, "
+             "and name in `code:` lines the folders and files the changed steps will build where you know "
+             "them. Write it in the format under \"The map\", below.")
+NO_MAP = ("this work has no map yet (it gets one later), so leave the map out, and tag no step.")
+TAG_RULE = (" Each step line ends with the part it builds, `(part: <id>)`, from `MAP.md`: give every new "
+            "or rewritten step one; a step that reworks a part names that part, and a step for the whole "
+            "project names none. A finished step's tag may change only when the part it built was removed "
+            "or merged into another.")
+
+
+def start_change(item_dir: Path) -> dict:
+    """Before the change run: what you changed on the map goes into CHANGE.md with your words (so the
+    discussion keeps it), and the files the run may change are kept (lab.snapshot), for Undo and in
+    case it fails. Any earlier Undo ends here: Undo is for the last change, until anything else
+    happens."""
+    rec = lab.change_record(item_dir)
+    if rec.pop("undo", None) is not None:
+        lab.save_change_record(item_dir, rec)
+    lab.drop_snapshots(item_dir)
+    snap = lab.snapshot(item_dir)              # before the note, so a failed try leaves everything as it was
+    changed = lab.map_changes(item_dir)
+    lab.note_map_changes(item_dir, changed, time.strftime("%Y-%m-%d"))
+    map_file = item_dir / maps.MAP
+    return {"snapshot": snap, "plan": lab.plan_steps(item_dir), "map_changes": changed,
+            "map": map_file.read_text(encoding="utf-8") if map_file.exists() else None,
+            "answer": lab.last_answer(item_dir)}
+
+
+def change_prompt(item_dir: Path, values: dict, eff: rules.Effective, cfg: dict, has_audits: bool,
+                  workdir: str) -> str:
+    """The change run's prompt: your map changes, your words (CHANGE.md), the files you attached, and
+    when it must ask you first."""
+    rec = lab.change_record(item_dir)
+    n = int((rec.get("change") or {}).get("round") or 1)
+    changed = lab.map_changes(item_dir)
+    has_map = (item_dir / maps.MAP).exists()
+    progress_file = item_dir / "PROGRESS.md"
+    steps = parse_progress(progress_file.read_text(encoding="utf-8")).steps if progress_file.exists() else []
+    built = sum(s.done for s in steps)
+    costs = cfg["costs"]
+
+    def pct(x) -> str:
+        return f"{float(x):g}"
+
+    return render_prompt(
+        "execute_change.md", **{**values, "map_format": (PROMPTS / "map_format.md").read_text(encoding="utf-8").strip()
+                                if has_map else ""},
+        built=f"{built} of its {len(steps)} steps are built." if steps else "",
+        map_changes=("\n".join(f"- {c['text']}" for c in changed) if changed else
+                     "(nothing: the user didn't change the map)" if has_map else "(nothing: this work has no map yet)"),
+        wrote=("**What the user wrote** is in `CHANGE.md`"
+               + (f": this is round {n}, so it also holds your earlier answers. Answer their latest message"
+                  if n > 1 else "") + "."),
+        attached=attached_note(item_dir, lab.pending_attachments(item_dir)),
+        audits_read=(f" (`{workdir}\\.claude_audits\\AUDIT_INDEX.md`, then the `AUDIT.md` of the units their "
+                     "`code:` lines name)" if has_audits else ""),
+        step_cost=pct(costs["step"]), brief_cost=pct(costs["brief"]),
+        ask_above=pct(cfg.get("change", {}).get("ask_above", 75)),
+        map_apply=MAP_APPLY if has_map else NO_MAP,
+        tag_rule=TAG_RULE if has_map else "",
+        rule_change=rule_change_note(eff))
+
+
+def settle_change(item_dir: Path, item: dict, res, stopped_early: bool, before: dict) -> tuple[bool, str]:
+    """After the change run. Its answer must end with what happened:
+    - "applied": it keeps the files it changed, if no finished step was touched and the map reads.
+      The briefs of changed steps go aside, the answer goes to What changed, and Undo is offered.
+    - "asks": only its answer counts; building waits for yours.
+    - "no change": only its answer counts (a question answered); your map changes stand.
+    Anything else puts every file back as it was, and the try counts as failed. Returns (ok, note)."""
+    snap = before["snapshot"]
+    change = item_dir / lab.CHANGE
+    answer = lab.last_answer(item_dir)
+    fresh = (change.exists() and change.stat().st_mtime >= res.started - 1 and bool(answer)
+             and answer != before["answer"])
+    result = lab.outcome(answer) if fresh and not stopped_early else ""
+    plan_files = (maps.MAP, lab.GUIDE, "PLAN.md", "PROGRESS.md")
+
+    def undone(note: str) -> tuple[bool, str]:
+        lab.restore(item_dir, snap)
+        lab.drop_snapshots(item_dir)
+        return False, note
+
+    if not result:
+        return undone("" if stopped_early or not fresh else
+                      "its answer didn't end with an Outcome line, so nothing was changed")
+    rec = lab.change_record(item_dir)
+    map_parts = {p for c in before["map_changes"] for p in c["parts"]}
+    if result in ("asks", "no change"):
+        lab.restore(item_dir, snap, plan_files)            # asking first, or answering, changes nothing else
+        lab.drop_snapshots(item_dir)
+        if result == "asks":
+            rec["change"] = {**(rec.get("change") or {}), "state": "asks", "answered": time.time()}
+            lab.save_change_record(item_dir, rec)
+            return True, "Claude asks you first about your change; building waits for your answer"
+        lab.keep_answered(item_dir)
+        lab.archive_change(item_dir, "no change", map_changes=[c["text"] for c in before["map_changes"]],
+                           parts=sorted(map_parts))
+        rec["change"] = None
+        rec.pop("attached", None)
+        lab.save_change_record(item_dir, rec)
+        return True, "Claude answered you; nothing in the plan needed to change"
+    after = lab.plan_steps(item_dir)
     progress = item_dir / "PROGRESS.md"
     steps = parse_progress(progress.read_text(encoding="utf-8")).steps if progress.exists() else []
-    if not stopped_early and steps and lab.finished_steps_kept(before, after):
-        new_look = lab.asks_new_look(item_dir)    # read before the discussion is archived
-        moved = lab.drop_stale_briefs(item_dir, before)
-        base = item.get("base_session")
-        if base and base.get("brief") in moved:
-            claude_run.drop_transcript(base.get("id", ""))
-            item.pop("base_session", None)
-        # A guide you had approved stays approved; a first guide you edited before approving waits
-        # for your OK again, since the run rewords it to match what you agreed.
+    if not steps or not lab.finished_steps_kept(before["plan"], after):
+        return undone("the change would have altered finished steps, so it was undone")
+    map_file = item_dir / maps.MAP
+    new_map = map_file.read_text(encoding="utf-8") if map_file.exists() else None
+    if new_map is not None and (found := maps.problems(new_map)):
+        return undone(f"the map it wrote couldn't be read ({found[0]}), so the change was undone")
+    notes = []
+    if new_map is not None:
+        bad = maps.tag_problems(maps.parse(new_map), steps)
+        if bad:
+            notes.append(bad[0] + (f" (and {len(bad) - 1} more)" if len(bad) > 1 else ""))
+        if before["map"] is not None:
+            try:
+                map_parts |= {p for c in maps.compare(maps.parse(before["map"]), maps.parse(new_map)) for p in c["parts"]}
+            except maps.MapError:
+                pass
+    first = {n: t.split("\n", 1)[0] for n, t in after.items()}
+    rewritten = [n for n in sorted(after) if before["plan"].get(n) != after[n]]
+    step_parts = {maps.part_tag(first[n]) for n in rewritten} - {""}
+    lines = [f"{n:02d} {first[n][2:]}" for n in rewritten if before["plan"].get(n, "").split("\n", 1)[0] != first[n]]
+    new_look = lab.asks_new_look(answer)
+    moved = lab.drop_stale_briefs(item_dir, before["plan"])
+    for name in moved:                                      # kept with the snapshot, for Undo
+        dest = item_dir / lab.MAP_DIR / snap / "briefs" / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(item_dir / lab.GUIDE_DIR / "old-briefs" / name, dest)
+    base = item.get("base_session")
+    if base and base.get("brief") in moved:
+        claude_run.drop_transcript(base.get("id", ""))
+        item.pop("base_session", None)
+    if (item_dir / lab.GUIDE).exists():
         lab.guide_agreed(item_dir, approved=bool(lab.guide_record(item_dir).get("approved")))
-        note = "plan changed to match the guide" + (f"; briefs to rewrite: {', '.join(moved)}" if moved else "")
-        if new_look:                              # you agreed to a new look: three new ones, as the first time
-            functions = any(not s.done and not is_look_step(s.text) for s in steps)
-            lab.new_look(item_dir, keep_tried=not functions)
-            note += "; the look starts again: three new looks " + (
-                "once the new functions are built and you've tried them" if functions else "next")
-        return True, note
-    for name, text in saved.items():                          # cut short or broke a finished step: undo
-        write_text(item_dir / name, text)
-    return False, ("the plan change would have altered finished steps, so it was undone"
-                   if steps and not stopped_early else "")
+    note = "Claude applied your change" + (f"; briefs to rewrite: {', '.join(moved)}" if moved else "")
+    look = ""
+    if new_look:                     # a new look: three new ones, as the first time
+        functions = any(not s.done and not is_look_step(s.text) for s in steps)
+        look = lab.new_look(item_dir, keep_tried=not functions)
+        note += "; the look starts again: three new looks " + (
+            "once the new functions are built and you've tried them" if functions else "next")
+    name = lab.archive_change(item_dir, "applied", map_changes=[c["text"] for c in before["map_changes"]],
+                              parts=sorted(map_parts | step_parts), steps=lines[:40], briefs=moved,
+                              new_look=bool(new_look))
+    lab.keep_answered(item_dir)
+    folder = item_dir / lab.MAP_DIR / snap
+    changed_files = any(((item_dir / f).read_bytes() if (item_dir / f).is_file() else None)
+                        != ((folder / f).read_bytes() if (folder / f).is_file() else None) for f in plan_files)
+    rec["change"] = None
+    rec.pop("attached", None)
+    if changed_files or look:
+        rec["undo"] = {"snapshot": snap, "record": name, "done": lab.done_count(item_dir), "look": look}
+    lab.save_change_record(item_dir, rec)
+    lab.drop_snapshots(item_dir, keep=snap if changed_files or look else "")
+    return True, "; ".join([note, *notes])
 
 
 WARM_PROMPT = "Reply with just the word ok. Don't read or write anything."
@@ -1651,7 +1796,7 @@ def work_items(proposals: list, lab_dir: Path = LAB) -> list[dict]:
                      "done": sum(s.done for s in steps), "total": len(steps),
                      "question": it.progress.question if it.progress else "",
                      "where": f"copy of {meta['project']}" if meta.get("project") else "new app",
-                     "guide": it.guide, "design": it.design if it.guide == "ok" else ""})
+                     "guide": it.guide, "design": it.design if it.guide == "ok" else "", "change": it.change})
     return work
 
 

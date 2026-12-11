@@ -614,7 +614,7 @@ class HttpTests(unittest.TestCase):
             webui.MAX_BODY = saved
         self.assertFalse((self.root / "ideas" / "attachments").exists())
 
-    def test_files_for_planned_work_wait_for_the_guide(self):
+    def test_files_for_planned_work_are_a_change(self):
         import lab
         self.set_status("APPROVED")
         (self.item / "GUIDE.md").write_text("# Guide\n\nWhat you get.\n", encoding="utf-8")
@@ -623,22 +623,25 @@ class HttpTests(unittest.TestCase):
         self.assertIn(f'href="{here}"', self.request("GET", "/idea/throwaway-test-idea?tab=files")[3])
         self.assertEqual(self.upload(here, {"action": "upload", "note": "use my parser"}, [("parser.py", b"x")]),
                          (303, f"{here}?done=attached_review"))
-        self.assertEqual((lab.guide_state(self.item), lab.pending_attachments(self.item)), ("review", ["parser.py"]))
-        self.assertIn("waiting for Claude and you to agree", self.request("GET", "/idea/throwaway-test-idea?tab=files")[3])
-        self.assertIn("Files you attached, part of this change", self.request("GET", "/idea/throwaway-test-idea?tab=guide")[3])
-        lab.guide_agreed(self.item, approved=True)                      # you and Claude agreed: it's in the plan
+        self.assertEqual((lab.change_state(self.item), lab.pending_attachments(self.item)), ("review", ["parser.py"]))
+        self.assertIn("waiting for Claude's answer", self.request("GET", "/idea/throwaway-test-idea?tab=files")[3])
+        rec = lab.change_record(self.item)                               # Claude answered: it's in the plan
+        rec["change"] = None
+        rec.pop("attached")
+        lab.save_change_record(self.item, rec)
+        (self.item / "CHANGE.md").unlink()
         form = {"t": self.site.token, "name": "parser.py", "note": "other"}
         self.assertEqual(self.request("POST", here, {**form, "action": "remove"})[1], f"{here}?err=attach_locked")
         self.assertEqual(self.request("POST", here, {**form, "action": "note"})[1], f"{here}?err=attach_locked")
         self.assertIn("in the agreed plan", self.request("GET", here)[3])
-        # a file attached for a change goes when you undo the change
+        # a file attached for a change goes when you drop the change
         self.upload(here, {"action": "upload", "note": "and this"}, [("extra.txt", b"y")])
-        self.assertEqual(self.request("POST", "/work/throwaway-test-idea/guide",
-                                      {"t": self.site.token, "action": "undo"})[1],
-                         "/idea/throwaway-test-idea?done=guide_undone")
+        self.assertEqual(self.request("POST", "/work/throwaway-test-idea/chat",
+                                      {"t": self.site.token, "action": "drop"})[1],
+                         "/idea/throwaway-test-idea?done=change_dropped#chat")
         self.assertFalse((self.item / "attachments" / "extra.txt").exists())
         self.assertTrue((self.item / "attachments" / "parser.py").exists())
-        self.assertEqual(lab.guide_state(self.item), "ok")
+        self.assertEqual(lab.change_state(self.item), "")
         # finished work is closed
         (self.item / "PROGRESS.md").write_text(PROGRESS.replace("State: BLOCKED", "State: DONE"), encoding="utf-8")
         self.assertEqual(self.upload(here, {"action": "upload", "note": "n"}, [("z.txt", b"z")])[1],
@@ -652,58 +655,27 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(parse_progress((self.item / "PROGRESS.md").read_text(encoding="utf-8")).state, "ACTIVE")
 
     def test_the_guide_book(self):
-        """The user's request of 2026-12-06: approve the guide before anything more is built, edit it,
-        and discuss the edit with Claude before the plan changes."""
+        """The user's request of 2026-12-06: approve the guide before anything more is built. Its text
+        isn't edited on the page any more: changes go through the change run (PRODUCT.md 3C)."""
         import lab
         self.set_status("APPROVED")
         work, action = "/idea/throwaway-test-idea?tab=guide", "/work/throwaway-test-idea/guide"
         self.assertIn("The guide book is written by the next run", self.request("GET", work)[3])
-        self.assertEqual(self.request("GET", action)[0], 404)                       # nothing to edit yet
+        self.assertEqual(self.request("GET", action)[:2], (303, "/idea/throwaway-test-idea?tab=guide"))  # no editor
         (self.item / "GUIDE.md").write_text("# Guide: T\n\n## In short\nA thing.\n", encoding="utf-8")
         lab.guide_agreed(self.item, approved=False)
         page = self.request("GET", work)[3]
         self.assertIn("Nothing more is built until you approve it", page)
         self.assertIn("A thing.", page)
+        self.assertIn("Ask for a change", page)
+        self.assertNotIn("Edit the guide book", page)
         form = {"t": self.site.token, "h": self.form_hash(page), "action": "approve"}
         self.assertEqual(self.request("POST", action, {**form, "h": "0"})[0], 409)   # a stale page
         status, location, _, _ = self.request("POST", action, form)
         self.assertEqual((status, location), (303, "/idea/throwaway-test-idea?tab=guide&done=guide_approved"))
         self.assertEqual(lab.guide_state(self.item), "ok")
         self.assertIn("Guide book approved", self.request("GET", location)[3])
-
-        # your edit pauses building until Claude has answered it
-        page = self.request("GET", action)[3]
-        self.assertIn("Edit the guide book", page)
-        save = {"t": self.site.token, "h": self.form_hash(page), "action": "save",
-                "text": "# Guide: T\r\n\r\n## In short\r\nA thing on my phone.\r\n"}
-        self.assertEqual(self.request("POST", action, save)[1], "/idea/throwaway-test-idea?tab=guide&done=guide_saved")
-        self.assertEqual(lab.guide_state(self.item), "review")
-        self.assertEqual(self.request("POST", action, save)[0], 409)               # the editor was stale
-        self.assertIn("Undo my edit", self.request("GET", work)[3])
-
-        # Claude answered: reply, then agree
-        (self.item / "GUIDE-CHANGE.md").write_text("# Guide change\n\n## Round 1: my answer\nA phone page "
-                                                   "costs 2 steps.\n", encoding="utf-8")
-        g = lab.guide_record(self.item)
-        g["change"] = {"state": "waiting_you", "round": 1}
-        lab.save_guide_record(self.item, g)
-        page = self.request("GET", work)[3]
-        self.assertIn("A phone page costs 2 steps.", page)
-        reply = {"t": self.site.token, "h": self.form_hash(page.split('class="md discussion"')[1]),
-                 "action": "reply", "reply": ""}
-        self.assertEqual(self.request("POST", action, reply)[0], 409)             # an empty reply
-        reply["reply"] = "Only the list page, then."
-        self.assertEqual(self.request("POST", action, reply)[1], "/idea/throwaway-test-idea?done=guide_replied")
-        self.assertIn("## Round 1: your reply", (self.item / "GUIDE-CHANGE.md").read_text(encoding="utf-8"))
-        self.assertEqual((lab.guide_state(self.item), lab.guide_record(self.item)["change"]["round"]), ("review", 2))
-        g = lab.guide_record(self.item)
-        g["change"]["state"] = "waiting_you"
-        lab.save_guide_record(self.item, g)
-        page = self.request("GET", work)[3]
-        agree = {"t": self.site.token, "h": self.form_hash(page.split('class="md discussion"')[1]),
-                 "action": "agree", "reply": ""}
-        self.assertEqual(self.request("POST", action, agree)[1], "/idea/throwaway-test-idea?done=guide_agreed")
-        self.assertEqual(lab.guide_state(self.item), "apply")
+        self.assertEqual(self.request("POST", action, {**form, "action": "save", "text": "x"})[0], 409)
 
     def test_picking_a_look(self):
         """The user's choices of 2026-12-07 and 2026-12-09: once every function is built, you try the
@@ -762,17 +734,15 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(lab.design_state(self.item), "ok")
 
     def test_writing_to_claude_from_the_conversation(self):
-        """The user's request of 2026-12-09: write to Claude about a project on its page, with files.
-        It's discussed like an edit of the guide book: Claude answers, then you reply, agree or close."""
+        """The user's requests of 2026-12-07 and 2026-12-09 (PRODUCT.md 3C): write a wish on the page,
+        with files. Claude says what it understood and changes the plan, or asks first with options as
+        buttons, next to Reply and "Drop my change"."""
         import lab
         self.set_status("APPROVED")
         (self.item / "PROGRESS.md").write_text("State: ACTIVE\n- [x] 01 a\n- [ ] 02 b\n", encoding="utf-8")
         page = self.request("GET", "/idea/throwaway-test-idea")[3]
-        self.assertIn("once its guide book is written", page)                    # nothing to discuss yet
-        (self.item / "GUIDE.md").write_text("# Guide: T\n", encoding="utf-8")
-        lab.guide_agreed(self.item, approved=True)
-        page = self.request("GET", "/idea/throwaway-test-idea")[3]
         self.assertIn("Write to Claude", page)
+        self.assertIn("Ask for a change in your own words", page)
         h = self.form_hash(page.split('id="chat"')[1])
         status, location = self.upload("/work/throwaway-test-idea/chat", {"h": h, "action": "send", "text": ""},
                                        [("bug.png", b"\x89PNG")])
@@ -781,32 +751,65 @@ class HttpTests(unittest.TestCase):
                                        {"h": h, "action": "send", "text": "The list should sort by date."},
                                        [("bug.png", b"\x89PNG")])
         self.assertEqual(location, "/idea/throwaway-test-idea?done=chat_sent#chat")
-        self.assertEqual((lab.guide_state(self.item), lab.pending_attachments(self.item)), ("review", ["bug.png"]))
-        change = (self.item / "GUIDE-CHANGE.md").read_text(encoding="utf-8")
+        self.assertEqual((lab.change_state(self.item), lab.pending_attachments(self.item)), ("review", ["bug.png"]))
+        change = (self.item / "CHANGE.md").read_text(encoding="utf-8")
         self.assertIn("The list should sort by date.", change)
         self.assertIn("`attachments\\bug.png`", change)
-        self.assertIn("The list should sort by date.", self.request("GET", "/idea/throwaway-test-idea")[3])
-
-        # Claude answered: the box now replies, agrees or closes
-        with open(self.item / "GUIDE-CHANGE.md", "a", encoding="utf-8") as f:
-            f.write("\n## Round 1: my answer\n### Your question\nIt already does; nothing needs to change.\n")
-        g = lab.guide_record(self.item)
-        g["change"]["state"] = "waiting_you"
-        lab.save_guide_record(self.item, g)
         page = self.request("GET", "/idea/throwaway-test-idea")[3]
-        self.assertIn("It already does", page)
-        self.assertIn("Undo my change", page)                                 # it brought a file
+        self.assertIn("The list should sort by date.", page)
+        self.assertIn("Drop my change", page)
+        self.assertIn("Claude answers it in the next run on it", page)
+
+        # Claude asks first: its options are buttons
+        with open(self.item / "CHANGE.md", "a", encoding="utf-8") as f:
+            f.write("\n## My answer (2026-12-11)\nWhat I understood: sort the list by date.\n\n### Options\n"
+                    "- Newest first\n- Oldest first\n\nOutcome: asks\n")
+        rec = lab.change_record(self.item)
+        rec["change"]["state"] = "asks"
+        lab.save_change_record(self.item, rec)
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
+        self.assertIn("<dt>What I understood</dt><dd>sort the list by date.</dd>", page)
+        self.assertNotIn("<dt>Outcome</dt>", page)                                  # that's for the runner
+        self.assertIn('value="option-2">Oldest first</button>', page)
+        self.assertIn("Claude asks you first about your change", page)
         h = self.form_hash(page.split('id="chat"')[1])
-        self.request("POST", "/work/throwaway-test-idea/chat", {"t": self.site.token, "h": h, "action": "send",
-                                                                 "text": "Newest first, please."})
-        self.assertEqual((lab.guide_state(self.item), lab.guide_record(self.item)["change"]["round"]), ("review", 2))
-        self.assertIn("## Round 1: your reply", (self.item / "GUIDE-CHANGE.md").read_text(encoding="utf-8"))
-        g = lab.guide_record(self.item)
-        g["change"]["state"] = "waiting_you"
-        lab.save_guide_record(self.item, g)
+        form = {"t": self.site.token, "h": h, "text": ""}
+        self.assertEqual(self.request("POST", "/work/throwaway-test-idea/chat",
+                                      {**form, "h": "0", "action": "option-2"})[0], 409)     # a stale page
+        self.assertEqual(self.request("POST", "/work/throwaway-test-idea/chat", {**form, "action": "option-2"})[1],
+                         "/idea/throwaway-test-idea?done=change_chosen#chat")
+        self.assertEqual(lab.change_state(self.item), "review")
+        self.assertIn("I choose option 2: Oldest first", (self.item / "CHANGE.md").read_text(encoding="utf-8"))
+        location = self.request("POST", "/work/throwaway-test-idea/chat", {"t": self.site.token, "action": "drop"})[1]
+        self.assertEqual(location, "/idea/throwaway-test-idea?done=change_dropped#chat")
+        self.assertEqual((lab.change_state(self.item), lab.pending_attachments(self.item)), ("", []))
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
+        self.assertIn("Dropped my change", page)
+        self.assertIn("I choose option 2", page)                                     # the discussion stays
+
+    def test_undoing_a_change(self):
+        import lab
+        self.set_status("APPROVED")
+        (self.item / "PROGRESS.md").write_text("State: ACTIVE\n- [x] 01 a\n- [ ] 02 b\n", encoding="utf-8")
+        snap = lab.snapshot(self.item)                                   # what the change run leaves
+        (self.item / "PROGRESS.md").write_text("State: ACTIVE\n- [x] 01 a\n- [ ] 02 b\n- [ ] 03 c\n",
+                                               encoding="utf-8")
+        (self.item / "CHANGE.md").write_text("# Your change\n\n## Your wish (2026-12-11)\n\nAdd c.\n\n"
+                                             "## My answer (2026-12-11)\nWhat I understood: a step for c.\n\n"
+                                             "Outcome: applied\n", encoding="utf-8")
+        name = lab.archive_change(self.item, "applied", parts=[], steps=["03 c"])
+        rec = lab.change_record(self.item)
+        rec["undo"] = {"snapshot": snap, "record": name, "done": 1, "look": ""}
+        lab.save_change_record(self.item, rec)
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
+        self.assertIn("Undo reverses Claude's last change (a step for c.)", page)
+        self.assertIn("Add c.", page)                                                # from What changed
         location = self.request("POST", "/work/throwaway-test-idea/chat", {"t": self.site.token, "action": "undo"})[1]
-        self.assertEqual(location, "/idea/throwaway-test-idea?done=guide_undone#chat")
-        self.assertEqual((lab.guide_state(self.item), lab.pending_attachments(self.item)), ("ok", []))
+        self.assertEqual(location, "/idea/throwaway-test-idea?done=change_undone#chat")
+        self.assertNotIn("03 c", (self.item / "PROGRESS.md").read_text(encoding="utf-8"))
+        self.assertEqual(self.request("POST", "/work/throwaway-test-idea/chat",
+                                      {"t": self.site.token, "action": "undo"})[0], 409)    # once
+        self.assertIn("Undid that change", self.request("GET", "/idea/throwaway-test-idea")[3])
 
     def test_changing_an_ideas_rules(self):
         """SPEC.md section 6: each idea's rules on its own tab, changed there; the fixed limits shown."""
@@ -900,7 +903,7 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(status, 400)
 
     def claude_suggests(self, section, project=None):
-        """An approved item whose discussion waits for you, Claude's answer ending with a rule change."""
+        """An approved item where Claude asks you first about your change, its answer holding a rule change."""
         import lab
         if project:
             meta = json.loads((self.item / "item.json").read_text(encoding="utf-8"))
@@ -910,12 +913,13 @@ class HttpTests(unittest.TestCase):
         (self.item / "PROGRESS.md").write_text("State: ACTIVE\n- [x] 01 a\n- [ ] 02 b\n", encoding="utf-8")
         (self.item / "GUIDE.md").write_text("# Guide: T\n", encoding="utf-8")
         lab.guide_agreed(self.item, approved=True)
-        lab.discuss(self.item, "Let it check the MATLAB license.", [], "2026-12-10")
-        with open(self.item / "GUIDE-CHANGE.md", "a", encoding="utf-8") as f:
-            f.write(f"\n## Round 1: my answer\n### What you changed\n- MATLAB.\n\n### Rule change\n{section}")
-        g = lab.guide_record(self.item)
-        g["change"]["state"] = "waiting_you"
-        lab.save_guide_record(self.item, g)
+        lab.wish(self.item, "Let it check the MATLAB license.", [], "2026-12-10")
+        with open(self.item / "CHANGE.md", "a", encoding="utf-8") as f:
+            f.write(f"\n## My answer (2026-12-10)\nWhat I understood: MATLAB.\n\n### Rule change\n{section}"
+                    "\nOutcome: asks\n")
+        rec = lab.change_record(self.item)
+        rec["change"]["state"] = "asks"
+        lab.save_change_record(self.item, rec)
 
     def rule_form(self, page):
         part = page.split('action="/work/throwaway-test-idea/rule-change"')[1]
@@ -950,10 +954,10 @@ class HttpTests(unittest.TestCase):
         page = self.request("GET", "/idea/throwaway-test-idea")[3]
         self.assertIn("You applied it to this idea", page)
         self.assertNotIn('action="/work/throwaway-test-idea/rule-change"', page)
-        change = (self.item / "GUIDE-CHANGE.md").read_text(encoding="utf-8")
+        change = (self.item / "CHANGE.md").read_text(encoding="utf-8")
         self.assertIn("## Your answer to the rule change", change)
         self.assertIn("Applied to this idea: Internet from open to package downloads only", change)
-        self.assertEqual(lab.guide_state(self.item), "waiting_you")              # the discussion goes on
+        self.assertEqual(lab.change_state(self.item), "asks")                    # the discussion goes on
         self.assertNotIn("Claude suggests a rule change", self.request("GET", "/idea/throwaway-test-idea?tab=rules")[3])
 
     def test_saying_no_to_a_rule_change(self):
@@ -967,8 +971,8 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(location, "/idea/throwaway-test-idea?done=rule_change_declined#rule-change")
         self.assertEqual(rules.load(self.item), {})
         self.assertIn("You said no", self.request("GET", "/idea/throwaway-test-idea")[3])
-        self.assertIn("No: keep the rules as they are.", (self.item / "GUIDE-CHANGE.md").read_text(encoding="utf-8"))
-        lab.discuss(self.item, "Actually, yes.", [], "2026-12-10")              # you reply: the card goes
+        self.assertIn("No: keep the rules as they are.", (self.item / "CHANGE.md").read_text(encoding="utf-8"))
+        lab.wish(self.item, "Actually, yes.", [], "2026-12-10")                 # you reply: the card goes
         self.assertNotIn('id="rule-change"', self.request("GET", "/idea/throwaway-test-idea")[3])
 
     def test_a_rule_change_for_all_work_on_a_project(self):
@@ -987,18 +991,6 @@ class HttpTests(unittest.TestCase):
                          {"path": "C:/nowhere", "privacy": "strict", "extra_deny": [], "tools": ["matlab"]})
         self.assertEqual(rules.load(self.item), {})                              # it follows the project
         self.assertIn("You applied it to all work on Private", self.request("GET", "/idea/throwaway-test-idea")[3])
-
-    def test_undoing_a_guide_edit(self):
-        import lab
-        (self.item / "GUIDE.md").write_text("# Guide: T\n\nAgreed.\n", encoding="utf-8")
-        lab.guide_agreed(self.item, approved=True)
-        (self.item / "GUIDE.md").write_text("# Guide: T\n\nChanged.\n", encoding="utf-8")
-        self.assertEqual(lab.guide_state(self.item), "review")
-        form = {"t": self.site.token, "action": "undo"}
-        status, location, _, _ = self.request("POST", "/work/throwaway-test-idea/guide", form)
-        self.assertEqual((status, location), (303, "/idea/throwaway-test-idea?done=guide_undone"))
-        self.assertIn("Agreed.", (self.item / "GUIDE.md").read_text(encoding="utf-8"))
-        self.assertEqual(lab.guide_state(self.item), "ok")
 
     def set_status(self, status):
         raw = self.proposal.read_bytes().decode("utf-8")
@@ -1067,6 +1059,67 @@ class HttpTests(unittest.TestCase):
         self.assertIn("Library → Engine: sends what to get (one at a time)", page)   # from outside
         (self.item / "MAP.md").write_text("# Map: T\n\n## Parts\nprose\n", encoding="utf-8")
         self.assertIn("This map can't be read", self.request("GET", "/idea/throwaway-test-idea?tab=map")[3])
+
+    def test_changing_the_map(self):
+        """SPEC.md 5.8, part 3: edits go into a draft; Save has Claude answer what changed."""
+        import lab
+        self.set_status("APPROVED")
+        (self.item / "PROGRESS.md").write_text("State: ACTIVE\n- [x] 01 a (part: lib)\n- [ ] 02 b (part: dl)\n",
+                                               encoding="utf-8")
+        (self.item / "MAP.md").write_text("# Map: T\n\n## Parts\n- lib: Library | your films\n"
+                                          "- dl: Downloads | gets each file\n\n## Connections\n- lib -> dl: sends\n",
+                                          encoding="utf-8")
+        lab.keep_answered(self.item)
+        tab, url = "/idea/throwaway-test-idea?tab=map", "/work/throwaway-test-idea/map"
+        page = self.request("GET", tab)[3]
+        self.assertIn("+ Part", page)
+        self.assertIn("Edit the map as text", page)
+
+        def post(page, **form):
+            h = self.form_hash(page.split(f'action="{url}"')[1])
+            return self.request("POST", url, {"t": self.site.token, "h": h, **form})
+
+        status, location, _, _ = post(page, action="add", name="Subtitles", line="finds them", inside="", at="", part="")
+        self.assertEqual((status, location), (303, f"{tab}&part=subtitles&done=map_edited"))
+        self.assertTrue((self.item / ".map" / "draft.md").exists())
+        self.assertNotIn("Subtitles", (self.item / "MAP.md").read_text(encoding="utf-8"))   # not saved yet
+        self.assertEqual(post(page, action="add", name="Again", at="", part="")[0], 409)     # a stale page
+        page = self.request("GET", f"{tab}&part=subtitles")[3]
+        self.assertIn("Your changes, not saved yet", page)
+        self.assertIn("added the part &quot;Subtitles&quot; (subtitles) at the top: finds them", page)
+        self.assertIn("Change this part", page)
+        self.assertEqual(post(page, action="connect", b="dl", label="finds for", at="", part="subtitles")[1],
+                         f"{tab}&part=subtitles&done=map_edited")
+        page = self.request("GET", f"{tab}&part=subtitles")[3]
+        self.assertEqual(post(page, action="move", inside="subtitles", at="", part="subtitles")[0], 409)  # into itself
+        self.assertEqual(post(page, action="save", at="", part="")[1], f"{tab}&done=map_saved")
+        self.assertIn("- subtitles: Subtitles | finds them", (self.item / "MAP.md").read_text(encoding="utf-8"))
+        self.assertEqual(lab.change_state(self.item), "review")
+        self.assertEqual([c["text"] for c in lab.map_changes(self.item)],
+                         ['added the part "Subtitles" (subtitles) at the top: finds them',
+                          'connected "Subtitles" -> "Downloads": finds for'])       # from the part clicked
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
+        self.assertIn("<strong>Changed the map.</strong>", page)                     # in the conversation
+        # as text: a map that can't be read isn't kept, and your text stays
+        page = self.request("GET", f"{tab}&edit=text")[3]
+        status, _, _, out = post(page, action="text", text="# Map\n\n## Parts\nprose\n", at="", part="")
+        self.assertEqual(status, 409)
+        self.assertIn("can&#x27;t be read", out)
+        self.assertIn("## Parts\nprose\n</textarea>", out)
+        page = self.request("GET", f"{tab}&edit=text")[3]
+        text = (self.item / "MAP.md").read_text(encoding="utf-8").replace("finds them", "finds subtitles")
+        self.assertEqual(post(page, action="text", text=text, at="", part="")[1], f"{tab}&done=map_edited")
+        page = self.request("GET", tab)[3]
+        self.assertEqual(post(page, action="discard", at="", part="")[1], f"{tab}&done=map_discarded")
+        self.assertFalse((self.item / ".map" / "draft.md").exists())
+        # What changed, and the part's last change
+        (self.item / "CHANGE.md").write_text("# Your change\n\n## My answer (2026-12-11)\nWhat I understood: "
+                                             "subtitles too.\n\nOutcome: applied\n", encoding="utf-8")
+        lab.archive_change(self.item, "applied", parts=["subtitles"], steps=["03 Subtitles"])
+        page = self.request("GET", f"{tab}&part=subtitles")[3]
+        self.assertIn("What changed", page)
+        self.assertIn("subtitles too.", page)
+        self.assertIn("Last changed", page)
 
     def test_a_projects_map_page(self):
         (self.root / "projects.toml").write_text("[projects.p]\npath = 'C:/nowhere'\n", encoding="utf-8")

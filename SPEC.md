@@ -411,28 +411,17 @@ leaves. It is the agreement between you and the build (`lab.guide_state`):
    `.guide\draft.md`, which the next guide run finishes; it is never offered for approval.
 2. **Approved** by you on the item's page. Nothing more is built until then ("Wait for my OK", your
    choice). An item with every step done gets no guide.
-3. **Edited** by you at any time, on the page's editor. An edit (spacing doesn't count) pauses
-   building. A "guide_review" run (Opus, high) gets the diff against the agreed version, checks
-   each change against the finished steps (their reports, and the code where needed) and the rest
-   of the plan, and argues for a better way if it sees one (your choice: "argue before you accept
-   it"). It writes only `GUIDE-CHANGE.md`: what you changed, what's already built and what
-   reworking it takes, how it would do it with rough costs, concerns, and questions.
-4. **Discussed** on the item's page: reply (the next review run answers it as round N+1), agree, or
-   undo your edit. Editing the guide again while an answer waits counts as a reply.
-5. **Applied** after you agree, by a "guide_apply" run (Opus, high), which updates `PLAN.md`, the
-   unfinished steps in `PROGRESS.md` and `GUIDE.md`. It may add steps that rework finished parts,
-   but never untick, drop or reword a finished step: if it does, the runner restores the three files
-   and the try counts as failed. Briefs whose steps changed move to `.guide\old-briefs\`, so new
-   ones are written. A guide you had approved stays approved; a first guide you edited before
-   approving waits for your OK again, since the run rewords it.
+3. **Changed** the way anything is changed (since 2026-12-11, 5.8 part 3): you ask for a change in
+   your own words in the conversation's message box ("Ask for a change" on the Guide book tab
+   leads there), attach files, or change the map. The change run answers, and changes the guide
+   book with the plan, or asks you first. The page has no editor for the guide's text any more. A
+   guide you had approved stays approved; a first guide changed before you approved it waits for
+   your OK again. *In part 4 the guide book gets a section per part.*
 
-*With the map (5.8, part 3), steps 3 to 5 become one change run that answers a map you saved or a
-wish you wrote, and applies a straightforward change itself. In part 4 the guide book gets a section
-per part.*
-
-`.guide\` holds `state.json` (the agreed version's hash, approved, the discussion's state and
-round), `agreed.md` and past discussions (`change-<time>.md`). No run may write the guide files
-except the one guide run that owns each, and no run may write `.guide\`.
+`.guide\` holds `state.json` (the agreed version's hash, approved and when), `agreed.md`, the briefs
+put aside when their steps changed (`old-briefs\`), looks put aside (`old-looks\`), and discussions
+of the guide from before 2026-12-11 (`change-<time>.md`, still shown in the conversation). Only the
+guide run and the change run may write `GUIDE.md`, and no run may write `.guide\`.
 
 **The look (your requests of 2026-12-07: apps looked plain, no step ever looked at them; one look
 doesn't suit every app; and of 2026-12-09: the look comes last, once the app is built, so working
@@ -442,11 +431,10 @@ posters are functions and are built then too), and ends with **Look steps** (tex
 `Look:`, `tasks.is_look_step`): the shared styles first, then one per group of screens, then a
 polish pass. They change only how things look. A brief never covers both kinds. A copy of a
 project keeps its look and gets no Look steps unless the proposal or you ask for a new one. Asking
-for a new look in the conversation or the guide book always means this stage: the answering run
-designs nothing and says so, and the run applying what you agreed adds the Look steps
-(`prompts\execute_guide_review.md`, `execute_guide_apply.md`). Its answer ends with the line
-`New look: yes` (only for a new look, not a change to the current one). Once the change you agreed
-to is applied, the runner sees that line in the last answer (`lab.asks_new_look`) and, if a look was
+for a new look always means this stage: the change run designs nothing and says so, and adds the
+Look steps (`prompts\execute_change.md`). Its answer has the line `New look: yes` (only for a new
+look, not a change to the current one). Once it applies the change, the runner sees that line in
+its answer (`lab.asks_new_look`) and, if a look was
 already designed, puts it aside (`DESIGN.md` and `design\` to `.guide\old-looks\<time>\`, its record
 kept under "earlier") so the stage starts again with three new looks; you try the app again first
 only if the change also added functions (`lab.new_look`). The guide run designs nothing. Before the first Look step (`lab.look_gate`, recorded in `.guide\design.json`):
@@ -467,8 +455,8 @@ only if the change also added functions (`lab.new_look`). The guide run designs 
    or pick another look. Then the Look steps are built, and you test the app once more.
 
 A look run cut short never counts: a half-written `DESIGN.md` moves to `.guide\draft-design.md`.
-Only the looks and design runs, and the guide_apply run when an agreed change touches the look,
-may write the design; the looks run alone writes the looks.
+Only the looks and design runs, and the change run when a change touches the look, may write the
+design; the looks run alone writes the looks.
 
 After each of those runs, the runner (`shots.py`) photographs every design page that is new or
 changed since its pictures (the looks and the mock) with headless Edge (or Chrome) at laptop size
@@ -542,12 +530,16 @@ lab\<slug>\
   PROGRESS.md        step checklist, state, notes for the next run
   PLAN.md            the outline: conventions, shared design, each step, brief groups
   GUIDE.md           the guide book: the finished product from your side, approved by you
-  GUIDE-CHANGE.md    the discussion of your edit of the guide, while there is one
+  MAP.md             the map: parts, what's inside what, connections, notes (5.8)
+  CHANGE.md          the discussion of your change while there is one: your words, your map changes,
+                     Claude's answers (5.8, part 3)
+  .map\              the runner's records of changes: the map as Claude last answered it, your draft,
+                     the change's state, the files kept for Undo, and What changed (changes\)
   DESIGN.md          the look, for products with screens
   design\            looks.md and look-1..3.html (the looks run), mock.html (the design run), and the
                      runner's pictures of each, <page>-desktop.png and <page>-phone.png
-  .guide\            the runner's records of the guide (agreed version, state, past discussions) and
-                     of the look (design.json)
+  .guide\            the runner's records of the guide (agreed version, approval, discussions from
+                     before 2026-12-11, briefs put aside) and of the look (design.json)
   attachments\       files you attached, with NOTES.md (5.6); no run may change them
   rules.json         the rules you changed for this idea on its Rules tab, with their history (section 6);
                      no run may change it
@@ -698,16 +690,17 @@ what it is and what to take from it (`runner\attachments.py`).
   - Planning names, in each step's outline, the attachments that step uses.
   - The guide book says where one shapes what you get.
   - Briefs list the ones their steps use under "Read first", which is how step runs find them.
-- **Adding files to work that is already planned** goes the way a guide-book edit does (5.3):
-  1. The files wait as part of a change (`.guide\state.json` `attached`), and building pauses.
-  2. The next run checks how they fit what's built and the plan, and answers you in
-     `GUIDE-CHANGE.md`. Attaching while its answer waits for you counts as your reply.
-  3. Once you agree, the plan-change run names them in the step outlines, and they become part of
-     the agreed plan. From then on they can't be changed or removed.
-  4. "Undo my edit" removes the files attached for that change.
+- **Adding files to work that is already planned** is a change like any other (5.8, part 3):
+  1. The files wait as part of a change (`.map\state.json` `attached`), and building pauses. Until
+     Claude answers, you can remove a file or change its comment; removing the only one ends the
+     change.
+  2. The change run checks how they fit what's built and the plan, and answers in `CHANGE.md`. It
+     names them in the step outlines that use them, or asks you first. Attaching while Claude asks
+     you counts as your reply.
+  3. Once it has applied the change, they are part of the agreed plan and can't be changed or
+     removed. "Drop my change" removes the files attached for that change.
 
-  Nothing can change on finished work, and nothing can be added while the plan-change run is
-  working.
+  Nothing can change on finished work, and nothing can be added while the change run is working.
 - **Privacy.** Attachments stay on this PC. They reach Anthropic only when a run opens one, like
   everything else a run reads. They are never sent to Gemini: the council sends only `PLAN.md`,
   the step list and two sections of the proposal, which may name an attachment but never include
@@ -775,15 +768,16 @@ discussion below:
   changes, then its pictures and a link to `DESIGN.md`. Trying, picking and approving are listed
   under Needs you. `/raw/lab/<slug>/design/`
   serves only the runner's picture names (`shots.PICTURES`), never the pages.
-- **Writing to Claude about a project** (the user's request of 2026-12-09): at the end of an approved
-  item's Conversation tab, once its guide book is written, a box for a message and files
-  (`/work/<slug>/chat`). It joins the same discussion as an edit of the guide book
-  (`lab.discuss`, `GUIDE-CHANGE.md`): building pauses, the next guide_review run answers in the
-  conversation (a question gets an answer and "nothing needs to change"), and the box then offers
-  Send (discuss more), Agree (the plan changes, as for a guide edit) and Close (or Undo my change,
-  when the guide was edited or files came with it, which removes them). The files are attachments
-  with the message as their comment. Not for a finished project: it lives in its own folder, and a
-  chat there changes it. Not while a question waits: its answer form is shown instead.
+- **Writing to Claude about a project** (the user's requests of 2026-12-09 and 2026-12-11): at the
+  end of an approved item's Conversation tab, once it is planned, a box for a wish in your own words
+  and files (`/work/<slug>/chat`, `lab.wish`, `CHANGE.md`). Building pauses and the change run
+  answers (5.8, part 3): it says what it understood, then applies the change, asks you first, or
+  answers a question ("nothing needed to change"). While it waits to answer, the box offers Send
+  (add to what you said) and "Drop my change". While Claude asks you, its options are buttons, next
+  to Reply and "Drop my change". Otherwise the box offers "Undo the last change" while Undo is
+  possible. The files are attachments with the message as their comment. Not for a finished
+  project: it lives in its own folder, and a chat there changes it. Not while a question waits: its
+  answer form is shown instead.
 - **Your chats' usage and Gemini** (the user's request of 2026-12-07): a Claude Code `statusLine`
   (`runner\hooks\statusline.py`) saves the 5-hour and weekly readings while you chat (the higher
   reading within one window wins), and the runner probes when a new window starts while you're
@@ -796,12 +790,13 @@ discussion below:
     most every 10 minutes) and the runner's Gemini reviews priced at API rates (`gemini.py`). The
     Gemini app's own usage can't be read.
 
-### 5.8 The map, audits that keep up, and every project (agreed 2026-12-11; parts 1 and 2 built)
+### 5.8 The map, audits that keep up, and every project (agreed 2026-12-11; parts 1 to 3 built)
 
 Agreed with you on 2026-12-11: `PRODUCT.md` section 10 and your fifteen decisions in 10.10. It is
-built in seven parts (section 8), each tested before the next. Parts 1 (audits during builds) and 2
-(the map, to look at) were built on 2026-12-11, and their passages below say so and how they were
-built; the rest is the agreed design, not built yet.
+built in seven parts (section 8), each tested before the next. Parts 1 (audits during builds), 2
+(the map, to look at) and 3 (changing the map) were built on 2026-12-11, and their passages below
+say so and how they were built; the rest is the agreed design, not built yet. None has had a real
+run yet: your choice of 2026-12-11 is that the first real runs come once all seven parts are built.
 
 **One home per fact** (from your friend's scheme). Nothing is kept in two places:
 
@@ -847,12 +842,17 @@ compare two versions (the idea of archify's before/after compare):
   the line to that closed part.
 - `runner\maps.py` reads, checks and writes the file (`parse`, `problems`, `render`) and counts
   progress per part.
-- *Part 3:* the page writes the whole file on Save, after checking it didn't change since the page
-  was opened (as About you does). A map that doesn't parse is never saved.
+- Your edits on the page (part 3, built) go into a draft (`.map\draft.md`); Save writes the whole
+  file after checking that no run changed the map since your first edit. A map that doesn't parse
+  is never saved.
 - A run that leaves a map that can't be read: a map run fails its try and both its files go back as
-  they were. A plan, outline, Gemini-revision or guide-change run keeps its other work, and the
-  runner puts the map back as it was, or removes it, so a map run draws it next. (As built: the
-  plan costs 8%, the map 5%.)
+  they were. A plan, outline or Gemini-revision run keeps its other work, and the runner puts the
+  map back as it was, or removes it, so a map run draws it next. A change run's whole change is
+  undone. (As built: the plan costs 8%, the map 5%.)
+- Which runs may write `MAP.md` (`idle_runner.MAP_WRITERS`): plan, outline, map, Gemini revision,
+  change, and brief runs (which may only add `code:` lines). Every other run has it protected.
+  After each of them the runner copies `MAP.md` to `.map\answered.md` (`lab.keep_answered`), so a
+  run's own map is never taken for a change of yours.
 
 **Where maps live.**
 - **A proposal:** a `## Map` section with the top parts only, `- <name>: <one line>`. While the idea
@@ -880,8 +880,9 @@ compare two versions (the idea of archify's before/after compare):
   of one brief, and is skipped after 2 failed tries. The runner checks that `PROGRESS.md` changed
   only by its tags, that every tag names a part on the map, and that some step got one; otherwise
   both files go back as they were.
-- Gemini's revision and the guide change keep the tags and tag the steps they add, and may add a
-  part to `MAP.md` only for something new (the `{{map_keep}}` text).
+- Gemini's revision keeps the tags and tags the steps it adds, and may add a part to `MAP.md` only
+  for something new (the `{{map_keep}}` text). The change run tags the steps it adds or rewrites
+  (`{{tag_rule}}`).
 
 **Who draws.**
 - **Proposal and revise runs** write the rough map (3 to 7 top parts, one line each) and
@@ -897,7 +898,10 @@ compare two versions (the idea of archify's before/after compare):
   after every other audit task once a project's audits are current, and, with part 5, again from
   "Draw the map again" on the project's page. Opus, high effort (`[models] map`, `[effort] map`),
   `[costs] map` (5% to start, then measured).
-- *Later (part 3):* brief runs add `code:` lines for the folders their steps create.
+- **Brief runs** (part 3, built) add `code:` lines for the folders and files their steps create
+  (`{{map_code}}`). The runner checks that nothing else in `MAP.md` changed
+  (`maps.only_code_changed`); otherwise it puts the map back and says so in the run's note, and the
+  brief stands.
 
 **The Map tab** (built 2026-12-11, `runner\mapview.py`, plain until part 7). The page draws one level
 of the map at a time as SVG on the server: no script, nothing from the internet.
@@ -916,42 +920,74 @@ of the map at a time as SVG on the server: no script, nothing from the internet.
   project waiting for the project's map. A map that can't be read shows its problems.
 - **Your projects:** `/project/<name>` shows a project's map (*part 5* adds the rest of that page).
   The Projects page links to it with "See its map".
-- *Later:* the guide book's section for the part (part 4), the calls runs made in it (part 6), and
-  when it last changed and why (part 3).
+- *Later:* the guide book's section for the part (part 4) and the calls runs made in it (part 6).
 
-**The change run** (part 3). It answers a map you saved and a wish you wrote, the same way. It
-replaces guide_review and guide_apply (5.3, the guide book's steps 3 to 5) and the Send, Agree and
-Close box of 5.7.
-1. **You save the map.** The runner compares `MAP.md` with `.map\answered.md` by id and lists what
-   changed: parts added, removed, renamed or moved inside another part; one-liners changed;
-   connections added, removed or relabelled; notes changed. The list goes to `.map\change.json`, and
-   making it is free. If only box positions changed, nothing else happens.
-2. **You write a wish** in the message box. Files sent with it become attachments with the wish as
-   their comment (5.6). A wish and a map change can travel together.
-3. **Building pauses,** and a change run starts: Opus, high effort, `[costs] change` (6% to start,
-   then measured). It gets:
-   - the list of map changes and the wish
-   - `MAP.md`, `GUIDE.md`, `PLAN.md` and `PROGRESS.md`
-   - the reports of finished steps in the parts touched
-   - those parts' audits
-   It reads code only where the audits don't answer.
-4. **It writes `CHANGE.md`.** It opens with `What I understood:` in one or two lines. Then it says
-   how the change touches the other parts, what's already built and what reworking it takes, and
-   the cost. It ends with one of two outcomes:
-   - **`Applied`:** it has updated `MAP.md`, `GUIDE.md`, `PLAN.md` and the unfinished steps in
-     `PROGRESS.md`. The runner snapshots those four files before the run (`.map\before-<time>\`).
-     **Undo** restores the snapshot, as long as no step has been built since.
-   - **`Asks`:** an `### Options` list, one line per option, shown as buttons, with Reply and "Drop
-     my change". Your choice starts the change run once more, and that run applies it. "Drop my
-     change" puts the map back as it was at `.map\answered.md`.
+**Changing the map on the Map tab** (part 3, built 2026-12-11, `webui.map_tab`, `map_action`, plain
+until part 7). Only for work in development that isn't finished, and not while Claude answers a
+change; a project's map stays read-only until part 5.
+- Under the map: **+ Part** at the level shown, and **Edit the map as text** (the whole `MAP.md` in a
+  box; a text that can't be read isn't kept, and your text stays in the box with the problems).
+- In the panel of the part you clicked: **Change this part** (name, line, note), **Put it inside**
+  another part or at the top (never inside itself), **Remove** it with the parts inside it, and
+  **Connections**: add one from this part, change a label or note or make it both ways, remove one.
+- Each edit goes into the draft (`maps.py`: `add_part`, `edit_part`, `move_part`, `remove_part`,
+  `connect`, `edit_connection`, `disconnect`). While there is one, a card at the top, "Your
+  changes, not saved yet", lists what changed in words, with **Save: Claude answers it** (disabled
+  while a run works on the item) and **Discard my changes**. Every form carries the hash of the
+  draft it was made from, so an old page can't overwrite newer edits.
+- **What changed,** a card beside the map: each change Claude answered, newest first, with its
+  date, what Claude understood, the parts and the number of steps it changed, "Undo this change"
+  on the last one while Undo is possible, and "dropped" or "undone" where that happened. Each
+  part's panel shows "Last changed <day>: <what Claude understood>".
+
+**The change run** (part 3, built 2026-12-11: phase `change` in `idle_runner`, `prompts\execute_change.md`,
+the change section of `lab.py`). It answers a map you saved, a wish you wrote and files you attached
+to planned work, the same way. It replaced guide_review and guide_apply (their prompts are gone)
+and the Send, Agree and Close box of 5.7.
+1. **You save the map.** The runner compares `MAP.md` with `.map\answered.md` by id
+   (`maps.compare`, free) and lists what changed: parts added, removed, renamed or moved; one-liners,
+   notes and `code:` lines changed; connections added, removed or changed. A map saved with
+   changes is a change waiting (`lab.change_state` "review"); if only the order of parts changed,
+   nothing waits. The first save on a map from before part 3 first takes the map as it was as the
+   answered one.
+2. **You write a wish** in the message box (`lab.wish`). Files sent with it become attachments with
+   the wish as their comment (5.6). A wish, files and a map change can travel together. While the
+   change waits, more words or another save add to it.
+3. **Building pauses,** and the change run comes right after proposal revisions in the queue
+   (`tasks.plan_changes`): Opus, high effort, `[costs] change` (6% to start, then measured). Before
+   it starts, the runner keeps the files it may change (`.map\before-<time>\`: `MAP.md`, `GUIDE.md`,
+   `PLAN.md`, `PROGRESS.md`, `CHANGE.md` and the answered map), then adds your map changes to
+   `CHANGE.md` as "Your map changes". The prompt gives the list of map changes, how many steps are
+   built, the files you attached, and the costs of a step and a brief. The run reads `CHANGE.md`,
+   `MAP.md`, `GUIDE.md`, `PLAN.md` and `PROGRESS.md`, the reports of finished steps in the parts
+   touched and those parts' audits, and code only where the audits don't answer. It may write
+   those five files and the design files, nothing else.
+4. **It answers in `CHANGE.md`.** It opens with `What I understood:` in one or two lines, says how
+   the change touches the parts, what's already built and what reworking it takes, and the cost,
+   and ends with `Outcome: applied`, `Outcome: asks` or `Outcome: no change`:
+   - **applied:** it has updated `MAP.md`, `GUIDE.md`, `PLAN.md` and the unfinished steps in
+     `PROGRESS.md`. **Undo** ("Undo this change" on the Map tab, "Undo the last change" in the
+     message box) puts back the kept files, the map as it was before your change, the briefs put
+     aside and a look put aside, as long as no step has been built since and no other change
+     started (`lab.undo_change`).
+   - **asks:** an `### Options` list, shown as buttons, with Reply and "Drop my change". Building
+     waits for your answer. Your choice (`lab.choose_option`) or reply sends it back to the change
+     run, which answers again with the whole discussion in `CHANGE.md`. Anything else it changed
+     is put back.
+   - **no change:** a question answered. Your map changes stand, and nothing else changes.
+   - An answer without an `Outcome:` line, or a run cut short, puts every file back and the try
+     counts as failed. Tries count per change (`execute:<slug>:change:<hash of CHANGE.md and
+     MAP.md>`, 2 tries), so anything new you write or save gets fresh tries.
 5. **When it asks instead of applying:** the change would redo finished steps, or cost more than
-   about 10% of a week (its estimate from the steps it adds, at the `[costs]` rates), or it sees a
-   better way, or the change can be read more than one way.
+   `[change] ask_above` (75% of a 5-hour window, about 10% of a week, its estimate from the steps
+   it adds at the `[costs]` rates), or it sees a better way, or the change can be read more than one
+   way.
 6. **What it keeps from guide_apply:**
-   - It never unticks, drops or rewords a finished step. If it does, the runner restores the files
-     and the try counts as failed.
+   - It never unticks, drops or rewords a finished step (retagging one is fine). If it does, or
+     leaves a map that can't be read, the runner restores the files and the try counts as failed.
    - Rework comes as new steps.
-   - Briefs whose steps changed move to `.guide\old-briefs\`.
+   - Briefs whose steps changed move to `.guide\old-briefs\` (and are kept with the snapshot for
+     Undo).
    - It keeps the `### Rule change` section (section 6) and the `New look: yes` line (5.3).
 7. **How far a change reaches** (your correction of 2026-12-11). You never name parts. The change
    run finds every part a wish or a map change touches, from the map, the audits and the plan; one
@@ -960,15 +996,16 @@ Close box of 5.7.
    steps carry the part they rework (`(part: <id>)`). It adds a new part only for something new,
    never as a container for the change itself.
 8. **After the run,** `.map\answered.md` becomes the new map and building goes on with the changed
-   plan. The change run comes second in the queue, so it is answered before the next build step and
-   never waits for a build to finish.
-9. **What changed.** The runner keeps each `CHANGE.md` in `.map\changes\<time>.md`, with the list of
-   map changes and the step lines added or rewritten. The page shows them as a short list beside the
-   map, and each part's panel shows when it last changed and why. It costs nothing, and no run reads
-   it.
-
-Saving again, or writing again, while an answer waits counts as your reply. A guide book you had
-approved stays approved. A first guide book changed before you approved it waits for your OK again.
+   plan. A guide book you had approved stays approved; a first guide book changed before you
+   approved it waits for your OK again.
+9. **What changed.** The runner moves each finished discussion to `.map\changes\<time>.md`, with a
+   record beside it (`<time>.json`: the outcome, what Claude understood, your map changes, the
+   parts touched, the step lines added or rewritten, the briefs put aside, and when it was undone).
+   "Drop my change" (`lab.drop_change`) puts the map back as Claude last answered it, removes the
+   files attached for the change and keeps the discussion as "dropped". The conversation shows
+   every discussion, and map changes not answered yet. It costs nothing, and no run reads it.
+10. **Who may write what.** `CHANGE.md` only the change run; `.map\` no run; the user's side of it
+   only the page (`/work/<slug>/chat`, `/work/<slug>/map`), under the page's edit lock.
 
 **The guide book and the proposal around the map** (part 4). `GUIDE.md` becomes:
 
@@ -1101,8 +1138,8 @@ history or patches.
 
 **The queue with the map.** 5.1 becomes this order (parts 1, 3 and 5 bring it in):
 1. Revising proposals you marked `REVISE`.
-2. Answering you: a change run for a map you saved, a wish or a request, on any idea or project.
-   Today a guide-change answer waits for its item's turn.
+2. Answering you: a change run for a map you saved, a wish or a request, on any idea or project
+   (built for ideas in development in part 3, `tasks.plan_changes`).
 3. Small requests on your projects, problems and changes alike (your correction of 2026-12-11:
    requests don't wait). A bigger one you approved is approved work (6), in the order you set.
 4. Your next inbox idea becoming a proposal.
@@ -1117,22 +1154,25 @@ history or patches.
 
 **Costs to start** (`[costs]`, % of a 5-hour window; measured with `--calibrate` after the first
 runs):
-- `change` 6
-- `map` 5
-- `audit_verify` 3 per unit
+- `change` 6 (built)
+- `map` 5 (built)
+- `audit_verify` 3 per unit (built)
 - a request run: `step`
-- `guide_review` and `guide_apply` go.
+- `guide_review` and `guide_apply` are gone (part 3).
 
 **Prompts.**
 - **New:**
-  - `execute_change.md`, which replaces `execute_guide_review.md` and `execute_guide_apply.md`
+  - built: `execute_change.md` (part 3), which replaced `execute_guide_review.md` and
+    `execute_guide_apply.md`
   - built: `map_format.md`, `map_plan.md`, `execute_map.md`, `map_draw.md` (part 2), and
     `audit_verify.md`, `audit_format.md`, `audit_step.md`, `audit_lab.md` (part 1)
   - `request.md`
 - **Changed:**
   - `propose.md`, `revise.md` and `proposal_template.md`: the rough map and "Before you decide"
-  - built: `execute_plan.md` and `execute_outline.md` (`{{map}}`), `execute_council.md` and
-    `execute_guide_apply.md` (`{{map_keep}}`): `MAP.md` and the part tags
+  - built: `execute_plan.md` and `execute_outline.md` (`{{map}}`), `execute_council.md`
+    (`{{map_keep}}`): `MAP.md` and the part tags
+  - built (part 3): `execute_brief.md` (`{{map_code}}`), `rule_change.md` (the section goes before
+    the `Outcome:` line)
   - `execute_guide.md`: a section per part
   - `execute_brief.md`, and the prompts that tell steps and shared starts what to read: audits
     first
@@ -1143,7 +1183,8 @@ runs):
 
 | Run | May write |
 |---|---|
-| Change | `MAP.md`, `GUIDE.md`, `PLAN.md`, the unfinished steps in `PROGRESS.md`, `CHANGE.md` |
+| Change | `MAP.md`, `GUIDE.md`, `PLAN.md`, the unfinished steps in `PROGRESS.md`, `CHANGE.md`, and `DESIGN.md` and `design\mock.html` when a change touches the look (built) |
+| Brief | its brief and `PROGRESS.md` as before, and only `code:` lines in `MAP.md` (built) |
 | Map | that project's `MAP.md` (or the item's, for an item planned before maps) |
 | Verify | `.claude_audits\` only |
 | Step, request | as a step today; the copy's `.claude_audits\` is inside its folder already |
@@ -1370,8 +1411,9 @@ on the page is kept in `rules.json`'s history (last 100), shown under "Changes".
 
 **Changes from the conversation** (built 2026-12-10). You write in the idea's
 conversation, for example "let it download the city's open data".
-- The guide-review run that answers you is told the idea's rules now (`prompts\rule_change.md`).
-  If you asked for something they don't allow, or your change needs it, its answer ends with:
+- The change run that answers you (5.8, part 3) is told the idea's rules now
+  (`prompts\rule_change.md`). If you asked for something they don't allow, or your change needs
+  it, its answer has, just before its `Outcome:` line:
   ```
   ### Rule change
   - internet: packages
@@ -1402,9 +1444,10 @@ conversation, for example "let it download the city's open data".
     has its own value for that rule, it changes the same way. A project's privacy is never lowered
     this way.
   - **No** changes nothing.
-- Your answer is kept in `.guide\state.json` ("rule_change") and added to `GUIDE-CHANGE.md` as
-  "Your answer to the rule change", so the next round of the discussion knows it. The discussion
-  stays open. The run that changes the plan is told the section isn't its to apply.
+- Your answer is added to `CHANGE.md` as "Your answer to the rule change", so the next round of
+  the discussion knows it. The discussion stays open. The card is shown while Claude asks you, or
+  for the change it last answered until you answer the card; the change run is told the section
+  isn't its to apply.
 
 ## 7. Failures and recovery
 
@@ -1504,8 +1547,15 @@ this order, each tested before the next:
    - the Map tab with travel inside parts and progress per part, and a map page per project
 
    Not yet tried on a real run: that needs your go while idle runs are paused.
-3. **Changing the map:** editing and saving, the free comparison, and the change run, which replaces
-   guide_review and guide_apply. This includes `PRODUCT.md` part 3 (the message box with wishes).
+3. **Changing the map** (built 2026-12-11, the change-run and map tests in `test_lab.py`,
+   `test_map_runs.py`, `test_maps.py`, and `test_webui.py`):
+   - editing on the Map tab (parts, connections, the map as text) into a draft, Save and Discard
+   - the free comparison, and the change run, which replaced guide_review and guide_apply
+   - `PRODUCT.md` part 3: the message box with wishes, options as buttons, Drop, Undo
+   - What changed, and each part's last change
+   - brief runs adding `code:` lines
+
+   Not yet tried on a real run: your choice is to try all parts once all seven are built.
 4. **The guide book and the proposal around the map.**
 5. **Every project:** project pages, requests, branches, and Register.
 6. **"Calls I made" and `INVESTIGATE.md`.**

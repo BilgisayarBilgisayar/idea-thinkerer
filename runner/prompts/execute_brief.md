@@ -28,7 +28,7 @@ little thinking time, so it builds what the brief says instead of re-deciding it
      it has a `DESIGN.md`, decide screen details in its terms as for Look steps.
 {{draft_note}}
 2. Write `{{brief_file}}` in the format below, with one `## Step NN` section per step. Change no
-   other file except as point 4 allows. Don't write the code.
+   other file except as point 4 allows. Don't write the code.{{map_code}}
 3. **Decisions, not code.** Decide everything the coder would otherwise have to guess: names,
    signatures, data shapes, behaviour, edge cases, tests. Write them in plain words. Code belongs
    only where words would be less exact: function signatures, a table schema, a file format, an

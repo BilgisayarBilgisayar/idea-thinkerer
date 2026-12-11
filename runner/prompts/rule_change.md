@@ -5,8 +5,8 @@ The runs on this idea work under these rules now:
 
 The user decides them, on the idea's page. If the user asks for something these rules don't allow
 (a site that commands must reach, an extra tool, commands off, files no run may read), or the
-change you'd make needs one, suggest a rule change: end your answer with this section, after
-"Questions for you":
+change you'd make needs one, suggest a rule change: add this section to your answer, just before
+its `Outcome:` line:
 
 ```markdown
 ### Rule change

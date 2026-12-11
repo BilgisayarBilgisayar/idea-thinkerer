@@ -210,6 +210,160 @@ def render(m: Map) -> str:
     return "\n".join(out) + "\n"
 
 
+# ---------- changing the map (part 3) ----------
+#
+# What you change on the Map tab goes into a draft first (lab.MAP_DIR\draft.md) through these
+# operations, which never leave a map that can't be read; Save sends the draft to Claude.
+
+def clean(text: str, width: int = 200) -> str:
+    """One line of a map, as typed: no line breaks, no "|" (it separates the fields), trimmed."""
+    return " ".join(str(text).replace("|", "/").split())[:width]
+
+
+def unique_id(m: Map, name: str) -> str:
+    base = make_id(name)
+    pid, n = base, 2
+    while pid in m.index:
+        pid, n = f"{base}-{n}", n + 1
+    return pid
+
+
+def add_part(m: Map, name: str, line: str = "", inside: str = "", note: str = "") -> str:
+    """A new part, last among the parts of `inside` ("" = the top). Returns its id."""
+    name = clean(name, 80)
+    if not name:
+        raise MapError(["a part needs a name"])
+    if inside and inside not in m.index:
+        raise MapError([f"there is no part \"{inside}\" to put it in"])
+    part = Part(unique_id(m, name), name, clean(line), note=clean(note, 400), parent=inside)
+    m.children(inside).append(part)
+    m.index[part.id] = part
+    return part.id
+
+
+def edit_part(m: Map, pid: str, name: str, line: str, note: str) -> None:
+    part = m.index[pid]
+    name = clean(name, 80)
+    if not name:
+        raise MapError(["a part needs a name"])
+    part.name, part.line, part.note = name, clean(line), clean(note, 400)
+
+
+def move_part(m: Map, pid: str, inside: str) -> None:
+    """Put pid inside another part ("" = the top), with everything inside it."""
+    part = m.index[pid]
+    if inside and inside not in m.index:
+        raise MapError([f"there is no part \"{inside}\""])
+    if inside in m.within(pid):
+        raise MapError([f"\"{part.name}\" can't go inside itself or a part inside it"])
+    if inside == part.parent:
+        return
+    m.children(part.parent).remove(part)
+    part.parent = inside
+    m.children(inside).append(part)
+
+
+def remove_part(m: Map, pid: str) -> list[str]:
+    """Remove pid, the parts inside it and their connections. Returns the ids removed."""
+    gone = m.within(pid)
+    part = m.index[pid]
+    m.children(part.parent).remove(part)
+    for g in gone:
+        del m.index[g]
+    m.connections = [c for c in m.connections if c.a not in gone and c.b not in gone]
+    if not m.parts:
+        raise MapError(["a map needs at least one part"])
+    return gone
+
+
+def connect(m: Map, a: str, b: str, label: str = "", note: str = "", both: bool = False) -> None:
+    for end in (a, b):
+        if end not in m.index:
+            raise MapError([f"there is no part \"{end}\""])
+    if a == b:
+        raise MapError(["a part can't connect to itself"])
+    m.connections.append(Connection(a, b, clean(label, 80), clean(note, 400), both))
+
+
+def edit_connection(m: Map, k: int, label: str, note: str, both: bool) -> None:
+    c = m.connections[k]
+    c.label, c.note, c.both = clean(label, 80), clean(note, 400), both
+
+
+def disconnect(m: Map, k: int) -> None:
+    del m.connections[k]
+
+
+def compare(old: Map, new: Map) -> list[dict]:
+    """What changed from old to new, by id, in words: [{"text": ..., "parts": [ids it concerns]}].
+    The order of parts among their siblings doesn't count. Free: no Claude run."""
+    out = []
+
+    def where(m: Map, pid: str) -> str:
+        parent = m.index[pid].parent
+        return f"inside \"{m.index[parent].name}\"" if parent else "at the top"
+
+    def label(c: Connection) -> str:
+        return f"\"{new.index[c.a].name if c.a in new.index else old.index[c.a].name}\" " \
+               f"{'<->' if c.both else '->'} \"{new.index[c.b].name if c.b in new.index else old.index[c.b].name}\""
+
+    for pid, p in new.index.items():
+        if pid not in old.index:
+            out.append({"text": f"added the part \"{p.name}\" ({pid}) {where(new, pid)}"
+                                + (f": {p.line}" if p.line else "") + (f" (note: {p.note})" if p.note else ""),
+                        "parts": [pid] + ([p.parent] if p.parent else [])})
+            continue
+        q = old.index[pid]
+        if q.name != p.name:
+            out.append({"text": f"renamed \"{q.name}\" ({pid}) to \"{p.name}\"", "parts": [pid]})
+        if q.parent != p.parent:
+            out.append({"text": f"moved \"{p.name}\" ({pid}) from {where(old, pid)} to {where(new, pid)}",
+                        "parts": [pid] + [x for x in (q.parent, p.parent) if x]})
+        if q.line != p.line:
+            out.append({"text": f"changed what \"{p.name}\" ({pid}) does: \"{q.line}\" -> \"{p.line}\"", "parts": [pid]})
+        if q.note != p.note:
+            out.append({"text": f"changed the note on \"{p.name}\" ({pid}): \"{q.note}\" -> \"{p.note}\"", "parts": [pid]})
+        if q.code != p.code:
+            out.append({"text": f"changed where the code of \"{p.name}\" ({pid}) is: "
+                                f"{', '.join(q.code) or 'nothing'} -> {', '.join(p.code) or 'nothing'}", "parts": [pid]})
+    for pid, q in old.index.items():
+        if pid not in new.index and (not q.parent or q.parent in new.index):   # the outermost part removed
+            inner = len(old.within(pid)) - 1
+            out.append({"text": f"removed the part \"{q.name}\" ({pid})"
+                                + (f" and the {inner} part{'s' if inner > 1 else ''} inside it" if inner else ""),
+                        "parts": [pid] + ([q.parent] if q.parent else [])})
+
+    def keyed(m: Map) -> dict:
+        return {(c.a, c.b): c for c in m.connections}
+
+    was, now = keyed(old), keyed(new)
+    for k, c in now.items():
+        if k not in was:
+            out.append({"text": f"connected {label(c)}" + (f": {c.label}" if c.label else "")
+                                + (f" (note: {c.note})" if c.note else ""), "parts": [c.a, c.b]})
+            continue
+        o = was[k]
+        if (o.label, o.note, o.both) != (c.label, c.note, c.both):
+            bits = [f"label \"{o.label}\" -> \"{c.label}\"" if o.label != c.label else "",
+                    f"note \"{o.note}\" -> \"{c.note}\"" if o.note != c.note else "",
+                    ("now both ways" if c.both else "now one way") if o.both != c.both else ""]
+            out.append({"text": f"changed the connection {label(c)}: " + "; ".join(b for b in bits if b),
+                        "parts": [c.a, c.b]})
+    for k, c in was.items():
+        if k not in now and c.a in new.index and c.b in new.index:          # not gone with a removed part
+            out.append({"text": f"removed the connection {label(c)}" + (f" ({c.label})" if c.label else ""),
+                        "parts": [c.a, c.b]})
+    return out
+
+
+def only_code_changed(old: Map, new: Map) -> bool:
+    """Whether new differs from old in its code: lines at most (all a brief run may change)."""
+    def bare(m: Map) -> str:
+        return "\n".join(f"{p.id}|{p.name}|{p.line}|{p.note}|{p.parent}|{[c.id for c in p.parts]}"
+                         for p in m.index.values()) + "\n" + render(Map(m.title, [], m.connections, {}))
+    return bare(old) == bare(new)
+
+
 # ---------- steps and progress ----------
 
 def part_tag(step_text: str) -> str:

@@ -94,14 +94,18 @@ def names(titles: list[str], n: int = 4) -> str:
 
 
 def discussion(path: Path) -> list[Message]:
-    """A guide change discussion (GUIDE-CHANGE.md, or an archived .guide\\change-*.md): one message per round."""
+    """The discussion of a change, one message per section: CHANGE.md, one kept in What changed
+    (.map\\changes\\<time>.md), or one from before 2026-12-11 (.guide\\change-*.md, GUIDE-CHANGE.md)."""
     text = path.read_text(encoding="utf-8")
     day = day_of(created(path))
     out = []
     for heading, body in lab.md_sections(text):
+        mine = re.search(r"your reply|your message|your answer|you agreed|your wish|your map changes", heading,
+                         re.IGNORECASE)
+        if not mine:                     # "Outcome: asks" and "New look: yes" are for the runner
+            body = re.sub(r"^\W*(?:Outcome|New look)[ \t]*:.*\n?", "", body, flags=re.MULTILINE | re.IGNORECASE).strip()
         if not body:
             continue
-        mine = re.search(r"your reply|your message|your answer|you agreed", heading, re.IGNORECASE)
         d = re.search(r"\((\d{4}-\d{2}-\d{2})\)", heading)
         out.append(Message("you" if mine else "claude", d.group(1) if d else day, "change", body, block=True))
     return out
@@ -155,6 +159,37 @@ def build(*, idea: str = "", proposal: Path | None = None, written: float | None
     return sorted(msgs, key=Message.key)
 
 
+def changes(item_dir: Path) -> list[Message]:
+    """Your changes and Claude's answers (SPEC.md 5.8, part 3): the discussions kept in What changed,
+    the one going on (CHANGE.md), map changes Claude hasn't seen yet, and the ones you dropped or undid.
+    Discussions of the guide book from before 2026-12-11 too."""
+    msgs: list[Message] = []
+    for old in sorted((item_dir / lab.GUIDE_DIR).glob("change-*.md")):
+        msgs += discussion(old)
+    if (item_dir / "GUIDE-CHANGE.md").exists():
+        msgs += discussion(item_dir / "GUIDE-CHANGE.md")
+    folder = item_dir / lab.MAP_DIR / "changes"
+    for r in sorted(lab.change_history(item_dir), key=lambda r: float(r.get("at") or 0)):
+        f = folder / f"{r['name']}.md"
+        if f.exists():
+            msgs += discussion(f)
+        at = float(r.get("at") or 0)
+        if r.get("outcome") == "dropped":
+            msgs.append(Message("you", day_of(at), "change", "**Dropped my change.**", at=at))
+        if r.get("undone"):
+            msgs.append(Message("you", day_of(r["undone"]), "change", "**Undid that change.**",
+                                at=float(r["undone"])))
+    if (item_dir / lab.CHANGE).exists():
+        msgs += discussion(item_dir / lab.CHANGE)
+    waiting = lab.map_changes(item_dir)
+    said = (item_dir / lab.CHANGE).read_text(encoding="utf-8") if (item_dir / lab.CHANGE).exists() else ""
+    if waiting and not all(c["text"] in said for c in waiting):
+        at = created(item_dir / "MAP.md")
+        msgs.append(Message("you", day_of(at), "change", "**Changed the map.**\n\n"
+                            + "\n".join(f"- {c['text']}" for c in waiting), ("See the map", "map"), block=True, at=at))
+    return msgs
+
+
 def _work(item_dir: Path, runs: list[dict], home: str) -> list[Message]:
     msgs: list[Message] = []
     ptext = (item_dir / "PROGRESS.md").read_text(encoding="utf-8") if (item_dir / "PROGRESS.md").exists() else ""
@@ -177,10 +212,7 @@ def _work(item_dir: Path, runs: list[dict], home: str) -> list[Message]:
         if g.get("approved") and g.get("approved_at"):
             msgs.append(Message("you", day_of(g["approved_at"]), "guide_ok", "**Approved the guide book.**",
                                 at=float(g["approved_at"])))
-        for old in sorted((item_dir / lab.GUIDE_DIR).glob("change-*.md")):
-            msgs += discussion(old)
-        if (item_dir / lab.GUIDE_CHANGE).exists():
-            msgs += discussion(item_dir / lab.GUIDE_CHANGE)
+    msgs += changes(item_dir)
     by_day: dict[str, list] = {}
     for s in steps:
         m = DONE_RE.search(s.text)

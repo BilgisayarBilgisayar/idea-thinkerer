@@ -163,7 +163,7 @@ class PromptTests(unittest.TestCase):
         v = idle_runner.map_values("council_revise", {"kind": "app"}, False, True, "app", False)
         self.assertIn("keep the tags", v["map_keep"])
         self.assertEqual(v["map_except"], " except `MAP.md`")
-        self.assertEqual(idle_runner.map_values("guide_apply", {"kind": "app"}, False, False, "app", False)["map_keep"], "")
+        self.assertEqual(idle_runner.map_values("change", {"kind": "app"}, False, True, "app", False)["map_keep"], "")
 
 
 class ProjectMapRunTests(unittest.TestCase):

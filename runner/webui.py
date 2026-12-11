@@ -706,7 +706,7 @@ def attach_action(site: Site, place: AttachPlace, form: dict, files: list) -> st
         if place.closed:
             raise AttachError(place.closed)
         if action in ("upload", "folder"):
-            if place.item_dir and lab.guide_state(place.item_dir) == "apply":
+            if place.item_dir and running_phase(site, site.state(), place.item_dir.name) == "change":
                 raise AttachError("attach_apply")
             if not note:
                 raise AttachError("attach_note")
@@ -792,9 +792,8 @@ NOTICES = {
     "attached_proposal": "Attached. A revision reads it (press “Ask for changes” on the proposal and say what to "
                          "take from it), and so does planning once the proposal is approved.",
     "attached_work": "Attached. Planning reads it, with your comment.",
-    "attached_review": "Attached, and building is paused: the next run checks how it fits what's built and the "
-                       "plan, and answers you under “Guide book” on the work page. The plan changes only once "
-                       "you agree.",
+    "attached_review": "Attached, and building pauses: the next run says how it fits what's built and the plan, "
+                       "on the Conversation tab, then changes the plan or asks you first.",
     "attach_noted": "Comment saved.",
     "attach_removed": "Removed.",
     "answer": "Answer saved, and the item is active again. The next idle run continues from it.",
@@ -804,22 +803,22 @@ NOTICES = {
     "design_picked": "Look picked. The next run writes the design from it, for your OK.",
     "design_approved": "Design approved. The styling steps start when the limits allow.",
     "design_change": "Saved. The next run changes the design as you asked, for your OK.",
-    "guide_saved": "Your change is saved and building is paused. The next run checks it against what's built and "
-                   "the plan, and answers you on this page.",
-    "guide_same": "Saved. Nothing differs from the agreed guide book, so nothing changes.",
-    "guide_replied": "Reply sent. The next run answers it on this page.",
-    "chat_sent": "Sent. Claude answers here in the next run on it. Building waits until you agree on a change or "
-                 "close the discussion.",
-    "guide_agreed": "Agreed. The next run changes the plan to match the guide book, then building continues.",
+    "chat_sent": "Sent. Building pauses: the next run says what it understood, then changes the plan or asks you "
+                 "first, here.",
+    "change_chosen": "Sent. The next run applies the option you chose, then building continues.",
+    "change_dropped": "Your change is dropped: the map is back as Claude last answered it, and building continues.",
+    "change_undone": "Undone: the map, the plan and the guide book are back as they were before that change.",
+    "map_edited": "Changed in your draft. Save it to have Claude answer it.",
+    "map_saved": "Saved. Building pauses: the next run says what it understood, then changes the plan to match, or "
+                 "asks you first.",
+    "map_saved_same": "Saved. Only the order of parts changed, so nothing else needs to change.",
+    "map_discarded": "Your unsaved changes are discarded.",
     "rules_saved": "Saved. The next run on it gets the new rule.",
     "rules_reset": "Back to the project's setting or the default. The next run on it gets that.",
     "rules_same": "That's the rule it already has, so nothing changed.",
-    "rule_change_applied": "Applied to this idea. The next run on it gets the new rules. The discussion stays open: "
-                           "agree to a plan change, or close it if nothing else needs to change.",
-    "rule_change_project": "Applied to all work on its project. The next run on each idea there gets the new rules. "
-                           "The discussion stays open: agree to a plan change, or close it.",
-    "rule_change_declined": "Noted: its rules stay as they are. Claude reads your answer if you discuss further.",
-    "guide_undone": "Your edit is undone: the guide book is back to the agreed version.",
+    "rule_change_applied": "Applied to this idea. The next run on it gets the new rules.",
+    "rule_change_project": "Applied to all work on its project. The next run on each idea there gets the new rules.",
+    "rule_change_declined": "Noted: its rules stay as they are. Claude reads your answer if you write again.",
     "windows_on_now": "On, and the scheduler is checking right now, so a waiting whole-project build can start "
                       "a new 5-hour window if it needs one.",
     "paused": "Paused. No idle runs start until you resume.",
@@ -898,9 +897,8 @@ ERRORS = {
     "attach_empty": "Nothing in that folder could be copied: it held only dependencies, build output, "
                     "binaries, big files or files that look like secrets.",
     "attach_locked": "That file is part of the agreed plan, so it stays as it is. To change what the build does "
-                     "with it, edit the guide book, or attach a new file with your comment.",
-    "attach_apply": "The plan is being changed to match what you agreed right now. Attach your files after that "
-                    "run has finished.",
+                     "with it, write to Claude on the Conversation tab, or attach a new file with your comment.",
+    "attach_apply": "Claude is answering your change right now. Attach your files once that run has finished.",
     "attach_done": "This work is finished, so its attachments can't change any more.",
     "attach_gone": "That attachment isn't there any more. Nothing changed.",
 }
@@ -1065,11 +1063,15 @@ def waiting_reason(site: Site, cfg: dict, st: dict, slug: str) -> str:
         progress_file = item_dir / "PROGRESS.md" if item_dir else None
         if progress_file and progress_file.exists() and parse_progress(read_doc(progress_file)[0]).state == "BLOCKED":
             return "Waiting for your answer to its question (below)."
+        change = lab.change_state(item_dir) if item_dir else ""
+        if change == "asks":
+            return "Waiting for you: Claude asks you first about your change (Conversation tab)."
+        if change == "review":
+            return ("Claude couldn't answer your change in two tries. Write to it again on the Conversation tab "
+                    "(more detail helps), or drop the change.")
         guide = lab.guide_state(item_dir) if item_dir and (item_dir / "PLAN.md").exists() else ""
         if guide == "unapproved":
-            return "Waiting for you: read the guide book (below) and approve it, or edit it."
-        if guide == "waiting_you":
-            return "Waiting for you: Claude answered your change to the guide book (below)."
+            return "Waiting for you: read the guide book (below) and approve it, or ask for a change."
         progress = parse_progress(read_doc(progress_file)[0]) if progress_file and progress_file.exists() else None
         design = lab.look_gate(item_dir, progress) if guide == "ok" else ""
         if design == "try":
@@ -1294,8 +1296,7 @@ def build_controls(site: Site, st: dict, name: str, here: str) -> str:
             label = {"plan": "Plan only", "outline": "Outline the plan now", "council": "Ask Gemini now",
                      "council_revise": "Revise the plan now", "report": "Write the final report now",
                      "group": "Group the steps for their briefs now",
-                     "guide": "Write the guide book now", "guide_review": "Answer my guide change now",
-                     "guide_apply": "Change the plan to match the guide now",
+                     "guide": "Write the guide book now", "change": "Answer my change now",
                      "audits": "Write and update the audits now",
                      "verify": "Check the audits against the code now",
                      "map": "Draw the map now",
@@ -1835,6 +1836,8 @@ main{padding:16px 12px 40px}h1{font-size:38px}
 }
 """
 CSS += mapview.CSS
+CSS += (".mp-tools{margin-top:12px}.mp-tools details{margin-bottom:6px}"
+        ".mp-edit{margin-top:12px}.mp-edit form{margin:6px 0 10px}.stack.options{margin:10px 0}\n")
 
 
 def render(site: Site, view: View, here: str = "/", notice: str = "", error: str = "") -> str:
@@ -1886,12 +1889,12 @@ def needs_list(site: Site, cfg: dict, st: dict, proposals: list, work: list[dict
                                   f"{inline(w['question'][:300] or 'see the item')}"))
         elif w["state"] == "DONE":
             needs.append(("ok", f"{link} is finished. Read its report and try it out."))
-        if w.get("guide") == "unapproved":
-            needs.append(("warn", f"Read the guide book for {link} and approve it (or edit it). Nothing more "
-                                  "is built until you do."))
-        elif w.get("guide") == "waiting_you":
-            needs.append(("warn", f"Claude answered your change to {link}'s guide book. Reply, agree or undo; "
-                                  "building waits."))
+        if w.get("change") == "asks":
+            needs.append(("warn", f"Claude asks you first about your change to {link}. Building waits for your "
+                                  "answer."))
+        elif w.get("guide") == "unapproved":
+            needs.append(("warn", f"Read the guide book for {link} and approve it (or ask for a change). Nothing "
+                                  "more is built until you do."))
         elif w.get("design") == "try":
             needs.append(("warn", f"Every function of {link} is built. Try it and say if it has everything you "
                                   "want; then its look is designed."))
@@ -2248,7 +2251,7 @@ def activity_live(site: Site, here: str) -> str:
 
 COST_GROUPS = (("Writing and revising proposals", {"propose", "revise"}),
                ("Planning and step briefs", {"plan", "outline", "group", "brief", "base", "warm", "council_revise"}),
-               ("Guide books", {"guide", "guide_review", "guide_apply"}),
+               ("Guide books", {"guide"}), ("Your changes", {"change", "guide_review", "guide_apply"}),
                ("Looks and designs", {"looks", "design"}),
                ("Building steps and reports", {"step", "report"}),
                ("Audits", {"audit", "audit_verify"}), ("Maps", {"map"}), ("Usage checks", {"probe"}))
@@ -2356,8 +2359,8 @@ def about_card(site: Site, error: str = "", text: str | None = None) -> str:
 
 def models_card(cfg: dict) -> str:
     names = {"proposal": "Proposals", "plan": "Planning", "brief": "Step briefs", "guide": "Guide book and look",
-             "execute": "Coding a step", "execute_retry": "Retrying a failed step", "audit": "Audits",
-             "probe": "Usage probe"}
+             "change": "Answering your changes", "execute": "Coding a step", "execute_retry": "Retrying a failed step",
+             "audit": "Audits", "map": "Drawing maps", "probe": "Usage probe"}
     models, effort = cfg.get("models", {}), cfg.get("effort", {})
     rows = "".join(f"<tr><td>{label}</td><td>{esc(str(models.get(k, '')))}</td>"
                    f"<td>{esc(str(effort.get(k, '')))}</td></tr>" for k, label in names.items() if k in models)
@@ -2430,6 +2433,7 @@ class Idea:
     progress: object = None        # tasks.Progress, once planned
     guide: str = ""                # lab.guide_state, once planned
     design: str = ""               # lab.design_state, once the guide book is approved and while it's built
+    change: str = ""               # lab.change_state while it's built: "review", "asks" or ""
     meta: dict = field(default_factory=dict)        # lab\<slug>\item.json
     queue: str = ""                # not yet written: "next", "waiting" or "failed"
     since: float = 0.0             # when its proposal's status last changed
@@ -2479,10 +2483,11 @@ class Idea:
             return "finished"
         if p.state == "BLOCKED":
             return "a question for you"
-        guide = {"unapproved": "the guide book is waiting for your OK", "review": "Claude is looking at your change",
-                 "waiting_you": "Claude answered your change", "apply": "changing the plan as you agreed"}.get(self.guide)
-        if guide:
-            return guide
+        change = {"review": "Claude answers your change next", "asks": "Claude asks you about your change"}.get(self.change)
+        if change:
+            return change
+        if self.guide == "unapproved":
+            return "the guide book is waiting for your OK"
         design = DESIGN_SHORT.get(self.design)
         if design:
             return design
@@ -2503,6 +2508,7 @@ def idea_of(site: Site, st: dict, p) -> Idea:
         f = item_dir / "PROGRESS.md"
         i.progress = parse_progress(read_doc(f)[0]) if f.exists() else None
         i.guide = lab.guide_state(item_dir) if (item_dir / "PLAN.md").exists() else ""
+        i.change = lab.change_state(item_dir) if i.progress and i.progress.state != "DONE" else ""
         if i.guide == "ok" and i.progress and i.progress.state not in ("DONE", "BLOCKED"):
             i.design = lab.look_gate(item_dir, i.progress)
     return i
@@ -2773,35 +2779,50 @@ def decision_form(site: Site, i: Idea, text: str, note: str, priority: str) -> s
 
 
 def chat_card(site: Site, i: Idea, text: str = "") -> str:
-    """The box at the end of an approved item's conversation (the user's request of 2026-12-09): write
-    to Claude about it, with files. It goes into the same discussion as an edit of the guide book: the
-    next run answers here, and the plan changes only once you agree."""
+    """The message box at the end of the conversation of work in development (PRODUCT.md 3C): a wish in
+    plain words, with files. Claude says what it understood, then changes the plan itself or asks you
+    first. While it asks, its options are buttons, next to Reply and "Drop my change"."""
     if not i.item_dir or i.status != "APPROVED" or i.finished or (i.progress and i.progress.state == "BLOCKED"):
         return ""                        # finished: its own folder; a question: the answer form
-    if i.guide in ("", "missing"):
-        return ('<p class="muted small" id="chat">You can write to Claude about it here once its guide book is '
-                "written, by the next run on it.</p>")
-    if i.guide == "apply":
-        return ('<p class="muted small" id="chat">The plan is being changed as you agreed. You can write again '
-                "once that's done.</p>")
-    change = i.item_dir / lab.GUIDE_CHANGE
+    if not i.progress:
+        return ('<p class="muted small" id="chat">You can write to Claude about it here once it is planned, by the '
+                "next run on it.</p>")
+    change = i.item_dir / lab.CHANGE
     ctext = read_doc(change)[0] if change.exists() else ""
-    guide = i.item_dir / lab.GUIDE
-    edited = (lab.guide_hash(read_doc(guide)[0]) != lab.guide_record(i.item_dir).get("agreed")
-              or bool(lab.pending_attachments(i.item_dir)))
-    note = {"waiting_you": "Reply to discuss it further, agree to have the plan changed, or close it.",
-            "review": "Claude answers in the next run on it. You can add to what you said meanwhile.",
-            }.get(i.guide, "Ask about it, or ask for a change, with files if they help. Claude answers here in the "
-                           "next run on it; building pauses until you agree on a change or close the discussion.")
-    buttons = '<button class="btn ok" name="action" value="send">Send</button>'
-    if i.guide == "waiting_you":
-        buttons = ('<button class="btn" name="action" value="send">Send: discuss more</button>'
-                   '<button class="btn ok" name="action" value="agree">Agree: change the plan</button>'
-                   f'<button class="btn warn" name="action" value="undo">'
-                   f'{"Undo my change" if edited else "Close: no change"}</button>')
+    action = f"/work/{quote(i.slug)}/chat"
+    if running_phase(site, site.state(), i.slug) == "change":
+        return ('<p class="muted small" id="chat">Claude is answering your change right now. You can write again '
+                "once it has.</p>")
+    offered = lab.options(lab.last_answer(i.item_dir)) if i.change == "asks" else []
+    if i.change == "asks":
+        note = ("Claude asks you first (its answer is above). Pick one of its options, or reply in your own words. "
+                "Building waits for your answer.")
+        picks = "".join(f'<button class="btn{" ok" if n == 1 else ""}" name="action" value="option-{n}">{esc(o)}</button>'
+                        for n, o in enumerate(offered, 1))
+        buttons = ('<button class="btn" name="action" value="send">Reply</button>'
+                   '<button class="btn warn" name="action" value="drop">Drop my change</button>')
+        top = (f'<div class="stack options">{picks}</div><p class="small muted">Or reply below.</p>' if picks else "")
+    elif i.change == "review":
+        note = ("Claude answers your change in the next run on it, before anything more is built. You can add to "
+                "what you said meanwhile.")
+        buttons = ('<button class="btn ok" name="action" value="send">Send</button>'
+                   '<button class="btn warn" name="action" value="drop">Drop my change</button>')
+        top = ""
+    else:
+        note = ("Ask for a change in your own words, in Turkish or English, with files if they help. Claude says "
+                "what it understood, then changes the plan, the map and the guide book itself, or asks you first "
+                "if the change would redo finished steps, cost a lot, or can be read more than one way.")
+        buttons = '<button class="btn ok" name="action" value="send">Send</button>'
+        top = ""
+        if lab.can_undo(i.item_dir):
+            last = (lab.change_history(i.item_dir)[:1] or [{}])[0]
+            note += (" Undo reverses Claude's last change" + (f" ({esc(last['understood'])})"
+                                                              if last.get("understood") else "")
+                     + ", until the next step is built.")
+            buttons += '<button class="btn warn" name="action" value="undo">Undo the last change</button>'
     return (f'<section class="card reply" id="chat"><h2>Write to Claude</h2><p class="small">{note}</p>'
-            f'<form method="post" action="/work/{quote(i.slug)}/chat" enctype="multipart/form-data">'
-            f'{hidden(site, h=text_hash(ctext))}<label for="chat-text">Your message</label>'
+            f'<form method="post" action="{action}" enctype="multipart/form-data">'
+            f'{hidden(site, h=text_hash(ctext))}{top}<label for="chat-text">Your message</label>'
             f'<textarea id="chat-text" name="text" rows="5">{esc(text)}</textarea>'
             '<label for="chat-files" class="small">Files (optional: pictures, documents, code)</label>'
             '<input type="file" id="chat-files" name="files" multiple>'
@@ -2809,31 +2830,51 @@ def chat_card(site: Site, i: Idea, text: str = "") -> str:
 
 
 def chat_action(site: Site, item_dir: Path, form: dict, files: list) -> str:
-    """A message from the conversation's box, under EDIT_LOCK. Returns the notice key, or raises
-    EditError (or AttachError for files)."""
-    action, state = form.get("action", "send"), lab.guide_state(item_dir)
+    """A message from the conversation's box, one of Claude's options, "Drop my change" or Undo, under
+    EDIT_LOCK. Returns the notice key, or raises EditError (or AttachError for files)."""
+    action, state = form.get("action", "send"), lab.change_state(item_dir)
     text = form.get("text", "").replace("\r\n", "\n").strip()
     uploads = [(f, d) for field_, f, d in files if field_ == "files" and f]
-    if action in ("agree", "undo"):
-        if uploads:
-            raise EditError("Files go with a message: press Send to send them.")
-        return guide_action(site, item_dir, {"action": action, "h": form.get("h", ""), "reply": text})
+    if not (item_dir / "PROGRESS.md").exists():
+        raise EditError("You can write here once it is planned.")
+    if running_phase(site, site.state(), item_dir.name) == "change":
+        raise EditError("Claude is answering your change right now. Write again once it has; your message is kept.")
+    change = item_dir / lab.CHANGE
+    fresh = form.get("h") == text_hash(read_doc(change)[0] if change.exists() else "")
+    if action != "send" and uploads:
+        raise EditError("Files go with a message: press Send or Reply to send them.")
+    if action.startswith("option-"):
+        if state != "asks" or not fresh:
+            raise EditError("Claude's answer changed after you opened this page. Read it again; your message is kept.")
+        try:
+            n = int(action[len("option-"):])
+        except ValueError:
+            raise EditError("Unknown action.") from None
+        if not lab.choose_option(item_dir, n, today(), text):
+            raise EditError("That option isn't offered any more. Read Claude's answer again.")
+        return "change_chosen"
+    if action == "drop":
+        if state == "":
+            raise EditError("There is no change of yours waiting.")
+        lab.drop_change(item_dir)
+        return "change_dropped"
+    if action == "undo":
+        if running_phase(site, site.state(), item_dir.name):
+            raise EditError("A run is working on it right now. Undo once it has finished.")
+        if not lab.can_undo(item_dir):
+            raise EditError("There is nothing to undo now: a step was built since that change, or another change waits.")
+        lab.undo_change(item_dir)
+        return "change_undone"
     if action != "send":
         raise EditError("Unknown action.")
-    if state == "missing":
-        raise EditError("You can write here once the guide book is written.")
-    if state == "apply":
-        raise EditError("The plan is being changed as you agreed. Write again once that's done; your message is kept.")
     if not text:
         raise EditError("Write your message first" + (": say what the files are for." if uploads else "."))
     if len(text) > MAX_TEXT:
         raise EditError(f"That's longer than {MAX_TEXT} characters. Shorten it, or attach it as a file.")
-    if state == "waiting_you":
-        change = item_dir / lab.GUIDE_CHANGE
-        if form.get("h") != text_hash(read_doc(change)[0] if change.exists() else ""):
-            raise EditError("Claude's answer changed after you opened this page. Read it again; your message is kept.")
+    if state == "asks" and not fresh:
+        raise EditError("Claude's answer changed after you opened this page. Read it again; your message is kept.")
     names = attachments.add_files(item_dir / ATTACH, uploads, text, today()) if uploads else []
-    lab.discuss(item_dir, text, names, today())
+    lab.wish(item_dir, text, names, today())
     return "chat_sent"
 
 
@@ -2883,16 +2924,22 @@ def status_card(site: Site, cfg: dict, st: dict, i: Idea, here: str) -> str:
     if i.progress.state == "BLOCKED":
         return card("A question for you", '<p>Building waits for your answer.</p><div class="stack">'
                                           '<a class="btn lamp" href="?tab=conversation#reply">Answer it</a></div>')
+    if i.change == "asks":
+        return card("Ready for you", '<p>Claude asks you first about your change. Building waits for your '
+                                     'answer.</p><div class="stack"><a class="btn lamp" href="?tab=conversation#chat">'
+                                     "Answer it</a></div>")
+    if i.change == "review":
+        task = None if working else task_for(next_tasks(site, cfg, st), "execute", slug=i.slug, phase="change")
+        tries = (st["attempts"].get(f"execute:{i.slug}:change:{lab.change_key(i.item_dir)}", 0)
+                 >= cfg["runs"]["max_attempts"])
+        return card("Your change", ("<p>Claude couldn't answer it in two tries. Write to it again on the "
+                                    "Conversation tab (more detail helps), or drop the change.</p>" if tries and not task else
+                                    "<p>Claude answers it in the next run on it, before anything more is built.</p>")
+                    + (run_button(site, task, here) if task else ""))
     if i.guide == "unapproved":
         return card("Ready for you", "<p>Read the guide book. Nothing more is built until "
                                      'you approve it.</p><div class="stack"><a class="btn lamp" href="?tab=guide">'
                                      "Read the guide book</a></div>")
-    if i.guide == "waiting_you":
-        return card("Ready for you", '<p>Claude answered your change to the guide book.</p><div class="stack">'
-                                     '<a class="btn lamp" href="?tab=conversation#reply">Reply</a>'
-                                     '<a class="btn" href="?tab=guide">The guide book</a></div>')
-    if i.guide in ("review", "apply"):
-        return card("Your change", f"<p>{GUIDE_STATES[i.guide]}</p>")
     if i.design in ("try", "pick", "unapproved"):
         text, button = {"try": ("Every function is built. Try the app: does it have everything you want?", "Try it"),
                         "pick": ("Three looks for it are ready. Pick the one you like.", "See the three looks"),
@@ -3139,16 +3186,24 @@ def rule_project(i: Idea) -> str:
 
 
 def rule_suggestion(site: Site, i: Idea) -> tuple[rules.Suggestion | None, dict]:
-    """The rule change at the end of Claude's answer that waits for you, checked against the idea's
-    rules now, and what you answered to it ({} if nothing yet)."""
-    if not i.item_dir or i.status != "APPROVED" or i.finished or i.guide != "waiting_you":
+    """The rule change in Claude's answer to your change, checked against the idea's rules now, and
+    what you answered to it ({} if nothing yet). While Claude asks you, its answer's; after a change it
+    answered, the last one's, until you answer it."""
+    if not i.item_dir or i.status != "APPROVED" or i.finished or i.change == "review":
         return None, {}
-    s = rules.parse_suggestion(lab.last_answer(i.item_dir))
+    if i.change == "asks":
+        answer = lab.last_answer(i.item_dir)
+    else:
+        last = lab.change_history(i.item_dir)[:1]
+        f = i.item_dir / lab.MAP_DIR / "changes" / f"{last[0]['name']}.md" if last else None
+        answer = lab.last_answer(i.item_dir, read_doc(f)[0]) if f is not None and f.exists() else ""
+    s = rules.parse_suggestion(answer)
     if s is None:
         return None, {}
     rules.check(s, idea_rules(site, i))
     done = lab.guide_record(i.item_dir).get("rule_change") or {}
-    return s, (done if isinstance(done, dict) and done.get("key") == s.key else {})
+    done = done if isinstance(done, dict) and done.get("key") == s.key else {}
+    return (None, {}) if done and i.change != "asks" else (s, done)
 
 
 def rule_line_text(line: rules.Line) -> str:
@@ -3250,7 +3305,7 @@ def rule_change_action(site: Site, slug: str, item_dir: Path, form: dict) -> str
     g = lab.guide_record(item_dir)
     g["rule_change"] = {"key": s.key, "decision": action, "at": time.time(), "lines": texts}
     lab.save_guide_record(item_dir, g)
-    change = item_dir / lab.GUIDE_CHANGE                 # so Claude reads your answer in the next round
+    change = item_dir / lab.CHANGE                       # so Claude reads your answer in the next round
     if change.exists():
         ctext, newline = read_doc(change)
         write_doc(change, ctext.rstrip("\n") + f"\n\n## Your answer to the rule change ({today()})\n\n{said}\n",
@@ -3260,7 +3315,8 @@ def rule_change_action(site: Site, slug: str, item_dir: Path, form: dict) -> str
 
 def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str = "", priority: str = "",
               answer: str = "", reply: str = "", status: int = 200, chat: str = "",
-              draft: dict | None = None, at: str = "", part: str = "") -> View | None:
+              draft: dict | None = None, at: str = "", part: str = "", mode: str = "",
+              map_text: str | None = None) -> View | None:
     st, cfg = site.state(), site.config()
     i = find_idea(site, st, slug)
     if i is None:
@@ -3310,7 +3366,7 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
             out.append(rule_change_card(site, i))
             out.append(chat_card(site, i, chat or reply))
     elif tab == "map":
-        out.append(map_tab(site, i, at, part))
+        out.append(map_tab(site, i, at, part, mode, map_text))
     elif tab == "proposal":
         if not ptext:
             out.append(card("", "<p class=\"muted\">The proposal isn't written yet. It says what would be built, why it "
@@ -3328,7 +3384,7 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
         if i.guide == "missing" and running_phase(site, st, i.slug) == "guide":
             out.append(card("", f"<p>{GUIDE_WRITING}</p>"))
         else:
-            out.append(guide_card(site, i.item_dir, i.slug, reply) + design_card(site, i)
+            out.append(guide_card(site, i.item_dir, i.slug) + design_card(site, i)
                        if i.item_dir and (i.item_dir / "PLAN.md").exists()
                        else card("", f'<p class="muted">{GUIDE_STATES["missing"]}</p>'))
     elif tab == "progress":
@@ -3361,7 +3417,8 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
                             + (f"{len(attached)} attached" if attached else "Attach files") + "</a></p>"))
     out.append("</div></div></div>")
     # Never reload a page while it may hold something you're typing.
-    typing = (i.status == "PROPOSED" or i.guide == "waiting_you" or i.design in ("try", "pick", "design", "unapproved")
+    typing = (i.status == "PROPOSED" or i.change == "asks" or i.design in ("try", "pick", "design", "unapproved")
+              or (tab == "map" and map_editable(i))
               or (tab == "conversation" and i.status == "APPROVED" and not i.finished)
               or bool(i.progress and i.progress.state == "BLOCKED")
               or (tab == "proposal" and bool(i.proposal)) or tab == "rules")
@@ -3377,55 +3434,27 @@ GUIDE_STATES = {
                "describes the finished product from your side: what you'll have, where it runs, how you use it. "
                "How it looks comes last, once every function is built and you've tried it.",
     "unapproved": "Read the guide book below. <b>Nothing more is built until you approve it.</b> If something "
-                  "isn't what you want, edit it: Claude then checks your change against what's already built and "
-                  "the plan, says if it sees a better way, and the plan only changes once you both agree. How it "
-                  "looks comes last: once every function is built and you've tried it, you pick one of three looks.",
-    "review": "You changed the guide book (or attached files to this work, or wrote to Claude about it), so building "
-              "is paused. The next run checks your change against the finished steps and the plan and answers you "
-              "here and in the conversation.",
-    "waiting_you": "Claude answered your change (below). Reply to discuss it further, agree to have the plan "
-                   "changed, or undo your edit (which also removes the files you attached for it). Building waits "
-                   "until then.",
-    "apply": "You agreed. The next run changes the plan to match the guide book, then building continues.",
-    "ok": "Approved: this is what gets built. You can edit it at any time; building then pauses until you and "
-          "Claude agree on the change.",
+                  "isn't what you want, say so on the Conversation tab or change the map: Claude says what it "
+                  "understood, then changes the plan and this guide book, or asks you first. How it looks comes "
+                  "last: once every function is built and you've tried it, you pick one of three looks.",
+    "ok": "Approved: this is what gets built. To change something, write to Claude on the Conversation tab or "
+          "change the map. Claude says what it understood, then changes the plan and this guide book, or asks "
+          "you first.",
 }
 
 
-def guide_card(site: Site, item_dir: Path, slug: str, reply: str = "") -> str:
-    """The guide book on an item's page: its state, the discussion of your edit, and the actions."""
+def guide_card(site: Site, item_dir: Path, slug: str) -> str:
+    """The guide book on an item's page: its state, the book, and Approve while it waits for your OK."""
     if not (item_dir / "PLAN.md").exists():
         return ""
     state = lab.guide_state(item_dir)
-    base, path, change = f"lab/{slug}", item_dir / lab.GUIDE, item_dir / lab.GUIDE_CHANGE
+    base, path = f"lab/{slug}", item_dir / lab.GUIDE
     text = read_doc(path)[0] if path.exists() else ""
-    action = f"/work/{quote(slug)}/guide"
     out = [f'<p>{GUIDE_STATES[state]}</p>']
-    pending = lab.pending_attachments(item_dir)
-    if pending:
-        out.append('<p class="small">Files you attached, part of this change: '
-                   + ", ".join(f"<code>{esc(n)}</code>" for n in pending)
-                   + f' (<a href="/attach/work/{quote(slug)}">see them</a>)</p>')
-    if state in ("review", "waiting_you", "apply") and change.exists():
-        out.append(f'<div class="md discussion">{md(read_doc(change)[0], base)}</div>')
-    if state == "waiting_you":
-        ctext = read_doc(change)[0] if change.exists() else ""
-        out.append(f'<form method="post" action="{action}">{hidden(site, h=text_hash(ctext))}'
-                   f'<label for="reply">Your reply (needed to discuss more; optional when you agree)</label>'
-                   f'<textarea id="reply" name="reply" rows="6">{esc(reply)}</textarea><div class="buttons">'
-                   '<button class="btn" name="action" value="reply">Reply: discuss more</button>'
-                   '<button class="btn ok" name="action" value="agree">Agree: change the plan</button>'
-                   '<button class="btn warn" name="action" value="undo">Undo my edit</button></div></form>')
     if state == "unapproved":
-        out.append(f'<form method="post" action="{action}">{hidden(site, h=text_hash(text))}<div class="buttons">'
-                   '<button class="btn ok" name="action" value="approve">Approve: build it like this</button>'
-                   f'<a class="btn" href="{action}">Edit the guide book</a></div></form>')
-    elif state == "review":
-        out.append(f'<form method="post" action="{action}">{hidden(site)}<div class="buttons">'
-                   f'<a class="btn" href="{action}">Edit the guide book</a>'
-                   '<button class="btn warn" name="action" value="undo">Undo my edit</button></div></form>')
-    elif state in ("ok", "waiting_you"):
-        out.append(f'<div class="buttons"><a class="btn" href="{action}">Edit the guide book</a></div>')
+        out.append(f'<form method="post" action="/work/{quote(slug)}/guide">{hidden(site, h=text_hash(text))}'
+                   '<div class="buttons"><button class="btn ok" name="action" value="approve">Approve: build it '
+                   'like this</button><a class="btn" href="?tab=conversation#chat">Ask for a change</a></div></form>')
     if text:
         opened = " open" if state == "unapproved" else ""
         out.append(f'<details{opened}><summary>The guide book</summary><div class="md">{md(text, base)}</div></details>')
@@ -3550,25 +3579,6 @@ def design_card(site: Site, i) -> str:
     return f'<div id="look">{card("How it looks", "".join(out))}</div>'
 
 
-def page_guide_edit(site: Site, slug: str, error: str = "", text: str | None = None, status: int = 200) -> View | None:
-    item_dir = valid_item(site, slug)
-    path = item_dir / lab.GUIDE if item_dir else None
-    if path is None or not path.exists():
-        return None
-    current = read_doc(path)[0]
-    body = [f'<p class="crumbs"><a href="/work">In development</a> / <a href="/idea/{quote(slug)}?tab=guide">{esc(slug)}</a> /</p>',
-            "<h1>Edit the guide book</h1>", error_box(error),
-            card("", "<p>Change anything: what it should do, how you want to use it, answers to the open "
-                     "questions. Saving pauses building. The next run checks your change against what's "
-                     "already built and the plan, tells you what it means and whether it sees a better way, "
-                     "and nothing in the plan changes until you agree.</p>"
-                     f'<form method="post" action="/work/{quote(slug)}/guide">{hidden(site, h=text_hash(current))}'
-                     f'<textarea name="text" rows="32" spellcheck="true">{esc(current if text is None else text)}'
-                     '</textarea><div class="buttons"><button class="btn ok" name="action" value="save">Save my '
-                     f'changes</button><a class="btn" href="/idea/{quote(slug)}?tab=guide">Cancel</a></div></form>')]
-    return View("Edit the guide book", "".join(body), "work", status)
-
-
 def design_action(item_dir: Path, action: str, form: dict, guide: str) -> str:
     """Pick a look, approve the design written from it, or ask for changes. Returns the notice key."""
     progress = item_dir / "PROGRESS.md"
@@ -3603,67 +3613,19 @@ def design_action(item_dir: Path, action: str, form: dict, guide: str) -> str:
 
 
 def guide_action(site: Site, item_dir: Path, form: dict) -> str:
-    """One guide action from the UI, under EDIT_LOCK. Returns the notice key, or raises EditError."""
+    """Approve the guide book, or one of the look's actions, under EDIT_LOCK. Returns the notice key,
+    or raises EditError. Changes to the guide book come through the change run (chat_action)."""
     action, state = form.get("action", ""), lab.guide_state(item_dir)
-    path, change = item_dir / lab.GUIDE, item_dir / lab.GUIDE_CHANGE
-    g = lab.guide_record(item_dir)
-    if action == "save":
-        text, newline = read_doc(path)
-        if form.get("h") != text_hash(text):
-            raise EditError("The guide book changed after you opened it (a run may have updated it). Your text "
-                            "is below; copy what you need and open the editor again.")
-        new = form.get("text", "").replace("\r\n", "\n")
-        if not new.strip():
-            raise EditError("The guide book can't be empty.")
-        write_doc(path, new.rstrip("\n") + "\n", newline)
-        if state == "waiting_you" and lab.guide_hash(new) != lab.guide_hash(text):
-            # Editing again while Claude's answer waits counts as your reply: Claude answers the new edit.
-            change_text, cnl = read_doc(change) if change.exists() else ("", "\n")
-            n = int((g.get("change") or {}).get("round") or 1)
-            write_doc(change, change_text.rstrip("\n") + f"\n\n## Round {n}: your reply ({today()})\n\n"
-                      "(You edited the guide book again instead of replying: the diff now shows all your "
-                      "changes.)\n", cnl)
-            g["change"] = {"state": "review", "round": n + 1, "since": time.time()}
-            lab.save_guide_record(item_dir, g)
-        return "guide_saved" if lab.guide_state(item_dir) in ("review", "waiting_you") else "guide_same"
+    path = item_dir / lab.GUIDE
     if action == "approve":
         if state != "unapproved" or form.get("h") != text_hash(read_doc(path)[0]):
             raise EditError("The guide book changed after you opened this page. Read it again before approving.")
+        g = lab.guide_record(item_dir)
         g["approved"], g["approved_at"] = True, time.time()
         lab.save_guide_record(item_dir, g)
         return "guide_approved"
     if action in ("tried", "pick", "design_ok", "design_change"):
         return design_action(item_dir, action, form, state)
-    if action in ("reply", "agree", "undo"):
-        if state != "waiting_you" and not (action == "undo" and state == "review"):
-            raise EditError("There is no answer from Claude waiting for you right now.")
-        ctext, newline = read_doc(change) if change.exists() else ("", "\n")
-        if action != "undo" and form.get("h") != text_hash(ctext):
-            raise EditError("The discussion changed after you opened this page. Read it again; your reply is kept.")
-        reply = form.get("reply", "").strip()
-        n = int((g.get("change") or {}).get("round") or 1)
-        if action == "reply":
-            if not reply:
-                raise EditError("Write your reply first.")
-            write_doc(change, ctext.rstrip("\n") + f"\n\n## Round {n}: your reply ({today()})\n\n{reply}\n", newline)
-            g["change"] = {"state": "review", "round": n + 1, "since": time.time()}
-        elif action == "agree":
-            if reply:
-                write_doc(change, ctext.rstrip("\n") + f"\n\n## You agreed ({today()})\n\n{reply}\n", newline)
-            g["change"] = {**(g.get("change") or {}), "state": "apply", "agreed": time.time()}
-        else:
-            agreed = item_dir / lab.GUIDE_DIR / "agreed.md"
-            if agreed.exists():
-                write_doc(path, agreed.read_text(encoding="utf-8"), read_doc(path)[1] if path.exists() else "\n")
-            else:
-                path.unlink(missing_ok=True)
-            lab.archive_guide_change(item_dir)
-            for name in lab.pending_attachments(item_dir):        # attached for this change: gone with it
-                attachments.remove(item_dir / ATTACH, name)
-            g.pop("attached", None)
-            g["change"] = None
-        lab.save_guide_record(item_dir, g)
-        return {"reply": "guide_replied", "agree": "guide_agreed", "undo": "guide_undone"}[action]
     raise EditError("Unknown action.")
 
 
@@ -3757,18 +3719,42 @@ def home_project(site: Site, home: str) -> str:
                  if os.path.normcase(os.path.normpath(str(p.get("path", "")))) == want), "")
 
 
-def map_tab(site: Site, i, at: str, part: str) -> str:
-    """The Map tab of one idea (SPEC.md 5.8, part 2): its parts at one level, the panel of the part
-    you clicked, and progress per part, counted from the plan."""
+def map_tab(site: Site, i, at: str, part: str, mode: str = "", text: str | None = None) -> str:
+    """The Map tab of one idea (SPEC.md 5.8): its parts at one level, the panel of the part you
+    clicked, and progress per part, counted from the plan. Work in development can change its map
+    here (part 3): your edits go into a draft, and Save has Claude answer them."""
     link = lambda inside, pid: (f"{i.href}?tab=map" + (f"&in={quote(inside)}" if inside else "")    # noqa: E731
                                 + (f"&part={quote(pid)}" if pid else ""))
     own = i.item_dir / maps.MAP if i.item_dir else None
     project = i.project
     if own is not None and own.exists():
         work = lab.workdir(i.item_dir, i.meta) if i.meta.get("kind") in ("app", "repo") else None
-        picture, side = mapview.view(read_doc(own)[0], at, part, i.progress.steps if i.progress else [],
-                                     map_units(work), link)
-        return card("", picture) + (card("", side) if side else "")
+        editable = map_editable(i)
+        draft = lab.load_draft(i.item_dir) if editable else None
+        current = read_doc(own)[0]
+        shown = draft[0] if draft else current
+        try:
+            m = maps.parse(shown)
+        except maps.MapError:
+            m = None
+        at = at if m and at in m.index else ""
+        part = part if m and part in m.index else ""
+        picture, side = mapview.view(shown, at, part, i.progress.steps if i.progress else [], map_units(work), link)
+        out = []
+        if draft:
+            out.append(draft_bar(site, i, current, shown, at, part))
+        if editable and m is not None and mode == "text":
+            out.append(map_text_card(site, i, shown if text is None else text, at, part))
+        out.append(card("", picture + (level_tools(site, i, m, shown, at) if editable and m is not None else "")))
+        history = lab.change_history(i.item_dir)
+        if m is not None and part:
+            side += last_changed(m, part, history)
+            if editable:
+                side += part_forms(site, i, m, shown, part, at)
+        if side:
+            out.append(card("", side))
+        out.append(changes_card(site, i, history, m))
+        return "".join(out)
     home = home_project(site, i.meta.get("home", "")) if i.finished else ""
     theirs = site.project_data / home / maps.MAP if home else None
     if theirs is not None and theirs.exists():
@@ -3791,6 +3777,224 @@ def map_tab(site: Site, i, at: str, part: str) -> str:
         why = ("It was planned before maps. The next run on it, before its next brief, draws the map and "
                "names the part each step builds.")
     return card("", f'<p class="muted">No map yet. {why}</p>')
+
+
+def map_editable(i) -> bool:
+    """Work in development with a map of its own can change it on the page (SPEC.md 5.8, part 3)."""
+    return bool(i.item_dir and i.status == "APPROVED" and not i.finished and i.progress
+                and (i.item_dir / maps.MAP).exists())
+
+
+def map_form(site: Site, i, shown: str, at: str, part: str, inner: str) -> str:
+    """A form that changes the map you see (your draft, or the map), sent with its hash."""
+    return (f'<form method="post" action="/work/{quote(i.slug)}/map">'
+            f"{hidden(site, h=text_hash(shown), at=at, part=part)}{inner}</form>")
+
+
+def draft_bar(site: Site, i, current: str, shown: str, at: str, part: str) -> str:
+    """Your edits not saved yet: what they change, Save and Discard."""
+    try:
+        changed = maps.compare(maps.parse(current), maps.parse(shown))
+    except maps.MapError:
+        changed = []
+    listed = ("<ul>" + "".join(f"<li>{esc(c['text'])}</li>" for c in changed) + "</ul>" if changed else
+              '<p class="small">Only the order of parts changed: saving changes nothing else.</p>')
+    working = bool(running_phase(site, site.state(), i.slug))
+    return card("Your changes, not saved yet", listed
+                + '<p class="small">Saving pauses building. The next run says what it understood, then changes the '
+                  "plan and the guide book to match, or asks you first.</p>"
+                + (f'<div class="banner info">A run is working on it right now. Save once it has finished; your '
+                   "changes stay here meanwhile.</div>" if working else "")
+                + map_form(site, i, shown, at, part,
+                           '<div class="buttons"><button class="btn ok" name="action" value="save"'
+                           + (" disabled" if working else "") + '>Save: Claude answers it</button>'
+                           '<button class="btn warn" name="action" value="discard">Discard my changes</button></div>'),
+                "reply")
+
+
+def part_choices(m: maps.Map, skip: set[str] = frozenset(), selected: str = "", top: str = "") -> str:
+    """<option>s for every part, indented by depth, leaving out `skip`; `top` adds the top level first."""
+    out = [f'<option value="">{esc(top)}</option>'] if top else []
+
+    def walk(parts: list, depth: int) -> None:
+        for p in parts:
+            if p.id not in skip:
+                sel = " selected" if p.id == selected else ""
+                out.append(f'<option value="{esc(p.id)}"{sel}>{"&nbsp;&nbsp;" * depth}{esc(p.name)}</option>')
+            walk(p.parts, depth + 1)
+    walk(m.parts, 0)
+    return "".join(out)
+
+
+def level_tools(site: Site, i, m: maps.Map, shown: str, at: str) -> str:
+    """Under the map: + Part at the level shown, and the map as text."""
+    where = f" inside {esc(m.index[at].name)}" if at else ""
+    add = map_form(site, i, shown, at, "",
+                   f'<input type="hidden" name="inside" value="{esc(at)}">'
+                   '<label for="mp-name">Name</label><input type="text" id="mp-name" name="name" maxlength="80" required>'
+                   '<label for="mp-line">One line: what it is</label><input type="text" id="mp-line" name="line" maxlength="200">'
+                   '<div class="buttons"><button class="btn" name="action" value="add">Add it</button></div>')
+    text_link = f'{i.href}?tab=map&edit=text' + (f"&in={quote(at)}" if at else "")
+    return (f'<div class="mp-tools"><details><summary>+ Part{where}</summary>{add}</details>'
+            f'<p class="small muted">Click a part to change it, connect it, move it or remove it. '
+            f'<a href="{esc(text_link)}">Edit the map as text</a></p></div>')
+
+
+def part_forms(site: Site, i, m: maps.Map, shown: str, pid: str, at: str) -> str:
+    """In the panel of the part you clicked: change it, move it, remove it, connect it."""
+    p = m.index[pid]
+    inner = len(m.within(pid)) - 1
+    edit = map_form(site, i, shown, at, pid,
+                    f'<label for="ed-name">Name</label><input type="text" id="ed-name" name="name" value="{esc(p.name)}" maxlength="80">'
+                    f'<label for="ed-line">One line</label><input type="text" id="ed-line" name="line" value="{esc(p.line)}" maxlength="200">'
+                    f'<label for="ed-note">Note</label><textarea id="ed-note" name="note" rows="2">{esc(p.note)}</textarea>'
+                    '<div class="buttons"><button class="btn" name="action" value="edit">Change it</button></div>')
+    move = map_form(site, i, shown, at, pid,
+                    '<label for="ed-inside">Put it inside</label><select id="ed-inside" name="inside">'
+                    + part_choices(m, set(m.within(pid)), p.parent, "Nothing: at the top") + "</select>"
+                    '<div class="buttons"><button class="btn" name="action" value="move">Move it</button></div>')
+    remove = map_form(site, i, shown, at, pid,
+                      '<div class="buttons"><button class="btn warn" name="action" value="remove">Remove it'
+                      + (f", with the {inner} part{'s' if inner != 1 else ''} inside it" if inner else "")
+                      + "</button></div>")
+    rows = [map_form(site, i, shown, at, pid,
+                     f'<input type="hidden" name="k" value="{k}"><p class="small" style="margin:8px 0 0">'
+                     f'{esc(m.index[c.a].name)} {"↔" if c.both else "→"} {esc(m.index[c.b].name)}</p>'
+                     f'<input type="text" name="label" value="{esc(c.label)}" aria-label="What the line says" maxlength="80">'
+                     f'<input type="text" name="note" value="{esc(c.note)}" aria-label="Note" placeholder="Note" maxlength="400">'
+                     f'<label class="small"><input type="checkbox" name="both"{" checked" if c.both else ""}> Both ways</label>'
+                     '<div class="buttons"><button class="btn" name="action" value="edit-conn">Change it</button>'
+                     '<button class="btn warn" name="action" value="disconnect">Remove it</button></div>')
+            for k, c in enumerate(m.connections) if pid in (c.a, c.b)]
+    connect = map_form(site, i, shown, at, pid,
+                       '<label for="ed-to">Connect it to</label><select id="ed-to" name="b">'
+                       + part_choices(m, {pid}) + "</select>"
+                       '<label for="ed-label">What the line says</label><input type="text" id="ed-label" name="label" maxlength="80">'
+                       '<label for="ed-cnote">Note (optional)</label><input type="text" id="ed-cnote" name="note" maxlength="400">'
+                       '<label class="small"><input type="checkbox" name="both"> Both ways</label>'
+                       '<div class="buttons"><button class="btn" name="action" value="connect">Connect</button></div>')
+    return (f'<details class="mp-edit"><summary>Change this part</summary>{edit}{move}{remove}</details>'
+            f'<details class="mp-edit"><summary>Connections</summary>{"".join(rows)}{connect}</details>')
+
+
+def map_text_card(site: Site, i, text: str, at: str, part: str) -> str:
+    return card("The map as text", '<p class="small">Each part is <code>- id: Name | one line</code>, two spaces '
+                                   "deeper inside the part that holds it. Keep the ids: they tie the steps to their "
+                                   "parts. A new part needs a new id.</p>"
+                + map_form(site, i, text, at, part,
+                           f'<textarea name="text" rows="24" spellcheck="false">{esc(text)}</textarea>'
+                           '<div class="buttons"><button class="btn" name="action" value="text">Keep as my draft</button>'
+                           f'<a class="btn" href="{esc(i.href)}?tab=map">Cancel</a></div>'))
+
+
+CHANGE_WORDS = {"applied": "", "no change": "Answered: nothing needed to change.", "dropped": "You dropped it."}
+
+
+def last_changed(m: maps.Map, pid: str, history: list[dict]) -> str:
+    """The part's panel: when a change last touched it (or a part inside it), and why."""
+    inside = set(m.within(pid))
+    r = next((r for r in history if r.get("outcome") == "applied" and not r.get("undone")
+              and inside & set(r.get("parts") or [])), None)
+    if r is None:
+        return ""
+    return (f'<p class="small">Last changed {local(r.get("at"), "%d %b")}'
+            + (f": {esc(r['understood'])}" if r.get("understood") else "") + "</p>")
+
+
+def changes_card(site: Site, i, history: list[dict], m: maps.Map | None) -> str:
+    """What changed: each change with its date, what Claude understood, and the parts it touched;
+    Undo for the last one Claude applied, while it can still be undone."""
+    undo = lab.can_undo(i.item_dir)
+    if not history:
+        return ""
+    names = (lambda ids: ", ".join(m.index[x].name if m and x in m.index else x for x in ids))  # noqa: E731
+    rows = []
+    for k, r in enumerate(history[:12]):
+        said = (r.get("understood") or "").strip()
+        state = "Undone." if r.get("undone") else CHANGE_WORDS.get(r.get("outcome"), "")
+        parts = names(r.get("parts") or [])
+        steps = len(r.get("steps") or [])
+        rows.append(f'<li><b>{local(r.get("at"), "%d %b")}</b> {esc(said or "(no summary)")}'
+                    + (f' <span class="muted">{esc(state)}</span>' if state else "")
+                    + (f'<br><span class="small muted">Parts: {esc(parts)}'
+                       + (f" · {steps} step{'s' if steps != 1 else ''} changed or added" if steps else "") + "</span>"
+                       if parts or steps else "")
+                    + (f'<form method="post" action="/work/{quote(i.slug)}/chat">{hidden(site, action="undo")}'
+                       '<div class="buttons"><button class="btn warn">Undo this change</button></div></form>'
+                       if undo and k == 0 and r.get("outcome") == "applied" and not r.get("undone") else "")
+                    + "</li>")
+    return card("What changed", f'<ul class="plain">{"".join(rows)}</ul>'
+                                '<p class="small muted">The whole discussion of each change is on the Conversation '
+                                "tab.</p>")
+
+
+def map_action(site: Site, i, form: dict) -> tuple[str, str, str]:
+    """One change from the Map tab, under EDIT_LOCK: an edit of your draft, Save or Discard. Returns
+    (the notice key, the level to show, the part to show), or raises EditError."""
+    item_dir, action = i.item_dir, form.get("action", "")
+    at, pid = form.get("at", ""), form.get("part", "")
+    if not map_editable(i):
+        raise EditError("This map can't be changed here.")
+    if action == "discard":
+        lab.discard_draft(item_dir)
+        return "map_discarded", at, pid
+    if action == "save":
+        if running_phase(site, site.state(), i.slug):
+            raise EditError("A run is working on it right now. Save once it has finished; your changes stay as a draft.")
+        try:
+            changed = lab.save_map(item_dir, today())
+        except lab.DraftError as e:
+            raise EditError(str(e)) from None
+        return ("map_saved" if changed or lab.change_state(item_dir) else "map_saved_same"), at, pid
+    draft = lab.load_draft(item_dir)
+    current = read_doc(item_dir / maps.MAP)[0]
+    shown = draft[0] if draft else current
+    if form.get("h") != text_hash(shown):
+        raise EditError("The map changed after you opened this page. Look at it again: nothing was changed.")
+    if action == "text":
+        new = form.get("text", "").replace("\r\n", "\n").strip() + "\n"
+        found = maps.problems(new)
+        if found:
+            raise EditError("Your map can't be read, so it wasn't kept: " + "; ".join(found[:3]))
+        m = maps.parse(new)
+    else:
+        m = maps.parse(shown)
+        if action != "add" and pid not in m.index:
+            raise EditError("That part isn't on the map any more.")
+        label, note, both = form.get("label", ""), form.get("note", ""), bool(form.get("both"))
+        try:
+            if action == "add":
+                pid = maps.add_part(m, form.get("name", ""), form.get("line", ""), form.get("inside", ""))
+            elif action == "edit":
+                maps.edit_part(m, pid, form.get("name", ""), form.get("line", ""), note)
+            elif action == "move":
+                maps.move_part(m, pid, form.get("inside", ""))
+            elif action == "remove":
+                maps.remove_part(m, pid)
+                pid = ""
+            elif action in ("connect", "edit-conn", "disconnect"):
+                if action == "connect":
+                    maps.connect(m, pid, form.get("b", ""), label, note, both)
+                else:
+                    k = int(form.get("k", "-1"))
+                    if not 0 <= k < len(m.connections) or pid not in (m.connections[k].a, m.connections[k].b):
+                        raise EditError("That connection isn't on the map any more.")
+                    if action == "edit-conn":
+                        maps.edit_connection(m, k, label, note, both)
+                    else:
+                        maps.disconnect(m, k)
+            else:
+                raise EditError("Unknown action.")
+        except EditError:
+            raise
+        except (maps.MapError, ValueError) as e:
+            raise EditError(str(e)[:1].upper() + str(e)[1:] + ".") from None
+    new = maps.render(m)
+    if new == maps.render(maps.parse(current)):
+        lab.discard_draft(item_dir)                  # back to the saved map: nothing to save
+    else:
+        lab.save_draft(item_dir, new)
+    return "map_edited", at if at in m.index else "", pid if pid in m.index else ""
 
 
 def page_project(site: Site, name: str, at: str = "", part: str = "") -> View | None:
@@ -3888,7 +4092,7 @@ def attachment_rows(site: Site, place: AttachPlace, controls: bool) -> str:
             size += "; skipped " + ", ".join(f"{n} {why}" for why, n in skipped.items())
         state = ""
         if pending is not None:
-            state = (' <span class="badge s-revise">waiting for Claude and you to agree</span>' if name in pending
+            state = (' <span class="badge s-revise">waiting for Claude\'s answer</span>' if name in pending
                      else ' <span class="badge s-ok">in the agreed plan</span>')
         row = (f'<li>{thumb}<a class="title" href="{href}">{esc(name)}{"/" if folder else ""}</a>{state} '
                f'<span class="muted small">{esc(size)} · added {esc(e.get("added", ""))}</span>'
@@ -3933,7 +4137,7 @@ def page_attach(site: Site, kind: str, key: str) -> View | None:
     rows = attachment_rows(site, place, controls=True)
     if rows:
         out.append(card("Attached", rows))
-    applying = place.item_dir is not None and lab.guide_state(place.item_dir) == "apply"
+    applying = place.item_dir is not None and running_phase(site, site.state(), place.item_dir.name) == "change"
     if place.closed or applying:
         out.append(error_box(ERRORS["attach_apply" if applying else place.closed]))
         return View("Attachments", "".join(out), {"idea": "ideas", "proposal": "proposals"}.get(place.kind, "work"))
@@ -4233,7 +4437,7 @@ class Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/idea/([^/]+)", path)
         if m:
             return self.send_view(site, page_idea(site, m.group(1), query.get("tab", ""), at=query.get("in", ""),
-                                                  part=query.get("part", "")), path, query)
+                                                  part=query.get("part", ""), mode=query.get("edit", "")), path, query)
         m = re.fullmatch(r"/project/([^/]+)", path)
         if m:
             return self.send_view(site, page_project(site, unquote(m.group(1)), query.get("in", ""),
@@ -4245,9 +4449,9 @@ class Handler(BaseHTTPRequestHandler):
             here = query.get("here", "/")
             here = here if here.startswith("/") and not here.startswith("//") else "/"
             return self.send_bytes(200, LIVE[m.group(1)](site, here).encode("utf-8"), "text/html; charset=utf-8")
-        m = re.fullmatch(r"/work/([^/]+)/guide", path)
+        m = re.fullmatch(r"/work/([^/]+)/guide", path)        # the guide book's editor is gone (PRODUCT.md 3C)
         if m:
-            return self.send_view(site, page_guide_edit(site, m.group(1)), path, query)
+            return self.redirect(f"/idea/{quote(m.group(1))}?tab=guide")
         m = re.fullmatch(r"/attach/(idea|proposal|work)/([^/]+)", path)
         if m:
             return self.send_view(site, page_attach(site, m.group(1), m.group(2)), path, query)
@@ -4326,6 +4530,9 @@ class Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/work/([^/]+)/chat", path)
         if m:
             return self.post_chat(site, m.group(1), form, fresh, path)
+        m = re.fullmatch(r"/work/([^/]+)/map", path)
+        if m:
+            return self.post_map(site, m.group(1), form, fresh, path)
         m = re.fullmatch(r"/work/([^/]+)/rules", path)
         if m:
             return self.post_rules(site, m.group(1), form, fresh, path)
@@ -4451,7 +4658,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def post_chat(self, site: Site, slug: str, form: dict, fresh: bool, here: str) -> None:
         item_dir = valid_item(site, slug)
-        if item_dir is None or not (item_dir / lab.GUIDE).exists():
+        if item_dir is None or not (item_dir / "PROGRESS.md").exists():
             return self.send_view(site, None, here)
 
         def again(error: str, status: int) -> None:
@@ -4469,8 +4676,34 @@ class Handler(BaseHTTPRequestHandler):
                 return again(str(e), 409)
             except AttachError as e:
                 return again(ERRORS.get(str(e), str(e)), 400)
-        kick(site, slug)
+        if notice != "change_undone":
+            kick(site, slug)
         self.redirect(f"/idea/{quote(slug)}?done={notice}#chat")
+
+    def post_map(self, site: Site, slug: str, form: dict, fresh: bool, here: str) -> None:
+        """A change on the Map tab: an edit of your draft, Save or Discard (SPEC.md 5.8, part 3)."""
+        st = site.state()
+        i = find_idea(site, st, slug)
+        if i is None or not i.item_dir:
+            return self.send_view(site, None, here)
+
+        def again(error: str, status: int) -> None:
+            text = form.get("text") if form.get("action") == "text" else None
+            self.send_view(site, page_idea(site, slug, "map", error, status=status, at=form.get("at", ""),
+                                           part=form.get("part", ""), mode="text" if text is not None else "",
+                                           map_text=text), here)
+
+        if not fresh:
+            return again(STALE, 403)
+        with EDIT_LOCK:
+            try:
+                notice, at, part = map_action(site, i, form)
+            except EditError as e:
+                return again(str(e), 409)
+        if notice == "map_saved":
+            kick(site, slug)
+        self.redirect(f"/idea/{quote(slug)}?tab=map" + (f"&in={quote(at)}" if at else "")
+                      + (f"&part={quote(part)}" if part else "") + f"&done={notice}")
 
     def post_rules(self, site: Site, slug: str, form: dict, fresh: bool, here: str) -> None:
         item_dir = valid_item(site, slug)
@@ -4519,11 +4752,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_view(site, None, here)
 
         def again(error: str, status: int) -> None:
-            if form.get("action") == "save":
-                return self.send_view(site, page_guide_edit(site, slug, error, form.get("text", ""), status), here)
-            looks = form.get("action") in ("tried", "pick", "design_ok", "design_change")
-            self.send_view(site, page_idea(site, slug, "guide" if looks else "", error, reply=form.get("reply", ""),
-                                           status=status), here)
+            self.send_view(site, page_idea(site, slug, "guide", error, status=status), here)
 
         if not fresh:
             return again(STALE, 403)
@@ -4532,12 +4761,8 @@ class Handler(BaseHTTPRequestHandler):
                 notice = guide_action(site, item_dir, form)
             except EditError as e:
                 return again(str(e), 409)
-        if notice in ("guide_saved", "guide_approved", "guide_replied", "guide_agreed", "guide_undone",
-                      "design_tried", "design_picked", "design_approved", "design_change"):
-            kick(site, slug)
-        on_guide = notice in ("guide_saved", "guide_same", "guide_approved", "design_tried", "design_picked",
-                              "design_approved", "design_change")
-        self.redirect(f"/idea/{quote(slug)}?" + ("tab=guide&" if on_guide else "") + f"done={notice}")
+        kick(site, slug)
+        self.redirect(f"/idea/{quote(slug)}?tab=guide&done={notice}")
 
     def post_idea(self, site: Site, form: dict, fresh: bool, here: str) -> None:
         idea, project = form.get("idea", ""), form.get("project", "")

@@ -72,6 +72,68 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(maps.make_id("???"), "part")
 
 
+class EditTests(unittest.TestCase):
+    """Part 3: the operations behind the Map tab's forms, and the free comparison."""
+
+    def test_operations_keep_the_map_readable(self):
+        m = maps.parse(SAMPLE)
+        pid = maps.add_part(m, "Wi-Fi | rules", "only\non campus", inside="downloads")
+        self.assertEqual((pid, m.index[pid].name, m.index[pid].line), ("wi-fi-rules", "Wi-Fi / rules", "only on campus"))
+        self.assertEqual(maps.add_part(m, "Engine"), "engine-2")                       # ids stay unique
+        maps.move_part(m, "caps", "")
+        self.assertEqual((m.index["caps"].parent, m.parts[-1].id), ("", "caps"))
+        with self.assertRaises(maps.MapError):
+            maps.move_part(m, "downloads", "net-rules")                                # inside itself
+        maps.connect(m, "advice", "caps", "limits | picks", both=True)
+        maps.edit_connection(m, 0, "reads what you like", "only liked titles", False)
+        maps.remove_part(m, "downloads")                                               # and what's inside it
+        self.assertNotIn("engine", m.index)
+        self.assertFalse(any("net-rules" in (c.a, c.b) for c in m.connections))
+        self.assertEqual(maps.problems(maps.render(m)), [])
+        with self.assertRaises(maps.MapError):
+            maps.connect(m, "advice", "advice")
+        with self.assertRaises(maps.MapError):
+            maps.add_part(m, "  ")
+
+    def test_the_comparison_says_what_changed_by_id(self):
+        old = maps.parse(SAMPLE)
+        new = maps.parse(SAMPLE)
+        self.assertEqual(maps.compare(old, new), [])
+        new.parts.reverse()                                                            # order doesn't count
+        self.assertEqual(maps.compare(old, new), [])
+        maps.edit_part(new, "engine", "Download engine", "resume, caps and retries", "")
+        maps.move_part(new, "caps", "")
+        maps.add_part(new, "Subtitles", "fetches subtitles", inside="library")
+        maps.remove_part(new, "advice")
+        maps.edit_connection(new, 0, "allows", "", True)       # advice's went with it: net-rules -> engine is first
+        maps.connect(new, "library", "subtitles", "asks for")
+        texts = [c["text"] for c in maps.compare(old, new)]
+        self.assertIn("renamed \"Engine\" (engine) to \"Download engine\"", texts)
+        self.assertIn("changed what \"Download engine\" (engine) does: \"resume and speed caps\" -> "
+                      "\"resume, caps and retries\"", texts)
+        self.assertIn("moved \"Speed caps\" (caps) from inside \"Engine\" to at the top", texts)
+        self.assertIn("added the part \"Subtitles\" (subtitles) inside \"Library and Stremio\": fetches subtitles", texts)
+        self.assertIn("removed the part \"Advice\" (advice)", texts)
+        self.assertIn("changed the connection \"Network rules\" <-> \"Download engine\": note \"the engine asks "
+                      "before each start\" -> \"\"; now both ways", texts)
+        self.assertIn("connected \"Library and Stremio\" -> \"Subtitles\": asks for", texts)
+        self.assertFalse(any("advice -> library" in t or "\"Advice\" ->" in t for t in texts))   # gone with advice
+        parts = {p for c in maps.compare(old, new) for p in c["parts"]}
+        self.assertTrue({"engine", "caps", "subtitles", "library", "advice"} <= parts)
+
+    def test_a_brief_may_change_only_code_lines(self):
+        old = maps.parse(SAMPLE)
+        new = maps.parse(SAMPLE)
+        new.index["engine"].code = new.index["engine"].code + ["engine/extra.py"]
+        self.assertTrue(maps.only_code_changed(old, new))
+        renamed = maps.parse(SAMPLE)
+        maps.edit_part(renamed, "engine", "Download engine", renamed.index["engine"].line, renamed.index["engine"].note)
+        self.assertFalse(maps.only_code_changed(old, renamed))
+        joined = maps.parse(SAMPLE)
+        maps.connect(joined, "library", "caps", "asks")
+        self.assertFalse(maps.only_code_changed(old, joined))
+
+
 class ProgressTests(unittest.TestCase):
     STEPS = parse_progress("State: ACTIVE\n## Steps\n"
                            "- [x] 01 Set up the project (about 3% of a window)\n"
