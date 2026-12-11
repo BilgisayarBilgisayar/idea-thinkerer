@@ -353,8 +353,9 @@ def task_key(task: Task) -> str:
 
 
 def task_targets(task: Task) -> set[str]:
-    """What --target can name to pick this task: its proposal file, lab item or inbox line."""
-    return {str(v) for k, v in task.data.items() if k in ("proposal", "slug", "line") and v}
+    """What --target can name to pick this task: its proposal file, lab item or inbox line, or the
+    registered project an audit, map, change or request task is about."""
+    return {str(v) for k, v in task.data.items() if k in ("proposal", "slug", "line", "project") and v}
 
 
 def crash_record(task: Task, error: BaseException) -> dict:

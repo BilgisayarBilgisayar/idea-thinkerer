@@ -337,6 +337,10 @@ class TargetTests(unittest.TestCase):
         self.assertEqual(idle_runner.task_targets(task), {"a", "a.md"})
         self.assertEqual(idle_runner.task_targets(Task("propose", "l", 4, {"line": "Mine: x", "file": "m.md"})),
                          {"Mine: x"})
+        # a project's tasks are named by the project (2026-12-11: the first audit run couldn't be started)
+        self.assertEqual(idle_runner.task_targets(Task("audit_propose", "p", 4, {"project": "piano-practice",
+                                                                                  "file": "audit-setup-p.md"})),
+                         {"piano-practice"})
 
 
 class FileAccessTests(unittest.TestCase):
