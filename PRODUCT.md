@@ -795,8 +795,8 @@ Seven parts. Each works on its own and is tested before the next.
 **First real test:** piano-practice. It gets its audits and its map. Today's "Improve my piano
 practice" work (1 of 19 steps built) then goes onto that map: its steps reshape the parts they
 change, and new parts appear only for what it adds. Then comes Watch Companion's map, where everything is built and
-you can play freely. Idle runs stay paused until you give the go; your choice of 2026-12-11 is to
-start these first runs once all seven parts are built.
+you can play freely. Idle runs stay paused until you give the go. *Changed by you the same day:*
+the first runs come before part 7; they led to section 11.
 
 ### 10.10 Your decisions (2026-12-11)
 All fifteen as recommended:
@@ -830,3 +830,92 @@ All fifteen as recommended:
   section 9.
 - Your friend's memory pruning is for my own notes about this project, not for the thinkerer. I can
   offer it separately.
+
+## 11. The app works on its own copy (your decisions of 2026-12-11; plan, waiting for your OK)
+
+### 11.1 What you asked for
+After the first real runs you saw the piano work in two places: piano-practice under Projects, with
+the new audits and map, and "Piano Practice Studio, next version" under In development, with
+neither. Your words: you shouldn't see your old files in this app. The whole idea is to improve or
+build the app from a copy without touching the original files. The old files belong inside the
+project instead of in a separate place, and the app copies the originals, works on the copies, and
+leaves the originals in their folder.
+
+Your answers the same day:
+1. When an improved version is finished, it goes to a **new folder**, as Watch Companion did.
+2. This applies to **all the projects you wrote yourself**: piano-practice, Building_Acc, council,
+   order66 and gramirli.
+3. Later versions go into **that same folder, after your OK**.
+4. What the app already put in your folders **moves to the app**.
+
+### 11.2 What changes for you
+- **One page per app.** A project and the work on it are one page. For piano, that page has the
+  Conversation, Map, Audits, Requests and Rules tabs. While an idea is being built for it, the page
+  also has that idea's Proposal, Guide book, Progress and Files. In development and Projects both
+  lead to that page. The original folder doesn't appear anywhere as a project of its own.
+- **The app's copy.** The app copies your folder into a folder of its own, and that copy is what it
+  reads, audits, maps and changes. Your folder is only read, to refresh the copy with what you've
+  committed there, before new work starts. Building_Acc's copy leaves out every file its privacy
+  rules protect.
+- **Nothing is written in your folder.** That means no audit folder, no git hooks, no "Codebase
+  audits" note in its CLAUDE.md, and no branches. The app checks the copy's audits itself on every
+  pass, so it doesn't need the hooks.
+- **Handing it over.** When work is finished (an idea's build, or a batch of requests), the page
+  shows what changed.
+  - The first time, **Put it in a new folder** copies the result to a new folder under
+    `C:\Projects`, with a short CLAUDE.md as Watch Companion got. The final report suggests the
+    folder's name, and you can change it before you press.
+  - From then on, that folder is the project's folder. The page points to it, the copy is
+    refreshed from it, and later versions go into it when you press **Update my folder**. That is a
+    git commit there, so the old version stays in git, and files git ignores (a database, your
+    config) are left alone. If you have changes there you haven't committed, it asks you to commit
+    them first.
+  - Your original folder stays as the old version.
+- **Apps built here** (Watch Companion) work the same way: their folder already came from the app,
+  so later versions update it after your OK.
+
+### 11.3 What moves, and what stays
+- **Moves to the app:** the audits the app wrote in piano-practice (today) and in council and order66
+  (12-10). They become the copies' audits, so nothing is written twice. Then the audit folders, the
+  two git hooks and the uncommitted "Codebase audits" notes in CLAUDE.md are removed from those
+  three folders. You see the list before anything is removed.
+- **Stays, because you set it up yourself before the app existed:** Building_Acc's audits (from
+  11-29), its hooks and the note in its committed CLAUDE.md. The app's copy starts from a copy of
+  those audits. The app stops refreshing the ones in your folder; `/audit-update` in a chat there
+  still does.
+- **`_claude` stays as it is:** it is the app itself, and its audits serve our chats about it.
+- **Watch Companion's audit units** (waiting on its Audits tab) are written on the app's copy once
+  you approve them.
+- **The piano build** starts from piano-practice's audits. This also mends the one-time fault of
+  2026-12-11: its copy was made a minute before piano-practice had audits, so it had empty audit
+  settings.
+
+### 11.4 What it replaces
+- **D1** (audit runs write in your repo's `.claude_audits\`): audits now live on the app's copy.
+- **D3 and part 5's branches** (work comes back as a `thinkerer/<part>` branch you merge): replaced
+  by Put it in a new folder and Update my folder.
+- **10.10 item 8** (the "Codebase audits" note in your projects' CLAUDE.md): only folders the app
+  hands over get it.
+
+### 11.5 How it's built
+1. **The copy.** The app makes a copy of each registered project when you register it, and now for
+   the five projects you wrote yourself and for Watch Companion. It refreshes each copy before new
+   work. Every run that reads or changes a project uses the copy: audit setup, refresh and second
+   check, the map, your messages, requests, idea builds (each cloned from the copy) and proposals.
+2. **Moving what's there,** as in 11.3, with the list shown first.
+3. **One page per app.** The project page carries the idea's tabs, and In development, Projects and
+   the idea's old address lead there.
+4. **Handing over:** Put it in a new folder and Update my folder replace the branches. The project's
+   folder moves to the new one.
+5. **The documents and the tests.**
+
+After that come the piano runs (step 02, then its map), then Watch Companion's audits and map,
+then part 7 of the map (its look).
+
+### 11.6 Open points, with my recommendation
+1. **A project you still edit by hand** (Building_Acc, gramirli): its first finished change from the
+   app goes to a new folder, as decided. From then on you'd work in that folder; otherwise your
+   folder and the app's copy drift apart. The page says this before you press. *Recommended: yes,
+   as decided.*
+2. **Building_Acc's own audits stay in your folder** (11.3). *Recommended: yes.*
+3. **`_claude` stays as it is** (11.3). *Recommended: yes.*
