@@ -41,8 +41,12 @@ Status: **APPROVED on 2026-12-01.** Decisions D1 to D3 are in section 11.
   in section 6.
 - **The map, agreed 2026-12-11:** a map of each project's parts, audits kept current while an app
   is built, and a page for every project, with requests that come back as branches. The design is
-  in 5.8 (`PRODUCT.md` section 10); it is built in seven parts (section 8). Parts 1 (audits during
-  builds) and 2 (the map, to look at) were built on 2026-12-11; parts 3 to 7 are not built yet.
+  in 5.8 (`PRODUCT.md` section 10); it is built in seven parts (section 8). Parts 1 to 6 were built
+  on 2026-12-11; part 7 (the map's look) comes after the first real runs.
+- **The app's own copy, 2026-12-11:** after the first real runs you decided that the app never
+  writes in your folders. It works on its own copy of each project, a project and the work on it
+  share one page, and finished work goes to a new folder the first time and into that folder after
+  your OK later. This replaces D1, D3 and the branches of 5.8; it is in 5.9 (`PRODUCT.md` section 11).
 
 Based on [DESIGN-NOTES.md](DESIGN-NOTES.md). Once you approve this spec, it wins wherever the two
 differ.
@@ -64,7 +68,7 @@ weekly limit, and it stays out of your way while you're using Claude.
 | Approve or reject a proposal | In `ideas\proposals\<idea>.md`, set `Status:` to `APPROVED` or `REJECTED`. When you reject one, write the reason under "Your notes". |
 | Ask for changes to a proposal | Set `Status: REVISE` and write what to change under "Your notes". |
 | Order approved work | Set `Priority:` in the proposals (1 goes first). |
-| Take a finished result | On the item's page (In development), "Take the result": a new app has already been copied to `C:\Projects\<name>` with a `CLAUDE.md`. Open it in VS Code with the button and paste the line shown into a new chat. For an existing project, the line has the chat apply `patches\all.patch` on a branch (5.3). |
+| Take a finished result | A new app: on its page, "Take the result": it has already been copied to `C:\Projects\<name>` with a `CLAUDE.md`. Open it in VS Code with the button and paste the line shown into a new chat. Work on one of your projects (an idea or requests): on the project's page, Requests tab, press **Put it in a new folder** the first time and **Update my folder** after that (5.9). |
 | Pause everything | Create an empty file named `PAUSE` in `C:\Projects\_claude\`. Delete it to resume. |
 | Change limits or models | Edit `config.toml` (defaults are in appendix A). |
 
@@ -84,6 +88,8 @@ ideas\
   proposals\<slug>.md  one proposal per idea
   attachments\         files you attached to an idea (idea-<hash>\) or a proposal (<slug>\) (5.6)
 lab\<slug>\            one sandbox per approved item (layout in 5.3)
+copies\<name>\         the app's own copy of each registered project, with its audits (5.9; git-ignored)
+projects\<name>\       each project's map, conversation, requests and finished work (5.8, 5.9)
 runner\                scheduler code, prompts, hook scripts, tests
 state\                 machine-written: usage cache, heartbeat, lock, proposal states,
                        ubuntu.json (whether Ubuntu is ready for build steps, section 6)
@@ -621,10 +627,12 @@ lab\<slug>\
 
    For work on an existing project, nothing is copied: your project stays untouched. The card's
    line has the chat apply `patches\all.patch` on a new branch, run the tests and fix them. Set
-   `apps_home = ""` to leave new apps in `lab\`. *Since part 5 of the map (5.8, built 2026-12-11),
-   the runner makes that branch itself at the hand-over, `thinkerer/<part id>`, without touching
-   your working files, and the card names it; the patches are still written.* Since part 1, the
-   handoff `CLAUDE.md` gets the "Codebase audits" note when the app has audits.
+   `apps_home = ""` to leave new apps in `lab\`. *Since 5.9 (2026-12-11), the runner puts the work
+   into the app's copy of the project itself at the hand-over, as one commit, and the card sends
+   you to the project's Requests tab, where Put it in a new folder or Update my folder takes it to
+   a folder of yours; the patches are still written. (Part 5 of the map had it make a
+   `thinkerer/<part id>` branch in your project; 5.9 replaced that the same day.)* Since part 1,
+   the handoff `CLAUDE.md` gets the "Codebase audits" note when the app has audits.
 
 `PROGRESS.md` format:
 
@@ -639,6 +647,9 @@ Base: Building_Acc @ <commit>     (repo items only)
 ```
 
 ### 5.4 Audits
+- **Where they live (5.9, since 2026-12-11).** A project's audits live on the app's copy,
+  `copies\<name>\.claude_audits\`, not in your folder. Everything below that says "the project"
+  means that copy; `_claude` itself is the one project audited in place.
 - **Finding stale audits.** The runner runs `audit_status.py status` in every registered git
   project. This is free: no Claude calls.
 - **Refreshing them.** Refresh runs use the `audit-update` skill. `--restricted` doesn't load your
@@ -664,14 +675,16 @@ Base: Building_Acc @ <commit>     (repo items only)
   approve it:
   1. The runner runs `init`.
   2. A setup run writes the approved config and the first audits.
-  3. The runner installs the staleness hooks with `audit_status.py install-hooks`.
+  3. For `_claude` only, the runner installs the staleness hooks with `audit_status.py
+     install-hooks`. Copies need none: the runner checks them itself on every pass (5.9).
 - **Safety checks.** Staleness is checked read-only (`git diff --quiet`, as the script does it).
   After every audit run, the runner compares `git status` with its state before the run, and any
   change outside `.claude_audits\` raises an alert in `STATUS.md`.
-- **Writing audits (D1, decided 2026-12-01: yes).** `.claude_audits\` is git-ignored by design
-  (its `.gitignore` is `*`), so audits can't be delivered in a patch. Audit runs therefore write
-  directly to `<repo>\.claude_audits\` in your real projects, and to nothing else in the repo.
-  They also get read-only git commands and the project's own deny rules.
+- **Writing audits (D1, decided 2026-12-01: yes; replaced by 5.9 on 2026-12-11).**
+  `.claude_audits\` is git-ignored by design (its `.gitignore` is `*`), so audits can't be
+  delivered in a patch. Audit runs write directly to `.claude_audits\` of the app's copy (until
+  5.9: of your real project), and to nothing else in it. They also get read-only git commands and
+  the project's own deny rules.
 
 ### 5.5 Learning about you
 - When you change a proposal's status, the runner records the change together with your notes.
@@ -898,7 +911,8 @@ compare two versions (the idea of archify's before/after compare):
   of the project's map (`lab.start_map`, built), which is also kept as `.map\project-base.md`. The
   work changes the parts it touches there, and adds a part only for something new. Until the project
   has its map, the work has none: drawing its own would give the project's parts other ids. *Part 5,
-  built:* when you merge its branch, the runner merges the item's map into the project's
+  built; since 5.9:* when its work goes into the app's copy (until 5.9: when you merged its branch),
+  the runner merges the item's map into the project's
   (`maps.merge`, three-way by id, field by field, against `project-base.md`). What only the work
   changed comes in, and what only you changed stays. Where both changed the same thing, the
   project's version stays and the Requests tab lists it. The merge waits while a change of yours on
@@ -1126,12 +1140,11 @@ history or patches.
 - **Work on a copy of a project.** At setup, the runner copies the project's audits that were
   current at the copy's source commit, re-pinned to the copy's baseline (`audits.copy_project_audits`).
   Their verified pins are dropped, since the check was of the project, not the copy. A unit that
-  wasn't current is left out, and the catch-up writes it. *Part 5, built:* when the branch is made,
-  the runner keeps the copy's audits that the work changed and that are current
-  (`audits.keep_changed`, in `.map\branches\<id>\audits\`). When you merge the branch, it copies
-  them into the project pinned to the branch's commit, with no verified pin (`audits.copy_back`).
-  If your merge left those files as the branch had them, the audits are current; otherwise they
-  show as stale and the next refresh catches up.
+  wasn't current is left out, and the catch-up writes it. *Part 5, built; since 5.9:* when the work
+  goes into the app's copy of the project, the runner keeps the lab copy's audits that the work
+  changed and that are current (`audits.keep_changed`) and copies them into the app's copy, pinned
+  to the work's commit, with no verified pin (`audits.copy_back`). If a merge with newer work left
+  those files otherwise, they show as stale and the next refresh catches up.
 
 **Audits on your projects** (part 1, built 2026-12-11).
 - **Two pins.** `AUDIT.md`'s frontmatter gains `last_verified_commit` next to `last_audited_commit`.
@@ -1150,30 +1163,34 @@ history or patches.
   (`audit_refresh.md`, `{{missing}}`), costing `audit` plus `audit_verify` per new unit.
 - **The note.** After a successful setup, the runner adds the "Codebase audits" note to the project's
   `CLAUDE.md`, or writes a `CLAUDE.md` holding only the note if there is none
-  (`audits.add_claude_note`, D3). council and order66 got theirs on 2026-12-11.
+  (`audits.add_claude_note`, D3). council and order66 got theirs on 2026-12-11. *Since 5.9 only
+  `_claude` gets it this way; a folder the app hands over gets it with the hand-over, and the
+  notes written in your folders move out (5.9).*
 
 **Every project** (part 5, built 2026-12-11: `runner\projectwork.py`, `runner\branches.py`, the
 `project_change` and `requests` phases of `idle_runner`, and `webui.page_project`; plain until
 part 7).
 - **The page,** `/project/<name>`, from "Open its page" on the Projects page. Its tabs:
   - **Conversation:** the message box, and every discussion with what came of it (a request, a
-    proposal, not now, a branch, merged or deleted).
+    proposal, not now, finished work, in your folder or left out).
   - **Map:** the project's map, which you can change as in part 3.
-  - **Requests:** the branches to look at, with what each request was, whether it was tested, its
-    report, the `git diff` line and Discard; the requests still to do; those that couldn't be done,
-    with why, Try again and Discard; and what's settled.
+  - **Requests:** the finished work waiting for your folder (5.9), with what each request was,
+    whether it was tested, its report and Leave it out, and the hand-over button; the requests
+    still to do; those that couldn't be done, with why, Try again and Discard; and what's settled.
   - **Audits:** each unit, current or not and checked against the code or not, and growing folders.
   - **Rules:** the rules runs on it work under, read-only (from `projects.toml` and the project's
     `.claude\settings.json`).
 
   A card beside the tabs says what waits and for whom. Once a handed-over app is registered,
   `/idea/<slug>` opens `/project/<name>`, whose conversation starts with how the app was built; the
-  idea's own tabs are still there with `?tab=`.
+  idea's own tabs are still there with `?tab=`. *Since 5.9 the same holds for every idea built on
+  a project, and while one is being built the project's page carries its tabs.*
 - **Requests.** A message on the page (with files, which go to `projects\<name>\attachments\`), or a
   change saved on the project's map, waits for the project's change run (task `project_change`,
   `prompts\project_change.md`, `tasks.plan_project_changes`). Opus, high effort, `[costs] change`, 2
   tries per change (`project_change:<name>:<hash of CHANGE.md and MAP.md>`). It runs in
-  `projects\<name>\` here and reads the project through `--add-dir`, under the project's deny rules
+  `projects\<name>\` here and reads the app's copy of the project through `--add-dir`, under the
+  project's deny rules
   and the files it marks as never read. It may write only that `CHANGE.md` and `MAP.md`. If the
   project changes during the run, the run fails and you get an alert. Its answer in `CHANGE.md` has:
   - `What I understood:`
@@ -1200,7 +1217,7 @@ part 7).
 - **Doing requests** (task `requests`, `tasks.plan_requests`). One run takes the requests waiting on
   a project, up to `[requests] per_run` (4) and `max_cost` (12% by their sizes). It costs their
   sizes, at least `[costs] step`, and tries count per batch (`requests:<name>:<ids and tries>`).
-  - **The copy.** Each run gets a fresh copy of the project at its HEAD, `lab\<name>-requests\`
+  - **The copy.** Each run gets a fresh copy of the app's copy at its HEAD, `lab\<name>-requests\`
     (`git archive`, a baseline commit, the project's current audits; `item.json` says `requests`, so
     it is never taken for an idea). The copy check of 5.3 runs on it. Each request is written to
     `requests\<id>.md` from its discussion, with its files.
@@ -1214,34 +1231,17 @@ part 7).
     - One with no report waits for the next run.
     - If the run changed no file, the requests fail.
     - At the last try, the requests left fail. "Try again" gives a failed request fresh tries.
-- **Branches.** The runner turns the work into one commit on a branch in your project,
-  `thinkerer/<the first part it touches>` (`-2` and so on if the name is taken), on top of the
-  commit the copy was made from (`branches.make_branch`).
-  - It builds the commit through a temporary index (`GIT_INDEX_FILE`, `read-tree` of that commit,
-    then each changed file hashed into your repo with `hash-object --path`, so your line-ending
-    settings apply, then `write-tree`, `commit-tree`, and `update-ref` only while the name is
-    free). Your working files, your index and your current branch are never touched. The commit is
-    by "idea thinkerer", unsigned, with no hooks.
-  - `projects\<name>\branches.json` records each branch: its commit and base, the requests on it,
-    and the files it changes.
-  - You merge the branch in VS Code when you like. Every pass of the runner, and every time you open
-    the page, checks the open branches for free (`projectwork.settle_branches`, `git for-each-ref
-    --contains`).
-    - Another branch of yours holds the commit: you merged it. The work is taken: its requests are
-      marked merged, and its audits come back (above).
-    - The branch is gone and nothing holds the commit: its requests count as dropped.
-  - **Discard** deletes the branch and drops its requests. It refuses while the branch is checked
-    out, or once you've added commits to it.
-  - **Ideas about a project** get the same at the hand-over (`hand_over_branch`, 5.3, step 7). Their
-    take card names the branch, and the project's Requests tab lists it; their map comes back when
-    you merge it (above). The patches are still written.
+- **Where the work goes.** *Built as branches in your project on 2026-12-11 (`thinkerer/<part>`,
+  `branches.json`, merge or Discard); replaced the same day by 5.9:* the work becomes one commit in
+  the app's copy of the project, and waits there for your folder.
 - **Register** (built): on a finished app's page, once you've taken it home to a git repository.
-  One click adds `[projects.<name>]` with its path to `projects.toml`, keeping what's there and
-  checking that the file still reads. It installs the audit hooks when the app has audits, and
-  copies the map the app was built with to `projects\<name>\MAP.md`, as answered.
+  One click adds `[projects.<name>]` with its path and `from_app = true` to `projects.toml`,
+  keeping what's there and checking that the file still reads. It installs the audit hooks in that
+  folder when the app has audits (the app made the folder), makes the app's copy of it with those
+  audits, and copies the map the app was built with to `projects\<name>\MAP.md`, as answered.
 - **Privacy** is as for every run on a strict project: the deny rules, the copy check, no open
-  internet, and no Gemini. The page writes only in `projects\<name>\`, `projects.toml` (Register),
-  and your project's `thinkerer/*` branches (Discard).
+  internet, and no Gemini. The page writes only in `projects\<name>\`, `projects.toml` (Register,
+  the hand-over), the app's copies, and a folder you hand work to (5.9).
 
 **"Calls I made" and "Investigate this with Claude"** (part 6, built 2026-12-11: `runner\calls.py`,
 `runner\investigate.py`; plain until part 7).
@@ -1249,8 +1249,8 @@ part 7).
   its own that you might want the other way (a library, a default, how something behaves,
   something the brief asked for that it did differently or left out), one line each,
   `- <what it chose> instead of <the other option>: <why>`, or `- None`. Request reports have the
-  same section (`prompts\request.md`), shown in the report; their branch is how you take or drop
-  that work.
+  same section (`prompts\request.md`), shown in the report; Leave it out, or putting the work in
+  your folder, is how you drop or take that work.
 - **Reading them** costs nothing (`calls.of_item`, from `steps\NN-report.md`). The conversation
   shows, after the steps built, "Step NN made K calls on its own:" with each call. A part's panel on
   the Map tab lists the calls of its steps under "Calls made here".
@@ -1330,7 +1330,7 @@ runs):
   - `execute_brief.md`, and the prompts that tell steps and shared starts what to read: audits
     first
   - built (part 5): `audit_refresh.md` (`{{missing}}`: the folders you added); for an idea about a
-    project, the report run's `{{take}}` says the runner puts the work on its branch
+    project, the report run's `{{take}}` says the runner puts the work in the app's copy (5.9)
   - built (part 6): `execute_step.md` and `request.md`, "Calls I made"
 
 **Who may write what** (adds to the table in section 6):
@@ -1345,10 +1345,91 @@ runs):
 | Project change | that project's `projects\<name>\CHANGE.md` and `MAP.md` (built) |
 | Request | its copy's `repo\` and `reports\` (built) |
 
-No run writes `.map\`, `requests.json`, `branches.json`, `INVESTIGATE.md`, `INVESTIGATE-ANSWER.md` or
+No run writes `.map\`, `requests.json`, `results.json`, `INVESTIGATE.md`, `INVESTIGATE-ANSWER.md` or
 `.investigate\` (the runner writes the note, your chat in VS Code the answer).
-No run writes anything in your real projects except `.claude_audits\` (D1). The runner itself writes
-`thinkerer/*` branches, the audits a merged branch brings back, and the `CLAUDE.md` note (D3).
+Since 5.9 no run writes anything in your folders: runs work on the app's copies.
+
+### 5.9 The app's own copy (decided and built 2026-12-11; `PRODUCT.md` section 11)
+
+After the first real runs you decided that the app never writes in the folders you work in. It works
+on its own copy of each project, a project and the work on it share one page, and finished work goes
+to a new folder the first time and into that folder after your OK later. This replaces D1, D3 and
+part 5's branches (section 11). Code: `runner\copies.py`, the results in `runner\projectwork.py`,
+and `webui.py`. Tests: `test_copies.py`, `test_projectwork.py`, `test_branches.py` and the project
+tests in `test_webui.py`.
+
+- **The copy**, `copies\<name>\` (git-ignored here). `copies.make` clones your folder
+  (`git clone --no-hardlinks --no-checkout`), then checks it out. For a strict project a sparse
+  checkout leaves out every file its rules mark as data (`rules.data_patterns`), and the runner then
+  checks that none is on disk; if one is, the copy is removed again and not used. `_claude` is the
+  one project used in place (`copies.is_app`): it is the app itself.
+- **How runs see a project.** `idle_runner.projects_for` and `webui.Site.project` give every run and
+  page the project with `path` = the copy and `folder` = your folder (`copies.view`). Deny rules
+  written with your folder's absolute path hold for the copy too (`rules.for_copy`). The project's
+  `.claude\settings.json` is read from your folder. Every run that reads or changes a project uses
+  the copy: the audit runs, the map, the change run, request runs, and idea builds
+  (`lab.setup_item` archives the copy's HEAD).
+- **Every pass** that isn't paused, before anything else (`idle_runner.ensure_copies`,
+  `copies.ensure_all`, free):
+  - A missing copy is made. A new copy takes the audits in your folder, if it has any
+    (`copies.take_over_audits`).
+  - Each copy is refreshed from your folder: `git fetch` of its HEAD, then a fast-forward, or a merge
+    when the copy holds work that waits for your folder. If the two change the same lines, the copy
+    stays as it was. The reason goes to `projects\<name>\copy.json`, and the page's "Now" card
+    shows it.
+  - Its audits are checked as before (5.4), with no hooks needed.
+- **Finished work** (`projectwork.bring_in`): a batch of requests, or an idea about the project,
+  becomes one commit on the commit it started from (`branches.make_commit`). It goes into the copy
+  as a fast-forward, or as a merge when newer work came in since. If that merge clashes, nothing
+  changes and the requests fail with the reason. The audits the work kept current come along
+  (`audits.keep_changed`, `copy_back`).
+  - `projects\<name>\results.json` lists each result: where it came from, its requests or its idea,
+    its title and files, its commit and base, and its state.
+  - The states are `ready` (in the copy), `delivered` (your folder has it) and `left_out`. Requests
+    are `ready`, then `delivered`, or `discarded`.
+  - Every pass, and every time you open the page, `projectwork.settle_results` marks as delivered
+    each result whose commit your folder holds (`git merge-base --is-ancestor`). That works whether
+    you pressed the button or pulled it yourself. An idea's map changes go into the project's map
+    once no change of yours waits (part 5's merge).
+  - **Leave it out** undoes a result in the copy (`git revert`) and drops its requests. It is
+    refused when later work builds on it.
+- **Putting it in your folder** (Requests tab; `webui.deliver`, `copies.deliver_new`,
+  `deliver_update`). It is refused while Claude works on the project, or when nothing waits.
+  - **Put it in a new folder,** the first time. The page suggests `<your folder>-2`, and you can
+    change it. The folder must be an absolute path that is new or empty, whose parent exists. It
+    can't be your folder, nor inside `_claude`. The runner then:
+    - clones the copy there and removes the clone's link back
+    - copies the audits, and installs the staleness hooks when there are audits (the app made
+      this folder)
+    - sets `projects.toml`: `path` to the new folder, `from_app = true` and `original` to your
+      old folder, written in that order
+    - points the copy at the new folder from then on
+
+    The page says first that a folder you still edit by hand drifts apart from this one (11.6, 1).
+  - **Update my folder,** for a folder that came from the app (`from_app`). Watch Companion counts as
+    one. The runner first refreshes the copy. If the folder has uncommitted changes to tracked files,
+    it stops and asks you to commit them. Otherwise it fetches the copy's HEAD into the folder and
+    fast-forwards it (`git merge --ff-only`): a commit there, so the old version stays in git, and
+    files git ignores stay as they are. Then it copies the audits.
+- **One page per app** (`webui.active_build`, `idea_home`):
+  - While an idea is being built on a registered project, `/project/<name>` is that idea's page,
+    with the project's name, your folder and "Being built now". Its tabs are the idea's
+    (Conversation, Map, Proposal, Guide book, Progress, Files, Rules) plus the project's Requests and
+    Audits. The conversation starts with what came before on the project, and the rail has both
+    status cards.
+  - `/idea/<slug>` leads there, and so does In development. The Projects page shows "being built:
+    <name>" on the project instead of a second entry.
+  - A finished idea about a project, and a finished app you registered, lead to the project's page
+    too. Its conversation starts with how they were built, and "Built here as <name>" links to each
+    one's own tabs, which stay at `/idea/<slug>?tab=...`.
+- **What the app wrote in your folders before** (one-time, 2026-12-11): `copies.app_made` lists the
+  audit folder, the git hooks that run `audit_status.py`, and an uncommitted `CLAUDE.md` that holds
+  only the "Codebase audits" note. The copies take the audits first. You see the list, and only then
+  does `copies.remove` remove it. This covers piano-practice, council and order66. Building_Acc's
+  own audits, hooks and committed note stay: you set them up before the app existed, and its copy
+  starts from a copy of them.
+- **What is written in your folders now:** nothing, except what you press. Put it in a new folder
+  writes a new folder; Update my folder adds commits to a folder that came from the app.
 
 ## 6. Sandbox and permissions
 
@@ -1383,7 +1464,7 @@ What each flag does here:
 | Proposal, revise, learn | `ideas\` | `proposals\` and `learned.md` only | Read, Glob, Grep, Write, Edit |
 | Execute a step | `lab\<slug>\` | anything inside it | the same, plus Bash only inside Ubuntu's sandbox (below) |
 | A group's shared start | `lab\<slug>\` | nothing | the same as a step (the copies need the same tools) |
-| Refresh an audit | the real repo | `.claude_audits\` only (D1) | the same, plus Skill and the skill's fixed commands, each checked by a validator (below) |
+| Refresh an audit | the app's copy (5.9; `_claude` itself in place) | its `.claude_audits\` only | the same, plus Skill and the skill's fixed commands, each checked by a validator (below) |
 
 The map (5.8) adds the change, map, verify and request runs; what each may write is at the end of
 5.8.
@@ -1743,7 +1824,23 @@ this order, each tested before the next:
      as your answer
 
    Not yet tried on a real run: your choice is to try all parts once all seven are built.
+   *Its branches were replaced the same day by the app's own copy (5.9), built and tested as below.*
 7. **The look of the map:** three looks, a pick, then the design.
+
+**The app's own copy** (5.9, decided after the first real runs and built 2026-12-11, before part 7;
+`test_copies.py`, `test_projectwork.py`, `test_branches.py`, `test_build_audits.py` and the project
+tests in `test_webui.py`):
+- the copy made, refreshed by fast-forward or next to waiting work, and a conflict reported; a
+  strict project's data files left out; your folder's deny rules holding for the copy
+- an audit setup writing on the copy only: no audit folder, hooks or note in your folder
+- a request and an idea going into the copy as one commit, your folder untouched; delivered once
+  your folder has it; Leave it out
+- Put it in a new folder (refused for your folder and for a relative path), then Update my folder
+  (refused with uncommitted changes, and when nothing waits)
+- one page: an idea built on a project is the project's page, with its tabs; finished, the
+  project's page again, with how it was built
+- what the app wrote in your folders, listed and removed; a lab copy made before its project had
+  audits taking them after all
 
 First real test: piano-practice. It gets its audits and its map. Then the "Improve my piano
 practice" work (1 of 19 steps built) goes onto that map: its steps reshape the parts they change, and
@@ -1794,10 +1891,12 @@ What the logs also show:
 
 ## 11. Decisions
 
-D1 and D2 were made on 2026-12-01, and D3 on 2026-12-11.
+D1 and D2 were made on 2026-12-01, and D3 on 2026-12-11. D1 and D3 were replaced on 2026-12-11 by
+your decision that the app never writes in your folders (5.9, `PRODUCT.md` section 11).
 
 - **D1: may audit runs write to `<repo>\.claude_audits\`? Yes,** to that folder only (see 5.4).
-  Without it, audits couldn't be refreshed unattended.
+  Without it, audits couldn't be refreshed unattended. *Replaced by 5.9: audit runs write in the
+  app's copy of the project, and nothing is written in your folder.*
 - **D2: may idle runs start a 5-hour window themselves? No, not in v1.** One example would be
   overnight, when the week is under pace. That would use weekly quota you'd otherwise lose, but if
   you sat down during that window you'd find most of it already used. Decide again after the first
@@ -1816,6 +1915,10 @@ D1 and D2 were made on 2026-12-01, and D3 on 2026-12-11.
 
   Claude runs still write only `.claude_audits\` there (D1). The note and the branches (part 5,
   5.8) were built on 2026-12-11.
+
+  *Replaced the same day by 5.9:* the runner writes nothing in your folders. Finished work waits in
+  the app's copy until you press Put it in a new folder or Update my folder, and only folders the
+  app hands over get the note.
 
 ## Appendix A: `config.toml` defaults
 

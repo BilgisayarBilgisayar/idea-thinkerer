@@ -13,13 +13,18 @@ agreed design and wins over everything else. `STATUS.md` (generated) shows the l
     the calls you reversed), its map (`MAP.md`, saved from the Map tab's draft), the guide's
     approval (`.guide\`), its look picks, a blocked item's PROGRESS.md answer (which also moves
     `INVESTIGATE.md` and its answer into `.investigate\`), and its `rules.json`
-  - `projects.toml`, only for "Apply to all work on <project>" on a rule-change card, and Register
-    (it adds a project)
+  - `projects.toml`, only for "Apply to all work on <project>" on a rule-change card, Register (it
+    adds a project), and Put it in a new folder (it moves the project's `path`)
   - on a project's page (`/project/<name>`): your side of a change (`projects\<name>\CHANGE.md`,
-    `.map\`, `attachments\`), its `MAP.md`, and `requests.json`, `branches.json` and `units.json`;
-    in the project itself only Discard (it deletes a `thinkerer/*` branch), Register's audit hooks,
-    and the audits a merged branch brings back to `.claude_audits\`
+    `.map\`, `attachments\`), its `MAP.md`, `requests.json`, `results.json` and `units.json`, and
+    the app's copy (`copies\<name>\`: Leave it out reverts a result there)
+  - in a folder of yours, only what you press: Put it in a new folder (a new folder) and Update my
+    folder (commits in a folder that came from the app), and Register's audit hooks in a finished
+    app's folder (SPEC.md 5.9)
   - `state\settings.json`, `council.json` and `keep_going.json`, and the PAUSE file
+- **Projects are copied:** runs and pages work on `copies\<name>\`, the app's own copy of each
+  registered project (`runner\copies.py`, SPEC.md 5.9; git-ignored). The user's folders are only
+  read, except `_claude` itself, which is used in place.
 
   Its "Do it now" buttons start `idle_runner.py --force --only <kind> --target <name>`. "Build the
   whole project" writes `state\keep_going.json`, whose items run outside the spend zone (SPEC.md 5.3).
@@ -36,7 +41,7 @@ agreed design and wins over everything else. `STATUS.md` (generated) shows the l
 - **Save `ideas\` and `projects\` at the end of each work session:** `git add ideas projects` and
   commit, so the proposals, notes and project maps the UI and runs write have a history (the user's
   choice, 2026-12-10; `projects\` holds each registered project's `MAP.md`, conversation, requests
-  and branches since 2026-12-11). Attachments stay git-ignored. There's no remote, so this is a local history, not a backup.
+  and finished work since 2026-12-11). Attachments stay git-ignored. There's no remote, so this is a local history, not a backup.
 
 ## Codebase audits
 Before reading source to understand structure, check `.claude_audits/AUDIT_INDEX.md` first.

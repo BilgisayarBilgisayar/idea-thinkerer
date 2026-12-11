@@ -188,6 +188,21 @@ class CopyTests(unittest.TestCase):
         self.assertEqual((todo["missing"], todo["stale"]), (["tests"], []))
         self.assertEqual(lab.git(work, "status", "--porcelain").stdout.strip(), b"")   # never committed
 
+    def test_a_copy_set_up_before_its_project_had_audits_takes_them_later(self):
+        """The piano build of 2026-12-11: its copy was made a minute before the project's audits, so it
+        had units by rule and none written. The next pass gives it the project's audits after all."""
+        kept = self.tmp / "kept"
+        (self.project / ".claude_audits").rename(kept)
+        item = lab.setup_item("x", self.proposal("A copy of proj delivered as a patch."), self.projects,
+                              lab=self.tmp / "lab")
+        self.assertEqual(item["audit_units"], "rule")
+        kept.rename(self.project / ".claude_audits")
+        self.assertTrue(lab.ensure_audits(self.tmp / "lab" / "x", item, self.projects))
+        self.assertEqual(item["audit_units"], ["pkg", "tests"])
+        self.assertIn("data/**", (self.tmp / "lab" / "x" / "repo" / ".claude_audits" / "config.json")
+                      .read_text(encoding="utf-8"))
+        self.assertFalse(lab.ensure_audits(self.tmp / "lab" / "x", item, self.projects))   # once only
+
     def test_a_new_app_gets_units_by_rule_and_setup_is_idempotent(self):
         item = lab.setup_item("x", self.proposal("A new app in lab."), self.projects, lab=self.tmp / "lab")
         work = self.tmp / "lab" / "x" / "app"

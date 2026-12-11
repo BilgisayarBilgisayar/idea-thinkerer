@@ -2,6 +2,7 @@
 state/
 logs/
 lab/
+copies/
 STATUS.md
 PAUSE
 __pycache__/

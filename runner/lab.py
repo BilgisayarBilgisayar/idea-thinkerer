@@ -105,11 +105,16 @@ def ensure_audits(item_dir: Path, item: dict, projects: dict) -> bool:
     The folder's .gitignore holds `*`, so audits never reach the copy's history or its patches.
     Returns True if it set anything up."""
     work = workdir(item_dir, item)
+    project = projects.get(item.get("project") or "") if item.get("kind") == "repo" else None
+    source = Path(project["path"]) if project else None
+    if (work / audits.AUDITS).is_dir() and item.get("audit_units") == "rule" and not audits.read_units(work) \
+            and source and audits.read_units(source):
+        # Set up before its project had audits, and none written since (the piano build, 2026-12-11):
+        # it takes the audits and the settings you approved for the project after all.
+        shutil.rmtree(work / audits.AUDITS)
     if (work / audits.AUDITS).is_dir() or not (work / ".git").is_dir():
         return False
     audits.init_folder(work)
-    project = projects.get(item.get("project") or "") if item.get("kind") == "repo" else None
-    source = Path(project["path"]) if project else None
     if source and audits.read_units(source):
         audits.copy_project_audits(source, item["base_commit"], work, item["baseline"])
         item["audit_units"] = [u.scope for u in audits.read_units(source)]
@@ -1307,11 +1312,16 @@ def remove_item(slug: str, lab: Path = LAB) -> None:
 
 
 def project_deny_rules(project: dict) -> list[str]:
-    """The deny rules in the project's own .claude\\settings.json, plus projects.toml's extra_deny."""
-    rules = list(project.get("extra_deny", []))
-    settings = Path(project["path"]) / ".claude" / "settings.json"
+    """The deny rules in the project's own .claude\\settings.json, plus projects.toml's extra_deny.
+    They are read in your folder (a copy may lack an untracked settings file); for the app's copy of
+    it (copies.view), the rules naming your folder's path are given for the copy's path too."""
+    found = list(project.get("extra_deny", []))
+    folder = project.get("folder") or project["path"]
+    settings = Path(folder) / ".claude" / "settings.json"
     try:
-        rules += json.loads(settings.read_text(encoding="utf-8")).get("permissions", {}).get("deny", [])
+        found += json.loads(settings.read_text(encoding="utf-8")).get("permissions", {}).get("deny", [])
     except (OSError, ValueError):
         pass
-    return rules
+    if project.get("folder") and project["folder"] != project["path"]:
+        found = rules.for_copy(found, project["folder"], project["path"])
+    return found

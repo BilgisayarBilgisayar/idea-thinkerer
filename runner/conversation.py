@@ -195,10 +195,10 @@ def changes(item_dir: Path) -> list[Message]:
 OUTCOME_WORDS = {"not now": "**Not now.**", "approved": "**Approved it as an idea about this project.**"}
 
 
-def project(folder: Path, requests: list[dict], branches: list[dict]) -> list[Message]:
-    """A project's page (SPEC.md 5.8, part 5): your requests and Claude's answers, then what came of
-    them: each request done (on its branch) or not, the branches you merged or discarded, and the
-    branches ideas about the project came back on. Oldest first."""
+def project(folder: Path, requests: list[dict], results: list[dict]) -> list[Message]:
+    """A project's page (SPEC.md 5.8, part 5; 5.9): your requests and Claude's answers, then what came
+    of them: each request done (in the app's copy) or not, the work ideas about the project brought
+    into the copy, and what went into your folder or was left out. Oldest first."""
     msgs = changes(folder)
     for r in lab.change_history(folder):
         words = OUTCOME_WORDS.get(r.get("outcome"))
@@ -208,12 +208,11 @@ def project(folder: Path, requests: list[dict], branches: list[dict]) -> list[Me
                 f" Its proposal is `{r['proposal']}`, on the Ideas page." if r.get("proposal") else ""), at=at))
     for r in requests:
         rid, run_at = r.get("id"), float(r.get("ran") or r.get("at") or 0)
-        if r.get("state") == "built" or r.get("state") == "taken":
+        if r.get("state") in ("ready", "delivered"):
             msgs.append(Message("claude", day_of(run_at), "built",
-                                f"Did request {rid}: it's on the branch `{r.get('branch', '')}`"
-                                + (", tested." if r.get("tested") else ", not tested here.")
-                                + " Look at it in VS Code and merge it when you like.", ("See it", "requests"),
-                                at=run_at))
+                                f"Did request {rid}" + (", tested" if r.get("tested") else ", not tested here")
+                                + ". It's in the app's copy of the project, waiting for your folder.",
+                                ("See it", "requests"), at=run_at))
         elif r.get("state") == "failed":
             msgs.append(Message("claude", day_of(run_at), "built",
                                 f"Couldn't do request {rid}: {r.get('note') or 'see its report'}.",
@@ -221,18 +220,21 @@ def project(folder: Path, requests: list[dict], branches: list[dict]) -> list[Me
         if r.get("state") == "discarded":
             at = float(r.get("discarded") or 0)
             msgs.append(Message("you", day_of(at), "change", f"**Discarded request {rid}.**", at=at))
-    for b in branches:
-        at = float(b.get("settled") or 0)
+    for b in results:
         if b.get("from") == "idea":
             made = float(b.get("at") or 0)
-            msgs.append(Message("claude", day_of(made), "done", f"“{b.get('title', '')}” came back as the branch "
-                                f"`{b['name']}`.", ("See it", "requests"), at=made))
-        if b.get("state") == "taken":
-            msgs.append(Message("you", day_of(at), "done", f"**Merged `{b['name']}`.**"
+            msgs.append(Message("claude", day_of(made), "done", f"“{b.get('title', '')}” is finished: it's in the "
+                                "app's copy of the project, waiting for your folder."
                                 + (" Its map changes are in the project's map now." if b.get("map_merged") else ""),
-                                at=at))
-        elif b.get("state") == "gone":
-            msgs.append(Message("you", day_of(at), "change", f"**Deleted `{b['name']}`** in the project.", at=at))
+                                ("See it", "requests"), at=made))
+        if b.get("state") == "delivered":
+            at = float(b.get("delivered") or 0)
+            msgs.append(Message("you", day_of(at), "done", f"**Put “{b.get('title', '')}” in your folder**, "
+                                f"`{b.get('folder', '')}`.", at=at))
+        elif b.get("state") == "left_out":
+            at = float(b.get("settled") or 0)
+            msgs.append(Message("you", day_of(at), "change", f"**Left out “{b.get('title', '')}”:** the app's "
+                                "copy undid it.", at=at))
     return sorted(msgs, key=Message.key)
 
 

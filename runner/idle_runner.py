@@ -15,6 +15,7 @@ import os
 import subprocess
 import re
 import shutil
+import tempfile
 import sys
 import time
 import traceback
@@ -26,6 +27,7 @@ import attachments                                                     # noqa: E
 import audits                                                          # noqa: E402
 import branches                                                        # noqa: E402
 import claude_run                                                    # noqa: E402
+import copies                                                          # noqa: E402
 import council                                                         # noqa: E402
 import investigate                                                     # noqa: E402
 import lab                                                             # noqa: E402
@@ -35,8 +37,8 @@ import rules                                                           # noqa: E
 import shots                                                      # noqa: E402
 import status                                                          # noqa: E402
 import wsl                                                             # noqa: E402
-from common import (IDEAS, LAB, LOGS, NOWIN, PROJECT_DATA, PROPOSALS, ROOT, RUNNER, STATE, find_claude,  # noqa: E402
-                    local, python_exe, read_json, write_json, write_text)
+from common import (COPIES, IDEAS, LAB, LOGS, NOWIN, PROJECT_DATA, PROPOSALS, ROOT, RUNNER, STATE,  # noqa: E402
+                    find_claude, local, python_exe, read_json, write_json, write_text)
 from config import apply_settings, load_config, load_projects          # noqa: E402
 from decide import WEEK, Decision, Snapshot, Task, decide_all          # noqa: E402
 from tasks import (detect_decisions, group_effort, is_look_step, load_inbox, load_proposals,  # noqa: E402
@@ -251,8 +253,21 @@ def decision_from_dict(d: dict | None) -> Decision | None:
 # ---------- tasks ----------
 
 def projects_for(opts) -> dict:
-    """projects.toml, or the file given with --projects (used to keep tests off real projects)."""
-    return load_projects(Path(opts.projects)) if getattr(opts, "projects", None) else load_projects()
+    """projects.toml, or the file given with --projects (used to keep tests off real projects), as the
+    runner works on them: each project's "path" is the app's own copy of it, and "folder" your folder,
+    which the runner only reads (copies.view; PRODUCT.md section 11, SPEC.md 5.9)."""
+    raw = load_projects(Path(opts.projects)) if getattr(opts, "projects", None) else load_projects()
+    return copies.views(raw, COPIES)
+
+
+def ensure_copies(projects: dict) -> None:
+    """Free, every pass that isn't paused: each project's copy is made, or brought up to what you've
+    committed in your folder (copies.ensure_all)."""
+    try:
+        for note in copies.ensure_all(projects, PROJECT_DATA, COPIES):
+            say(note)
+    except Exception as e:                                # noqa: BLE001  (never crash a trigger over it)
+        say(f"the projects' copies couldn't be brought up to date: {e}")
 
 
 def check_projects(opts, verify_days: float | None = None, cfg: dict | None = None) -> list:
@@ -306,15 +321,15 @@ def ensure_investigate_notes(projects: dict, lab_dir: Path = LAB) -> None:
             say(f"{item_dir.name}: couldn't write its INVESTIGATE.md: {e}")
 
 
-def settle_all_branches(projects: dict, data: Path | None = None) -> None:
-    """Free, every pass: the branches you merged or deleted in your projects (projectwork.settle_branches)."""
+def settle_all_results(projects: dict, data: Path | None = None) -> None:
+    """Free, every pass: the finished work your folders have now (projectwork.settle_results)."""
     data = data or PROJECT_DATA
     for name, p in projects.items():
         try:
-            for note in projectwork.settle_branches(name, p, data / name):
+            for note in projectwork.settle_results(name, p, data / name):
                 say(f"{name}: {note}")
         except Exception as e:                            # noqa: BLE001  (never crash a trigger over it)
-            say(f"{name}: couldn't check its branches: {e}")
+            say(f"{name}: couldn't check its finished work: {e}")
 
 
 def render_prompt(name: str, **values: str) -> str:
@@ -529,7 +544,7 @@ def run_project_change(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         model=opts.model or cfg["models"].get("change", "opus"), effort=opts.effort or cfg["effort"].get("change"),
         writable=[str(change)] + ([str(target)] if has_map else []), wrap_up_writable=[str(change)],
         protected=[str(folder / lab.MAP_DIR / "*"), str(folder / attachments.ATTACH / "*"),
-                   str(folder / projectwork.REQUESTS), str(folder / projectwork.BRANCHES),
+                   str(folder / projectwork.REQUESTS), str(folder / projectwork.RESULTS),
                    str(folder / projectwork.REPORTS / "*")],
         wrap_up_message="Quota wrap-up: finish your answer in CHANGE.md as it stands, with its Outcome line, and stop.",
         deny=lab.project_deny_rules(project) + audits.never_read_rules(path),
@@ -640,7 +655,7 @@ def run_requests(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     a fresh copy of the project, like a build step (Ubuntu's sandbox under the project's rules, Sonnet,
     Opus on a retry, the copy check for a strict project). For each request it writes a test that
     shows it, fixes it, runs the tests, updates the audits and reports. What it did comes back as one
-    branch in the project (branches.make_branch)."""
+    commit in the app's copy of the project (projectwork.bring_in), ready for your folder."""
     d, now = task.data, time.time()
     name, key = d["project"], task_key(task)
     projects = projects_for(opts)
@@ -732,10 +747,11 @@ def run_requests(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
 
 def settle_requests(folder: Path, item_dir: Path, item: dict, repo: Path, taken: list[dict], res,
                     stopped_early: bool, audit_before: dict | None, ubuntu: bool) -> tuple[bool, str]:
-    """After a request run: each request's report goes to projects\\<name>\\reports\\. The ones done
-    come back as one branch in the project, with the audits they updated kept for when you merge it.
-    The ones not done are failed, with the report's reason. A run cut short gives every request back
-    to the queue. Returns (ok, note)."""
+    """After a request run: each request's report goes to projects\\<name>\\reports\\. The ones done go
+    into the app's copy of the project (`repo`) as one commit, with the audits they updated, and wait
+    there for your folder (projectwork.bring_in; copies.deliver_new, deliver_update). The ones not done
+    are failed, with the report's reason. A run cut short gives every request back to the queue.
+    Returns (ok, note)."""
     ids = [r["id"] for r in taken]
     if stopped_early:
         projectwork.back_to_waiting(folder, ids)
@@ -773,65 +789,59 @@ def settle_requests(folder: Path, item_dir: Path, item: dict, repo: Path, taken:
             projectwork.update(folder, rid, state="failed", note=err, run=res.run_id)
         return False, err
     try:
-        name = projectwork.branch_name(repo, first.get("parts") or [], first.get("understood") or "")
         lines = [f"- {' '.join(str(reqs[rid].get('understood') or '').split())[:200]}" for rid in done if rid in reqs]
         message = (f"{(first.get('understood') or 'Your request')[:70]}\n\n"
                    f"Made by the idea thinkerer from your request{'s' if len(done) > 1 else ''} on this project "
                    f"(run {res.run_id}):\n" + "\n".join(lines) + "\n")
-        commit = branches.make_branch(repo, item["base_commit"], work, item["baseline"], name, message)
+        commit = projectwork.bring_in(repo, item["base_commit"], work, item["baseline"], message)
     except branches.BranchError as e:
         for rid in done:
-            projectwork.update(folder, rid, state="failed", note=f"the branch couldn't be made: {e}", run=res.run_id)
-        return False, f"the branch couldn't be made: {e}"
-    b = projectwork.add_branch(folder, name=name, commit=commit, base=item["base_commit"], **{"from": "requests"},
+            projectwork.update(folder, rid, state="failed", note=f"it couldn't go into the app's copy: {e}",
+                               run=res.run_id)
+        return False, f"it couldn't go into the app's copy: {e}"
+    b = projectwork.add_result(folder, commit=commit, base=item["base_commit"], **{"from": "requests"},
                                requests=done, title=first.get("understood", ""), files=[p for _, p in files],
                                run=res.run_id)
-    audits.keep_changed(work, repo, projectwork.branch_folder(folder, b["id"]) / "audits")
+    with tempfile.TemporaryDirectory(prefix="thinkerer-audits-") as kept:     # the audits it kept current
+        audits.keep_changed(work, repo, Path(kept))
+        audits.copy_back(Path(kept), repo, commit)
     for rid in done:
-        projectwork.update(folder, rid, state="built", branch=name, commit=commit, base=item["base_commit"],
+        projectwork.update(folder, rid, state="ready", result=b["id"], commit=commit, base=item["base_commit"],
                            run=res.run_id, tested=ubuntu and bool(res.commands) and projectwork.report_tested(reports[rid]))
     left = f"; not done: {', '.join(map(str, not_done))}" if not_done else ""
-    return True, f"request{'s' if len(done) > 1 else ''} {', '.join(map(str, done))} came back as {name}{left}"
+    return True, (f"request{'s' if len(done) > 1 else ''} {', '.join(map(str, done))} done: in the app's copy, "
+                  f"waiting for your folder{left}")
 
 
-def idea_branch_name(item_dir: Path, item: dict, repo: Path) -> str:
-    """The branch an idea about a project comes back on: thinkerer/<the first part its steps built>,
-    or its name when it has no map."""
-    m = lab.item_map(item_dir)
-    progress = item_dir / "PROGRESS.md"
-    steps = parse_progress(progress.read_text(encoding="utf-8")).steps if progress.exists() else []
-    built = [p.id for p, _ in maps.built_by(m, steps)] if m else []
-    return branches.free_name(repo, built[0] if built else item_dir.name)
-
-
-def hand_over_branch(item_dir: Path, item: dict, project: dict, data: Path | None = None) -> str:
-    """After the final report of an idea about a project: its work becomes a branch in the project,
-    with what the runner needs once you merge it (the audits it updated, its map and the project's
-    map it started from: projectwork.settle_branches). The patches are still written. Returns a note."""
+def hand_over_to_copy(item_dir: Path, item: dict, project: dict, data: Path | None = None) -> str:
+    """After the final report of an idea about a project: its work goes into the app's copy of the
+    project as one commit (projectwork.bring_in), with the audits it kept current, and waits there for
+    your folder. Its map changes go into the project's map (projectwork.settle_results). The patches
+    are still written. Returns a note."""
     name, repo, data = item["project"], Path(project["path"]), data or PROJECT_DATA
     work = lab.workdir(item_dir, item)
-    want = item["branch_name"]
-    if branches.exists(repo, want):                   # taken since the report named it
-        want = branches.free_name(repo, want[len(branches.PREFIX):])
     title = lab.item_title(item_dir, item_dir.name)
     try:
-        commit = branches.make_branch(repo, item["base_commit"], work, item["baseline"], want,
+        commit = projectwork.bring_in(repo, item["base_commit"], work, item["baseline"],
                                       f"{title[:70]}\n\nMade by the idea thinkerer: lab\\{item_dir.name}\\REPORT.md "
                                       "says what it does and what to check.\n")
         files = [p for _, p in branches.changed_files(work, item["baseline"])]
     except branches.BranchError as e:
-        return f"the branch couldn't be made ({e}); apply patches\\all.patch instead"
+        return f"it couldn't go into the app's copy of {name} ({e}); patches\\all.patch holds it"
     folder = data / name
-    b = projectwork.add_branch(folder, name=want, commit=commit, base=item["base_commit"], **{"from": "idea"},
-                               slug=item_dir.name, title=title, files=files)
-    kept = projectwork.branch_folder(folder, b["id"])
-    audits.keep_changed(work, repo, kept / "audits")
+    b = projectwork.add_result(folder, commit=commit, base=item["base_commit"], **{"from": "idea"},
+                               slug=item_dir.name, title=title, files=files, map_pending=True)
+    kept = projectwork.result_folder(folder, b["id"])
+    with tempfile.TemporaryDirectory(prefix="thinkerer-audits-") as audits_kept:
+        audits.keep_changed(work, repo, Path(audits_kept))
+        audits.copy_back(Path(audits_kept), repo, commit)
     for src, dest in ((item_dir / maps.MAP, "map.md"), (item_dir / lab.MAP_DIR / lab.PROJECT_BASE, "base-map.md")):
         if src.is_file():
             write_text(kept / dest, src.read_text(encoding="utf-8"))
-    item["branch"] = {"name": want, "commit": commit, "id": b["id"]}
+    projectwork.settle_results(name, project, folder)             # its map changes, unless a change of yours waits
+    item["result"] = {"commit": commit, "id": b["id"]}
     lab.save_item(item_dir, item)
-    return f"the work came back as the branch {want} in {name}"
+    return f"the work went into the app's copy of {name}, waiting for your folder"
 
 
 def audit_rules(config_writable: bool) -> str:
@@ -915,7 +925,9 @@ def run_audit_task(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         else:
             note = "the run didn't write the setup proposal"
     else:
-        if kind == "audit_setup":
+        if kind == "audit_setup" and copies.is_app(project):
+            # Only the app's own folder gets hooks: every other project's audits are in the app's copy,
+            # which the runner checks itself (PRODUCT.md section 11).
             _, hooks = audits.run_script(path, "install-hooks")
             note = "; ".join(line for line in hooks.splitlines() if line.startswith("SKIPPED"))
         audits.run_script(path, "status")                      # regenerates AUDIT_INDEX.md
@@ -933,10 +945,11 @@ def run_audit_task(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         write_text(report, f"# {task.title}\n\n{res.reply}\n")
     if outside:
         ok = False
-        note = "FILES OUTSIDE .claude_audits CHANGED during the run; check `git status` in the project. " + note
+        note = f"FILES OUTSIDE .claude_audits CHANGED during the run; check `git status` in {path}. " + note
         st["meta"].setdefault("alerts", []).append(f"{local(time.time())}: {task.title}: {note}")
-    elif ok and kind == "audit_setup" and audits.add_claude_note(path):
-        # Your decision of 2026-12-11 (D3): every project with audits tells its chats to read them first.
+    elif ok and kind == "audit_setup" and copies.is_app(project) and audits.add_claude_note(path):
+        # The app's own folder tells its chats to read its audits first. Your folders get nothing: the
+        # note goes only with a folder the app hands over (PRODUCT.md section 11.4).
         note = "; ".join(n for n in (note, "added the \"Codebase audits\" note to its CLAUDE.md") if n)
     if ok:
         st["attempts"].pop(key, None)
@@ -1125,7 +1138,7 @@ def copy_data_problems(lab_dir: Path = LAB, projects: dict | None = None) -> lis
     """"Needs you" lines for strict-privacy work whose copy holds the project's data (no run starts
     on it until that's fixed)."""
     out = []
-    projects = load_projects() if projects is None else projects
+    projects = copies.views(load_projects(), COPIES) if projects is None else projects
     for f in sorted(lab_dir.glob("*/item.json")) if lab_dir.is_dir() else []:
         item = lab.load_item(f.parent)
         if not item or item.get("kind") != "repo":
@@ -1408,17 +1421,15 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
                                if has_audits else "")
         label = f"step {step:02d}"
     else:
-        # An idea about a project comes back as a branch in the project (SPEC.md 5.8, part 5), made
-        # once the report is written; the report names it, so it's chosen now.
-        if repo and project and not item.get("branch"):
-            item["branch_name"] = idea_branch_name(item_dir, item, Path(project["path"]))
-            lab.save_item(item_dir, item)
-        take = (f"the runner puts this work on a new branch, `{item['branch_name']}`, in `{item['project_path']}`, "
-                f"made from commit {item['base_commit'][:10]}; the user looks at it in VS Code and merges it. "
-                "`patches\\all.patch` holds the same changes." if repo and item.get("branch_name") else
-                f"apply `patches\\all.patch` in `{item['project_path']}` with `git apply`. It is based on "
-                f"commit {item['base_commit'][:10]}; if that repo has moved on, apply it on a branch made "
-                "from that commit." if repo else f"copy `{work.name}\\` to wherever the app should live.")
+        # An idea about a project goes into the app's copy of it once the report is written, and waits
+        # there for the user's folder (PRODUCT.md section 11, SPEC.md 5.9).
+        take = (f"once this report is written, the runner puts the work into the app's own copy of "
+                f"{item['project']}. On the project's page the user then presses \"Put it in a new folder\" (the "
+                "first time: their original folder is never changed) or \"Update my folder\" (a folder that "
+                "came from the app). `patches\\all.patch` holds the same changes." if repo and project else
+                f"apply `patches\\all.patch` to a copy of `{item['project_path']}` with `git apply`. It is based "
+                f"on commit {item['base_commit'][:10]}." if repo else
+                f"copy `{work.name}\\` to wherever the app should live.")
         prompt = render_prompt("execute_report.md", **values, take=take)
         label = "report"
 
@@ -1524,8 +1535,8 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         note = guide_note
     if copy_failed:
         note = "the step couldn't start as a copy of its base conversation; the next run starts fresh"
-    if phase == "report" and ok and repo and project and item.get("branch_name") and not item.get("branch"):
-        note = hand_over_branch(item_dir, item, project)
+    if phase == "report" and ok and repo and project and not item.get("result") and not item.get("branch"):
+        note = hand_over_to_copy(item_dir, item, project)
     home = cfg["runs"].get("apps_home")
     if phase == "report" and ok and not repo and home and not item.get("home"):
         try:                               # its own folder, with a CLAUDE.md for the chat that runs it
@@ -2347,9 +2358,10 @@ def trigger(args) -> int:
         while True:
             paused = (ROOT / "PAUSE").exists()       # re-read: the UI's pause button acts between runs too
             if not args.dry_run and not paused:
+                ensure_copies(projects_for(args))
                 ensure_lab_audits(projects_for(args))
                 ensure_investigate_notes(projects_for(args))
-                settle_all_branches(projects_for(args))
+                settle_all_results(projects_for(args))
             items = lab.load_items()
             keep_going = keep_going_slugs(proposals, items) if not args.dry_run else \
                 {s for s in read_json(KEEP_GOING, {}) if isinstance(s, str)}

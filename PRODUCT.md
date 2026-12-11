@@ -831,7 +831,7 @@ All fifteen as recommended:
 - Your friend's memory pruning is for my own notes about this project, not for the thinkerer. I can
   offer it separately.
 
-## 11. The app works on its own copy (your decisions of 2026-12-11; plan, waiting for your OK)
+## 11. The app works on its own copy (your decisions of 2026-12-11; plan approved the same day, with the open points as recommended)
 
 ### 11.1 What you asked for
 After the first real runs you saw the piano work in two places: piano-practice under Projects, with
@@ -919,3 +919,19 @@ then part 7 of the map (its look).
    as decided.*
 2. **Building_Acc's own audits stay in your folder** (11.3). *Recommended: yes.*
 3. **`_claude` stays as it is** (11.3). *Recommended: yes.*
+
+### 11.7 As built (2026-12-11)
+Parts 1, 3, 4 and 5 are built, as above; `SPEC.md` 5.9 has the details. Some things you'll notice:
+- **The copies** are in `C:\Projects\_claude\copies\`, one folder per project. Every idle pass that
+  isn't paused makes a missing one and brings each up to what you've committed in your folder. If
+  your new commits and the app's waiting work change the same lines, the copy stays as it was and
+  the project's page says so.
+- **Finished work** is on the project's Requests tab. Each piece shows what it was and the files it
+  changes, with **Leave it out**. Below them is the button: **Put it in a new folder** (with the
+  suggested folder, `<your folder>-2`, which you can change) or **Update my folder**.
+- **While an idea is built on a project,** the project's page shows "Being built now" and has the
+  idea's tabs as well as its own. The Projects page shows "being built: <name>" on the project, and
+  the idea's old address leads there. When it's finished, the page is the project's again: how it
+  was built opens its conversation, and its report and steps are one click away.
+- **Part 2** (moving what the app put in your folders) is done by hand with you: the copies take
+  the audits first, then you see the list, and only then is it removed.

@@ -1,6 +1,6 @@
-"""Branches in your projects (SPEC.md 5.8, part 5): made through a temporary index, never touching your
-working files, index or current branch; seen as taken once merged; deleted on Discard. Throwaway
-repos only."""
+"""Finished work as one commit (SPEC.md 5.9): made through a temporary index, never touching the
+repo's working files, index or current branch, and with no ref pointing to it until projectwork
+brings it in. Throwaway repos only."""
 import subprocess
 import sys
 import tempfile
@@ -23,7 +23,7 @@ def write(path: Path, data: bytes):
     path.write_bytes(data)
 
 
-class BranchTests(unittest.TestCase):
+class CommitTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="branchtest-"))
         self.repo, self.work = self.tmp / "project", self.tmp / "copy"
@@ -37,68 +37,44 @@ class BranchTests(unittest.TestCase):
             git(root, "add", "-A")
             git(root, "commit", "-q", "-m", "start")
         self.base, self.since = git(self.repo, "rev-parse", "HEAD"), git(self.work, "rev-parse", "HEAD")
-        write(self.work / "a.txt", b"one\ntwo\n")                    # the work, in the copy
+        write(self.work / "a.txt", b"one\ntwo\n")                    # the work, in the lab copy
         (self.work / "b.txt").unlink()
         write(self.work / "src" / "d.py", b"y = 2\n")
         git(self.work, "add", "-A")
         git(self.work, "commit", "-q", "-m", "step")
-        write(self.repo / "a.txt", b"my own unsaved edit\n")         # you, meanwhile
+        write(self.repo / "a.txt", b"an unsaved edit\n")             # the repo's own state, meanwhile
         write(self.repo / "src" / "c.py", b"x = 10\n")
         git(self.repo, "add", "src/c.py")                            # staged, not committed
 
     def tearDown(self):
         subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(self.tmp)], capture_output=True)
 
-    def test_the_branch_holds_the_work_and_nothing_of_yours_moves(self):
-        status = git(self.repo, "status", "--porcelain")
-        name = branches.free_name(self.repo, "Download engine")
-        self.assertEqual(name, "thinkerer/download-engine")
-        commit = branches.make_branch(self.repo, self.base, self.work, self.since, name, "Requests: the engine")
-        self.assertEqual(git(self.repo, "rev-parse", name), commit)
-        self.assertEqual(git(self.repo, "rev-parse", f"{name}^"), self.base)
-        self.assertEqual(git(self.repo, "show", f"{name}:a.txt"), "one\ntwo")
-        self.assertEqual(git(self.repo, "show", f"{name}:src/d.py"), "y = 2")
-        self.assertEqual(git(self.repo, "show", f"{name}:src/c.py"), "x = 1")       # from the base, not your index
-        self.assertNotIn("b.txt", git(self.repo, "ls-tree", "-r", "--name-only", name))
-        self.assertEqual(git(self.repo, "status", "--porcelain"), status)           # your files and index
-        self.assertEqual((self.repo / "a.txt").read_bytes(), b"my own unsaved edit\n")
-        self.assertEqual(git(self.repo, "symbolic-ref", "HEAD"), "refs/heads/main")
-        self.assertEqual(git(self.repo, "log", "-1", "--format=%an", name), "idea thinkerer")
-        self.assertEqual(branches.free_name(self.repo, "download engine"), "thinkerer/download-engine-2")
-        with self.assertRaises(branches.BranchError):                               # never over an existing one
-            branches.make_branch(self.repo, self.base, self.work, self.since, name, "again")
+    def test_the_commit_holds_the_work_and_nothing_else_moves(self):
+        status, refs = git(self.repo, "status", "--porcelain"), git(self.repo, "for-each-ref")
+        commit = branches.make_commit(self.repo, self.base, self.work, self.since, "Requests: the engine")
+        self.assertEqual(git(self.repo, "rev-parse", f"{commit}^"), self.base)
+        self.assertEqual(git(self.repo, "show", f"{commit}:a.txt"), "one\ntwo")
+        self.assertEqual(git(self.repo, "show", f"{commit}:src/d.py"), "y = 2")
+        self.assertEqual(git(self.repo, "show", f"{commit}:src/c.py"), "x = 1")       # from the base, not the index
+        self.assertNotIn("b.txt", git(self.repo, "ls-tree", "-r", "--name-only", commit))
+        self.assertEqual(git(self.repo, "status", "--porcelain"), status)             # working files and index
+        self.assertEqual(git(self.repo, "for-each-ref"), refs)                        # no branch, no ref
+        self.assertEqual((self.repo / "a.txt").read_bytes(), b"an unsaved edit\n")
+        self.assertEqual(git(self.repo, "log", "-1", "--format=%an", commit), "idea thinkerer")
 
-    def test_taken_once_merged_and_discard(self):
-        name = branches.free_name(self.repo, "lib")
-        commit = branches.make_branch(self.repo, self.base, self.work, self.since, name, "work")
-        self.assertEqual(branches.state(self.repo, name, commit), "open")
-        git(self.repo, "checkout", "-q", "-f", name)                  # you look at it (your edits aside)
-        self.assertIn("checked out", branches.delete(self.repo, name, commit))
-        write(self.repo / "e.txt", b"yours\n")
-        git(self.repo, "add", "e.txt")
-        git(self.repo, "commit", "-q", "-m", "mine on it")
-        git(self.repo, "checkout", "-q", "-f", "main")
-        self.assertIn("commits of yours", branches.delete(self.repo, name, commit))
-        git(self.repo, "merge", "-q", "--no-edit", name)
-        self.assertEqual(branches.state(self.repo, name, commit), "taken")
-        other = branches.make_branch(self.repo, self.base, self.work, self.since, "thinkerer/other", "again")
-        self.assertEqual(branches.delete(self.repo, "thinkerer/other", other), "")
-        self.assertFalse(branches.exists(self.repo, "thinkerer/other"))
-        self.assertEqual(branches.state(self.repo, "thinkerer/other", other), "gone")
-
-    def test_line_endings_follow_your_repo(self):
+    def test_line_endings_follow_the_repo(self):
         git(self.repo, "config", "core.autocrlf", "true")             # Windows style: LF in the repo
         write(self.work / "src" / "d.py", b"y = 2\r\nz = 3\r\n")
         git(self.work, "add", "-A")
         git(self.work, "commit", "-q", "-m", "crlf")
-        commit = branches.make_branch(self.repo, self.base, self.work, self.since, "thinkerer/crlf", "work")
+        commit = branches.make_commit(self.repo, self.base, self.work, self.since, "work")
         blob = subprocess.run(["git", "cat-file", "blob", f"{commit}:src/d.py"], cwd=self.repo,
                               capture_output=True).stdout
         self.assertEqual(blob, b"y = 2\nz = 3\n")
 
     def test_nothing_changed(self):
         with self.assertRaisesRegex(branches.BranchError, "changed no file"):
-            branches.make_branch(self.repo, self.base, self.work, git(self.work, "rev-parse", "HEAD"), "thinkerer/x", "w")
+            branches.make_commit(self.repo, self.base, self.work, git(self.work, "rev-parse", "HEAD"), "w")
 
 
 if __name__ == "__main__":

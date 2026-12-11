@@ -1,8 +1,8 @@
 # Task: do the user's requests on their project {{project}}
 
 Today is {{date}}. You are in `lab\{{slug}}\`. `repo\` is a fresh copy of the project {{project}}
-at commit {{base}} (tracked files only). What you change there comes back to the user as a branch
-in their project, which they look at and merge themselves.
+at commit {{base}} (tracked files only). What you change there goes into the app's own copy of the
+project; the user then puts it in their folder from the project's page.
 
 The user asked for these on the project's page, and the change run sized each one as small and
 clear. Each request's file holds the discussion: the user's words, then the change run's answer,

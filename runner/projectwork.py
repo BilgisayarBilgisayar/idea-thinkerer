@@ -4,7 +4,8 @@ page, and what comes back.
 A message on the page, or a change you make on the project's map, goes to the change run, as for an
 idea in development (lab.py's change records work on any folder). Its answer says what it understood,
 reshapes the parts it touches on the map, and sizes the work:
-- small and clear: a request, done by itself in a copy of the project, coming back as a branch;
+- small and clear: a request, done by itself in a lab copy made from the app's copy of the project
+  (copies.py), its result going into the app's copy to wait for your folder (results, below);
 - bigger: a short proposal with Approve and Not now; Approve makes it approved work about the project;
 - unclear: it asks you first.
 
@@ -13,15 +14,16 @@ projects\\<name>\\ holds, next to MAP.md:
   .map\\state.json "offer"           a bigger request's proposal, until you approve it or say not now
   .map\\requests\\<id>-map.md         the map before the request's change, for Discard
   requests.json                     the small requests (below)
+  results.json, .map\\results\\       finished work in the app's copy, waiting for your folder (below)
   reports\\<id>.md                   each request's report, from its run
-lab\\<name>-requests\\               the copy the request runs work in, made fresh at the project's HEAD
+lab\\<name>-requests\\               the copy the request runs work in, made fresh from the app's copy
                                     for each run (item.json "requests": true keeps it off the work lists)
 
 A request: {"id", "at", "understood", "answer", "parts", "size" (% of a 5-hour window or None),
 "record" (its discussion in .map\\changes\\), "map" (the map's hash after its change), "state",
-and once run: "run", "base" (the project's commit it started from), "branch", "commit", "files",
-"tested", "done", "note"}. States: waiting, working, built (on its branch), failed, taken (you merged
-it), discarded.
+and once run: "run", "base" (the copy's commit it started from), "result", "commit", "files",
+"tested", "done", "note"}. States: waiting, working, ready (done, in the app's copy, waiting for your
+folder), failed, delivered (your folder has it), discarded.
 """
 from __future__ import annotations
 
@@ -180,7 +182,7 @@ def batch_cost(reqs: list[dict], step_cost: float) -> float:
 
 def discard(where: Path, rid: int, state: str = "discarded") -> str:
     """Discard: the request is dropped, and the map goes back to how it was before its change when
-    nothing changed the map since. (Its branch: discard_branch.) Returns a note."""
+    nothing changed the map since. (One done already: leave_out.) Returns a note."""
     r = update(where, rid, state=state, discarded=time.time())
     if r is None:
         return ""
@@ -229,7 +231,8 @@ def approve_offer(where: Path, name: str, proposals: Path = PROPOSALS, day: str 
             + ". The conversation that led to it:\n\n" + shown(talk) + "\n\n"
             f"## What it is\n{(o.get('what it is') or lab.understood(lab.last_answer(where))).strip()}\n\n"
             f"## Risks\n{(o.get('risks') or 'None named.').strip()}\n\n"
-            f"## Where it lives\nA copy of {name} in lab\\{file[:-3]}\\repo\\, delivered as a branch.\n")
+            f"## Where it lives\nA copy of {name} in lab\\{file[:-3]}\\repo\\; the finished work goes into the "
+            f"app's copy of {name}, and into your folder when you say.\n")
     write_text(proposals / file, text)
     attachments.merge(where / attachments.ATTACH, proposals.parent / attachments.ATTACH / file[:-3], move=False,
                       only=lab.pending_attachments(where))       # the files sent with it go with it
@@ -263,8 +266,9 @@ def remove_tree(path: Path) -> None:
 
 def fresh_copy(name: str, project: dict, projects: dict, lab_dir: Path = LAB) -> tuple[Path, dict]:
     """A fresh copy of the project at its HEAD in lab\\<name>-requests\\repo\\ (tracked files only, with
-    the project's audits, as for any copy of a project: lab.setup_item). The reports and the requests
-    of an earlier run there are removed first. Returns (the item's folder, its item.json)."""
+    the project's audits, as for any copy of a project: lab.setup_item). `project` is the app's copy
+    of it (copies.view), never your folder. The reports and the requests of an earlier run there are
+    removed first. Returns (the item's folder, its item.json)."""
     item_dir = lab_dir / copy_slug(name)
     for sub in ("repo", "requests", REPORTS, attachments.ATTACH):
         remove_tree(item_dir / sub)
@@ -352,90 +356,114 @@ def touched(answer: str, m: maps.Map | None) -> list[str]:
     return out
 
 
-# ---------- branches (branches.py): what came back, and what you did with it ----------
+# ---------- results: finished work in the app's copy, waiting for your folder ----------
 #
-# projects\<name>\branches.json lists every branch the runner made in the project: {"id", "name",
-# "commit", "base", "at", "from": "requests" or "idea", "requests": [ids] or "slug": the idea, "title",
-# "files", "state": open, taken (you merged it), discarded (Discard), gone (you deleted it)}. Next to it,
-# .map\branches\<id>\ keeps what the runner needs once you merge: the audits the work updated
-# (audits\), and for an idea its map and the project's map it started from (map.md, base-map.md).
+# The app never writes in your folder (PRODUCT.md section 11, SPEC.md 5.9). Finished work (a batch of
+# requests, or an idea about the project) goes into the app's copy of the project as one commit
+# (bring_in), and waits there until you press Put it in a new folder or Update my folder
+# (copies.deliver_new, deliver_update). projects\<name>\results.json lists them: {"id", "at",
+# "from": "requests" or "idea", "requests": [ids] or "slug": the idea, "title", "files", "commit",
+# "base", "state": ready (in the copy), delivered (your folder has it), left_out (Leave it out undid
+# it in the copy)}. .map\results\<id>\ keeps, for an idea, its map and the project's map it started
+# from (map.md, base-map.md), for merging its map changes into the project's.
 
-BRANCHES = "branches.json"
+RESULTS = "results.json"
 
 
-def load_branches(where: Path) -> list[dict]:
-    data = read_json(where / BRANCHES, [])
+def load_results(where: Path) -> list[dict]:
+    data = read_json(where / RESULTS, [])
     return [b for b in data if isinstance(b, dict)] if isinstance(data, list) else []
 
 
-def save_branches(where: Path, items: list[dict]) -> None:
-    write_json(where / BRANCHES, items)
+def save_results(where: Path, items: list[dict]) -> None:
+    write_json(where / RESULTS, items)
 
 
-def branch_folder(where: Path, bid: int) -> Path:
-    return where / lab.MAP_DIR / "branches" / str(bid)
+def result_folder(where: Path, rid: int) -> Path:
+    return where / lab.MAP_DIR / "results" / str(rid)
 
 
-def add_branch(where: Path, **fields) -> dict:
-    items = load_branches(where)
-    b = {"id": max((int(x.get("id", 0)) for x in items), default=0) + 1, "at": time.time(), "state": "open", **fields}
+def add_result(where: Path, **fields) -> dict:
+    items = load_results(where)
+    b = {"id": max((int(x.get("id", 0)) for x in items), default=0) + 1, "at": time.time(), "state": "ready", **fields}
     items.append(b)
-    save_branches(where, items)
+    save_results(where, items)
     return b
 
 
-def branch_name(repo: Path, parts: list[str], words: str) -> str:
-    """thinkerer/<the first part it touches>, or a few words of what it does."""
-    return branches.free_name(repo, parts[0] if parts else " ".join(re.findall(r"[A-Za-z0-9]+", words)[:4]))
+def ready(where: Path) -> list[dict]:
+    return [b for b in load_results(where) if b.get("state") == "ready"]
 
 
-def settle_branches(name: str, project: dict, where: Path) -> list[str]:
-    """Which of the project's open branches you merged or deleted (free: git only). Every pass, and
-    when you open the project's page. Merged: the audits the work updated go into the project, its
-    requests are taken, and an idea's map changes go into the project's map. Deleted: its requests
-    count as discarded. Returns a note for each branch settled."""
-    repo = Path(project.get("path", ""))
-    items = load_branches(where)
-    if not items or not (repo / ".git").exists():
+def bring_in(copy: Path, base: str, work: Path, since: str, message: str) -> str:
+    """What changed in the lab copy `work` since its commit `since`, as one commit on `base`, taken
+    into the app's copy of the project: a fast-forward when the copy is still at `base`, else a merge.
+    Returns the commit. BranchError when it can't; the copy is then left as it was."""
+    commit = branches.make_commit(copy, base, work, since, message)
+    head = branches._out(branches._git(copy, "rev-parse", "HEAD"))
+    if head == base:
+        branches._git(copy, "merge", "-q", "--ff-only", commit)
+        return commit
+    p = branches._git(copy, "merge", "-q", "--no-edit", "-m", f"{message.splitlines()[0][:70]} (with newer work)",
+                      commit, check=False)
+    if p.returncode != 0:
+        branches._git(copy, "merge", "--abort", check=False)
+        raise branches.BranchError("it clashes with newer changes in the project (yours, or the app's work that "
+                                   "waits for your folder)")
+    return commit
+
+
+def settle_results(name: str, project: dict, where: Path) -> list[str]:
+    """Free, every pass and when you open the project's page: the results your folder now has are
+    delivered (you pressed the button, or pulled them yourself), with their requests; an idea's map
+    changes go into the project's map once no change of yours waits there. Returns notes."""
+    import copies
+    items = load_results(where)
+    if not items:
         return []
+    folder = copies.folder_of(project)
     notes, changed = [], False
     for b in items:
-        if b.get("state") == "open":
-            try:
-                now = branches.state(repo, b["name"], b["commit"])
-            except branches.BranchError:
-                continue
-            if now == "open":
-                continue
-            b.update(state=now, settled=time.time())
+        if b.get("state") == "ready" and (folder / ".git").exists() and copies.contains(folder, b.get("commit", "")):
+            b.update(state="delivered", delivered=time.time(), folder=str(folder))
             changed = True
-            if now == "taken":
-                b["audits"] = audits.copy_back(branch_folder(where, b["id"]) / "audits", repo, b["commit"])
-                if b.get("from") == "idea":
-                    b["map_pending"] = True
-                notes.append(f"you merged {b['name']}")
-            else:
-                notes.append(f"{b['name']} was deleted in your project")
+            notes.append(f"your folder has “{b.get('title', '')}” now")
             for rid in b.get("requests") or []:
-                if now == "taken":
-                    update(where, int(rid), state="taken", taken=time.time())
-                else:
-                    discard(where, int(rid), state="gone")
+                update(where, int(rid), state="delivered", delivered=time.time())
         if b.get("map_pending") and _merge_idea_map(where, b):
             changed = True
     if changed:
-        save_branches(where, items)
+        save_results(where, items)
     return notes
 
 
+def leave_out(where: Path, project: dict, rid: int) -> str:
+    """Leave it out, before it reaches your folder: the app's copy undoes the result (git revert), and
+    its requests are dropped. Returns "" when done, or why it was kept."""
+    items = load_results(where)
+    b = next((x for x in items if int(x.get("id", 0)) == rid), None)
+    if b is None or b.get("state") != "ready":
+        return "it isn't waiting for your folder any more"
+    copy = Path(project["path"])
+    p = branches._git(copy, "revert", "--no-edit", b["commit"], check=False)
+    if p.returncode != 0:
+        branches._git(copy, "revert", "--abort", check=False)
+        return "later work builds on it, so it can't be undone by itself: ask for the change you want instead"
+    b.update(state="left_out", settled=time.time())
+    save_results(where, items)
+    for r in b.get("requests") or []:
+        discard(where, int(r))
+    return ""
+
+
 def _merge_idea_map(where: Path, b: dict) -> bool:
-    """An idea's branch was merged: its map changes go into the project's map (maps.merge), once no
-    change of yours waits there. False while it has to wait."""
+    """An idea's work came into the app's copy: its map changes go into the project's map (maps.merge),
+    once no change of yours waits there. False while it has to wait."""
     current = where / maps.MAP
     if lab.change_state(where) or lab.load_draft(where) is not None:
         return False
     b.pop("map_pending", None)
-    folder = branch_folder(where, b["id"])
+    folder = result_folder(where, b["id"])
     base, theirs = folder / "base-map.md", folder / "map.md"
     if not current.exists() or not theirs.exists() or not base.exists():
         return True
@@ -452,20 +480,3 @@ def _merge_idea_map(where: Path, b: dict) -> bool:
     if conflicts:
         b["map_conflicts"] = conflicts[:20]
     return True
-
-
-def discard_branch(where: Path, project: dict, bid: int) -> str:
-    """Discard on the page: the branch is deleted (branches.delete) and its requests are dropped.
-    Returns "" when done, or why the branch was kept."""
-    items = load_branches(where)
-    b = next((x for x in items if int(x.get("id", 0)) == bid), None)
-    if b is None or b.get("state") != "open":
-        return "that branch isn't open any more"
-    why = branches.delete(Path(project["path"]), b["name"], b["commit"])
-    if why:
-        return why
-    b.update(state="discarded", settled=time.time())
-    save_branches(where, items)
-    for rid in b.get("requests") or []:
-        discard(where, int(rid))
-    return ""

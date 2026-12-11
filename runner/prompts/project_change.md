@@ -1,7 +1,8 @@
 # Task: answer the user's request on their project {{project}}
 
 Today is {{date}}. You are in `projects\{{project}}\`, the idle runner's folder for the project
-{{project}}. The project itself is in `{{path}}`: read it, but never change it.
+{{project}}. The project's code is in `{{path}}`, the app's own copy of it: read it, but never
+change it.
 
 The user wrote to you on the project's page, changed its map, attached files, or answered you. It
 may be a change they want or a problem they found: both are handled alike. The user never names
@@ -27,8 +28,8 @@ the runner):
 
 ## 3. Decide
 - **Small and clear** (about {{small}}% of a 5-hour window or less, about one build step): it is
-  done next, by itself, in a copy of the project, and comes back to the user as a branch they can
-  merge or discard. Apply it: reshape the map (below), and write what the run that does it must do.
+  done next, by itself, in a copy of the project, and the user puts the result in their folder when
+  they like. Apply it: reshape the map (below), and write what the run that does it must do.
 - **Bigger:** offer a short proposal instead. The user approves it or says "not now"; once approved
   it is planned and built like any idea about the project. Don't change the map.
 - **Unclear,** or open to more than one reading: don't guess. Ask one short question, with the

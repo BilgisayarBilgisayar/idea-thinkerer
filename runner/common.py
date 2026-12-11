@@ -15,6 +15,7 @@ IDEAS = ROOT / "ideas"
 PROPOSALS = IDEAS / "proposals"
 LAB = ROOT / "lab"
 PROJECT_DATA = ROOT / "projects"                       # per registered project: its map (SPEC.md 5.8)
+COPIES = ROOT / "copies"                               # the app's own copy of each project (SPEC.md 5.9)
 NOWIN = 0x08000000                                     # subprocess.CREATE_NO_WINDOW
 
 

@@ -239,6 +239,23 @@ def data_patterns(deny: list[str], project_path: str = "") -> list[str]:
     return list(dict.fromkeys(out))
 
 
+def for_copy(deny: list[str], folder: str, copy: str) -> list[str]:
+    """Deny rules that name your folder by its absolute path (`Read(//c/Projects/x/raw/**)`), given
+    again for the app's copy of it (SPEC.md 5.9), after the rules as they are. Runs work in the copy,
+    so a rule written for your folder must hold there too."""
+    def form(p: str) -> str:
+        p = Path(p).as_posix().rstrip("/")
+        return ("//" + p[0].lower() + p[2:]) if len(p) > 1 and p[1] == ":" else p
+
+    src, dst = form(folder), form(copy)
+    extra = []
+    for r in deny:
+        m = re.fullmatch(r"\s*(\w+)\((//.+)\)\s*", r)
+        if m and (m.group(2).lower() == src.lower() or m.group(2).lower().startswith(src.lower() + "/")):
+            extra.append(f"{m.group(1)}({dst}{m.group(2)[len(src):]})")
+    return list(dict.fromkeys(deny + extra))
+
+
 def is_data(path: str, patterns: list[str]) -> bool:
     """Whether a file (relative to the project, / separators) matches one of the data patterns, the
     way gitignore matches: a pattern without a / matches the name at any depth. Case doesn't count

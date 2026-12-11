@@ -1,7 +1,8 @@
-"""Every project (SPEC.md 5.8, part 5): merging an idea's map into the project's, the change run on a
-project's page (small: a request; bigger: a short proposal; unclear: a question), the request run and
-the branch it comes back on, merging or discarding it, an idea about a project coming back as a branch,
-growing folders, and where all of this sits in the queue. Throwaway repos and fake runs only."""
+"""Every project (SPEC.md 5.8, part 5; 5.9): merging an idea's map into the project's, the change run
+on a project's page (small: a request; bigger: a short proposal; unclear: a question), the request run
+and the commit it puts in the app's copy, your folder taking it or Leave it out, an idea about a
+project going into the copy, growing folders, and where all of this sits in the queue. Throwaway repos
+and fake runs only."""
 import json
 import subprocess
 import sys
@@ -14,8 +15,8 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import audits                                                    # noqa: E402
-import branches                                                  # noqa: E402
 import claude_run                                                # noqa: E402
+import copies                                                    # noqa: E402
 import idle_runner                                               # noqa: E402
 import lab                                                       # noqa: E402
 import maps                                                      # noqa: E402
@@ -156,7 +157,7 @@ class ProjectChangeRunTests(unittest.TestCase):
         self.assertEqual((spec.cwd, spec.add_dirs), (self.folder, [self.repo]))
         self.assertEqual(spec.writable, [str(self.folder / "CHANGE.md"), str(self.folder / "MAP.md")])
         self.assertNotIn("{{", spec.prompt)
-        self.assertIn("The project itself is in", spec.prompt)
+        self.assertIn("the app's own copy of it", spec.prompt)
         (r,) = projectwork.load(self.folder)
         self.assertEqual((r["id"], r["state"], r["size"], r["parts"]), (1, "waiting", 3.0, ["core"]))
         self.assertIn("wrong column", r["understood"])
@@ -205,16 +206,25 @@ class ProjectChangeRunTests(unittest.TestCase):
         self.assertEqual(lab.change_state(self.folder), "review")              # it waits for the next try
 
 
+def app_copy(tmp: Path, repo: Path, name: str = "p") -> dict:
+    """The project as the runner works on it, with the app's copy made (SPEC.md 5.9)."""
+    view = copies.view(name, {"path": str(repo)}, tmp / "copies")
+    copies.make(name, view, tmp / "copies")
+    return view
+
+
 class RequestRunTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="requests-"))
-        self.repo = self.tmp / "p"
+        self.repo = self.tmp / "p"                                     # your folder
         make_repo(self.repo)
+        self.view = app_copy(self.tmp, self.repo)
+        self.copy = Path(self.view["path"])
         self.folder = self.tmp / "projects" / "p"
         self.folder.mkdir(parents=True)
         self.saved = (idle_runner.PROJECT_DATA, idle_runner.projects_for, claude_run.run, idle_runner.LAB)
         idle_runner.PROJECT_DATA, idle_runner.LAB = self.tmp / "projects", self.tmp / "lab"
-        idle_runner.projects_for = lambda opts: {"p": {"path": str(self.repo)}}
+        idle_runner.projects_for = lambda opts: {"p": self.view}
         claude_run.run = self.fake_run
         self.done, self.specs = {1: "yes"}, []
 
@@ -241,7 +251,8 @@ class RequestRunTests(unittest.TestCase):
                                                          "key": projectwork.batch_key(reqs)})
         return idle_runner.execute(task, DEFAULTS, st, None, opts), st
 
-    def test_a_request_comes_back_as_a_branch(self):
+    def test_a_request_goes_into_the_apps_copy(self):
+        before = git(self.repo, "for-each-ref"), git(self.repo, "status", "--porcelain")
         projectwork.add_request(self.folder, SMALL, ["core"], "rec", 3.0, None)
         record, st = self.run_requests([1])
         self.assertTrue(record["ok"], record["note"])
@@ -251,33 +262,35 @@ class RequestRunTests(unittest.TestCase):
         self.assertIn("requests\\1.md", spec.prompt)
         self.assertEqual(spec.model, "sonnet")
         (r,) = projectwork.load(self.folder)
-        self.assertEqual((r["state"], r["branch"]), ("built", "thinkerer/core"))
+        self.assertEqual((r["state"], r["result"]), ("ready", 1))
         self.assertTrue((self.folder / "reports" / "1.md").exists())
-        self.assertEqual(git(self.repo, "show", "thinkerer/core:core/x.py"), "x = 2")
+        self.assertEqual(git(self.copy, "show", "HEAD:core/x.py"), "x = 2")                  # in the copy
+        self.assertEqual((self.copy / "core" / "x.py").read_text(encoding="utf-8"), "x = 2\n")
         self.assertEqual((self.repo / "core" / "x.py").read_text(encoding="utf-8"), "x = 1\n")   # yours untouched
-        self.assertEqual(git(self.repo, "rev-parse", "--abbrev-ref", "HEAD"), "main")
-        (b,) = projectwork.load_branches(self.folder)
-        self.assertEqual((b["name"], b["requests"], b["state"]), ("thinkerer/core", [1], "open"))
+        self.assertEqual((git(self.repo, "for-each-ref"), git(self.repo, "status", "--porcelain")), before)
+        (b,) = projectwork.load_results(self.folder)
+        self.assertEqual((b["from"], b["requests"], b["state"]), ("requests", [1], "ready"))
         self.assertEqual(lab.load_items(self.tmp / "lab"), {})                  # never on the work lists
-        # you merge it: the runner sees it, and the request is taken
-        git(self.repo, "merge", "-q", "thinkerer/core")
-        self.assertEqual(projectwork.settle_branches("p", {"path": str(self.repo)}, self.folder),
-                         ["you merged thinkerer/core"])
-        self.assertEqual(projectwork.load(self.folder)[0]["state"], "taken")
+        # your folder takes it (Update my folder, or a pull of your own): the runner sees it
+        git(self.repo, "pull", "-q", "--ff-only", str(self.copy), "main")
+        self.assertEqual(projectwork.settle_results("p", self.view, self.folder), [f"your folder has “{b['title']}” now"])
+        self.assertEqual(projectwork.load(self.folder)[0]["state"], "delivered")
         self.assertEqual(idle_runner.cost_key(record), "step")
 
-    def test_not_done_and_discard(self):
+    def test_not_done_and_leave_out(self):
         projectwork.add_request(self.folder, SMALL, ["core"], "rec", 3.0, None)
         projectwork.add_request(self.folder, SMALL, [], "rec2", None, None)
         self.done = {1: "yes", 2: "no"}
         record, _ = self.run_requests([1, 2])
         self.assertTrue(record["ok"], record["note"])
         one, two = projectwork.load(self.folder)
-        self.assertEqual((one["state"], two["state"]), ("built", "failed"))
+        self.assertEqual((one["state"], two["state"]), ("ready", "failed"))
         self.assertIn("Not possible here", two["note"])
-        self.assertEqual(projectwork.discard_branch(self.folder, {"path": str(self.repo)}, 1), "")
-        self.assertFalse(branches.exists(self.repo, "thinkerer/core"))
+        self.assertEqual(projectwork.leave_out(self.folder, self.view, 1), "")
+        self.assertEqual((self.copy / "core" / "x.py").read_text(encoding="utf-8"), "x = 1\n")   # undone in the copy
+        self.assertEqual(projectwork.load_results(self.folder)[0]["state"], "left_out")
         self.assertEqual(projectwork.load(self.folder)[0]["state"], "discarded")
+        self.assertIn("isn't waiting", projectwork.leave_out(self.folder, self.view, 1))
         self.assertTrue(projectwork.try_again(self.folder, 2))
         self.assertEqual(projectwork.load(self.folder)[1]["tries"], 1)
 
@@ -292,15 +305,16 @@ class RequestRunTests(unittest.TestCase):
         self.assertEqual(st["attempts"], {})
 
 
-class IdeaBranchTests(unittest.TestCase):
+class IdeaResultTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="ideabranch-"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="idearesult-"))
         self.repo = self.tmp / "p"
         make_repo(self.repo)
         props = self.tmp / "ideas" / "proposals"
         props.mkdir(parents=True)
         (props / "a.md").write_text("# A\nStatus: APPROVED\n\n## Where it lives\nA copy of p.\n", encoding="utf-8")
-        self.projects = {"p": {"path": str(self.repo)}}
+        self.projects = {"p": app_copy(self.tmp, self.repo)}
+        self.copy = Path(self.projects["p"]["path"])
         self.item = lab.setup_item("a", props / "a.md", self.projects, lab=self.tmp / "lab")
         self.item_dir = self.tmp / "lab" / "a"
         self.data = self.tmp / "projects"
@@ -311,7 +325,8 @@ class IdeaBranchTests(unittest.TestCase):
     def tearDown(self):
         subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(self.tmp)], capture_output=True)
 
-    def test_the_hand_over_makes_a_branch_and_merging_it_updates_the_map(self):
+    def test_the_hand_over_goes_into_the_copy_and_the_map_takes_its_parts(self):
+        self.assertEqual(self.item["project_path"], str(self.copy))           # built from the app's copy
         self.assertTrue((self.item_dir / ".map" / lab.PROJECT_BASE).exists())
         (self.item_dir / "MAP.md").write_text(MAP.replace("  code: ui/\n", "  code: ui/\n- report: Report | totals by "
                                                           "month\n"), encoding="utf-8")
@@ -320,23 +335,27 @@ class IdeaBranchTests(unittest.TestCase):
         work = lab.workdir(self.item_dir, self.item)
         (work / "report.py").write_text("r = 1\n", encoding="utf-8")
         lab.commit(work, "step 01")
-        self.item["branch_name"] = idle_runner.idea_branch_name(self.item_dir, self.item, self.repo)
-        self.assertEqual(self.item["branch_name"], "thinkerer/report")
-        note = idle_runner.hand_over_branch(self.item_dir, self.item, self.projects["p"], self.data)
-        self.assertIn("thinkerer/report", note)
-        (b,) = projectwork.load_branches(self.data / "p")
-        self.assertEqual((b["from"], b["slug"], b["files"]), ("idea", "a", ["report.py"]))
+        lab.save_item(self.item_dir, self.item)
         (self.data / "p" / "MAP.md").write_text(MAP.replace("the heart of it", "the heart"), encoding="utf-8")
-        git(self.repo, "merge", "-q", "thinkerer/report")
-        projectwork.settle_branches("p", self.projects["p"], self.data / "p")
+        lab.keep_answered(self.data / "p")                                     # yours, changed meanwhile
+        refs = git(self.repo, "for-each-ref")
+        note = idle_runner.hand_over_to_copy(self.item_dir, self.item, self.projects["p"], self.data)
+        self.assertIn("app's copy of p", note)
+        (b,) = projectwork.load_results(self.data / "p")
+        self.assertEqual((b["from"], b["slug"], b["files"], b["state"]), ("idea", "a", ["report.py"], "ready"))
+        self.assertEqual(self.item["result"], {"commit": b["commit"], "id": 1})
+        self.assertEqual(git(self.copy, "show", "HEAD:report.py"), "r = 1")
+        self.assertFalse((self.repo / "report.py").exists())                   # your folder: nothing yet
+        self.assertEqual(git(self.repo, "for-each-ref"), refs)
         merged = maps.parse((self.data / "p" / "MAP.md").read_text(encoding="utf-8"))
         self.assertIn("report", merged.index)
         self.assertEqual(merged.index["core"].line, "the heart")               # yours stays
         self.assertEqual(lab.map_changes(self.data / "p"), [])                 # not a change of yours
+        self.assertNotIn("map_pending", projectwork.load_results(self.data / "p")[0])
 
 
 class AuditsBackTests(unittest.TestCase):
-    def test_the_audits_the_work_updated_come_back_pinned_to_the_branch(self):
+    def test_the_audits_the_work_updated_come_back_pinned_to_its_commit(self):
         tmp = Path(tempfile.mkdtemp(prefix="auditsback-"))
         try:
             project, work = tmp / "p", tmp / "copy"

@@ -57,6 +57,7 @@ import audits                                                        # noqa: E40
 import calls                                                           # noqa: E402
 import claude_run                                                      # noqa: E402
 import conversation                                                    # noqa: E402
+import copies                                                          # noqa: E402
 import costs                                                           # noqa: E402
 import council                                                         # noqa: E402
 import drawings                                                        # noqa: E402
@@ -511,6 +512,12 @@ class Site:
     pause = property(lambda self: self.root / "PAUSE")
     projects_file = property(lambda self: self.root / "projects.toml")
     project_data = property(lambda self: self.root / "projects")   # per project: its map (SPEC.md 5.8)
+    copies = property(lambda self: self.root / "copies")           # the app's copy of each (SPEC.md 5.9)
+
+    def project(self, name: str) -> dict | None:
+        """A registered project as the app works on it: "path" its copy, "folder" your folder."""
+        p = load_projects(self.projects_file).get(name)
+        return copies.view(name, p, self.copies) if p is not None else None
 
     def config(self) -> dict:
         return apply_settings(load_config(self.root / "config.toml"), settings(self))
@@ -842,17 +849,21 @@ NOTICES = {
                  "asks you first.",
     "map_saved_same": "Saved. Only the order of parts changed, so nothing else needs to change.",
     "map_discarded": "Your unsaved changes are discarded.",
-    "map_saved_project": "Saved. The next idle run says what it understood: a small change is done by itself and comes "
-                         "back as a branch, a bigger one as a short proposal for you to approve.",
-    "request_sent": "Sent. The next idle run says what it understood: a small change or fix is done by itself and "
-                    "comes back as a branch; a bigger one comes back as a short proposal for you to approve.",
+    "map_saved_project": "Saved. The next idle run says what it understood: a small change is done by itself in the "
+                         "app's copy, a bigger one comes back as a short proposal for you to approve.",
+    "request_sent": "Sent. The next idle run says what it understood: a small change or fix is done by itself in the "
+                    "app's copy and waits for your folder; a bigger one comes back as a short proposal for you to "
+                    "approve.",
     "request_dropped": "Your request is dropped: the map is back as Claude last answered it.",
     "change_chosen_project": "Sent. The next idle run takes it from there.",
     "request_approved": "Approved: it's now approved work about this project, on the Ideas page, with this "
-                        "conversation as its notes. It's planned and built like any idea, and comes back as a branch.",
+                        "conversation as its notes. It's planned and built like any idea, in the app's copy.",
     "request_not_now": "Put aside: nothing is done, and the map is back as Claude last answered it.",
     "request_discarded": "Discarded. The map is back as it was before it, unless it changed since.",
-    "branch_discarded": "Discarded: the branch is deleted from your project, and its requests are dropped.",
+    "result_left_out": "Left out: the app's copy undid it, and its requests are dropped. Your folder never had it.",
+    "delivered_new": "Done: the work is in its new folder, which is this project's folder from now on. Your old "
+                     "folder is as it was. Open the new one in VS Code from the top of this page.",
+    "delivered_update": "Done: your folder has the new version. The old one is still in its git history.",
     "request_again": "It waits again: the next idle run tries it afresh.",
     "unit_added": "Added: the next refresh of the project's audits writes its audit.",
     "registered": "Registered: it's one of your projects now, with this page. Write to Claude here to change it.",
@@ -3500,8 +3511,14 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
     here = i.href
     path = site.proposals / i.proposal.name if i.proposal else None
     ptext = read_doc(path)[0] if path and path.exists() else ""
+    # Being built on a registered project: this is that project's page while it lasts (PRODUCT.md 11.2).
+    home = i.meta.get("project") or "" if i.meta.get("kind") == "repo" and not i.finished else ""
+    pref = project_ref(site, home) if home else None
+    if pref is not None and (active_build(site, st, home) or i).slug != i.slug:
+        pref = None
+    tabs = TABS if pref is None else TABS[:2] + (("requests", "Requests"), ("audits", "Audits")) + TABS[2:]
     # A proposal's page opens on the proposal: its rough map, what it is, "Before you decide" (part 4).
-    tab = tab if tab in dict(TABS) else "proposal" if ptext and i.status in ("PROPOSED", "REVISE") else "conversation"
+    tab = tab if tab in dict(tabs) else "proposal" if ptext and i.status in ("PROPOSED", "REVISE") else "conversation"
     base = f"lab/{i.slug}" if i.item_dir else "ideas/proposals"
     place, attached = attach_of(site, i)
     written = next((float(e.get("at") or 0) for e in st["inbox_map"].values()
@@ -3525,17 +3542,34 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
             + '<div class="tags">' + "".join(f"<span>{esc(t)}</span>" for t in tags if t) + "</div>"
             + (f'<div class="acts">{"".join(acts)}</div>' if acts else "") + "</div>")
     counts = {"progress": f"{i.done}/{i.total}" if i.total else "", "files": str(len(attached)) if attached else ""}
+    if pref is not None:
+        project = site.project(home)
+        settle(site, pref, project)
+        reqs, results = projectwork.load(pref.item_dir), projectwork.load_results(pref.item_dir)
+        ready = [b for b in results if b.get("state") == "ready"]
+        waiting = [r for r in reqs if r.get("state") in projectwork.OPEN]
+        setup = setup_of(site, home)
+        setup_waits = setup is not None and setup.status == "PROPOSED"
+        counts |= {"requests": str(len(ready) + len(waiting)) if ready or waiting else "",
+                   "audits": "1" if setup_waits else ""}
+        hero = project_hero(site, home, project, pref, building=i)       # it opens the coloured wrapper
     nav = "".join(f'<a href="?tab={k}"' + (' class="on" aria-current="page"' if k == tab else "") + f">{label}"
-                  + (f"<small>{counts[k]}</small>" if counts.get(k) else "") + "</a>" for k, label in TABS)
-    out = [f'<div style="{i.style}">', hero, phases(i, msgs), error_box(error)]
+                  + (f"<small>{counts[k]}</small>" if counts.get(k) else "") + "</a>" for k, label in tabs)
+    out = [hero, phases(i, msgs), error_box(error)] if pref is not None else \
+        [f'<div style="{i.style}">', hero, phases(i, msgs), error_box(error)]
     if working:
         out.append('<div class="banner info">A run is working right now; the side panel shows what it is doing '
                    '(<a href="/activity">details</a>). This page refreshes by itself.</div>')
     out.append(f'<nav class="seg2" aria-label="This idea">{nav}</nav><div class="cols"><div>')
     if tab == "conversation":
         reversed_ = calls.reversed_calls(i.item_dir) if i.item_dir else {}
-        out.append('<div class="chat">' + "".join(bubble(m, base, lambda c: call_item(site, i, c, reversed_))
-                                                  for m in msgs) + "</div>")
+        before = ""                              # the project's page: what came before this idea
+        if pref is not None:
+            before = "".join(build_bubbles(site, st, b) for b in project_ideas(site, st, home, pref.folder))
+            before += "".join(bubble(m, "") for m in conversation.project(pref.item_dir, reqs, results)) \
+                if pref.item_dir.is_dir() else ""
+        out.append('<div class="chat">' + before + "".join(bubble(m, base, lambda c: call_item(site, i, c, reversed_))
+                                                           for m in msgs) + "</div>")
         if i.status == "PROPOSED" or (i.proposal and (error or note) and not answer and not reply):
             out.append(f'<section class="card reply" id="reply"><h2>Your decision</h2>'
                        f"{decision_form(site, i, ptext, note, priority)}</section>")
@@ -3547,6 +3581,10 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
             out.append(chat_card(site, i, chat or reply))
     elif tab == "map":
         out.append(map_tab(site, i, at, part, mode, map_text))
+    elif tab == "requests":
+        out.append(requests_tab(site, st, pref, project, reqs, results))
+    elif tab == "audits":
+        out.append(project_audits_tab(site, pref, project, note, priority))
     elif tab == "proposal":
         out.append(proposal_tab(site, i, ptext, note, priority, opened=bool(error or note)))
     elif tab == "guide":
@@ -3574,6 +3612,8 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
         out.append(rules_tab(site, cfg, i, runs, draft or {}))
     out.append('</div><div class="rail">')
     out.append(status_card(site, cfg, st, i, here))
+    if pref is not None:
+        out.append(project_status_card(site, pref, project_phase(site, st, home), reqs, ready, setup_waits))
     out.append(register_card(site, i))
     if i.status == "APPROVED" and not i.finished and i.proposal.kind != "audit setup":
         controls = build_controls(site, st, i.proposal.name, here)
@@ -3591,10 +3631,10 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
               or (tab == "map" and map_editable(i))
               or (tab == "conversation" and i.status == "APPROVED" and not i.finished)
               or bool(i.progress and i.progress.state == "BLOCKED")
-              or (tab == "proposal" and bool(i.proposal)) or tab == "rules")
+              or (tab == "proposal" and bool(i.proposal)) or tab in ("rules", "audits"))
     refresh = 0 if typing else 20 if working else 60 if i.slug in keep_going(site) else 0
     active = "projects" if i.finished else "work" if i.status == "APPROVED" else "ideas"
-    return View(i.name, "".join(out), active, status, refresh=refresh)
+    return View(home if pref is not None else i.name, "".join(out), active, status, refresh=refresh)
 
 
 GUIDE_WRITING = ("The guide book is being written right now, by the run that's working on it (see Now in the side "
@@ -3846,17 +3886,15 @@ def vscode_link(folder: str) -> str:
 def take_card(i: Idea) -> str:
     """For finished work: where the result is, and how to start the chat that gets it running."""
     meta, item_dir, title = i.meta, i.item_dir, i.name
-    branch = (meta.get("branch") or {}).get("name", "")
-    if meta.get("project") and branch:          # part 5: it came back as a branch in the project
-        where = meta.get("project_path", "")
-        intro = (f"It came back as the branch <code>{esc(branch)}</code> in <b>{esc(meta['project'])}</b>; nothing "
-                 "else in your project changed. Open the project in VS Code, start a new Claude chat there, and "
-                 f'paste this. Merge the branch when you like; <a href="/project/{quote(meta["project"])}?tab=requests">'
-                 "the project's page</a> shows it, with Discard.")
-        prompt = (f"The idea thinkerer finished “{title}” for this project on the branch {branch}, never run yet. "
-                  f"Read {item_dir}\\REPORT.md first (read-only: {item_dir}). Then check out {branch}, run the tests "
-                  "and fix what fails. I type any passwords or keys myself.")
-    elif meta.get("project"):
+    if meta.get("project") and meta.get("result"):   # SPEC.md 5.9: in the app's copy, waiting for your folder
+        page = f"/project/{quote(meta['project'])}?tab=requests"
+        return card("Ready for you",
+                    f"<p>It's in the app's copy of <b>{esc(meta['project'])}</b>, waiting for your folder; your folder "
+                    f'hasn\'t changed. On <a href="{page}">the project\'s page</a>, press <b>Put it in a new folder</b> '
+                    "(the first time: your original stays as it is) or <b>Update my folder</b>.</p>"
+                    f'<div class="stack"><a class="btn lamp" href="{page}">Put it in your folder</a>'
+                    '<a class="btn" href="?tab=progress">Read the report</a></div>')
+    if meta.get("project"):
         where = meta.get("project_path", "")
         intro = (f"Its changes are a patch for <b>{esc(meta['project'])}</b>; your project itself hasn't been "
                  "changed. Open the project in VS Code, start a new Claude chat there, and paste:")
@@ -3882,23 +3920,31 @@ def take_card(i: Idea) -> str:
 
 def page_projects(site: Site) -> View:
     st = site.state()
-    finished = [i for i in load_ideas(site, st) if i.finished]
+    ideas = load_ideas(site, st)
+    projects = load_projects(site.projects_file)
+    building: dict[str, Idea] = {}
+    for i in ideas:                              # active_build's choice, for every project at once
+        if i.item_dir and not i.finished and i.meta.get("kind") == "repo":
+            building.setdefault(i.meta.get("project") or "", i)
+    # An app with a project's page is found under its project (one page per app, PRODUCT.md 11.2).
+    finished = [i for i in ideas if i.finished and not (i.meta.get("kind") == "repo" and i.meta.get("project") in projects)
+                and not home_project(site, i.meta.get("home", ""))]
     out = ["<h1>Projects</h1>", '<p class="lede">What was finished here, and the code you already had.</p>']
     if finished:
         out.append(section_head("Finished here", len(finished)))
         tags = lambda i: [origin_label(i),                                                      # noqa: E731
                           f"Finished {day_label(conversation.day_of(conversation.created(i.item_dir / 'REPORT.md')))}"]
         out.append('<div class="covers">' + "".join(cover(i, tags(i)) for i in finished) + "</div>")
-    projects = load_projects(site.projects_file)
     out.append(section_head("Your code", len(projects), "registered in projects.toml"))
     if not projects:
         out.append(card("", '<p class="muted">No projects registered in <code>projects.toml</code>.</p>'))
     rows = []
     setups = {s.project: s.status for s in load_proposals(site.proposals) if s.kind == SETUP_KIND}
     for name, p in projects.items():
-        pa = audits.check_project(name, p)
+        pa = audits.check_project(name, copies.view(name, p, site.copies))      # the app's copy (SPEC.md 5.9)
         if not pa.git:
-            state = "not a git repository"
+            state = ("not a git repository" if not (copies.folder_of(p) / ".git").exists() else
+                     "the app's copy of it is made in the next idle pass")
         elif not pa.has_audits:
             state = {"PROPOSED": "no audits yet: audit units wait for your OK on its Audits tab",
                      "APPROVED": "no audits yet: you approved the units, the next run writes them",
@@ -3913,7 +3959,8 @@ def page_projects(site: Site) -> View:
         style = drawings.cover_style(drawings.hue(motif, name))
         privacy = f' <span class="badge s-blocked">privacy: {esc(p["privacy"])}</span>' if p.get("privacy") else ""
         folder = str(p.get("path", ""))
-        waiting = page_counts(site, name)
+        waiting = "; ".join(x for x in (f"being built: {building[name].name}" if name in building else "",
+                                        page_counts(site, name)) if x)
         buttons = (f'<a class="btn sm" href="/project/{quote(name)}">Open its page</a>'
                    + (f'<a class="btn sm" href="{esc(vscode_link(folder))}" title="{esc(folder)}">Open in VS Code</a>'
                       if folder else ""))
@@ -3923,9 +3970,9 @@ def page_projects(site: Site) -> View:
                     + f'<div class="buttons" style="margin-top:8px">{buttons}</div>'
                     + "</div></div>")
     out.append(f'<div class="devs">{"".join(rows)}</div>')
-    out.append('<p class="muted small">Idle runs never change these folders, except audit files under '
-               "<code>.claude_audits\\</code>. Work on a project happens in a copy, and comes back as a branch in the "
-               "project, which you merge yourself.</p>")
+    out.append('<p class="muted small">The app never changes these folders. It works on its own copy of each, '
+               "refreshed from what you commit there, and finished work goes into a folder only when you press the "
+               "button on the project's page: a new folder the first time, and later that same folder.</p>")
     return View("Projects", "".join(out), "projects")
 
 
@@ -3941,9 +3988,8 @@ def page_counts(site: Site, name: str) -> str:
         bits.append("Claude asks you something")
     elif state == "review":
         bits.append("Claude answers your message next")
-    branches_open = sum(b.get("state") == "open" for b in projectwork.load_branches(folder))
-    if branches_open:
-        bits.append(f"{branches_open} branch{'es' if branches_open != 1 else ''} to look at")
+    if projectwork.ready(folder):
+        bits.append("finished work waits for your folder")
     todo = sum(r.get("state") in projectwork.OPEN for r in reqs)
     if todo:
         bits.append(f"{todo} request{'s' if todo != 1 else ''} to do")
@@ -4011,7 +4057,7 @@ def map_tab(site: Site, i, at: str, part: str, mode: str = "", text: str | None 
     home = home_project(site, i.meta.get("home", "")) if i.finished else ""
     theirs = site.project_data / home / maps.MAP if home else None
     if theirs is not None and theirs.exists():
-        path = Path(load_projects(site.projects_file)[home].get("path", ""))
+        path = Path(site.project(home).get("path", ""))                     # the app's copy: its audits
         picture, side = mapview.view(read_doc(theirs)[0], at, part, None, map_units(path), link)
         return (card("", f'<p class="small muted" style="margin:0 0 8px">The map of {esc(home)}, drawn from its '
                          f'audits.</p>{picture}') + (card("", side) if side else ""))
@@ -4035,8 +4081,24 @@ def map_tab(site: Site, i, at: str, part: str, mode: str = "", text: str | None 
         why = (f"This work's map starts from the map of {esc(project)}, which is drawn from its audits once "
                "they are current. Until then it is built without one.")
     else:
-        why = ("It was planned before maps. The next run on it, before its next brief, draws the map and "
-               "names the part each step builds.")
+        # Planned before maps: a map run comes before the next brief, so steps a brief already covers
+        # are built first (the brief was written without a map, and a map mustn't change under it).
+        covered = lab.briefs_written(i.item_dir)
+        ahead = [s.n for s in i.progress.steps if not s.done]
+        first = next((n for n in ahead if n not in covered), None)
+        built_first = [n for n in ahead if n in covered and (first is None or n < first)]
+        when = (f"Step{'s' if len(built_first) > 1 else ''} {', '.join(f'{n:02d}' for n in built_first)} "
+                f"{'are' if len(built_first) > 1 else 'is'} built first, from the brief already written for "
+                f"{'them' if len(built_first) > 1 else 'it'}. Then, before the next brief, a run puts this work "
+                "on the map" if built_first else "The next run on it, before its next brief, draws the map")
+        theirs = site.project_data / project / maps.MAP if i.meta.get("kind") == "repo" and project else None
+        if theirs is not None and theirs.exists():           # meanwhile: the project's own map
+            path = Path((site.project(project) or {}).get("path", ""))
+            picture, side = mapview.view(read_doc(theirs)[0], at, part, None, map_units(path), link)
+            return (card("", f'<p class="small muted" style="margin:0 0 8px">This work has no map of its own yet. '
+                             f"Below is the map of {esc(project)}. {when}: it names the part each step builds, and "
+                             f"adds parts only for what's new.</p>{picture}") + (card("", side) if side else ""))
+        why = f"It was planned before maps. {when} and names the part each step builds."
     return card("", f'<p class="muted">No map yet. {why}</p>')
 
 
@@ -4296,11 +4358,12 @@ class ProjectRef:
     """A registered project, as its page, its map tab and its message box see it (SPEC.md 5.8, part 5).
     It answers the questions map_tab asks of an idea, so both pages share the map's code."""
     name: str
-    path: Path                     # the project's own folder
-    item_dir: Path                 # projects\<name>\: its map, the discussion, requests and branches
-    git: bool
+    path: Path                     # the app's copy of the project, where it reads and works (SPEC.md 5.9)
+    item_dir: Path                 # projects\<name>\: its map, the discussion, requests and results
+    git: bool                      # your folder is a git repository, and the app's copy of it is made
     change: str = ""               # lab.change_state: "review", "asks" or ""
     meta: dict = field(default_factory=dict)
+    folder: Path = Path()          # your folder: only read, and where finished work goes when you say
     is_project = True
     progress = None
     proposal = None
@@ -4314,22 +4377,40 @@ class ProjectRef:
 
 
 def project_ref(site: Site, name: str) -> ProjectRef | None:
-    p = load_projects(site.projects_file).get(name)
+    p = site.project(name)
     if p is None:
         return None
-    path = Path(str(p.get("path", "")))
+    path, mine = Path(str(p.get("path", ""))), copies.folder_of(p)
     folder = site.project_data / name
-    return ProjectRef(name, path, folder, (path / ".git").exists(),
-                      lab.change_state(folder) if folder.is_dir() else "")
+    return ProjectRef(name, path, folder, (path / ".git").exists() and (mine / ".git").exists(),
+                      lab.change_state(folder) if folder.is_dir() else "", folder=mine)
 
 
-def registered_home(site: Site, slug: str) -> str:
-    """The project a finished app was handed over to and registered as ("" if none), for /idea/<slug>."""
-    path = valid_proposal(site, f"{slug}.md")
-    item_dir = valid_item(site, slug)
-    if path is None or item_dir is None or not (item_dir / "REPORT.md").exists():
+def idea_home(site: Site, slug: str, tab: str = "") -> str:
+    """The registered project whose page is this idea's page, for /idea/<slug> ("" if none; PRODUCT.md
+    11.2): an idea being built on a project is that project's page while it lasts. A finished one,
+    and a finished app you registered, lead there too, unless a tab of their own is asked for (the
+    report, the steps)."""
+    if valid_proposal(site, f"{slug}.md") is None or valid_item(site, slug) is None:
         return ""
-    return home_project(site, (lab.load_item(item_dir) or {}).get("home", ""))
+    st = site.state()
+    i = find_idea(site, st, slug)
+    if i is None or i.item_dir is None:
+        return ""
+    name = i.meta.get("project") or "" if i.meta.get("kind") == "repo" else ""
+    if name and name in load_projects(site.projects_file):
+        if not i.finished:
+            b = active_build(site, st, name)
+            return name if b is not None and b.slug == i.slug else ""
+        return "" if tab else name
+    return home_project(site, i.meta.get("home", "")) if i.finished and not tab else ""
+
+
+def active_build(site: Site, st: dict, name: str) -> Idea | None:
+    """The idea being built on this project now (the first, if there are two): while it lasts, the
+    project's page is its page too, with its Proposal, Guide book, Progress and Files."""
+    return next((i for i in load_ideas(site, st) if i.item_dir and not i.finished
+                 and i.meta.get("kind") == "repo" and i.meta.get("project") == name), None)
 
 
 def register_card(site: Site, i: Idea) -> str:
@@ -4339,14 +4420,16 @@ def register_card(site: Site, i: Idea) -> str:
         return ""
     return card("Make it one of your projects",
                 "<p class=\"small\">Then it gets a page like your other projects: you ask for changes or report "
-                "problems there, and small ones come back as branches you merge. Its map and audits come along.</p>"
+                "problems there. The app works on its own copy, and puts finished work in this folder when you "
+                "press Update my folder. Its map and audits come along.</p>"
                 f'<form method="post" action="{i.post}/register">{hidden(site)}'
                 '<div class="buttons"><button class="btn ok">Register it</button></div></form>')
 
 
 def register_app(site: Site, i: Idea) -> str:
-    """Register a finished app's folder in projects.toml, install its audit hooks, and give it the map
-    it was built with. Returns the project's name; raises EditError."""
+    """Register a finished app's folder in projects.toml (`from_app`: the folder came from the app, so
+    later versions go into it when you say), install its audit hooks, make the app's copy of it with
+    its audits, and give it the map it was built with. Returns the project's name; raises EditError."""
     home = Path(i.meta["home"])
     if home_project(site, str(home)):
         raise EditError("It is registered already.")
@@ -4361,7 +4444,7 @@ def register_app(site: Site, i: Idea) -> str:
     key = name if re.fullmatch(r"[A-Za-z0-9_-]+", name) else json.dumps(name)
     text = site.projects_file.read_text(encoding="utf-8") if site.projects_file.exists() else ""
     new = (text.rstrip("\n") + "\n\n" + f"# Built here ({i.name}) and taken home; registered on {today()} from its "
-           f"page.\n[projects.{key}]\npath = '{home}'\nextra_deny = []\n")
+           f"page.\n[projects.{key}]\npath = '{home}'\nextra_deny = []\nfrom_app = true\n")
     try:
         if tomllib.loads(new).get("projects", {}).get(name, {}).get("path") != str(home):
             raise ValueError("it didn't read back")
@@ -4370,6 +4453,12 @@ def register_app(site: Site, i: Idea) -> str:
     write_text(site.projects_file, new)
     if (home / audits.AUDITS).is_dir():
         audits.run_script(home, "install-hooks")
+    try:                                         # the app's copy now, so its page works at once
+        view = site.project(name)
+        copies.make(name, view, site.copies)
+        copies.take_over_audits(name, view, site.copies)
+    except (copies.CopyError, OSError):
+        pass                                     # the next idle pass makes it, and says so if it can't
     built = i.item_dir / maps.MAP if i.item_dir else None
     folder = site.project_data / name
     if built is not None and built.exists() and not (folder / maps.MAP).exists():
@@ -4378,14 +4467,17 @@ def register_app(site: Site, i: Idea) -> str:
     return name
 
 
-def project_idea(site: Site, st: dict, path: Path) -> Idea | None:
-    """The finished idea whose app was handed over to this folder, once registered (one page)."""
+def project_ideas(site: Site, st: dict, name: str, path: Path) -> list[Idea]:
+    """The finished ideas behind this project's page (one page): the new app handed over to its folder
+    and registered, and every idea finished on it since; in the Ideas page's order."""
     want = os.path.normcase(os.path.normpath(str(path)))
+    out = []
     for i in load_ideas(site, st):
-        home = i.meta.get("home", "") if i.finished else ""
-        if home and os.path.normcase(os.path.normpath(home)) == want:
-            return i
-    return None
+        home = i.meta.get("home", "")
+        if i.finished and ((home and os.path.normcase(os.path.normpath(home)) == want)
+                           or (i.meta.get("kind") == "repo" and i.meta.get("project") == name)):
+            out.append(i)
+    return out
 
 
 PROJECT_TABS = (("conversation", "Conversation"), ("map", "Map"), ("requests", "Requests"), ("audits", "Audits"),
@@ -4395,52 +4487,45 @@ PROJECT_TABS = (("conversation", "Conversation"), ("map", "Map"), ("requests", "
 def page_project(site: Site, name: str, tab: str = "", error: str = "", at: str = "", part: str = "",
                  mode: str = "", map_text: str | None = None, chat: str = "", status: int = 200,
                  note: str = "", priority: str = "") -> View | None:
-    """A registered project's page (SPEC.md 5.8, part 5; PRODUCT.md 10.6): the conversation with its
-    message box, the map (which you can change), the requests and the branches they came back on,
-    the audits and the rules. A finished app handed over here shares this page with its idea."""
+    """A registered project's page (SPEC.md 5.8, part 5; 5.9; PRODUCT.md 10.6, 11): the conversation
+    with its message box, the map (which you can change), the requests and the finished work waiting
+    for your folder, the audits and the rules. A finished app handed over here shares this page with
+    its idea; an idea being built on the project is this page while it lasts (active_build)."""
     st = site.state()
     p = project_ref(site, name)
     if p is None:
         return None
-    project = load_projects(site.projects_file)[name]
-    if p.item_dir.is_dir() and p.git:
-        with EDIT_LOCK:                          # a merge or a deleted branch shows at once (free: git only)
-            projectwork.settle_branches(name, project, p.item_dir)
+    b = active_build(site, st, name)
+    if b is not None:
+        return page_idea(site, b.slug, tab, error=error, note=note, priority=priority, status=status, chat=chat,
+                         at=at, part=part, mode=mode, map_text=map_text)
+    project = site.project(name)
+    settle(site, p, project)
     tab = tab if tab in dict(PROJECT_TABS) else "conversation"
     reqs = projectwork.load(p.item_dir)
-    branch_list = projectwork.load_branches(p.item_dir)
-    idea = project_idea(site, st, p.path)
+    results = projectwork.load_results(p.item_dir)
+    built = project_ideas(site, st, name, p.folder)
+    idea = built[-1] if built else None
     working = project_phase(site, st, name)
-    open_branches = [b for b in branch_list if b.get("state") == "open"]
+    ready = [b for b in results if b.get("state") == "ready"]
     waiting = [r for r in reqs if r.get("state") in projectwork.OPEN]
     setup = setup_of(site, name)
     setup_waits = setup is not None and setup.status == "PROPOSED"
-    counts = {"requests": str(len(open_branches) + len(waiting)) if open_branches or waiting else "",
+    counts = {"requests": str(len(ready) + len(waiting)) if ready or waiting else "",
               "audits": "1" if setup_waits else ""}
     nav = "".join(f'<a href="?tab={k}"' + (' class="on" aria-current="page"' if k == tab else "") + f">{label}"
                   + (f"<small>{counts[k]}</small>" if counts.get(k) else "") + "</a>" for k, label in PROJECT_TABS)
-    motif = drawings.subject(name, project.get("description", "")) if drawings.subject(name) != "bulb" else "folder"
-    tags = ["Your code", f"privacy: {project['privacy']}" if project.get("privacy") else "",
-            "built here" if idea else "", "" if p.git else "not a git repository"]
-    hero = (f'<div class="hero">{drawings.svg(motif, "art m")}<div class="crumb"><a href="/projects">Projects</a></div>'
-            f"<h1>{esc(name)}</h1><p>{esc(str(p.path))}</p>"
-            + '<div class="tags">' + "".join(f"<span>{esc(t)}</span>" for t in tags if t) + "</div>"
-            + f'<div class="acts"><a class="btn white" href="{esc(vscode_link(str(p.path)))}">Open in VS Code</a></div>'
-            + "</div>")
-    out = [f'<div style="{drawings.cover_style(drawings.hue(motif, name))}">', hero, error_box(error)]
+    out = [project_hero(site, name, project, p, idea), error_box(error)]
     if working:
         out.append('<div class="banner info">' + ("Claude is answering you right now." if working == "change" else
                                                   "Claude is doing your requests right now.")
                    + ' <a href="/activity">Details</a>. This page refreshes by itself.</div>')
     out.append(f'<nav class="seg2" aria-label="This project">{nav}</nav><div class="cols"><div>')
     if tab == "conversation":
-        msgs = conversation.project(p.item_dir, reqs, branch_list) if p.item_dir.is_dir() else []
-        if idea is not None:                     # how it was built, then what you asked for since
-            msgs = conversation.build(idea=idea.idea, proposal=site.proposals / idea.proposal.name, runs=[
-                r for r in st["runs"] if costs.item_of(r) == idea.slug], item_dir=idea.item_dir,
-                home=idea.meta.get("home", "")) + msgs
-        base = f"lab/{idea.slug}" if idea else ""
-        out.append('<div class="chat">' + "".join(bubble(m, base) for m in msgs) + "</div>" if msgs else
+        bubbles = "".join(build_bubbles(site, st, i) for i in built)    # how it was built, then what you asked
+        msgs = conversation.project(p.item_dir, reqs, results) if p.item_dir.is_dir() else []
+        bubbles += "".join(bubble(m, "") for m in msgs)
+        out.append(f'<div class="chat">{bubbles}</div>' if bubbles else
                    card("", '<p class="muted">Nothing here yet. Write to Claude below: a change you want or a problem '
                             "you found, in your own words.</p>"))
         out.append(project_chat_card(site, p, chat))
@@ -4451,27 +4536,63 @@ def page_project(site: Site, name: str, tab: str = "", error: str = "", at: str 
             out.append(card("", '<p class="muted">No map yet. It is drawn from the project\'s audits once they are '
                                 "current. You can still write to Claude on the Conversation tab.</p>"))
     elif tab == "requests":
-        out.append(requests_tab(site, st, p, project, reqs, branch_list))
+        out.append(requests_tab(site, st, p, project, reqs, results))
     elif tab == "audits":
         out.append(project_audits_tab(site, p, project, note, priority))
     else:
         out.append(project_rules_tab(p, project))
     out.append('</div><div class="rail">')
-    out.append(project_status_card(p, working, reqs, open_branches, setup_waits))
-    if idea is not None:
-        out.append(card("", f'<p class="small" style="margin:0">Built here as <a href="{idea.href}?tab=progress">'
-                            f"{esc(idea.name)}</a>: its report and its steps are on the idea's page.</p>"))
+    out.append(project_status_card(site, p, working, reqs, ready, setup_waits))
+    if built:
+        out.append(card("", "".join(f'<p class="small" style="margin:0">Built here as <a href="{i.href}?tab=progress">'
+                                    f"{esc(i.name)}</a>: its report and its steps.</p>" for i in built)))
     out.append("</div></div></div>")
     typing = tab in ("conversation", "map") and p.git
     return View(name, "".join(out), "projects", status, refresh=0 if typing else 20 if working else 0)
 
 
-def project_status_card(p: ProjectRef, working: str, reqs: list[dict], open_branches: list[dict],
+def settle(site: Site, p: ProjectRef, project: dict) -> None:
+    """What your folder has now shows at once: finished work it took counts as delivered (git only)."""
+    if p.item_dir.is_dir() and p.git:
+        with EDIT_LOCK:
+            projectwork.settle_results(p.name, project, p.item_dir)
+
+
+def build_bubbles(site: Site, st: dict, i: Idea) -> str:
+    """A finished idea's conversation, as its project's page shows it before what you asked since."""
+    msgs = conversation.build(idea=i.idea, proposal=site.proposals / i.proposal.name, runs=[
+        r for r in st["runs"] if costs.item_of(r) == i.slug], item_dir=i.item_dir, home=i.meta.get("home", ""))
+    return "".join(bubble(m, f"lab/{i.slug}") for m in msgs)
+
+
+def project_hero(site: Site, name: str, project: dict, p: ProjectRef, idea=None, building: Idea | None = None) -> str:
+    """The top of a project's page: its name, your folder (which the app only reads), and Open in VS
+    Code for that folder; while an idea is built on it, that idea's name too. The coloured wrapper it
+    opens is closed by the page."""
+    motif = drawings.subject(name, project.get("description", "")) if drawings.subject(name) != "bulb" else "folder"
+    tags = ["Your code", f"privacy: {project['privacy']}" if project.get("privacy") else "",
+            "built here" if idea else "", "being built" if building else "",
+            "" if (p.folder / ".git").exists() else "not a git repository"]
+    crumb = ' · <a href="/work">In development</a>' if building else ""
+    now = (f"<p>Being built now: <b>{esc(building.name)}</b>" + (f". {esc(building.line)}" if building.line else "")
+           + "</p>") if building else ""
+    return (f'<div style="{drawings.cover_style(drawings.hue(motif, name))}">'
+            f'<div class="hero">{drawings.svg(motif, "art m")}<div class="crumb"><a href="/projects">Projects</a>'
+            f"{crumb}</div><h1>{esc(name)}</h1>{now}<p>{esc(str(p.folder))}</p>"
+            + '<div class="tags">' + "".join(f"<span>{esc(t)}</span>" for t in tags if t) + "</div>"
+            + f'<div class="acts"><a class="btn white" href="{esc(vscode_link(str(p.folder)))}">Open in VS Code</a></div>'
+            + "</div>")
+
+
+def project_status_card(site: Site, p: ProjectRef, working: str, reqs: list[dict], ready: list[dict],
                         setup_waits: bool = False) -> str:
     """The top of the rail: what waits, and for whom."""
     lines = []
     if working:
         lines.append("Claude is working on it right now.")
+    stuck = copies.problem(site.project_data, p.name)
+    if stuck:
+        lines.append(f"The app's copy is stuck: {esc(stuck)}.")
     if setup_waits:
         lines.append('Audit units wait for your OK: <a href="?tab=audits">Audits</a>.')
     if p.change == "asks":
@@ -4481,16 +4602,18 @@ def project_status_card(p: ProjectRef, working: str, reqs: list[dict], open_bran
     n = sum(r.get("state") in projectwork.OPEN for r in reqs)
     if n:
         lines.append(f"{n} request{'s' if n != 1 else ''} to do, by the next idle runs.")
-    if open_branches:
-        lines.append(f'{len(open_branches)} branch{"es" if len(open_branches) != 1 else ""} for you to look at and '
-                     'merge: <a href="?tab=requests">Requests</a>.')
+    if ready:
+        lines.append('Finished work waits for your folder: <a href="?tab=requests">Requests</a>.')
     failed = sum(r.get("state") == "failed" for r in reqs)
     if failed:
         lines.append(f'{failed} request{"s" if failed != 1 else ""} couldn\'t be done: <a href="?tab=requests">see why</a>.')
-    if not p.git:
-        lines.append("It isn't a git repository, so requests can't come back as a branch. Run <code>git init</code> "
-                     "there and commit to change that.")
-    return card("Now", "".join(f"<p>{x}</p>" for x in lines) or '<p class="muted">Nothing waits.</p>')
+    if not (p.folder / ".git").exists():
+        lines.append("Your folder isn't a git repository, so the app can't make its copy of it. Run "
+                     "<code>git init</code> there and commit to change that.")
+    elif not p.git:
+        lines.append("The app makes its copy of your folder in the next idle pass. Then you can write to Claude here.")
+    lines.append('<span class="muted small">The app works on its own copy and never changes your folder.</span>')
+    return card("Now", "".join(f"<p>{x}</p>" for x in lines))
 
 
 def project_chat_card(site: Site, p: ProjectRef, text: str = "") -> str:
@@ -4603,13 +4726,14 @@ def project_chat_action(site: Site, p: ProjectRef, form: dict, files: list) -> s
 
 
 REQUEST_STATES = {"waiting": "waiting for the next idle run", "working": "being done right now",
-                  "built": "done: on its branch", "failed": "couldn't be done", "taken": "merged",
-                  "discarded": "discarded", "gone": "its branch was deleted"}
+                  "ready": "done: waiting for your folder", "failed": "couldn't be done",
+                  "delivered": "in your folder", "discarded": "discarded"}
 
 
-def requests_tab(site: Site, st: dict, p: ProjectRef, project: dict, reqs: list[dict], branch_list: list[dict]) -> str:
-    """What you asked for and what came back (part 5): the branches to look at and merge, with
-    Discard; the requests still to do; those that couldn't be done; and what's settled."""
+def requests_tab(site: Site, st: dict, p: ProjectRef, project: dict, reqs: list[dict], results: list[dict]) -> str:
+    """What you asked for and what came of it (part 5; SPEC.md 5.9): the finished work waiting in the
+    app's copy for your folder, with Leave it out and the hand-over button; the requests still to do;
+    those that couldn't be done; and what's settled."""
     out = []
     by_id = {int(r.get("id", 0)): r for r in reqs}
     folder = p.item_dir
@@ -4624,24 +4748,24 @@ def requests_tab(site: Site, st: dict, p: ProjectRef, project: dict, reqs: list[
                 f'{hidden(site, action=action, **{k: str(v) for k, v in values.items()})}'
                 f'<button class="{cls}">{esc(label)}</button></form>')
 
-    for b in [x for x in branch_list if x.get("state") == "open"]:
+    ready = [x for x in results if x.get("state") == "ready"]
+    for b in ready:
         held = [by_id[int(x)] for x in b.get("requests") or [] if int(x) in by_id]
         what = ("".join(f"<li><b>Request {r['id']}</b>: {esc(r.get('understood') or '')}"
                         + (' <span class="badge s-ok">tested</span>' if r.get("tested") else
                            ' <span class="badge s-blocked">not tested here</span>') + "</li>" for r in held)
-                if held else f"<li>{esc(b.get('title', ''))} (an idea about this project)</li>")
+                if held else f'<li>{esc(b.get("title", ""))}: <a href="/idea/{quote(b.get("slug", ""))}?tab=progress">'
+                             "its report</a></li>")
         files = b.get("files") or []
-        out.append(card(f"<code>{esc(b['name'])}</code>",
+        out.append(card(esc(b.get("title", "")[:80]) or "Finished work",
                         f'<ul class="plain">{what}</ul>'
                         + (f'<p class="small muted">Changes {len(files)} file{"s" if len(files) != 1 else ""}: '
                            + esc(", ".join(files[:12])) + (" and more" if len(files) > 12 else "") + "</p>" if files else "")
                         + "".join(report(r["id"]) for r in held)
-                        + '<p class="small">Look at it in VS Code (the branch is in Source Control, or run '
-                          f'<code>git diff {esc(b.get("base", "")[:10])} {esc(b["name"])}</code>) and merge it when you '
-                          "like. This page sees the merge by itself. Discard deletes the branch.</p>"
-                        + '<div class="buttons">'
-                        + f'<a class="btn ok" href="{esc(vscode_link(str(p.path)))}">Open in VS Code</a>'
-                        + form("discard-branch", "Discard", "btn warn", branch=b["id"]) + "</div>"))
+                        + '<div class="buttons">' + form("leave-out", "Leave it out", "btn warn", result=b["id"])
+                        + "</div>"))
+    if ready:
+        out.append(handover_card(site, p, project))
     todo = [r for r in reqs if r.get("state") in projectwork.OPEN]
     if todo:
         key = f"requests:{p.name}:{projectwork.batch_key(todo[:1])}"
@@ -4655,7 +4779,7 @@ def requests_tab(site: Site, st: dict, p: ProjectRef, project: dict, reqs: list[
                         + ('<p class="small">The run on these failed twice; the logs say why. Try again, or discard '
                            "them.</p>" + form("again", "Try again", "btn", request=todo[0]["id"]) if stuck else
                            '<p class="small muted">Done in a fresh copy of the project, like a build step: a test that '
-                           "shows it, the fix, the tests. They come back as a branch.</p>")))
+                           "shows it, the fix, the tests. Then they wait here for your folder.</p>")))
     failed = [r for r in reqs if r.get("state") == "failed"]
     if failed:
         out.append(card("Couldn't be done", "".join(
@@ -4663,37 +4787,86 @@ def requests_tab(site: Site, st: dict, p: ProjectRef, project: dict, reqs: list[
             f'<span class="muted">{esc(r.get("note") or "")}</span></p>{report(int(r["id"]))}'
             f'<div class="buttons">{form("again", "Try again", "btn", request=r["id"])}'
             f'{form("discard", "Discard", "btn warn", request=r["id"])}</div></div>' for r in failed)))
-    settled = sorted([r for r in reqs if r.get("state") in ("taken", "discarded", "gone")],
-                     key=lambda r: -float(r.get("taken") or r.get("discarded") or r.get("at") or 0))[:15]
-    ideas = [b for b in branch_list if b.get("from") == "idea" and b.get("state") != "open"]
+    settled = sorted([r for r in reqs if r.get("state") in ("delivered", "discarded")],
+                     key=lambda r: -float(r.get("delivered") or r.get("discarded") or r.get("at") or 0))[:15]
+    ideas = [b for b in results if b.get("from") == "idea" and b.get("state") != "ready"]
     if settled or ideas:
         rows = [f"<li>Request {r['id']}: {esc(r.get('understood') or '')} "
                 f'<span class="muted small">({REQUEST_STATES.get(r.get("state"), "")})</span></li>' for r in settled]
-        rows += [f"<li>{esc(b.get('title', ''))}: <code>{esc(b['name'])}</code> "
-                 f'<span class="muted small">({"merged" if b.get("state") == "taken" else b.get("state")})'
+        rows += [f"<li>{esc(b.get('title', ''))} "
+                 f'<span class="muted small">({"in your folder" if b.get("state") == "delivered" else "left out"})'
                  + (" · " + esc("; ".join(b["map_conflicts"][:3])) if b.get("map_conflicts") else "")
                  + "</span></li>" for b in ideas]
         out.append(card("Done", f'<ul class="plain">{"".join(rows)}</ul>'))
     if not out:
         out.append(card("", '<p class="muted">No requests yet. Write to Claude on the Conversation tab, or change the '
-                            "map: a small change or fix is done by itself and comes back here as a branch.</p>"))
+                            "map: a small change or fix is done by itself in the app's copy, and waits here for your "
+                            "folder.</p>"))
     return "".join(out)
 
 
+def handover_card(site: Site, p: ProjectRef, project: dict) -> str:
+    """Put it in a new folder, the first time, or Update my folder, for a folder that came from the app
+    (PRODUCT.md 11.2; copies.deliver_new, deliver_update)."""
+    action = f'<form method="post" action="{p.post}/deliver">'
+    if project.get("from_app"):
+        return card("Put it in your folder",
+                    f"<p class=\"small\">Updates <code>{esc(str(p.folder))}</code> to this version. It's a git commit "
+                    "there, so the old version stays in git, and files git ignores (a database, your config) stay as "
+                    "they are. If you have changes there you haven't committed, commit them first.</p>"
+                    + action + hidden(site, action="update")
+                    + '<div class="buttons"><button class="btn ok">Update my folder</button></div></form>')
+    return card("Put it in your folder",
+                f"<p class=\"small\">Your folder <code>{esc(str(p.folder))}</code> is never changed: it stays as the old "
+                "version. The work goes to a new folder, which from then on is this project's folder. The app "
+                "refreshes its copy from it, and later work goes into it when you press Update my folder.</p>"
+                "<p class=\"small muted\">If you still change your old folder by hand, switch to the new one after "
+                "this; otherwise the two drift apart.</p>"
+                + action + hidden(site, action="new")
+                + '<label for="dest">The new folder</label>'
+                f'<input id="dest" name="dest" value="{esc(str(copies.suggested_folder(p.name, project)))}">'
+                '<div class="buttons"><button class="btn ok">Put it in a new folder</button></div></form>')
+
+
+def deliver(site: Site, p: ProjectRef, form: dict) -> str:
+    """The hand-over button, under EDIT_LOCK. Returns the notice key, or raises EditError."""
+    project = site.project(p.name)
+    if project_phase(site, site.state(), p.name):
+        raise EditError("Claude is working on this project right now. Press again once it has finished.")
+    if not projectwork.ready(p.item_dir):
+        raise EditError("Nothing waits for your folder.")
+    try:
+        if form.get("action") == "new":
+            copies.deliver_new(p.name, project, Path(form.get("dest", "").strip().strip('"')), site.projects_file,
+                               site.copies)
+            note = "delivered_new"
+        elif form.get("action") == "update":
+            copies.deliver_update(p.name, project, site.copies)
+            note = "delivered_update"
+        else:
+            raise EditError("Unknown action.")
+    except copies.CopyError as e:
+        raise EditError(f"Nothing was changed: {e}.") from None
+    projectwork.settle_results(p.name, site.project(p.name), p.item_dir)
+    return note
+
+
 def request_action(site: Site, p: ProjectRef, form: dict) -> str:
-    """Discard a request or a branch, or try a failed request again, under EDIT_LOCK. Returns the
-    notice key, or raises EditError."""
-    project = load_projects(site.projects_file)[p.name]
+    """Discard a request, leave out finished work, or try a failed request again, under EDIT_LOCK.
+    Returns the notice key, or raises EditError."""
+    project = site.project(p.name)
     action = form.get("action", "")
     try:
-        n = int(form.get("branch") or form.get("request") or "0")
+        n = int(form.get("result") or form.get("request") or "0")
     except ValueError:
         raise EditError("Unknown request.") from None
-    if action == "discard-branch":
-        why = projectwork.discard_branch(p.item_dir, project, n)
+    if action == "leave-out":
+        if project_phase(site, site.state(), p.name):
+            raise EditError("Claude is working on this project right now. Try again once it has finished.")
+        why = projectwork.leave_out(p.item_dir, project, n)
         if why:
-            raise EditError(f"The branch wasn't deleted: {why}.")
-        return "branch_discarded"
+            raise EditError(f"It was kept: {why}.")
+        return "result_left_out"
     r = projectwork.find(projectwork.load(p.item_dir), n)
     if r is None:
         raise EditError("That request isn't there any more.")
@@ -4706,7 +4879,7 @@ def request_action(site: Site, p: ProjectRef, form: dict) -> str:
     if action == "discard":
         if r.get("state") not in ("waiting", "failed"):
             raise EditError("Only a request still waiting, or one that couldn't be done, can be discarded here; one "
-                            "on a branch goes with its branch.")
+                            "done is left out with its finished work.")
         projectwork.discard(p.item_dir, n)
         return "request_discarded"
     raise EditError("Unknown action.")
@@ -5238,9 +5411,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.redirect(f"/idea/{quote(m.group(2))}" + (f"?{urlencode(rest)}" if rest else ""))
         m = re.fullmatch(r"/idea/([^/]+)", path)
         if m:
-            home = registered_home(site, m.group(1)) if not query.get("tab") else ""
-            if home:                     # a finished app you registered: its idea and its project are one page
-                rest = {k: v for k, v in query.items() if k in ("done", "err")}
+            home = idea_home(site, m.group(1), query.get("tab", ""))
+            if home:                     # an app and the work on it are one page: its project's (PRODUCT.md 11.2)
+                rest = {k: v for k, v in query.items() if k in ("tab", "in", "part", "edit", "done", "err")}
                 return self.redirect(f"/project/{quote(home)}" + (f"?{urlencode(rest)}" if rest else ""))
             setup = valid_proposal(site, f"{m.group(1)}.md")
             home = setup_project(site, parse_proposal(setup.name, read_doc(setup)[0])) if setup else ""
@@ -5353,7 +5526,7 @@ class Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/work/([^/]+)/register", path)
         if m:
             return self.post_register(site, m.group(1), fresh, path)
-        m = re.fullmatch(r"/project/([^/]+)/(chat|map|requests|audits)", path)
+        m = re.fullmatch(r"/project/([^/]+)/(chat|map|requests|audits|deliver)", path)
         if m:
             return self.post_project(site, unquote(m.group(1)), m.group(2), form, fresh, path)
         m = re.fullmatch(r"/work/([^/]+)", path)
@@ -5534,12 +5707,13 @@ class Handler(BaseHTTPRequestHandler):
                       + (f"&part={quote(part)}" if part else "") + f"&done={notice}")
 
     def post_project(self, site: Site, name: str, what: str, form: dict, fresh: bool, here: str) -> None:
-        """A message, a map change, a request's Discard or Try again, or a unit to add, on a project's
-        page (SPEC.md 5.8, part 5)."""
+        """A message, a map change, a request's Discard or Try again, Leave it out, the hand-over
+        button, or a unit to add, on a project's page (SPEC.md 5.8, part 5; 5.9)."""
         p = project_ref(site, name)
         if p is None:
             return self.send_view(site, None, here)
-        tab = {"chat": "conversation", "map": "map", "requests": "requests", "audits": "audits"}[what]
+        tab = {"chat": "conversation", "map": "map", "requests": "requests", "audits": "audits",
+               "deliver": "requests"}[what]
 
         def again(error: str, status: int) -> None:
             text = form.get("text") if what == "map" and form.get("action") == "text" else None
@@ -5561,6 +5735,8 @@ class Handler(BaseHTTPRequestHandler):
                     notice, at, part = map_action(site, p, form)
                 elif what == "requests":
                     notice = request_action(site, p, form)
+                elif what == "deliver":
+                    notice = deliver(site, p, form)
                 else:
                     unit = form.get("unit", "")
                     if unit not in growing_folders(p):

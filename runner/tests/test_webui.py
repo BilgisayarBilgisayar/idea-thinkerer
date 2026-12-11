@@ -421,6 +421,15 @@ class HttpTests(unittest.TestCase):
         conn.close()
         return out
 
+    def get(self, path):
+        """A page, following redirects like a browser (an idea built on a project is that project's page)."""
+        for _ in range(4):
+            status, location, _, page = self.request("GET", path)
+            if status not in (301, 302, 303) or not location:
+                return page
+            path = location
+        self.fail(f"too many redirects from {path}")
+
     def test_pages_let_the_browser_send_their_origin(self):
         """With "no-referrer", browsers post forms with "Origin: null", which is refused (this broke
         the Approve button on 2026-12-03)."""
@@ -975,7 +984,8 @@ class HttpTests(unittest.TestCase):
         (self.item / "item.json").write_text(json.dumps({**meta, "kind": "repo", "project": "Private"}),
                                              encoding="utf-8")
         self.set_status("APPROVED")
-        page = self.request("GET", "/idea/throwaway-test-idea?tab=rules")[3]
+        self.assertEqual(self.request("GET", "/idea/throwaway-test-idea?tab=rules")[1], "/project/Private?tab=rules")
+        page = self.get("/idea/throwaway-test-idea?tab=rules")          # one page: the project's (PRODUCT.md 11.2)
         self.assertIn("Its project is strict, so this idea stays strict.", page)
         self.assertIn("from Private&#x27;s settings", page)
         self.assertIn("The project's own deny rules (1)", page)
@@ -1065,7 +1075,7 @@ class HttpTests(unittest.TestCase):
         (self.root / "projects.toml").write_text("[projects.Private]\npath = 'C:/nowhere'\nprivacy = 'strict'\n"
                                                  "extra_deny = []\n", encoding="utf-8")
         self.claude_suggests("- tools: add matlab\n- internet: open\n", project="Private")
-        page = self.request("GET", "/idea/throwaway-test-idea")[3]
+        page = self.get("/idea/throwaway-test-idea")
         self.assertIn("A strict-privacy idea can&#x27;t have the open internet", page)
         self.assertIn("Apply to all work on Private", page)
         self.assertIn("more than they have now", page)
@@ -1075,7 +1085,7 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(rules.read_project(self.root / "projects.toml", "Private"),
                          {"path": "C:/nowhere", "privacy": "strict", "extra_deny": [], "tools": ["matlab"]})
         self.assertEqual(rules.load(self.item), {})                              # it follows the project
-        self.assertIn("You applied it to all work on Private", self.request("GET", "/idea/throwaway-test-idea")[3])
+        self.assertIn("You applied it to all work on Private", self.get("/idea/throwaway-test-idea"))
 
     def set_status(self, status):
         raw = self.proposal.read_bytes().decode("utf-8")
@@ -1271,15 +1281,19 @@ class HttpTests(unittest.TestCase):
         kept = list((self.item / investigate.OLD).iterdir())
         self.assertEqual(sorted(p.name for p in kept[0].iterdir()), sorted([investigate.NOTE, investigate.ANSWER]))
 
-    # --- every project (SPEC.md 5.8, part 5): its page, requests, branches, Register ---
+    # --- every project (SPEC.md 5.8, part 5; 5.9): its page, requests, the hand-over, Register ---
 
-    def project_repo(self, name="p"):
-        """A registered project that is a real, throwaway git repository (core/ and ui/)."""
+    def project_repo(self, name="p", copy=True):
+        """A registered project that is a real, throwaway git repository (core/ and ui/), with the app's
+        copy of it made (copies.make, as the idle pass does)."""
+        import copies
         from test_projectwork import make_repo
         tmp = Path(tempfile.mkdtemp(prefix="projpage-"))
         self.addCleanup(subprocess.run, ["cmd", "/c", "rmdir", "/s", "/q", str(tmp)], capture_output=True)
         make_repo(tmp / name)
         (self.root / "projects.toml").write_text(f"[projects.{name}]\npath = '{tmp / name}'\n", encoding="utf-8")
+        if copy:
+            copies.make(name, self.site.project(name), self.site.copies)
         return tmp / name, self.root / "projects" / name
 
     def test_a_projects_page_and_its_message_box(self):
@@ -1290,7 +1304,8 @@ class HttpTests(unittest.TestCase):
             self.assertIn(f'href="?tab={k}"', page)
             self.assertEqual(self.request("GET", f"/project/p?tab={k}")[0], 200, k)
         self.assertIn('action="/project/p/chat"', page)
-        self.assertIn("Nothing waits.", page)
+        self.assertIn("The app works on its own copy and never changes your folder.", page)
+        self.assertIn(f"<p>{repo}</p>", page)                                   # your folder, under its name
         status, location = self.upload("/project/p/chat", {"h": self.form_hash(page), "action": "send",
                                                            "text": "The totals are wrong."}, [("shot.png", self.PNG)])
         self.assertEqual((status, location), (303, "/project/p?tab=conversation&done=request_sent#chat"))
@@ -1352,66 +1367,121 @@ class HttpTests(unittest.TestCase):
             self.assertIn(line, text)
         self.assertEqual(lab.change_state(folder), "")
 
-    def test_a_request_comes_back_as_a_branch(self):
+    def finished_request(self, folder, x="2"):
+        """A request done by a run: its fix is one commit in the app's copy, waiting for your folder
+        (idle_runner.settle_requests)."""
+        import projectwork
+        from test_projectwork import SMALL, git
+        copy = self.site.copies / "p"
+        base = git(copy, "rev-parse", "HEAD")
+        (copy / "core" / "x.py").write_text(f"x = {x}\n", encoding="utf-8")
+        git(copy, "commit", "-q", "-am", "the fix")
+        folder.mkdir(parents=True, exist_ok=True)
+        r = projectwork.add_request(folder, SMALL, ["core"], "", 3.0, None)
+        b = projectwork.add_result(folder, commit=git(copy, "rev-parse", "HEAD"), base=base, requests=[r["id"]],
+                                   files=["core/x.py"], title="the totals add the wrong column", **{"from": "requests"})
+        projectwork.update(folder, r["id"], state="ready", result=b["id"], tested=True)
+        return r, b
+
+    def test_finished_work_waits_for_your_folder(self):
+        """PRODUCT.md 11.2: the first time it goes to a new folder, which is the project's folder from
+        then on; later work updates that folder. Your old folder is never changed."""
+        import tomllib
         import projectwork
         from test_projectwork import SMALL, git
         repo, folder = self.project_repo()
-        base = git(repo, "rev-parse", "HEAD")
-        git(repo, "checkout", "-q", "-b", "thinkerer/core")
-        (repo / "core" / "x.py").write_text("x = 2\n", encoding="utf-8")
-        git(repo, "commit", "-q", "-am", "the fix")
-        commit = git(repo, "rev-parse", "HEAD")
-        git(repo, "checkout", "-q", "main")
-        folder.mkdir(parents=True)
-        r = projectwork.add_request(folder, SMALL, ["core"], "", 3.0, None)
-        b = projectwork.add_branch(folder, name="thinkerer/core", commit=commit, base=base, requests=[r["id"]],
-                                   files=["core/x.py"], **{"from": "requests"})
-        projectwork.update(folder, r["id"], state="built", branch=b["id"], tested=True)
+        mine = git(repo, "rev-parse", "HEAD"), git(repo, "for-each-ref")
+        r, b = self.finished_request(folder)
         (folder / "reports").mkdir()
         (folder / "reports" / f"{r['id']}.md").write_text("# Request 1\n\nFixed the sum.\n\nTested: yes\nDone: yes\n",
                                                           encoding="utf-8")
         failed = projectwork.add_request(folder, SMALL.replace("totals", "dates"), ["ui"], "", 2.0, None)
         projectwork.update(folder, failed["id"], state="failed", note="the run changed no file")
         page = self.request("GET", "/project/p?tab=requests")[3]
-        self.assertIn("<code>thinkerer/core</code>", page)
         self.assertIn("the totals add the wrong column.", page)
         self.assertIn("Fixed the sum.", page)                                    # its report
         self.assertIn('class="badge s-ok">tested', page)
         self.assertIn("Requests<small>1</small>", page)
         self.assertIn("Couldn't be done", page)
         self.assertIn("the run changed no file", page)
+        self.assertIn("Put it in a new folder", page)
+        self.assertIn(f'name="dest" value="{repo}-2"', page)                     # suggested, and you can change it
+        self.assertIn("Finished work waits for your folder", self.request("GET", "/project/p")[3])
         go = lambda **f: self.request("POST", "/project/p/requests", {"t": self.site.token, **f})  # noqa: E731
         self.assertEqual(go(action="again", request=failed["id"])[1], "/project/p?tab=requests&done=request_again")
         self.assertEqual(projectwork.find(projectwork.load(folder), failed["id"])["state"], "waiting")
-        self.assertEqual(go(action="discard", request=r["id"])[0], 409)        # on a branch: goes with it
+        self.assertEqual(go(action="discard", request=r["id"])[0], 409)        # done: left out with its work
         self.assertEqual(go(action="discard", request=failed["id"])[1], "/project/p?tab=requests&done=request_discarded")
-        self.assertEqual(go(action="discard-branch", branch=b["id"])[1], "/project/p?tab=requests&done=branch_discarded")
-        self.assertEqual(git(repo, "branch", "--list", "thinkerer/*"), "")
-        self.assertEqual(projectwork.find(projectwork.load(folder), r["id"])["state"], "discarded")
-        self.assertEqual(go(action="discard-branch", branch=b["id"])[0], 409)   # discarded already
+        # Put it in a new folder: refused for your own folder, and for a relative path
+        put = lambda **f: self.request("POST", "/project/p/deliver", {"t": self.site.token, **f})  # noqa: E731
+        self.assertEqual(put(action="new", dest=str(repo))[0], 409)
+        self.assertEqual(put(action="new", dest="p-2")[0], 409)
+        new = repo.parent / "p-new"
+        self.assertEqual(put(action="new", dest=str(new))[1], "/project/p?tab=requests&done=delivered_new")
+        self.assertEqual((new / "core" / "x.py").read_text(encoding="utf-8").strip(), "x = 2")
+        self.assertEqual((git(repo, "rev-parse", "HEAD"), git(repo, "for-each-ref")), mine)   # the old one, as it was
+        p = tomllib.loads((self.root / "projects.toml").read_text(encoding="utf-8"))["projects"]["p"]
+        self.assertEqual((p["path"], p["from_app"], p["original"]), (str(new), True, str(repo)))
+        self.assertEqual(projectwork.find(projectwork.load(folder), r["id"])["state"], "delivered")
         page = self.request("GET", "/project/p?tab=requests")[3]
-        self.assertIn("Done", page)
-        self.assertNotIn("<code>thinkerer/core</code>", page)
+        self.assertIn("in your folder", page)
+        self.assertNotIn("Put it in a new folder", page)
+        # later work: Update my folder, a commit there
+        self.finished_request(folder, "3")
+        page = self.request("GET", "/project/p?tab=requests")[3]
+        self.assertIn("Update my folder", page)
+        (new / "core" / "x.py").write_text("x = 99\n", encoding="utf-8")            # yours, not committed
+        self.assertEqual(put(action="update")[0], 409)
+        git(new, "checkout", "--", "core/x.py")
+        self.assertEqual(put(action="update")[1], "/project/p?tab=requests&done=delivered_update")
+        self.assertEqual((new / "core" / "x.py").read_text(encoding="utf-8").strip(), "x = 3")
+        self.assertEqual(put(action="update")[0], 409)                            # nothing waits now
 
-    def test_a_merged_branch_shows_by_itself(self):
-        import projectwork
-        from test_projectwork import SMALL, git
+    def test_an_idea_built_on_a_project_is_the_projects_page(self):
+        """PRODUCT.md 11.2: a project and the work on it are one page. While an idea is built on it, the
+        project's page carries the idea's tabs; In development and the idea's address lead there."""
         repo, folder = self.project_repo()
-        base = git(repo, "rev-parse", "HEAD")
-        git(repo, "checkout", "-q", "-b", "thinkerer/core")
-        (repo / "core" / "x.py").write_text("x = 2\n", encoding="utf-8")
-        git(repo, "commit", "-q", "-am", "the fix")
-        commit = git(repo, "rev-parse", "HEAD")
-        git(repo, "checkout", "-q", "main")
-        folder.mkdir(parents=True)
-        r = projectwork.add_request(folder, SMALL, ["core"], "", 3.0, None)
-        projectwork.add_branch(folder, name="thinkerer/core", commit=commit, base=base, requests=[r["id"]],
-                               **{"from": "requests"})
-        projectwork.update(folder, r["id"], state="built")
-        git(repo, "merge", "-q", "--ff-only", "thinkerer/core")
-        page = self.request("GET", "/project/p?tab=requests")[3]
-        self.assertIn("(merged)", page)
-        self.assertEqual(projectwork.find(projectwork.load(folder), r["id"])["state"], "taken")
+        meta = json.loads((self.item / "item.json").read_text(encoding="utf-8"))
+        (self.item / "item.json").write_text(json.dumps({**meta, "kind": "repo", "project": "p"}), encoding="utf-8")
+        self.set_status("APPROVED")
+        self.assertEqual(self.request("GET", "/idea/throwaway-test-idea")[1], "/project/p")
+        self.assertEqual(self.request("GET", "/idea/throwaway-test-idea?tab=guide&done=x")[1],
+                         "/project/p?tab=guide&done=x")
+        page = self.request("GET", "/project/p")[3]
+        for k in ("conversation", "map", "requests", "audits", "proposal", "guide", "progress", "files", "rules"):
+            self.assertIn(f'href="?tab={k}"', page)
+            self.assertEqual(self.request("GET", f"/project/p?tab={k}")[0], 200, k)
+        self.assertIn("Being built now: <b>Throwaway test idea</b>", page)
+        self.assertIn(f"<p>{repo}</p>", page)
+        self.assertIn('<a href="/work">In development</a>', page)
+        self.assertIn("The app works on its own copy", page)                     # the project's own card
+        self.assertIn("<title>p ·", page)
+        self.assertIn('action="/work/throwaway-test-idea', page)                 # its forms are the idea's
+        self.assertIn("No requests yet", self.request("GET", "/project/p?tab=requests")[3])
+        projects = self.request("GET", "/projects")[3]
+        self.assertIn("being built: Throwaway test idea", projects)
+        # finished: the project's page again, with how it was built; its own tabs stay at its address
+        (self.item / "PROGRESS.md").write_text(PROGRESS.replace("State: BLOCKED", "State: DONE"), encoding="utf-8")
+        (self.item / "REPORT.md").write_text("# Report\n", encoding="utf-8")
+        self.assertEqual(self.request("GET", "/idea/throwaway-test-idea")[1], "/project/p")
+        self.assertEqual(self.request("GET", "/idea/throwaway-test-idea?tab=progress")[0], 200)
+        page = self.request("GET", "/project/p")[3]
+        self.assertNotIn('href="?tab=guide"', page)
+        self.assertIn('Built here as <a href="/idea/throwaway-test-idea?tab=progress">Throwaway test idea</a>', page)
+        self.assertNotIn("throwaway-test-idea", self.request("GET", "/projects")[3])   # not a second project
+
+    def test_leave_it_out(self):
+        import projectwork
+        repo, folder = self.project_repo()
+        r, b = self.finished_request(folder)
+        location = self.request("POST", "/project/p/requests", {"t": self.site.token, "action": "leave-out",
+                                                                "result": b["id"]})[1]
+        self.assertEqual(location, "/project/p?tab=requests&done=result_left_out")
+        self.assertEqual((self.site.copies / "p" / "core" / "x.py").read_text(encoding="utf-8").strip(), "x = 1")
+        self.assertEqual(projectwork.load_results(folder)[0]["state"], "left_out")
+        self.assertEqual(projectwork.find(projectwork.load(folder), r["id"])["state"], "discarded")
+        self.assertEqual(self.request("POST", "/project/p/requests", {"t": self.site.token, "action": "leave-out",
+                                                                      "result": b["id"]})[0], 409)
 
     def test_register_a_finished_app(self):
         import tomllib
@@ -1449,20 +1519,24 @@ class HttpTests(unittest.TestCase):
     def test_a_folder_that_grew_into_a_unit(self):
         import projectwork
         from test_projectwork import git
+        import copies
         repo, folder = self.project_repo()
+        copy = self.site.copies / "p"                                            # the audits live on the app's copy
         head = git(repo, "rev-parse", "HEAD")
         for scope in ("core", "ui"):
-            (repo / ".claude_audits" / scope).mkdir(parents=True)
-            (repo / ".claude_audits" / scope / "AUDIT.md").write_text(
+            (copy / ".claude_audits" / scope).mkdir(parents=True)
+            (copy / ".claude_audits" / scope / "AUDIT.md").write_text(
                 f"---\nscope: {scope}\nlast_audited_commit: {head}\n---\n# {scope}\n", encoding="utf-8")
         page = self.request("GET", "/project/p?tab=audits")[3]
         self.assertIn("2 audits", page)
         self.assertNotIn("Grown into units", page)
+        self.assertFalse((repo / ".claude_audits").exists())                     # nothing in your folder
         (repo / "core" / "engine").mkdir()
         for n in ("a", "b"):
             (repo / "core" / "engine" / f"{n}.py").write_text("x = 1\n" * 160, encoding="utf-8")
         git(repo, "add", "-A")
         git(repo, "commit", "-q", "-m", "an engine")
+        self.assertIn("took 1 new commit", copies.refresh("p", self.site.project("p"), self.site.copies))
         page = self.request("GET", "/project/p?tab=audits")[3]
         self.assertIn("Grown into units", page)
         self.assertIn("<code>core/engine</code>", page)
