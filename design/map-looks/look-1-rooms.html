@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Map, look: Rooms</title><style>/* The app's look 4 (design\DESIGN.md): night colours on :root, day colours on :root.day. */
+:root{--bg:#131D33;--side:#0E1629;--card:#192540;--card2:#1F2C4A;--line:#28375A;--text:#E8ECF4;--mist:#9AA6BE;--dim:#6E7B95;
+--lamp:#F2C46D;--lamptext:#F2C46D;--onlamp:#1D1A12;--tide:#7FCFC6;--act-bg:#ffffff14;--act-fg:#E8ECF4;
+--moon-disc:#131D33;--moon-ring:#B9C4DC;--moon-lit:#F4E3B8;--star:#C9D4F0;--dot:#2A3A60;--string:#8C9AB8;
+--cover-filter:brightness(.94) saturate(.95);--sky1:#0E1629;--sky2:#172446;color-scheme:dark}
+:root.day{--bg:#ECEEF4;--side:#FFFFFF;--card:#FFFFFF;--card2:#F4F5F9;--line:#DCE0EA;--text:#181B2A;--mist:#596078;--dim:#858CA2;
+--lamp:#FFC21A;--lamptext:#8A5F00;--onlamp:#181B2A;--tide:#0E8F7E;--act-bg:#181B2A;--act-fg:#FFFFFF;
+--moon-disc:#FFFFFF;--moon-ring:#8F98AE;--moon-lit:#FFC21A;--star:#9AA8D0;--dot:#CDD3E2;--string:#7E879C;
+--cover-filter:none;--sky1:#E4E9F5;--sky2:#F6F3EA;color-scheme:light}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--text);font:15px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+display:flex;flex-direction:column;overflow:hidden}
+h1,h2,h3{font-family:"Sitka Heading","Sitka Text",Georgia,serif;font-weight:500;margin:0}
+button{font:inherit;color:inherit;cursor:pointer}
+a{color:var(--tide)}
+:focus-visible{outline:2px solid var(--lamp);outline-offset:3px}
+
+/* the page around the map, as on a project's page */
+.top{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap;padding:16px 24px 12px}
+.who{display:flex;align-items:center;gap:14px}
+.who .tile{display:grid;place-items:center;width:52px;height:52px;border-radius:14px;background:#FFC21A;color:#1A1C29;filter:var(--cover-filter)}
+.who .tile svg{width:34px;height:34px;stroke-width:2}.who .tile .fill{fill:currentColor}
+.crumb{font-size:13px;color:var(--mist)}
+.top h1{font-family:"Sitka Display","Sitka Heading",Georgia,serif;font-size:27px;line-height:1.1;font-weight:600}
+.tabs{display:flex;gap:4px;background:var(--card);border-radius:999px;padding:4px;border:1px solid var(--line);overflow:auto;max-width:100%}
+.tabs a{padding:6px 14px;border-radius:999px;font-size:13.5px;color:var(--mist);white-space:nowrap;text-decoration:none}
+.tabs a.on{background:var(--act-bg);color:var(--act-fg)}
+
+/* the map's stage */
+.stage{position:relative;flex:1;min-height:0;margin:0 12px 12px;border-radius:26px;overflow:hidden;background:var(--side);
+border:1px solid var(--line)}
+.view{position:absolute;inset:0;overflow:hidden;touch-action:none;cursor:grab;outline:none}
+.view.panning{cursor:grabbing}
+.world{position:absolute;left:0;top:0;transform-origin:0 0}
+.bar{position:absolute;left:14px;right:14px;top:12px;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;pointer-events:none}
+.bar>*{pointer-events:auto}
+.where{display:flex;flex-wrap:wrap;align-items:center;gap:2px;background:color-mix(in srgb,var(--card) 88%,transparent);
+backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:999px;padding:4px 6px}
+.where a{padding:4px 11px;border-radius:999px;color:var(--mist);text-decoration:none;font-size:13.5px;cursor:pointer}
+.where a:hover{color:var(--text)}.where a.here{color:var(--text);font-weight:600}
+.where i{color:var(--dim);font-style:normal;font-size:12px}
+.zoom{display:flex;gap:4px;background:color-mix(in srgb,var(--card) 88%,transparent);backdrop-filter:blur(8px);
+border:1px solid var(--line);border-radius:999px;padding:4px}
+.zoom button{border:0;background:none;border-radius:999px;min-width:32px;height:30px;padding:0 11px;color:var(--mist);font-size:14px}
+.zoom button:hover{background:var(--act-bg);color:var(--act-fg)}
+.hint{position:absolute;left:18px;bottom:14px;margin:0;max-width:calc(50% - 250px);font-size:13px;line-height:1.35;color:var(--dim);
+transition:opacity .6s;pointer-events:none}
+.hint.gone{opacity:0}
+.dock{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;align-items:center;gap:4px;
+background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 4px 4px 14px;font-size:13.5px;
+box-shadow:0 6px 24px #0000002e}
+.dock span{color:var(--dim);margin-right:4px}
+.dock a{padding:5px 13px;border-radius:999px;color:var(--mist);text-decoration:none;white-space:nowrap}
+.dock a:hover{color:var(--text)}.dock a.on{background:var(--act-bg);color:var(--act-fg)}
+.dock button{border:1px solid var(--line);background:none;border-radius:999px;padding:4px 12px;margin-left:6px;color:var(--mist)}
+.toast{position:absolute;left:50%;bottom:66px;transform:translate(-50%,10px);background:var(--act-bg);color:var(--act-fg);
+padding:8px 16px;border-radius:999px;font-size:13.5px;opacity:0;transition:opacity .25s,transform .25s;pointer-events:none}
+:root:not(.day) .toast{background:#E8ECF4;color:#181B2A}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+
+/* the sheet of the part you opened */
+.panel{position:absolute;top:12px;right:12px;bottom:12px;width:372px;max-width:calc(100% - 24px);background:var(--card);
+border:1px solid var(--line);border-radius:22px;padding:20px 22px 24px;overflow:auto;transform:translateX(calc(100% + 30px));
+transition:transform .42s cubic-bezier(.3,.7,.2,1);z-index:5}
+.panel.open{transform:none}
+.panel .close{position:absolute;top:14px;right:14px;border:0;background:var(--card2);width:30px;height:30px;border-radius:50%;
+color:var(--mist);font-size:17px;line-height:1}
+.panel .path{font-size:12.5px;color:var(--mist);padding-right:36px}
+.panel .path a{color:inherit;cursor:pointer;text-decoration:none}.panel .path a:hover{color:var(--text);text-decoration:underline}
+.panel h2{font-family:"Sitka Display","Sitka Heading",Georgia,serif;font-size:31px;line-height:1.05;font-weight:600;margin:6px 0 0}
+.panel .line{font-family:"Sitka Text",Georgia,serif;font-size:16px;line-height:1.45;margin:8px 0 0}
+.panel .sw{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--h);margin-right:7px;vertical-align:1px}
+.panel .prog{display:flex;align-items:center;gap:10px;margin:14px 0 0;font-size:14px;color:var(--mist)}
+.panel .prog b{color:var(--text);font-weight:600}
+.panel .keep{margin:14px 0 0;background:color-mix(in srgb,var(--lamp) 14%,var(--card));border-radius:14px;padding:10px 13px;
+font-family:"Sitka Text",Georgia,serif;font-size:15px;line-height:1.45}
+.panel .keep small{display:block;font-family:"Segoe UI Variable Text","Segoe UI",sans-serif;font-size:12px;color:var(--lamptext);font-weight:600}
+.panel h3{font-family:"Segoe UI Variable Text","Segoe UI",sans-serif;font-size:13px;font-weight:600;color:var(--mist);margin:18px 0 7px}
+.panel ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px}
+.panel li{font-size:14px;line-height:1.4}
+.panel .links a{display:block;padding:7px 10px;border-radius:12px;background:var(--card2);color:var(--text);text-decoration:none;cursor:pointer}
+.panel .links a:hover{background:color-mix(in srgb,var(--h,var(--tide)) 18%,var(--card2))}
+.panel .links small{display:block;color:var(--mist);font-size:12.5px}
+.panel .links .dir{color:var(--dim);font-size:12px;margin-right:4px}
+.panel .chips{display:flex;flex-wrap:wrap;gap:6px}
+.panel .chips a{padding:4px 11px;border-radius:999px;background:color-mix(in srgb,var(--h) 22%,var(--card2));color:var(--text);
+text-decoration:none;font-size:13.5px;cursor:pointer}
+.panel .steps li{display:grid;grid-template-columns:20px 26px minmax(0,1fr);align-items:baseline;color:var(--mist)}
+.panel .steps li.done{color:var(--text)}.panel .steps .ck{color:var(--tide);font-weight:700}
+.panel .steps .n{font-variant-numeric:tabular-nums;font-size:12.5px;color:var(--dim)}
+.panel .steps em{font-style:normal;font-size:12px;color:var(--dim)}
+.panel code{font:12.5px/1.4 Consolas,monospace;background:var(--card2);border-radius:7px;padding:2px 7px}
+.panel .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+.panel .acts button{border:1px solid var(--line);background:none;border-radius:999px;padding:7px 15px;font-size:14px}
+.panel .acts button.main{background:var(--lamp);border-color:var(--lamp);color:var(--onlamp);font-weight:600}
+
+.moon .disc{fill:var(--moon-disc);stroke:var(--moon-ring);stroke-width:1.3}.moon .lit{fill:var(--moon-lit)}
+.moon.none .disc{stroke-dasharray:2.5 3}
+
+@media (max-width:760px){
+.top{padding:10px 12px 8px}.top h1{font-size:20px}.who .tile{width:40px;height:40px}.tabs{display:none}
+.stage{margin:0 6px 6px;border-radius:20px}
+.panel{top:auto;left:8px;right:8px;bottom:8px;width:auto;max-height:58%;transform:translateY(calc(100% + 20px))}
+.dock{bottom:10px;font-size:12.5px;padding:3px}.dock span{display:none}.dock a{padding:4px 10px}.hint{display:none}
+.bar{flex-wrap:wrap}.where a{padding:3px 8px;font-size:12.5px}
+.zoom button[data-zoom="home"]{display:none}
+}
+body.sheet .zoom{margin-right:396px}
+@media (max-width:760px){body.sheet .zoom{margin-right:0}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.still *{transition:none!important;animation:none!important}
+</style></head>
+<body class="look-rooms">
+<header class="top">
+  <div class="who"><span class="tile"><svg class="m" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="11" width="34" height="26" rx="1.5"/><path d="M15.5 25v12M24 25v12M32.5 25v12"/><path d="M13.5 11h4v14h-4zM22 11h4v14h-4zM30.5 11h4v14h-4z" class="fill"/></svg></span><div><div class="crumb">Projects / piano-practice / In development</div>
+  <h1>Piano Practice Studio, next version</h1></div></div>
+  <nav class="tabs" aria-label="Tabs"><a>Conversation</a><a class=on>Map</a><a>Requests</a><a>Audits</a><a>Proposal</a><a>Guide book</a><a>Progress</a><a>Files</a><a>Rules</a></nav>
+</header>
+<main class="stage" id="stage">
+  <div class="view" id="view" tabindex="-1"><div class="world" id="world"></div></div>
+  <div class="bar"><nav class="where" id="where" aria-label="Where you are"></nav>
+    <div class="zoom"><button type="button" data-zoom="out" aria-label="Zoom out">&minus;</button>
+    <button type="button" data-zoom="in" aria-label="Zoom in">+</button>
+    <button type="button" data-zoom="home">Whole map</button></div></div>
+  <aside class="panel" id="panel" aria-live="polite"></aside>
+  <p class="hint" id="hint">Drag to move around, scroll to zoom, click a part to open it. Esc goes back.</p>
+  <div class="dock" aria-label="Looks to compare"><span>Look</span><a href="look-1-rooms.html" class=on aria-current=page>Rooms</a><a href="look-2-board.html">Board</a><a href="look-3-sky.html">Night sky</a>
+    <button type="button" id="theme">Day</button></div>
+  <div class="toast" id="toast" role="status"></div>
+</main>
+<script>window.MAP_DATA = {"title": "Piano Practice", "build": "Piano Practice Studio, next version", "top": ["note-maker", "songs", "practice-studio", "history"], "parts": [{"id": "note-maker", "name": "Note maker", "line": "turns any piano tutorial video into a song file of notes", "note": "you pick the video; its settings, key boxes and notes go in a folder named after it", "code": ["Video Analysis Dashboard.py"], "parent": "", "children": ["key-setup", "note-reading"], "depth": 0, "hue": "#2F54EB", "ink": "#fff", "own": "#2F54EB", "ownInk": "#fff", "done": 0, "total": 3, "steps": [{"n": 12, "title": "Extraction state machine", "optional": false, "done": false, "own": false}, {"n": 13, "title": "Extractor video choice and per-video config", "optional": false, "done": false, "own": true}, {"n": 14, "title": "Two-drag key calibration", "optional": false, "done": false, "own": false}]}, {"id": "key-setup", "name": "Key setup", "line": "one box and the first and last key names mark every key; tune the colours", "note": "assumes a straight-on keyboard in the video; angled or cropped videos need keys fixed by hand", "code": ["Video Analysis Dashboard.py"], "parent": "note-maker", "children": [], "depth": 1, "hue": "#2F54EB", "ink": "#fff", "own": "#FF5C9A", "ownInk": "#fff", "done": 0, "total": 1, "steps": [{"n": 14, "title": "Two-drag key calibration", "optional": false, "done": false, "own": true}]}, {"id": "note-reading", "name": "Note reading", "line": "watches every frame for lit keys and writes down each note, flickers ignored", "note": "", "code": ["Video Analysis Dashboard.py"], "parent": "note-maker", "children": [], "depth": 1, "hue": "#2F54EB", "ink": "#fff", "own": "#FFC21A", "ownInk": "#1A1C29", "done": 0, "total": 1, "steps": [{"n": 12, "title": "Extraction state machine", "optional": false, "done": false, "own": true}]}, {"id": "songs", "name": "Songs", "line": "the note files you practise, one per song, with that song's saved settings", "note": "old four-column song files still load", "code": ["piano_core/notes.py"], "parent": "", "children": [], "depth": 0, "hue": "#FF5C9A", "ink": "#fff", "own": "#FF5C9A", "ownInk": "#fff", "done": 1, "total": 1, "steps": [{"n": 1, "title": "Pull out the pure note logic with no behaviour change", "optional": false, "done": true, "own": true}]}, {"id": "practice-studio", "name": "Practice studio", "line": "notes fall onto an on-screen keyboard while you play along, and every note is scored", "note": "", "code": ["Piano Edu.py", "piano_core/inputs.py"], "parent": "", "children": ["playback", "key-input", "practice-mode", "scoring", "tempo-tools", "recording", "sessions", "review"], "depth": 0, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#FFC21A", "ownInk": "#1A1C29", "done": 1, "total": 8, "steps": [{"n": 2, "title": "Input and crash fixes", "optional": false, "done": true, "own": false}, {"n": 3, "title": "Scoring engine", "optional": false, "done": false, "own": false}, {"n": 4, "title": "Wire the scoring into the studio", "optional": false, "done": false, "own": false}, {"n": 5, "title": "Latency calibration and global settings", "optional": false, "done": false, "own": false}, {"n": 6, "title": "Session flow", "optional": false, "done": false, "own": false}, {"n": 8, "title": "Loop trainer", "optional": false, "done": false, "own": false}, {"n": 17, "title": "Microphone verification core", "optional": true, "done": false, "own": false}, {"n": 18, "title": "Microphone mode in the studio", "optional": true, "done": false, "own": false}]}, {"id": "playback", "name": "Playback and sound", "line": "shows the falling notes and plays them through MIDI, or only the other hand", "note": "", "code": ["Piano Edu.py"], "parent": "practice-studio", "children": [], "depth": 1, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#14B88A", "ownInk": "#fff", "done": 0, "total": 0, "steps": []}, {"id": "key-input", "name": "Your keys", "line": "your MIDI keyboard on any channel and the PC keys, each press timed", "note": "presses use the keyboard's own timestamps; if they look wrong the studio falls back to frame timing", "code": ["piano_core/inputs.py", "Piano Edu.py"], "parent": "practice-studio", "children": ["microphone"], "depth": 1, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#7B4DFF", "ownInk": "#fff", "done": 1, "total": 3, "steps": [{"n": 2, "title": "Input and crash fixes", "optional": false, "done": true, "own": true}, {"n": 17, "title": "Microphone verification core", "optional": true, "done": false, "own": false}, {"n": 18, "title": "Microphone mode in the studio", "optional": true, "done": false, "own": false}]}, {"id": "microphone", "name": "Microphone mode", "line": "listens to your piano instead of the MIDI keyboard", "note": "optional, built only if you say yes; likely weak on low bass, dense chords and wrong notes", "code": [], "parent": "key-input", "children": [], "depth": 2, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#FF8F1F", "ownInk": "#1A1C29", "done": 0, "total": 2, "steps": [{"n": 17, "title": "Microphone verification core", "optional": true, "done": false, "own": true}, {"n": 18, "title": "Microphone mode in the studio", "optional": true, "done": false, "own": true}]}, {"id": "practice-mode", "name": "Practice mode", "line": "waits for you to play the right keys, one or both hands", "note": "", "code": ["Piano Edu.py"], "parent": "practice-studio", "children": [], "depth": 1, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#FF8F1F", "ownInk": "#1A1C29", "done": 0, "total": 0, "steps": []}, {"id": "scoring", "name": "Timing scores", "line": "judges each note hit, early, late or missed, in milliseconds, as you play", "note": "the ±50 ms and ±150 ms windows are settings, not fixed", "code": [], "parent": "practice-studio", "children": ["latency"], "depth": 1, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#2FB0F0", "ownInk": "#0D2233", "done": 0, "total": 3, "steps": [{"n": 3, "title": "Scoring engine", "optional": false, "done": false, "own": true}, {"n": 4, "title": "Wire the scoring into the studio", "optional": false, "done": false, "own": true}, {"n": 5, "title": "Latency calibration and global settings", "optional": false, "done": false, "own": false}]}, {"id": "latency", "name": "Latency calibration", "line": "tap along with 16 clicks so scores allow for your setup's delay", "note": "", "code": [], "parent": "scoring", "children": [], "depth": 2, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#9ED532", "ownInk": "#1A1C29", "done": 0, "total": 1, "steps": [{"n": 5, "title": "Latency calibration and global settings", "optional": false, "done": false, "own": true}]}, {"id": "tempo-tools", "name": "Speed, loop and metronome", "line": "slow down, repeat a passage, keep the beat", "note": "", "code": ["Piano Edu.py"], "parent": "practice-studio", "children": ["loop-trainer"], "depth": 1, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#9ED532", "ownInk": "#1A1C29", "done": 0, "total": 1, "steps": [{"n": 8, "title": "Loop trainer", "optional": false, "done": false, "own": false}]}, {"id": "loop-trainer", "name": "Loop trainer", "line": "speeds up or slows down across loop passes and loops your worst section", "note": "sections are 4-second windows unless the song has a BPM and a downbeat", "code": [], "parent": "tempo-tools", "children": [], "depth": 2, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#2F54EB", "ownInk": "#fff", "done": 0, "total": 1, "steps": [{"n": 8, "title": "Loop trainer", "optional": false, "done": false, "own": true}]}, {"id": "recording", "name": "Recording", "line": "records your own playing and plays it back", "note": "playing back a recording is never scored", "code": ["Piano Edu.py"], "parent": "practice-studio", "children": [], "depth": 1, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#2F54EB", "ownInk": "#fff", "done": 0, "total": 0, "steps": []}, {"id": "sessions", "name": "Sessions", "line": "one run from start to dashboard, each loop pass scored on its own, Enter starts again", "note": "", "code": [], "parent": "practice-studio", "children": [], "depth": 1, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#FF5C9A", "ownInk": "#fff", "done": 0, "total": 1, "steps": [{"n": 6, "title": "Session flow", "optional": false, "done": false, "own": true}]}, {"id": "review", "name": "Dashboard", "line": "opens with ESC or at the song's end: wrong notes, timing graph, sections, progress", "note": "", "code": ["Piano Edu.py"], "parent": "practice-studio", "children": [], "depth": 1, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#FFC21A", "ownInk": "#1A1C29", "done": 0, "total": 0, "steps": []}, {"id": "history", "name": "Practice history", "line": "every session saved per song, with your progress over time", "note": "", "code": [], "parent": "", "children": ["report"], "depth": 0, "hue": "#14B88A", "ink": "#fff", "own": "#14B88A", "ownInk": "#fff", "done": 0, "total": 2, "steps": [{"n": 9, "title": "Practice history", "optional": false, "done": false, "own": true}, {"n": 10, "title": "Session report", "optional": false, "done": false, "own": false}]}, {"id": "report", "name": "Session report", "line": "one page per session that opens on your phone or PC", "note": "no app and no syncing; you copy the file to your phone yourself", "code": [], "parent": "history", "children": [], "depth": 1, "hue": "#14B88A", "ink": "#fff", "own": "#7B4DFF", "ownInk": "#fff", "done": 0, "total": 1, "steps": [{"n": 10, "title": "Session report", "optional": false, "done": false, "own": true}]}], "connections": [{"a": "note-maker", "b": "songs", "label": "makes new songs", "note": "", "both": false}, {"a": "songs", "b": "practice-studio", "label": "opens a song", "note": "note name, start, length and hand for each note", "both": false}, {"a": "key-setup", "b": "note-reading", "label": "gives the key positions", "note": "the video size setting must match between both", "both": false}, {"a": "tempo-tools", "b": "playback", "label": "sets speed, loop and beat", "note": "", "both": false}, {"a": "tempo-tools", "b": "songs", "label": "remembers speed, beat and loop points per song", "note": "", "both": false}, {"a": "practice-mode", "b": "playback", "label": "holds the music until you play", "note": "", "both": false}, {"a": "key-input", "b": "practice-mode", "label": "the keys you hold", "note": "", "both": false}, {"a": "key-input", "b": "scoring", "label": "each press, timed", "note": "", "both": false}, {"a": "key-input", "b": "recording", "label": "your presses become the take", "note": "", "both": false}, {"a": "microphone", "b": "key-input", "label": "heard notes count as presses", "note": "wrong notes from the microphone are only \"uncertain\"", "both": false}, {"a": "scoring", "b": "practice-mode", "label": "says when a chord counts", "note": "the wait uses the scoring window", "both": false}, {"a": "latency", "b": "scoring", "label": "shifts every offset by your setup's delay", "note": "", "both": false}, {"a": "scoring", "b": "sessions", "label": "scores each pass", "note": "", "both": false}, {"a": "sessions", "b": "review", "label": "the session's passes, wrong notes and timing", "note": "", "both": false}, {"a": "sessions", "b": "loop-trainer", "label": "each finished pass sets the next speed", "note": "", "both": false}, {"a": "review", "b": "loop-trainer", "label": "the SECTIONS view picks the worst section to loop", "note": "", "both": false}, {"a": "recording", "b": "songs", "label": "saves your playing as a song", "note": "", "both": false}, {"a": "recording", "b": "playback", "label": "plays your take back", "note": "", "both": false}, {"a": "sessions", "b": "history", "label": "saves each session when the dashboard opens", "note": "", "both": false}, {"a": "history", "b": "review", "label": "fills the PROGRESS view", "note": "", "both": false}], "whole": {"done": 2, "total": 19}};</script>
+<script>/* What the three looks share: the map's data, the camera (drag, scroll, pinch, smooth flights), the
+   sheet of the part you opened, and where you are, kept in the address so Back works without a reload.
+   Each look sets window.LOOK = {init(api), show(state, animate), home()}. */
+"use strict";
+window.MapLooks = (function () {
+  const D = window.MAP_DATA;
+  const P = {};
+  D.parts.forEach(function (p) { P[p.id] = p; });
+  // No motion when the system asks for less, and none in the pictures the generator takes (#shot=1).
+  const SHOT = new URLSearchParams(location.hash.slice(1)).has("shot");
+  const REDUCED = SHOT || matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (SHOT) document.documentElement.classList.add("still");
+  const $ = function (id) { return document.getElementById(id); };
+  let state = {at: "", part: ""};
+
+  // ---------- the map
+  function kids(id) { return id ? P[id].children : D.top; }
+  function path(id) { const out = []; while (id) { out.unshift(id); id = P[id].parent; } return out; }
+  function inside(id, anc) {              // id is anc, or inside it
+    if (!anc) return true;
+    while (id) { if (id === anc) return true; id = P[id].parent; }
+    return false;
+  }
+  function shown(at) {                    // the parts you see from inside `at`: the top ones, and every level down to at's
+    const s = new Set(D.top);
+    path(at).forEach(function (a) { P[a].children.forEach(function (c) { s.add(c); }); });
+    return s;
+  }
+  function lift(id, S) { while (id && !S.has(id)) id = P[id].parent; return id; }
+  function links(S) {                     // connections between the parts in S, a part standing for the parts inside it
+    const out = new Map();
+    D.connections.forEach(function (c) {
+      const a = lift(c.a, S), b = lift(c.b, S);
+      if (!a || !b || a === b || inside(a, b) || inside(b, a)) return;
+      const k = a + ">" + b;
+      if (!out.has(k)) out.set(k, {a: a, b: b, items: []});
+      out.get(k).items.push(c);
+    });
+    return Array.from(out.values());
+  }
+  function frac(p) {                      // how far it is, for its moon; null when nothing builds it and it isn't there yet
+    if (!p) return D.whole.total ? D.whole.done / D.whole.total : 0;
+    return p.total ? p.done / p.total : (p.code.length ? 1 : null);
+  }
+  function count(p) {
+    if (!p) return D.whole.done + " of " + D.whole.total;
+    return p.total ? p.done + " of " + p.total : "";
+  }
+  function size(id) { let n = 1; P[id].children.forEach(function (c) { n += size(c); }); return n; }
+
+  // ---------- drawing
+  function esc(s) {
+    return String(s).replace(/[&<>"]/g, function (ch) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[ch]; });
+  }
+  function moon(f, r, cls) {             // drawings.moon: the lit part grows from a sliver to full
+    const c = r + 1.5, w = 2 * c;
+    let lit = "";
+    if (f !== null && f >= 1) lit = '<circle cx="' + c + '" cy="' + c + '" r="' + r + '" class="lit"/>';
+    else if (f > 0) {
+      const rx = (r * Math.abs(1 - 2 * f)).toFixed(2), s = f > .5 ? 1 : 0;
+      lit = '<path class="lit" d="M' + c + " " + (c - r) + "A" + r + " " + r + " 0 0 1 " + c + " " + (c + r) +
+            "A" + rx + " " + r + " 0 0 " + s + " " + c + " " + (c - r) + 'z"/>';
+    }
+    return '<svg class="moon' + (f === null ? " none" : "") + (cls ? " " + cls : "") + '" viewBox="0 0 ' + w + " " + w +
+           '" width="' + w + '" height="' + w + '" aria-hidden="true"><circle cx="' + c + '" cy="' + c + '" r="' + r +
+           '" class="disc"/>' + lit + "</svg>";
+  }
+  function clip(rect, from, to) {        // where the line from `from` to `to` leaves rect (its centre is `from`)
+    const dx = to.x - from.x, dy = to.y - from.y;
+    const sx = dx ? (rect.w / 2) / Math.abs(dx) : Infinity, sy = dy ? (rect.h / 2) / Math.abs(dy) : Infinity;
+    const s = Math.min(sx, sy, 1);
+    return {x: from.x + dx * s, y: from.y + dy * s};
+  }
+
+  // ---------- the camera: screen = world * k + (x, y)
+  function Camera(view, world, opts) {
+    opts = opts || {};
+    const cam = {x: 0, y: 0, k: 1, min: opts.min || .25, max: opts.max || 2.2, moved: false, onchange: null};
+    let anim = 0;
+    cam.apply = function () {
+      world.style.transform = "translate(" + cam.x + "px," + cam.y + "px) scale(" + cam.k + ")";
+      if (cam.onchange) cam.onchange(cam);
+    };
+    cam.set = function (x, y, k) { cam.x = x; cam.y = y; cam.k = k; cam.apply(); };
+    cam.area = function () {
+      const r = view.getBoundingClientRect();
+      const side = document.body.classList.contains("sheet") && r.width > 760 ? 396 : 0;
+      const low = document.body.classList.contains("sheet") && r.width <= 760 ? r.height * .58 : 0;
+      return {x: 0, y: 56, w: r.width - side, h: r.height - 56 - 56 - low};
+    };
+    cam.fit = function (b, pad, maxK) {   // the camera that shows box b whole, inside the free area
+      const a = cam.area();
+      pad = pad === undefined ? 30 : pad;
+      const k = Math.max(cam.min, Math.min((a.w - 2 * pad) / b.w, (a.h - 2 * pad) / b.h, maxK || cam.max));
+      return {k: k, x: a.x + (a.w - b.w * k) / 2 - b.x * k, y: a.y + (a.h - b.h * k) / 2 - b.y * k};
+    };
+    cam.fly = function (t, ms) {          // glide to camera t, zooming on a log scale so it feels even
+      cancelAnimationFrame(anim);
+      ms = ms === undefined ? 720 : ms;
+      if (REDUCED || !ms) { cam.set(t.x, t.y, t.k); return; }
+      const a = cam.area(), cx = a.x + a.w / 2, cy = a.y + a.h / 2;
+      const w0 = {x: (cx - cam.x) / cam.k, y: (cy - cam.y) / cam.k, k: cam.k};
+      const w1 = {x: (cx - t.x) / t.k, y: (cy - t.y) / t.k, k: t.k};
+      const start = performance.now();
+      function step() {
+        const u = Math.max(0, Math.min(1, (performance.now() - start) / ms));
+        const e = u < .5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+        const k = w0.k * Math.pow(w1.k / w0.k, e);
+        cam.set(cx - (w0.x + (w1.x - w0.x) * e) * k, cy - (w0.y + (w1.y - w0.y) * e) * k, k);
+        if (u < 1) anim = requestAnimationFrame(step);
+      }
+      anim = requestAnimationFrame(step);
+    };
+    cam.zoomAt = function (sx, sy, f, ms) {
+      const k = Math.max(cam.min, Math.min(cam.max, cam.k * f));
+      const t = {k: k, x: sx - (sx - cam.x) * (k / cam.k), y: sy - (sy - cam.y) * (k / cam.k)};
+      if (ms) cam.fly(t, ms); else cam.set(t.x, t.y, t.k);
+    };
+    cam.toWorld = function (sx, sy) {
+      const r = view.getBoundingClientRect();
+      return {x: (sx - r.left - cam.x) / cam.k, y: (sy - r.top - cam.y) / cam.k};
+    };
+
+    // drag to move, two fingers to zoom; a drag is never also a click
+    const pts = new Map();
+    let last = null, start = null, pinch = 0;
+    view.addEventListener("pointerdown", function (e) {
+      if (e.button !== 0 || e.target.closest("[data-nopan]")) return;
+      pts.set(e.pointerId, {x: e.clientX, y: e.clientY});
+      if (pts.size === 1) { last = start = {x: e.clientX, y: e.clientY}; cam.moved = false; }
+      if (pts.size === 2) { const v = Array.from(pts.values()); pinch = Math.hypot(v[0].x - v[1].x, v[0].y - v[1].y); }
+      cancelAnimationFrame(anim);
+    });
+    view.addEventListener("pointermove", function (e) {
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, {x: e.clientX, y: e.clientY});
+      if (pts.size === 2) {
+        const v = Array.from(pts.values()), d = Math.hypot(v[0].x - v[1].x, v[0].y - v[1].y);
+        const r = view.getBoundingClientRect();
+        if (pinch) cam.zoomAt((v[0].x + v[1].x) / 2 - r.left, (v[0].y + v[1].y) / 2 - r.top, d / pinch);
+        pinch = d; cam.moved = true; return;
+      }
+      if (!cam.moved && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 5) return;
+      if (!cam.moved) { cam.moved = true; view.setPointerCapture(e.pointerId); view.classList.add("panning"); hint(); }
+      cam.set(cam.x + e.clientX - last.x, cam.y + e.clientY - last.y, cam.k);
+      last = {x: e.clientX, y: e.clientY};
+    });
+    function up(e) {
+      pts.delete(e.pointerId);
+      if (pts.size < 2) pinch = 0;
+      if (!pts.size) view.classList.remove("panning");
+    }
+    view.addEventListener("pointerup", up);
+    view.addEventListener("pointercancel", up);
+    view.addEventListener("click", function (e) {
+      if (cam.moved) { e.stopPropagation(); e.preventDefault(); cam.moved = false; }
+    }, true);
+    view.addEventListener("wheel", function (e) {
+      e.preventDefault();
+      cancelAnimationFrame(anim);
+      const r = view.getBoundingClientRect();
+      cam.zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .0016)));
+      hint();
+    }, {passive: false});
+    return cam;
+  }
+
+  // ---------- the sheet of the part you opened
+  function sheet(id) {
+    const panel = $("panel");
+    if (!id) {
+      panel.classList.remove("open"); document.body.classList.remove("sheet");
+      return;
+    }
+    const p = P[id];
+    const crumbs = ['<a data-go="">' + esc(D.title) + "</a>"].concat(path(id).slice(0, -1).map(function (a) {
+      return '<a data-go="' + a + '">' + esc(P[a].name) + "</a>";
+    })).join(" / ");
+    const f = frac(p);
+    const prog = p.total ? "<b>" + p.done + " of " + p.total + "</b> steps built" + (p.children.length ? ", with the parts inside it" : "")
+      : p.code.length ? "Already in your code; this build doesn't change it" : "Nothing builds it yet";
+    const out = ['<button class="close" type="button" data-close aria-label="Close">&times;</button>',
+                 '<div class="path">' + crumbs + "</div>",
+                 '<h2><span class="sw"></span>' + esc(p.name) + "</h2>",
+                 p.line ? '<p class="line">' + esc(p.line) + "</p>" : "",
+                 '<div class="prog">' + moon(f, 13) + "<span>" + prog + "</span></div>"];
+    if (p.note) out.push('<div class="keep"><small>Keep in mind</small>' + esc(p.note) + "</div>");
+    if (p.children.length) {
+      out.push("<h3>Inside it</h3><div class=\"chips\">" + p.children.map(function (c) {
+        return '<a data-go="' + id + '" data-part="' + c + '">' + esc(P[c].name) + "</a>";
+      }).join("") + "</div>");
+    }
+    const mine = D.connections.filter(function (c) { return c.a === id || c.b === id; });
+    if (mine.length) {
+      out.push('<h3>Works with</h3><ul class="links">' + mine.map(function (c) {
+        const other = c.a === id ? c.b : c.a, to = c.a === id;
+        return '<li><a data-go="' + (P[other].parent || "") + '" data-part="' + other + '" style="--h:' + P[other].hue + '">' +
+               '<span class="dir">' + (to ? "to" : "from") + "</span>" + esc(P[other].name) +
+               "<small>" + esc(c.label) + (c.note ? " (" + esc(c.note) + ")" : "") + "</small></a></li>";
+      }).join("") + "</ul>");
+    }
+    if (p.steps.length) {
+      out.push('<h3>Built in these steps</h3><ul class="steps">' + p.steps.map(function (s) {
+        return '<li class="' + (s.done ? "done" : "") + '"><span class="ck">' + (s.done ? "&#10003;" : "") + "</span>" +
+               '<span class="n">' + String(s.n).padStart(2, "0") + "</span><span>" + esc(s.title) +
+               (s.own ? "" : " <em>(" + esc(partOf(s, id)) + ")</em>") + (s.optional ? " <em>optional</em>" : "") + "</span></li>";
+      }).join("") + "</ul>");
+    }
+    if (p.code.length) out.push("<h3>Its code</h3><div class=\"chips\">" + p.code.map(function (c) {
+      return "<code>" + esc(c) + "</code>"; }).join(" ") + "</div>");
+    out.push('<div class="acts"><button type="button" class="main" data-mock="Change this part">Change this part</button>' +
+             '<button type="button" data-mock="Add a part inside">Add a part inside</button></div>');
+    panel.innerHTML = out.join("");
+    panel.style.setProperty("--h", p.hue);
+    panel.querySelector(".sw").style.background = p.hue;
+    panel.classList.add("open"); document.body.classList.add("sheet");
+  }
+  function partOf(step, id) {             // which part inside id a step builds, for the sheet
+    const hit = D.parts.find(function (q) { return inside(q.id, id) && q.id !== id &&
+      q.steps.some(function (s) { return s.n === step.n && s.own; }); });
+    return hit ? hit.name : "";
+  }
+
+  // ---------- where you are: #in=<part>&part=<part>, so Back and Forward work without a reload
+  function read() {
+    const h = new URLSearchParams(location.hash.slice(1));
+    const ok = function (v) { return v && P[v] ? v : ""; };
+    return {at: ok(h.get("in")), part: ok(h.get("part"))};
+  }
+  function write(s) {
+    const q = new URLSearchParams();
+    if (s.at) q.set("in", s.at);
+    if (s.part) q.set("part", s.part);
+    if (document.documentElement.classList.contains("day")) q.set("theme", "day");
+    return "#" + q.toString();
+  }
+  function go(s, replace) {
+    s = {at: s.at || "", part: s.part || ""};
+    if (s.at === state.at && s.part === state.part) return;
+    history[replace ? "replaceState" : "pushState"](null, "", write(s));
+    show(s, true);
+  }
+  function show(s, animate) {
+    state = s;
+    where(s.at);
+    sheet(s.part);
+    window.LOOK.show(s, animate);
+  }
+  function where(at) {
+    const ids = [""].concat(path(at));
+    $("where").innerHTML = ids.map(function (id, n) {
+      return (n ? "<i>/</i>" : "") + '<a data-go="' + id + '" class="' + (id === at ? "here" : "") + '">' +
+             esc(id ? P[id].name : D.title) + "</a>";
+    }).join("");
+  }
+
+  // ---------- small things
+  let hinted = false;
+  function hint() { if (!hinted) { hinted = true; $("hint").classList.add("gone"); } }
+  let toastTimer = 0;
+  function toast(text) {
+    const t = $("toast");
+    t.textContent = text; t.classList.add("on");
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove("on"); }, 2200);
+  }
+  function theme(day) {
+    document.documentElement.classList.toggle("day", day);
+    $("theme").textContent = day ? "Night" : "Day";
+    if (window.LOOK.theme) window.LOOK.theme(day);
+  }
+
+  function start() {
+    const api = {D: D, P: P, kids: kids, path: path, inside: inside, shown: shown, links: links, frac: frac,
+                 count: count, size: size, esc: esc, moon: moon, clip: clip, Camera: Camera, go: go,
+                 state: function () { return state; }, hint: hint, toast: toast, REDUCED: REDUCED};
+    theme(new URLSearchParams(location.hash.slice(1)).get("theme") === "day");
+    window.LOOK.init(api);
+    if (window.LOOK.hint) $("hint").textContent = window.LOOK.hint;
+    show(read(), false);
+    window.addEventListener("popstate", function () { show(read(), true); });
+    window.addEventListener("hashchange", function () { const s = read(); if (s.at !== state.at || s.part !== state.part) show(s, true); });
+    document.addEventListener("click", function (e) {
+      const g = e.target.closest("[data-go]");
+      if (g) { e.preventDefault(); go({at: g.getAttribute("data-go"), part: g.getAttribute("data-part") || ""}); return; }
+      if (e.target.closest("[data-close]")) { go({at: state.at, part: ""}); return; }
+      const m = e.target.closest("[data-mock]");
+      if (m) toast("In the app, " + m.getAttribute("data-mock").toLowerCase() + " opens its form here.");
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") {
+        if (state.part) go({at: state.at, part: ""});
+        else if (state.at) go({at: P[state.at].parent, part: ""});
+      } else if ((e.key === "+" || e.key === "=") && !e.target.closest("input,textarea")) zoomBy(1.3);
+      else if (e.key === "-" && !e.target.closest("input,textarea")) zoomBy(1 / 1.3);
+    });
+    document.querySelector(".zoom").addEventListener("click", function (e) {
+      const b = e.target.closest("button");
+      if (!b) return;
+      const z = b.getAttribute("data-zoom");
+      if (z === "home") window.LOOK.home(); else zoomBy(z === "in" ? 1.35 : 1 / 1.35);
+    });
+    $("theme").addEventListener("click", function () {
+      theme(!document.documentElement.classList.contains("day"));
+      history.replaceState(null, "", write(state));
+    });
+    let t = 0;
+    window.addEventListener("resize", function () { clearTimeout(t); t = setTimeout(function () { window.LOOK.show(state, false); }, 120); });
+  }
+  function zoomBy(f) {
+    const cam = window.LOOK.camera;
+    if (!cam) return;
+    const a = cam.area();
+    cam.zoomAt(a.x + a.w / 2, a.y + a.h / 2, f, 260);
+    hint();
+  }
+  return {start: start};
+})();
+</script>
+<script>/* Look 1, Rooms: the map as a floor plan. Every part is a room, the parts inside it are rooms within it,
+   and the whole plan is one picture you move over. Clicking a room walks into it: the camera glides
+   until it fills the view, and the rooms inside grow readable. */
+"use strict";
+window.LOOK = (function () {
+  const LEAF_W = 240, LEAF_H = 122, HEAD = [100, 86, 78], PAD = 22, GAP = 18;
+  let A, cam, world, lines, L = {}, boxes = {}, labels = {}, bounds, cur = {at: "", part: ""}, linkset = [];
+
+  // ---------- the plan: rooms packed in columns, the shape closest to the space they go in
+  function pack(items, aspect) {
+    let best = null;
+    for (let cols = 1; cols <= items.length; cols++) {
+      const col = [];
+      for (let c = 0; c < cols; c++) col.push({h: 0, w: 0, list: []});
+      items.forEach(function (it) {
+        let c = col[0];
+        col.forEach(function (d) { if (d.h < c.h) c = d; });
+        c.list.push(it); c.h += it.h + GAP; c.w = Math.max(c.w, it.w);
+      });
+      const W = col.reduce(function (t, c) { return t + c.w; }, 0) + GAP * (cols - 1);
+      const H = Math.max.apply(null, col.map(function (c) { return c.h - GAP; }));
+      const area = items.reduce(function (t, it) { return t + it.w * it.h; }, 0);
+      const score = Math.abs(Math.log((W / H) / aspect)) + 1.4 * (1 - area / (W * H));
+      if (!best || score < best.score) best = {score: score, w: W, h: H, col: col};
+    }
+    const pos = {};
+    let x = 0;
+    best.col.forEach(function (c) {
+      let y = 0;
+      c.list.forEach(function (it) { pos[it.id] = {x: x, y: y, w: c.w}; y += it.h + GAP; });
+      x += c.w + GAP;
+    });
+    return {w: best.w, h: best.h, pos: pos};
+  }
+  function measure(id) {
+    const p = A.P[id];
+    if (!p.children.length) { p._m = {w: LEAF_W, h: LEAF_H}; return p._m; }
+    const items = p.children.map(function (c) { const m = measure(c); return {id: c, w: m.w, h: m.h}; });
+    const pk = pack(items, 1.55), head = HEAD[Math.min(p.depth, 2)];
+    p._m = {w: Math.max(pk.w + 2 * PAD, 320), h: pk.h + head + PAD, pk: pk, head: head};
+    return p._m;
+  }
+  function place(id, x, y, w) {
+    const p = A.P[id], m = p._m;
+    L[id] = {x: x, y: y, w: w, h: m.h};
+    if (!p.children.length) return;
+    const ox = x + (w - m.pk.w) / 2, oy = y + m.head;
+    p.children.forEach(function (c) { const q = m.pk.pos[c]; place(c, ox + q.x, oy + q.y, q.w); });
+  }
+  function layout() {
+    L = {};
+    const items = A.D.top.map(function (id) { const m = measure(id); return {id: id, w: m.w, h: m.h}; });
+    const a = cam.area(), top = pack(items, Math.max(1.2, a.w / a.h));
+    A.D.top.forEach(function (id) { const q = top.pos[id]; place(id, q.x, q.y, q.w); });
+    bounds = {x: 0, y: 0, w: top.w, h: top.h};
+  }
+
+  // ---------- drawing the rooms
+  function draw() {
+    world.innerHTML = "";
+    lines = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    lines.setAttribute("class", "lines");
+    boxes = {};
+    walk(A.D.top);
+    world.appendChild(lines);
+    function walk(ids) {
+      ids.forEach(function (id) {
+        const p = A.P[id], r = L[id], el = document.createElement("div");
+        const f = A.frac(p), n = A.count(p);
+        el.className = "room d" + Math.min(p.depth, 2) + (p.children.length ? " box" : " leaf");
+        el.setAttribute("data-id", id);
+        el.tabIndex = 0;
+        el.setAttribute("role", "button");
+        el.setAttribute("aria-label", p.name + (p.line ? ": " + p.line : ""));
+        el.style.cssText = "left:" + r.x + "px;top:" + r.y + "px;width:" + r.w + "px;height:" + r.h + "px;--h:" + p.hue;
+        el.innerHTML = '<div class="head"><h3>' + A.esc(p.name) + "</h3>" +
+          (f === null ? "" : '<span class="pg">' + A.moon(f, p.depth ? 9 : 11) + (n ? "<small>" + n + "</small>" : "") + "</span>") +
+          "</div>" + (p.line ? "<p>" + A.esc(p.line) + "</p>" : "");
+        world.appendChild(el);
+        boxes[id] = el;
+        walk(p.children);
+      });
+    }
+  }
+
+  // ---------- connections between the rooms you can see from where you are
+  function ns(tag, attrs) {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    Object.keys(attrs).forEach(function (k) { el.setAttribute(k, attrs[k]); });
+    return el;
+  }
+  function center(id) { const r = L[id]; return {x: r.x + r.w / 2, y: r.y + r.h / 2}; }
+  function wire() {
+    lines.innerHTML = "";
+    Object.keys(labels).forEach(function (k) { labels[k].remove(); });
+    labels = {};
+    linkset = A.links(A.shown(cur.at)).map(function (l) {
+      const a = center(l.a), b = center(l.b);
+      const p0 = A.clip(L[l.a], a, b), p1 = A.clip(L[l.b], b, a);
+      const dx = p1.x - p0.x, dy = p1.y - p0.y, len = Math.hypot(dx, dy) || 1;
+      const c = {x: (p0.x + p1.x) / 2 - dy / len * len * .16, y: (p0.y + p1.y) / 2 + dx / len * len * .16};
+      const g = ns("g", {"class": "wire", "data-k": l.a + ">" + l.b});
+      g.appendChild(ns("path", {d: "M" + p0.x + " " + p0.y + "Q" + c.x + " " + c.y + " " + p1.x + " " + p1.y, "class": "w"}));
+      g.appendChild(ns("path", {d: "M" + p0.x + " " + p0.y + "Q" + c.x + " " + c.y + " " + p1.x + " " + p1.y, "class": "hit"}));
+      const head = ns("path", {"class": "arrow"});
+      g.appendChild(head);
+      lines.appendChild(g);
+      const lb = document.createElement("div");
+      lb.className = "lbl";
+      lb.textContent = l.items.map(function (c) { return c.label; }).join("; ");
+      const m = {x: .25 * p0.x + .5 * c.x + .25 * p1.x, y: .25 * p0.y + .5 * c.y + .25 * p1.y};
+      lb.style.left = m.x + "px"; lb.style.top = m.y + "px";
+      world.appendChild(lb);
+      labels[l.a + ">" + l.b] = lb;
+      g.addEventListener("mouseenter", function () { lb.classList.add("on"); g.classList.add("hot"); });
+      g.addEventListener("mouseleave", function () { if (!g.classList.contains("mine")) { lb.classList.remove("on"); g.classList.remove("hot"); } });
+      return {l: l, g: g, head: head, p1: p1, c: c, lb: lb};
+    });
+    mark();
+    zoomed();
+  }
+  function mark() {                     // the wires of the part you opened stand out, with their labels
+    const part = cur.part;
+    world.classList.toggle("picked", !!part);
+    linkset.forEach(function (w) {
+      const mine = !!part && (w.l.a === part || w.l.b === part ||
+        w.l.items.some(function (c) { return c.a === part || c.b === part; }));
+      w.g.classList.toggle("mine", mine); w.g.classList.toggle("hot", mine); w.lb.classList.toggle("on", mine);
+    });
+  }
+  function zoomed() {                   // arrows and labels keep their size on screen; small rooms say less
+    const k = cam.k;
+    world.style.setProperty("--inv", 1 / k);
+    linkset.forEach(function (w) {
+      const s = 9 / k, dx = w.p1.x - w.c.x, dy = w.p1.y - w.c.y, n = Math.hypot(dx, dy) || 1;
+      const ux = dx / n, uy = dy / n;
+      w.head.setAttribute("d", "M" + w.p1.x + " " + w.p1.y + "L" + (w.p1.x - ux * s - uy * s * .55) + " " + (w.p1.y - uy * s + ux * s * .55) +
+                               "L" + (w.p1.x - ux * s + uy * s * .55) + " " + (w.p1.y - uy * s - ux * s * .55) + "z");
+    });
+    Object.keys(boxes).forEach(function (id) {
+      const w = L[id].w * k;
+      boxes[id].classList.toggle("s", w < 175);
+      boxes[id].classList.toggle("xs", w < 84);
+    });
+  }
+
+  // ---------- where you are
+  function show(s, animate) {
+    const relayout = !bounds || !animate;
+    cur = s;
+    if (relayout) { layout(); draw(); }
+    Object.keys(boxes).forEach(function (id) {
+      const near = A.inside(id, s.at) || A.inside(s.at, id);
+      boxes[id].classList.toggle("far", !!s.at && !near);
+      boxes[id].classList.toggle("sel", id === s.part);
+      boxes[id].classList.toggle("here", id === s.at);
+    });
+    wire();
+    const box = s.at ? L[s.at] : bounds;
+    cam.fly(cam.fit(box, 26, s.at ? 1.45 : 1.2), animate ? 780 : 0);
+  }
+  function home() { A.go({at: "", part: ""}); if (!cur.at && !cur.part) show(cur, true); }
+
+  function init(api) {
+    A = api;
+    world = document.getElementById("world");
+    const view = document.getElementById("view");
+    cam = A.Camera(view, world, {min: .18, max: 2.6});
+    cam.onchange = function () { if (lines) zoomed(); };
+    LOOK.camera = cam;
+    world.addEventListener("click", function (e) {
+      const r = e.target.closest(".room");
+      if (!r) return;
+      const id = r.getAttribute("data-id"), p = A.P[id];
+      if (p.children.length) A.go({at: id, part: id === cur.at ? id : ""});   // walk in; click again to read about it
+      else A.go({at: p.parent, part: id});
+    });
+    world.addEventListener("keydown", function (e) {
+      if ((e.key === "Enter" || e.key === " ") && e.target.closest(".room")) { e.preventDefault(); e.target.click(); }
+    });
+    view.addEventListener("click", function (e) {
+      if (!e.target.closest(".room") && cur.part) A.go({at: cur.at, part: ""});
+    });
+    const css = document.createElement("style");
+    css.textContent = CSS;
+    document.head.appendChild(css);
+  }
+
+  const CSS = `
+.look-rooms .view{background:radial-gradient(ellipse at 30% 20%,color-mix(in srgb,var(--card) 60%,var(--side)),var(--side) 70%)}
+.room{position:absolute;border-radius:26px;padding:16px 20px;cursor:pointer;overflow:hidden;
+background:color-mix(in srgb,var(--h) 11%,var(--card));border:1.5px solid color-mix(in srgb,var(--h) 42%,transparent);
+transition:opacity .5s,border-color .2s,background .2s,box-shadow .3s}
+.room.d1{border-radius:20px;padding:13px 16px;background:color-mix(in srgb,var(--h) 18%,var(--card2))}
+.room.d2{border-radius:16px;padding:11px 14px;background:color-mix(in srgb,var(--h) 27%,var(--card2))}
+.room:hover{border-color:var(--h)}
+.room .head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.room h3{font-family:"Sitka Display","Sitka Heading",Georgia,serif;font-weight:600;font-size:29px;line-height:1.05}
+.room.d1 h3{font-size:21px}.room.d2 h3{font-size:18px}
+.room p{font-family:"Sitka Text",Georgia,serif;font-size:14.5px;line-height:1.38;color:var(--mist);margin:6px 0 0;max-width:46ch;
+display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.room.leaf p{-webkit-line-clamp:3}
+.room .pg{display:flex;align-items:center;gap:6px;flex:none;font-size:12.5px;color:var(--mist);font-variant-numeric:tabular-nums}
+.room.s p,.room.s .pg small{display:none}.room.xs .head{visibility:hidden}
+.room.far{opacity:.3}
+.room.here{border-color:var(--h)}
+.room.sel{border-color:var(--lamp);box-shadow:0 0 0 1px var(--lamp),0 0 28px color-mix(in srgb,var(--lamp) 35%,transparent)}
+.lines{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}
+.wire{pointer-events:auto}
+.wire .w{fill:none;stroke:var(--string);stroke-width:1.5;opacity:.34;vector-effect:non-scaling-stroke;transition:stroke .2s,opacity .2s}
+.wire .hit{fill:none;stroke:transparent;stroke-width:14;vector-effect:non-scaling-stroke;cursor:help}
+.wire .arrow{fill:var(--string);opacity:.45}
+.picked .wire:not(.hot) .w{opacity:.13}.picked .wire:not(.hot) .arrow{opacity:.18}
+.wire.hot .w{stroke:var(--lamp);opacity:1;stroke-width:2.2}.wire.hot .arrow{fill:var(--lamp);opacity:1}
+.lbl{position:absolute;transform:translate(-50%,-50%) scale(var(--inv,1));white-space:nowrap;max-width:none;pointer-events:none;
+font-size:12.5px;background:var(--card);color:var(--text);border:1px solid color-mix(in srgb,var(--lamp) 60%,transparent);
+border-radius:999px;padding:3px 10px;opacity:0;transition:opacity .2s}
+.lbl.on{opacity:1}
+`;
+  return {init: init, show: show, home: home, camera: null};
+})();
+</script>
+<script>MapLooks.start();</script>
+</body></html>
