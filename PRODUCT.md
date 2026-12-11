@@ -182,7 +182,8 @@ lists it changes.
   - An improvement to one of your projects shows "patch ready to apply" until you've taken it.
 - **Add:** "Open in VS Code" and "Register a folder".
 - **Keep automatic:** audits. They run quietly, and an audit-setup proposal appears on that
-  project's row, not among your ideas.
+  project's row, not among your ideas. (As built, 2026-12-11: you decide it on the project's
+  Audits tab.)
 
 ### H. Know you
 - **Keep:** "About you" (`about-me.md`) and "What it learned" (`learned.md`).

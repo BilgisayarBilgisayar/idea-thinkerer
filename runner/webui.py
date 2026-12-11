@@ -76,8 +76,8 @@ from config import (CAP_CHOICES, HHMM, WEEK_CHOICES, WHOLE_WEEK_CEILING,  # noqa
                     whole_week_until)
 from decide import (Snapshot, decide_all, line_end, pace_line, pace_rate,  # noqa: E402
                     pace_reaches)
-from tasks import (is_look_step, load_inbox, load_proposals, parse_inbox, parse_progress,  # noqa: E402
-                   parse_proposal, plan_tasks)
+from tasks import (SETUP_KIND, is_look_step, load_inbox, load_proposals, parse_inbox,  # noqa: E402
+                   parse_progress, parse_proposal, plan_tasks)
 from usage import from_dict                                            # noqa: E402
 from attachments import ATTACH, AttachError                            # noqa: E402
 
@@ -803,7 +803,13 @@ NOTICES = {
     "REVISE": "Sent back for changes. An idle run rewrites it from your notes (see below for when), then it "
               "comes back to you.",
     "PROPOSED": "Moved back to waiting for your review.",
-    "idea": "Added to your ideas. An idle run turns it into a proposal. To give it files (your code, a picture "
+    "audits_APPROVED": "Approved. The next idle run writes the first audits, then checks each against the code.",
+    "audits_REVISE": "Sent back for changes. An idle run rewrites the audit units from your notes, then they come "
+                     "back here.",
+    "audits_REJECTED": "No audits for this project. Without them it gets no map; move it back to waiting to "
+                       "decide again.",
+    "audits_PROPOSED": "Moved back to waiting for your decision.",
+    "idea":"Added to your ideas. An idle run turns it into a proposal. To give it files (your code, a picture "
             "of the screen you want), open it below and use its Files tab.",
     "look_auto": "Saved: the pages turn dark when your night hours start and light when they end.",
     "look_day": "Saved: the pages stay light.",
@@ -1560,7 +1566,7 @@ def side_panel(site: Site, here: str, active: str) -> str:
         cfg, st = site.config(), site.state()
         proposals = load_proposals(site.proposals)
         needs = len(needs_list(site, cfg, st, proposals, idle_runner.work_items(proposals, site.lab)))
-        waiting = sum(1 for p in proposals if p.status == "PROPOSED")
+        waiting = sum(1 for p in proposals if p.status == "PROPOSED" and not setup_project(site, p))
     except OSError:
         needs = waiting = 0
     counts = {"home": needs, "ideas": waiting}
@@ -1915,7 +1921,11 @@ def needs_list(site: Site, cfg: dict, st: dict, proposals: list, work: list[dict
     """What needs you, as (class, HTML) pairs: problems first, then decisions, answers and results."""
     needs: list[tuple[str, str]] = [("bad", inline(p)) for p in site.problems(st, st["runs"])]
     for p in proposals:
-        if p.status == "PROPOSED":
+        home = setup_project(site, p)
+        if p.status == "PROPOSED" and home:
+            needs.append(("", f'Audit units for <a href="/project/{quote(home)}?tab=audits"><b>{esc(home)}</b></a> '
+                              "wait for your OK."))
+        elif p.status == "PROPOSED":
             needs.append(("", f'Proposal waiting for your review: <a href="/idea/{quote(p.name[:-3])}" '
                               f'title="{esc(p.title)}"><b>{esc(short_task(p.title, "propose"))}</b></a>'))
     for w in work:
@@ -2641,7 +2651,8 @@ def compose_form(site: Site, idea: str = "", project: str = "", projects=()) -> 
 
 def page_ideas(site: Site, error: str = "", idea: str = "", project: str = "", status: int = 200) -> View:
     cfg, st, now = site.config(), site.state(), time.time()
-    items = load_ideas(site, st)
+    # A project's audit setup is decided on that project's Audits tab (the user's request of 2026-12-11).
+    items = [i for i in load_ideas(site, st) if not setup_project(site, i.proposal)]
     waiting = [i for i in items if i.status == "PROPOSED"]
     revising = [i for i in items if i.status == "REVISE"]
     rejected = [i for i in items if i.status == "REJECTED"]
@@ -2699,7 +2710,8 @@ def dots(a: int, b: int, total: int) -> str:
 def work_live(site: Site, here: str) -> str:
     """The In development list: each approved idea with where it is."""
     st, cfg = site.state(), site.config()
-    items = [i for i in load_ideas(site, st) if i.status == "APPROVED" and not i.finished]
+    items = [i for i in load_ideas(site, st) if i.status == "APPROVED" and not i.finished
+             and not (i.proposal and i.proposal.kind == SETUP_KIND)]          # audits live on the project's page
     if not items:
         return card("", '<p class="muted">Nothing approved yet. Approve a proposal on the <a href="/ideas">Ideas</a> '
                         "page and it is planned and built here.</p>")
@@ -2797,13 +2809,17 @@ def decision_form(site: Site, i: Idea, text: str, note: str, priority: str) -> s
     audit = i.proposal.kind == "audit setup"
     return (f'<form method="post" action="/proposals/{quote(name)}">{hidden(site, h=text_hash(text))}'
             '<label for="note">Your notes for Claude</label>'
-            '<textarea id="note" name="note" placeholder="Approve: answer the questions under “Needs from you” '
-            'here, e.g. “2D only is fine; SI units”.\nAsk for changes: say what to change.\nReject: say why; '
-            f'future proposals learn from it.">{esc(note)}</textarea>'
-            '<div class="row"><label for="priority" style="margin:8px 0">Priority</label>'
-            f'<input class="narrow" type="number" min="1" max="99" id="priority" name="priority" '
-            f'value="{esc(priority)}"><span class="muted small">optional; when several are approved, 1 is '
-            "built first</span></div>"
+            + ('<textarea id="note" name="note" placeholder="Approve: say anything about the units, e.g. “the '
+               'dashboard is a small helper, merge it”.\nAsk for changes: say what to change.\nReject: say why.">'
+               if audit else
+               '<textarea id="note" name="note" placeholder="Approve: answer the questions under “Needs from you” '
+               'here, e.g. “2D only is fine; SI units”.\nAsk for changes: say what to change.\nReject: say why; '
+               'future proposals learn from it.">')
+            + f"{esc(note)}</textarea>"
+            + ('<div class="row"><label for="priority" style="margin:8px 0">Priority</label>'
+               f'<input class="narrow" type="number" min="1" max="99" id="priority" name="priority" '
+               f'value="{esc(priority)}"><span class="muted small">optional; when several are approved, 1 is '
+               "built first</span></div>" if not audit else "")
             + ('<label for="then">After approving</label><select id="then" name="then">'
                '<option value="wait">Wait for idle time (the last hour before a reset)</option>'
                '<option value="plan">Plan it now, then let me choose</option>'
@@ -3878,12 +3894,17 @@ def page_projects(site: Site) -> View:
     if not projects:
         out.append(card("", '<p class="muted">No projects registered in <code>projects.toml</code>.</p>'))
     rows = []
+    setups = {s.project: s.status for s in load_proposals(site.proposals) if s.kind == SETUP_KIND}
     for name, p in projects.items():
         pa = audits.check_project(name, p)
         if not pa.git:
             state = "not a git repository"
         elif not pa.has_audits:
-            state = "no audits yet: an audit-setup proposal comes first"
+            state = {"PROPOSED": "no audits yet: audit units wait for your OK on its Audits tab",
+                     "APPROVED": "no audits yet: you approved the units, the next run writes them",
+                     "REVISE": "no audits yet: the audit units are being revised from your notes",
+                     "REJECTED": "no audits: you said no to them"}.get(
+                setups.get(name, ""), "no audits yet: Claude proposes audit units first")
         elif pa.stale:
             state = f"{len(pa.scopes)} audits, {len(pa.stale)} out of date (idle runs refresh them)"
         else:
@@ -4372,7 +4393,8 @@ PROJECT_TABS = (("conversation", "Conversation"), ("map", "Map"), ("requests", "
 
 
 def page_project(site: Site, name: str, tab: str = "", error: str = "", at: str = "", part: str = "",
-                 mode: str = "", map_text: str | None = None, chat: str = "", status: int = 200) -> View | None:
+                 mode: str = "", map_text: str | None = None, chat: str = "", status: int = 200,
+                 note: str = "", priority: str = "") -> View | None:
     """A registered project's page (SPEC.md 5.8, part 5; PRODUCT.md 10.6): the conversation with its
     message box, the map (which you can change), the requests and the branches they came back on,
     the audits and the rules. A finished app handed over here shares this page with its idea."""
@@ -4391,7 +4413,10 @@ def page_project(site: Site, name: str, tab: str = "", error: str = "", at: str 
     working = project_phase(site, st, name)
     open_branches = [b for b in branch_list if b.get("state") == "open"]
     waiting = [r for r in reqs if r.get("state") in projectwork.OPEN]
-    counts = {"requests": str(len(open_branches) + len(waiting)) if open_branches or waiting else ""}
+    setup = setup_of(site, name)
+    setup_waits = setup is not None and setup.status == "PROPOSED"
+    counts = {"requests": str(len(open_branches) + len(waiting)) if open_branches or waiting else "",
+              "audits": "1" if setup_waits else ""}
     nav = "".join(f'<a href="?tab={k}"' + (' class="on" aria-current="page"' if k == tab else "") + f">{label}"
                   + (f"<small>{counts[k]}</small>" if counts.get(k) else "") + "</a>" for k, label in PROJECT_TABS)
     motif = drawings.subject(name, project.get("description", "")) if drawings.subject(name) != "bulb" else "folder"
@@ -4428,11 +4453,11 @@ def page_project(site: Site, name: str, tab: str = "", error: str = "", at: str 
     elif tab == "requests":
         out.append(requests_tab(site, st, p, project, reqs, branch_list))
     elif tab == "audits":
-        out.append(project_audits_tab(site, p, project))
+        out.append(project_audits_tab(site, p, project, note, priority))
     else:
         out.append(project_rules_tab(p, project))
     out.append('</div><div class="rail">')
-    out.append(project_status_card(p, working, reqs, open_branches))
+    out.append(project_status_card(p, working, reqs, open_branches, setup_waits))
     if idea is not None:
         out.append(card("", f'<p class="small" style="margin:0">Built here as <a href="{idea.href}?tab=progress">'
                             f"{esc(idea.name)}</a>: its report and its steps are on the idea's page.</p>"))
@@ -4441,11 +4466,14 @@ def page_project(site: Site, name: str, tab: str = "", error: str = "", at: str 
     return View(name, "".join(out), "projects", status, refresh=0 if typing else 20 if working else 0)
 
 
-def project_status_card(p: ProjectRef, working: str, reqs: list[dict], open_branches: list[dict]) -> str:
+def project_status_card(p: ProjectRef, working: str, reqs: list[dict], open_branches: list[dict],
+                        setup_waits: bool = False) -> str:
     """The top of the rail: what waits, and for whom."""
     lines = []
     if working:
         lines.append("Claude is working on it right now.")
+    if setup_waits:
+        lines.append('Audit units wait for your OK: <a href="?tab=audits">Audits</a>.')
     if p.change == "asks":
         lines.append('Claude asks you first: <a href="?tab=conversation#chat">answer it</a>.')
     elif p.change == "review":
@@ -4684,13 +4712,55 @@ def request_action(site: Site, p: ProjectRef, form: dict) -> str:
     raise EditError("Unknown action.")
 
 
-def project_audits_tab(site: Site, p: ProjectRef, project: dict) -> str:
+def setup_of(site: Site, name: str):
+    """The audit-setup proposal about a registered project, if there is one (tasks.SETUP_KIND)."""
+    return next((s for s in load_proposals(site.proposals) if s.kind == SETUP_KIND and s.project == name), None)
+
+
+def setup_project(site: Site, proposal) -> str:
+    """The registered project an audit-setup proposal is about ("" if it isn't one, or the project
+    isn't registered any more): its decision lives on that project's Audits tab."""
+    if proposal is None or proposal.kind != SETUP_KIND or not proposal.project:
+        return ""
+    return proposal.project if proposal.project in load_projects(site.projects_file) else ""
+
+
+SETUP_STATES = {"PROPOSED": "Claude proposes these audit units. Approve them, change them, or say no.",
+                "REVISE": "Being revised from your notes. It comes back here for your decision.",
+                "REJECTED": "You said no audits for this project. Move it back to waiting to decide again.",
+                "APPROVED": "Approved. The next run writes the first audits, then checks each against the code."}
+
+
+def setup_card(site: Site, setup, note: str = "", priority: str = "") -> str:
+    """On a project's Audits tab (the user's request of 2026-12-11): the audit units Claude proposes,
+    what stays out, what to check, and your decision, here rather than among your ideas."""
+    path = site.proposals / setup.name
+    text = read_doc(path)[0] if path.exists() else ""
+    i = idea_of(site, site.state(), setup)
+    sections = dict(lab.md_sections(text))
+    notes = re.sub(r"^\(For the user:.*\)\s*$", "", conversation.section(text, "Your notes"), flags=re.MULTILINE)
+    notes = re.sub(r"^Suggestions to check:\s*$", "", notes, flags=re.MULTILINE).strip()
+    shown = [("The units", sections.get("Audit units", "")), ("Left out", sections.get("Left out", "")),
+             ("Things to check", notes)]
+    body = (f'<p class="small">{SETUP_STATES.get(setup.status, "")}</p>'
+            + (f'<div class="md">{md(sections.get("What it is", ""), "")}</div>' if sections.get("What it is") else "")
+            + "".join(f'<h3>{h}</h3><div class="md">{md(t, "")}</div>' for h, t in shown if t.strip())
+            + f'<details><summary>The whole proposal</summary><div class="md">{md(text, "")}</div></details>')
+    form = "" if setup.status == "APPROVED" else decision_form(site, i, text, note, priority)
+    return card("Audit units for this project", body + form)
+
+
+def project_audits_tab(site: Site, p: ProjectRef, project: dict, note: str = "", priority: str = "") -> str:
     """The project's audits: each unit, whether it's current and when it was last checked against the
-    code; and folders that have grown into units of their own, which you can add (part 5)."""
+    code; folders that have grown into units of their own, which you can add (part 5); and, before
+    there are any, the audit units Claude proposes, with your decision."""
     units = audits.read_units(p.path) if (p.path / audits.AUDITS).is_dir() else []
+    setup = setup_of(site, p.name)
     if not units:
-        return card("", '<p class="muted">No audits yet. Idle runs propose audit units first (an audit-setup '
-                        "proposal on the Ideas page); once you approve them, the first audits are written.</p>")
+        if setup is not None:
+            return setup_card(site, setup, note, priority)
+        return card("", '<p class="muted">No audits yet. Idle runs propose audit units first, here; once you approve '
+                        "them, the first audits are written.</p>")
     rows = "".join(f"<li><code>{esc(u.scope)}</code> "
                    + ('<span class="badge s-blocked">out of date</span>' if u.stale else
                       '<span class="badge s-ok">current</span>')
@@ -5172,6 +5242,10 @@ class Handler(BaseHTTPRequestHandler):
             if home:                     # a finished app you registered: its idea and its project are one page
                 rest = {k: v for k, v in query.items() if k in ("done", "err")}
                 return self.redirect(f"/project/{quote(home)}" + (f"?{urlencode(rest)}" if rest else ""))
+            setup = valid_proposal(site, f"{m.group(1)}.md")
+            home = setup_project(site, parse_proposal(setup.name, read_doc(setup)[0])) if setup else ""
+            if home:                     # a project's audit setup is decided on its Audits tab
+                return self.redirect(f"/project/{quote(home)}?tab=audits")
             return self.send_view(site, page_idea(site, m.group(1), query.get("tab", ""), at=query.get("in", ""),
                                                   part=query.get("part", ""), mode=query.get("edit", "")), path, query)
         m = re.fullmatch(r"/project/([^/]+)", path)
@@ -5348,23 +5422,33 @@ class Handler(BaseHTTPRequestHandler):
     def post_proposal(self, site: Site, name: str, form: dict, fresh: bool, here: str) -> None:
         file = valid_proposal(site, name)
         note, priority, action = form.get("note", ""), form.get("priority", ""), form.get("action", "")
+        home = setup_project(site, parse_proposal(name, read_doc(file)[0])) if file is not None else ""
 
         def again(error: str, status: int) -> None:
+            if home:                             # a project's audit setup is decided on its Audits tab
+                return self.send_view(site, page_project(site, home, "audits", error, status=status, note=note,
+                                                         priority=priority), here)
             self.send_view(site, page_idea(site, name[:-3], "", error, note, priority, status=status), here)
 
         if file is None:
             return self.send_view(site, None, here)
         if not fresh:
             return again(STALE, 403)
-        with EDIT_LOCK:
+        error = ""
+        with EDIT_LOCK:                          # the page is drawn after: a project's page takes the lock too
             text, newline = read_doc(file)
             if form.get("h") != text_hash(text):
-                return again("This proposal changed after you opened it, probably because an idle run revised "
-                             "it. Read the new version below; your note is kept.", 409)
-            try:
-                write_doc(file, decide_proposal(text, action, note, priority, today()), newline)
-            except EditError as e:
-                return again(str(e), 400)
+                error, code = ("This proposal changed after you opened it, probably because an idle run revised "
+                               "it. Read the new version below; your note is kept.", 409)
+            else:
+                try:
+                    write_doc(file, decide_proposal(text, action, note, priority, today()), newline)
+                except EditError as e:
+                    error, code = str(e), 400
+        if error:
+            return again(error, code)
+        if home:
+            return self.redirect(f"/project/{quote(home)}?tab=audits&done=audits_{action}")
         notice = action
         if action == "APPROVED":
             with EDIT_LOCK:

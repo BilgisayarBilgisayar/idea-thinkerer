@@ -1473,6 +1473,41 @@ class HttpTests(unittest.TestCase):
         self.assertIn("its audit is written by the next refresh", self.request("GET", "/project/p?tab=audits")[3])
         self.assertEqual(self.request("POST", "/project/p/audits", {**form, "unit": "ui"})[0], 409)
 
+    def test_an_audit_setup_is_decided_on_the_projects_audits_tab(self):
+        """The user's request of 2026-12-11: a project's audit units wait on its Audits tab, not among
+        the ideas."""
+        self.project_repo()
+        setup = self.root / "ideas" / "proposals" / "audit-setup-p.md"
+        setup.write_text("# Audit setup: p\nStatus: PROPOSED\nOrigin: Claude's suggestion\nKind: audit setup\n"
+                         "Project: p\nPriority:\n\n## Your notes\n(For the user: approve as is, or set REVISE.)\n\n"
+                         "Suggestions to check:\n- Is ui a helper of core?\n\n## What it is\nAudits for p.\n\n"
+                         "## Audit units\n- `core`: the engine\n- `ui`: the screens\n\n## Left out\n- `data/`\n",
+                         encoding="utf-8")
+        self.assertNotIn("audit-setup-p", self.request("GET", "/ideas")[3])
+        self.assertNotIn("audit-setup-p", self.request("GET", "/work")[3])
+        self.assertIn('href="/project/p?tab=audits"', self.request("GET", "/")[3])
+        self.assertIn("audit units wait for your OK", self.request("GET", "/projects")[3])
+        self.assertEqual(self.request("GET", "/idea/audit-setup-p")[:2], (303, "/project/p?tab=audits"))
+        self.assertIn("Audit units wait for your OK", self.request("GET", "/project/p")[3])
+        page = self.request("GET", "/project/p?tab=audits")[3]
+        for text in ("Audits for p.", "the engine", "<code>data/</code>", "Is ui a helper of core?",
+                     'action="/proposals/audit-setup-p.md"'):
+            self.assertIn(text, page)
+        self.assertNotIn("For the user", page.split("<details>")[0])
+        self.assertNotIn('name="priority"', page)
+        form = {"t": self.site.token, "h": "stale", "action": "APPROVED", "note": "merge them"}
+        status, _, _, out = self.request("POST", "/proposals/audit-setup-p.md", form)
+        self.assertEqual(status, 409)                                      # drawn on the project's page
+        self.assertIn("merge them", out)
+        self.assertIn("Audit units for this project", out)
+        form["h"] = self.form_hash(page)
+        self.assertEqual(self.request("POST", "/proposals/audit-setup-p.md", form)[:2],
+                         (303, "/project/p?tab=audits&done=audits_APPROVED"))
+        self.assertIn("Status: APPROVED", setup.read_text(encoding="utf-8"))
+        page = self.request("GET", "/project/p?tab=audits&done=audits_APPROVED")[3]
+        self.assertIn("The next idle run writes the first audits", page)
+        self.assertNotIn('action="/proposals/audit-setup-p.md"', page)      # decided
+
     def test_do_it_now_build_step(self):
         self.set_status("APPROVED")
         (self.item / "PROGRESS.md").write_text(PROGRESS.replace("State: BLOCKED", "State: ACTIVE"), encoding="utf-8")

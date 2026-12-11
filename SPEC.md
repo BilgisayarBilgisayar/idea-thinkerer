@@ -657,7 +657,11 @@ Base: Building_Acc @ <commit>     (repo items only)
 - **Setting up a project.** Each registered git project without audits gets an audit-setup
   proposal (`Kind: audit setup`), with audit units chosen from `audit_status.py layout`, which
   reports counts and sizes and never file contents, plus the project's `CLAUDE.md` and README.
-  Approving it doesn't count as an idea decision in `learned.md`. After you approve it:
+  Approving it doesn't count as an idea decision in `learned.md`. You decide it on the project's
+  Audits tab (built 2026-12-11): the units, what stays out and what to check, with Approve, Ask for
+  changes and Reject. It isn't listed among your ideas; Home's "Needs you", the Projects page and
+  the project's "Now" card point to that tab, and `/idea/<its name>` goes there too. After you
+  approve it:
   1. The runner runs `init`.
   2. A setup run writes the approved config and the first audits.
   3. The runner installs the staleness hooks with `audit_status.py install-hooks`.
