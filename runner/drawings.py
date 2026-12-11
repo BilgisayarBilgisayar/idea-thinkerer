@@ -13,6 +13,15 @@ import re
 import time
 
 
+def _gear() -> str:
+    pts = []
+    for i in range(8):
+        c = i * 45
+        for a, r in ((c - 15, 12.5), (c - 8, 16.5), (c + 8, 16.5), (c + 15, 12.5)):
+            pts.append(f"{24 + r * math.sin(math.radians(a)):.1f} {24 - r * math.cos(math.radians(a)):.1f}")
+    return '<path d="M' + " L".join(pts) + 'z"/><circle cx="24" cy="24" r="5"/>'
+
+
 def _wave() -> str:
     pts = []
     for i in range(81):
@@ -61,6 +70,42 @@ MOTIFS = {
                '<path d="M11 17h.01M17 17h.01M23 17h.01"/>',
     "power": '<path d="M15.5 13.5a14 14 0 1 0 17 0"/><path d="M24 6v17"/>'
              '<path d="M8 8l3 3M40 8l-3 3" class="thin"/>',
+    # Common subjects, so a new idea or project finds a drawing of its own (the user's wish, 2026-12-11).
+    "gear": _gear(),
+    "globe": '<circle cx="24" cy="24" r="16"/><ellipse cx="24" cy="24" rx="7" ry="16"/><path d="M8 24h32M10.5 16h27M10.5 32h27"/>',
+    "calendar": '<rect x="7" y="10" width="34" height="30" rx="3"/><path d="M7 18h34M15 6v8M33 6v8"/>'
+                '<path d="M14 25h4M22 25h4M30 25h4M14 32h4M22 32h4"/><path d="M29.5 30h5v4h-5z" class="fill"/>',
+    "coin": '<ellipse cx="24" cy="13" rx="13" ry="5"/><path d="M11 13v6c0 2.8 5.8 5 13 5s13-2.2 13-5v-6'
+            'M11 19v6c0 2.8 5.8 5 13 5s13-2.2 13-5v-6M11 25v6c0 2.8 5.8 5 13 5s13-2.2 13-5v-6"/>',
+    "camera": '<path d="M6 16a3 3 0 0 1 3-3h6l3-4h12l3 4h6a3 3 0 0 1 3 3v19a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3z"/>'
+              '<circle cx="24" cy="25" r="7.5"/><path d="M36 18h2"/>',
+    "leaf": '<path d="M10 38C10 20 20 9 39 9c0 19-11 29-29 29z"/><path d="M10 38L30 18M19 29h7M23 25v-7"/>',
+    "game": '<path d="M14 15h20a8 8 0 0 1 7.8 6.2l2 9.3a4.5 4.5 0 0 1-7.8 3.9L32 30H16l-4 4.4a4.5 4.5 0 0 1-7.8-3.9l2-9.3A8 8 0 0 1 14 15z"/>'
+            '<path d="M15 20v6M12 23h6"/><circle cx="31" cy="21.5" r="1.2" class="fill"/><circle cx="35" cy="25" r="1.2" class="fill"/>',
+    "pin": '<path d="M24 42s-12-12.5-12-22a12 12 0 0 1 24 0c0 9.5-12 22-12 22z"/><circle cx="24" cy="20" r="4.5"/>'
+           '<path d="M8 42h32" class="thin"/>',
+    "robot": '<rect x="10" y="15" width="28" height="22" rx="5"/><path d="M24 15V10"/><circle cx="24" cy="8" r="2"/>'
+             '<circle cx="18" cy="25" r="2.5" class="fill"/><circle cx="30" cy="25" r="2.5" class="fill"/><path d="M19 31.5h10M6 23v6M42 23v6"/>',
+}
+
+# What each drawing shows and what it suits: the list a run picks a new idea's or project's picture from
+# (the "Picture:" line of a proposal or an audit setup). The bulb is the app's own and isn't offered.
+PICTURES = {
+    "film": "a film strip: films, video, TV", "piano": "piano keys: the piano, keyboards",
+    "note": "musical notes: music, audio, singing", "cube": "a 3D box: CAD, 3D models, printing",
+    "truss": "a loaded truss: structures, frames, FEA", "text": "lines of text: writing, grammar, language",
+    "summit": "a mountain: training, endurance, health", "wave": "a fading wave: signals, vibration, sensors",
+    "mesh": "a mesh: geometry, meshing", "book": "a book and a magnifier: research, papers, study",
+    "ibeam": "an I-beam: steel, structural members", "chart": "a line chart: data, dashboards, statistics",
+    "bar": "a pull-up bar: gym, exercise", "shield": "a shield: privacy, security, filtering",
+    "curves": "two curves: simulation, models over time", "building": "a building: buildings, monitoring",
+    "council": "two speech bubbles: conversation, advice, reviews", "power": "a power switch: control, stopping things",
+    "clip": "a paper clip: files, attachments", "gear": "a gear: tools, automation, settings",
+    "globe": "a globe: the web, travel, languages", "calendar": "a calendar: plans, schedules, habits",
+    "coin": "a stack of coins: money, budgets", "camera": "a camera: photos, images",
+    "leaf": "a leaf: plants, food, nature", "game": "a game controller: games, puzzles",
+    "pin": "a map pin: places, maps, routes", "robot": "a robot: AI, agents, assistants",
+    "folder": "a folder of code: code in general, when nothing else fits",
 }
 
 # What an idea is about, from words in its title and its idea line: the motif with the most hits wins.
@@ -80,6 +125,16 @@ SUBJECTS = [
     ("bar", r"calisthenics|gym|pull-?ups?|workout|exercise"),
     ("shield", r"privacy|security|social|feeds?\b"),
     ("curves", r"fatigue|simulat"),
+    # Added 2026-12-11, after the ones above so an idea they already place keeps its drawing on a tie.
+    ("gear", r"automat|workflow|\btooling\b"),
+    ("globe", r"\bweb\b|website|travel|translat|\bworld\b"),
+    ("calendar", r"calendar|schedul|planner|habit|routine|deadline"),
+    ("coin", r"money|budget|financ|expense|invest|stocks?\b"),
+    ("camera", r"photo|camera|\bimages?\b"),
+    ("leaf", r"garden|plants?\b|recipe|cooking|\bfood\b|\bmeals?\b|nutrition"),
+    ("game", r"\bgames?\b|gaming|puzzle|\bquiz"),
+    ("pin", r"\bmaps?\b|location|\bplaces\b|\broutes?\b|\bgps\b"),
+    ("robot", r"\bai\b|\bagents?\b|\bllm|chatbot|\bassistant"),
 ]
 # The cover colour (background, ink) of each motif; ideas the subjects don't place get one by name.
 HUES = {"cobalt": ("#2F54EB", "#fff"), "sun": ("#FFC21A", "#1A1C29"), "tangerine": ("#FF8F1F", "#1A1C29"),
@@ -88,7 +143,8 @@ HUES = {"cobalt": ("#2F54EB", "#fff"), "sun": ("#FFC21A", "#1A1C29"), "tangerine
 MOTIF_HUE = {"film": "cobalt", "piano": "sun", "note": "pink", "cube": "tangerine", "truss": "sky", "text": "grape",
              "summit": "mint", "wave": "pink", "mesh": "cobalt", "book": "sun", "ibeam": "tangerine", "chart": "mint",
              "bar": "grape", "shield": "sky", "curves": "lime", "folder": "cobalt", "building": "mint",
-             "council": "pink", "power": "tangerine"}
+             "council": "pink", "power": "tangerine", "gear": "sky", "globe": "cobalt", "calendar": "tangerine",
+             "coin": "sun", "camera": "grape", "leaf": "lime", "game": "pink", "pin": "mint", "robot": "sky"}
 
 # Your projects' drawings by name (the user's request of 2026-12-11), before the idea subjects. Kept apart
 # from SUBJECTS so an idea that only says "building" doesn't get a building.
@@ -96,8 +152,36 @@ PROJECT_SUBJECTS = [("building", r"building"), ("council", r"council"), ("power"
 
 
 def svg(name: str, cls: str = "m") -> str:
+    if name.startswith("mono:"):                     # initials, when no drawing fits
+        body = (f'<text x="24" y="31.5" text-anchor="middle" font-family="Sitka Display, Sitka Heading, Georgia, serif" '
+                f'font-size="22" font-weight="600" fill="currentColor" stroke="none">{html.escape(name[5:8])}</text>'
+                '<circle cx="24" cy="24" r="17" class="thin"/>')
+    else:
+        body = MOTIFS.get(name, MOTIFS["bulb"])
     return (f'<svg class="{cls}" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-linecap="round" '
-            f'stroke-linejoin="round" aria-hidden="true">{MOTIFS.get(name, MOTIFS["bulb"])}</svg>')
+            f'stroke-linejoin="round" aria-hidden="true">{body}</svg>')
+
+
+def pictures_text() -> str:
+    """The drawings a run may pick from, one per line, for the prompts' {{pictures}}."""
+    return "\n".join(f"- {name}: {what}" for name, what in PICTURES.items())
+
+
+def picked(value: str) -> str:
+    """The drawing a "Picture:" line names, if it's one of PICTURES; "" otherwise."""
+    value = re.sub(r"[`*_.\s]", "", str(value or "")).lower()
+    return value if value in PICTURES else ""
+
+
+def initials(name: str) -> str:
+    """"mono:PB" for "Parts Bench", "mono:Gr" for "gramirli": the last resort, so nothing goes without
+    a picture of its own."""
+    words = re.findall(r"[^\W\d_]+", name)
+    if not words:
+        return "mono:#"
+    if len(words) == 1:
+        return "mono:" + words[0][:2].capitalize()
+    return "mono:" + (words[0][0] + words[1][0]).upper()
 
 
 def subject(*texts: str) -> str:
@@ -111,20 +195,28 @@ def subject(*texts: str) -> str:
     return best
 
 
-def project_motif(name: str, description: str = "", built: str = "", app: bool = False) -> str:
+def idea_motif(picture: str, name: str, *texts: str) -> str:
+    """An idea's drawing: the one its proposal picked, else what its words are about, else its initials."""
+    found = picked(picture) or subject(*texts)
+    return found if found != "bulb" else initials(name)
+
+
+def project_motif(name: str, description: str = "", built: str = "", app: bool = False, picture: str = "") -> str:
     """A project's drawing: the bulb for the app itself, the idea's drawing for an app built here
-    (`built`), then its own by name, then what its name and description are about; the folder when
-    nothing fits."""
+    (`built`), the one its audit setup picked (`picture`), then its own by name, then what its name and
+    description are about; its initials when nothing fits."""
     if app:
         return "bulb"
     if built and built != "bulb":                    # the bulb is the app's own
         return built
+    if picked(picture):
+        return picked(picture)
     text = f"{name} {description}".lower()
     for motif, pattern in PROJECT_SUBJECTS:
         if re.search(pattern, text):
             return motif
     found = subject(re.sub(r"[-_]", " ", name), description)
-    return found if found != "bulb" else "folder"
+    return found if found != "bulb" else initials(name)
 
 
 def hue(motif: str, key: str) -> str:

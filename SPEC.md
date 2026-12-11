@@ -260,6 +260,7 @@ Origin: your idea | Gemini's suggestion | Claude's suggestion
 Inbox line: "<the line as you wrote it>"
 Priority:
 Cost estimate: about 1.5 windows over 6 steps
+Picture: <one of the drawings in runner\drawings.py PICTURES: its cover's drawing>
 
 ## Your notes
 (Your reason when you reject it, or what to change when you set REVISE.)
@@ -776,8 +777,14 @@ discussion below:
 - **Ideas:** a box for a new idea; the proposals waiting for you as covers (each subject gets a
   drawing and a colour, `runner\drawings.py`), the ones being revised, the next idea to be written
   (with "Do it now"), the rest in the order they'll be written, and the rejected ones folded away.
-- **In development:** each approved idea with where it is and its steps as dots. **Projects:** what
-  was finished here, and your registered code, each with "Open in VS Code".
+- **A picture for everything new (2026-12-11):** the run that writes a proposal or a project's audit
+  setup picks its drawing (`Picture:`, from `drawings.PICTURES`); before that, the words of its
+  title choose one (`drawings.SUBJECTS`); when nothing fits, its initials. Only the app itself has
+  the bulb.
+- **In development:** each approved idea with where it is and its steps as dots. **Projects:** your
+  registered code and the apps finished here, as covers, rows (with "Open its page" and "Open in VS
+  Code") or small tiles; the switch at the top changes it in place and remembers the choice
+  (`projects_view` in `state\settings.json`).
 - **One page per idea,** `/idea/<slug>` (the proposal's file name, or the idea's key before it is
   written), from the idea to the finished app: a cover, its five stages as moon phases with their
   dates, and tabs: Conversation (the idea, the proposal, your notes, the guide book, each day's

@@ -25,6 +25,7 @@ Kind: audit setup
 Project: {{project}}
 Priority:
 Cost estimate: about <N>% of a 5-hour window for the first audits
+Picture: <the one drawing from the list of pictures below that fits the project best, by its name>
 
 ## Your notes
 (For the user: approve as is, or set REVISE and write what to change here.)
@@ -56,6 +57,13 @@ writes the first audits, and the runner installs the staleness hooks.
 ```
 {{layout}}
 ```
+
+## Pictures
+
+The project's cover on the user's pages shows one of these drawings. Pick the one closest to what the
+project is about, from its README and layout, and write its name on the `Picture:` line:
+
+{{pictures}}
 
 ## Rules for this run
 

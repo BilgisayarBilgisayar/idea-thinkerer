@@ -375,15 +375,59 @@ class ProjectDrawingTests(unittest.TestCase):
         """The user's request of 2026-12-11: a drawing per project, not a folder for most of them."""
         import drawings
         names = {"Building_Acc": "building", "council": "council", "order66": "power", "piano-practice": "piano",
-                 "gramirli": "text", "something-else": "folder"}
+                 "gramirli": "text", "something-else": "mono:SE"}
         for name, motif in names.items():
             self.assertEqual(drawings.project_motif(name), motif, name)
         self.assertEqual(drawings.project_motif("watch-companion", built="film"), "film")    # its idea's drawing
-        self.assertEqual(drawings.project_motif("plant-pal", built="bulb"), "folder")        # the bulb is the app's
+        self.assertEqual(drawings.project_motif("plant-pal", built="bulb"), "leaf")          # the bulb is the app's
         self.assertEqual(drawings.project_motif("_claude", app=True), "bulb")
+        self.assertEqual(drawings.project_motif("zz", picture="robot"), "robot")             # its audit setup's pick
+        self.assertEqual(drawings.project_motif("zz", picture="bulb"), "mono:Zz")            # not offered: ignored
         self.assertEqual(drawings.subject("Building a gym tracker"), "bar")                  # ideas: unchanged
         for motif in drawings.MOTIF_HUE:
             self.assertIn(motif, drawings.MOTIFS)
+
+    def test_every_new_idea_gets_a_picture(self):
+        """The user's wish of 2026-12-11: new ideas get a picture of their own too. The proposal's run picks
+        one ("Picture:"); before that its words do; when nothing fits, its initials, never the plain bulb."""
+        import drawings
+        self.assertEqual(drawings.idea_motif("`calendar`", "Habit Loop", "x"), "calendar")
+        self.assertEqual(drawings.idea_motif("Camera.", "Snap", "x"), "camera")           # stray marks ignored
+        self.assertEqual(drawings.idea_motif("unicorn", "Budget Buddy", "Budget Buddy: track money"), "coin")
+        self.assertEqual(drawings.idea_motif("", "Parts Bench", "Parts Bench: something"), "mono:PB")
+        self.assertIn(">PB</text>", drawings.svg("mono:PB"))
+        self.assertIn("&lt;", drawings.svg("mono:<a"))                                      # escaped
+        self.assertEqual(drawings.initials("gıramırli"), "mono:Gı")
+        self.assertNotIn("bulb", drawings.PICTURES)                                         # the app's own
+        for name in drawings.PICTURES:
+            self.assertIn(name, drawings.MOTIFS)
+            self.assertIn(f"- {name}: ", drawings.pictures_text())
+        for name in drawings.MOTIFS:
+            self.assertTrue(name == "bulb" or name in drawings.PICTURES, name)
+
+    def test_ideas_written_before_keep_their_drawings(self):
+        """The drawings added on 2026-12-11 don't take over an idea the older ones placed."""
+        import drawings
+        old = drawings.SUBJECTS[:15]                       # the word lists before that day
+
+        def before(text):
+            best, hits = "bulb", 0
+            for name, pattern in old:
+                n = len(re.findall(pattern, text.lower()))
+                if n > hits:
+                    best, hits = name, n
+            return best
+        for text in ("Ambient vibration and modal identification toolkit",
+                     "CAD-to-FEA mesh and connectivity preprocessor (AutoLISP + Python)",
+                     "Offline engineering code and paper RAG assistant (Ollama + Python)",
+                     "Parametric 3D-printable structural model generator (Python to STL)",
+                     "Raw-telemetry endurance analytics dashboard (Python)",
+                     "Computer-vision calisthenics tracker (Python + OpenCV)",
+                     "Real-time audio feedback for the piano visualizer (Python)",
+                     "Minimalist feed-stripping social gateway (Android or browser extension)",
+                     "Multi-sport fatigue and training-load simulator", "Training Coach", "Watch Companion: movies"):
+            self.assertNotEqual(before(text), "bulb", text)
+            self.assertEqual(drawings.subject(text), before(text), text)
 
 
 class RunRulesTests(unittest.TestCase):
@@ -1231,6 +1275,31 @@ class HttpTests(unittest.TestCase):
         self.assertIn("What changed", page)
         self.assertIn("subtitles too.", page)
         self.assertIn("Last changed", page)
+
+    def test_the_projects_page_shows_covers_rows_or_tiles(self):
+        """The user's wish of 2026-12-11: with many projects big covers get hard to take in, so a switch at
+        the top shows them as covers, rows (as before, now with the drawings) or small tiles. It switches
+        in place and remembers the choice."""
+        (self.root / "projects.toml").write_text("[projects.p]\npath = 'C:/nowhere'\n", encoding="utf-8")
+        (self.root / "state").mkdir(exist_ok=True)
+        page = self.request("GET", "/projects")[3]
+        self.assertIn('<div class="pviews" id="pviews" data-view="covers">', page)
+        for view in ("covers", "rows", "tiles"):
+            self.assertIn(f"pv-{view}", page)
+            self.assertIn(f'value="{view}"', page)
+        self.assertIn('href="/project/p">Open its page</a>', page)                  # rows keep their buttons
+        self.assertNotIn("<h2", page.split('id="pviews"')[0].split("<main")[-1])      # no "Your code" heading
+        form = {"t": self.site.token, "key": "projects_view", "value": "tiles", "back": "/projects"}
+        self.assertEqual(self.request("POST", "/settings", form)[:2], (303, "/projects"))
+        self.assertIn('data-view="tiles"', self.request("GET", "/projects")[3])
+        self.assertEqual(self.request("POST", "/settings", {**form, "value": "huge"})[0], 404)
+        self.assertIn('data-view="tiles"', self.request("GET", "/projects")[3])
+        self.assertIn("form[data-views] button", webui.LIVE_JS)                    # in place, no reload
+        # the picture its audit setup picked
+        (self.root / "ideas" / "proposals" / "audit-setup-p.md").write_text(
+            "# Audit setup: p\nStatus: PROPOSED\nKind: audit setup\nProject: p\nPicture: robot\n\n## What it is\nx\n",
+            encoding="utf-8")
+        self.assertIn('<circle cx="24" cy="8" r="2"/>', self.request("GET", "/projects")[3])
 
     def test_a_projects_map_page(self):
         (self.root / "projects.toml").write_text("[projects.p]\npath = 'C:/nowhere'\n", encoding="utf-8")

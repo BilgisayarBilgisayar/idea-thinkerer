@@ -29,6 +29,7 @@ import branches                                                        # noqa: E
 import claude_run                                                    # noqa: E402
 import copies                                                          # noqa: E402
 import council                                                         # noqa: E402
+import drawings                                                        # noqa: E402
 import investigate                                                     # noqa: E402
 import lab                                                             # noqa: E402
 import maps                                                            # noqa: E402
@@ -338,6 +339,7 @@ def render_prompt(name: str, **values: str) -> str:
     text = (PROMPTS / name).read_text(encoding="utf-8")
     values.setdefault("rules", (PROMPTS / "rules.md").read_text(encoding="utf-8").strip())
     values.setdefault("template", (PROMPTS / "proposal_template.md").read_text(encoding="utf-8").strip())
+    values.setdefault("pictures", drawings.pictures_text())  # the drawings an idea's or project's cover can show
     if "{{ui_guide}}" in text:                            # how apps with screens are designed (shots.py)
         values.setdefault("ui_guide", (PROMPTS / "ui_guide.md").read_text(encoding="utf-8").strip())
     missing = set(re.findall(r"\{\{(\w+)\}\}", text)) - set(values)

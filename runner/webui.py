@@ -78,7 +78,7 @@ from config import (CAP_CHOICES, HHMM, WEEK_CHOICES, WHOLE_WEEK_CEILING,  # noqa
 from decide import (Snapshot, decide_all, line_end, pace_line, pace_rate,  # noqa: E402
                     pace_reaches)
 from tasks import (SETUP_KIND, is_look_step, load_inbox, load_proposals, parse_inbox,  # noqa: E402
-                   parse_progress, parse_proposal, plan_tasks)
+                   parse_progress, parse_proposal, plan_tasks, slugify)
 from usage import from_dict                                            # noqa: E402
 from attachments import ATTACH, AttachError                            # noqa: E402
 
@@ -1626,6 +1626,25 @@ LIVE_JS = """(function () {
   document.addEventListener("visibilitychange", function () { if (!document.hidden) tick(); });
 })();
 """ % (10 * 1000)
+# A switch between views of one list (the Projects page: covers, rows or tiles): it changes the view in
+# place, without reloading, and saves your choice in the background with the form it belongs to.
+LIVE_JS += """(function () {
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("form[data-views] button");
+    if (!b) return;
+    var form = b.form, box = document.getElementById(form.getAttribute("data-views"));
+    if (!box) return;
+    e.preventDefault();
+    box.setAttribute("data-view", b.value);
+    form.querySelectorAll("button").forEach(function (x) {
+      x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", x === b ? "true" : "false");
+    });
+    var data = new URLSearchParams(new FormData(form));
+    data.set("value", b.value);
+    fetch(form.action, {method: "POST", body: data, redirect: "manual"}).catch(function () {});
+  });
+})();
+"""
 
 
 # The look chosen on 2026-12-07 ("night shift with covers", design\\DESIGN.md): night colours on :root,
@@ -1827,6 +1846,16 @@ table.costs tr.sub td{color:var(--mist);border-bottom-style:dashed}table.costs t
 .dev .t .m{width:54px;height:54px;stroke-width:1.8}
 .dev h3{font-size:23px;margin:0;line-height:1.1}.dev p{margin:3px 0 0;color:var(--mist);font-size:14px}
 .dev .dots{margin-top:7px}
+.dev h3 a{color:inherit;text-decoration:none}.dev h3 a:hover{text-decoration:underline}
+.dev .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}
+.dev .chips span{font-size:12px;font-weight:600;border-radius:999px;padding:1px 9px;background:var(--card2);color:var(--mist)}
+/* the Projects page: covers, rows or tiles */
+.headrow{display:flex;justify-content:space-between;align-items:center;gap:12px 20px;flex-wrap:wrap}
+.seg2.views{margin:0}
+.seg2 button{border:0;background:none;padding:7px 16px;border-radius:999px;font-size:14px;color:var(--mist);cursor:pointer;white-space:nowrap}
+.seg2 button:hover{color:var(--text)}.seg2 button.on{background:var(--act-bg);color:var(--act-fg)}
+.pviews[data-view=covers]>.pv:not(.pv-covers),.pviews[data-view=rows]>.pv:not(.pv-rows),
+.pviews[data-view=tiles]>.pv:not(.pv-tiles){display:none}
 /* one idea's page */
 .hero{position:relative;border-radius:28px;background:var(--c);color:var(--f);padding:24px 30px 26px;overflow:hidden;min-height:232px;filter:var(--cover-filter)}
 .hero .art{position:absolute;right:-24px;top:-46px;width:380px;height:380px;stroke-width:1.1;opacity:.95}
@@ -2503,7 +2532,7 @@ class Idea:
     href = property(lambda self: f"/idea/{quote(self.slug)}")
     post = property(lambda self: f"/work/{quote(self.slug)}")      # where its forms go
     motif = property(lambda self: "folder" if self.proposal and self.proposal.kind == "audit setup"
-                     else drawings.subject(self.title, self.idea))
+                     else drawings.idea_motif(self.fields.get("Picture", ""), self.name, self.title, self.idea))
     hue = property(lambda self: drawings.hue(self.motif, self.slug))
     style = property(lambda self: drawings.cover_style(self.hue))
     status = property(lambda self: self.proposal.status if self.proposal else "")
@@ -3929,11 +3958,13 @@ def page_projects(site: Site) -> View:
     # An app with a project's page is found under its project (one page per app, PRODUCT.md 11.2).
     finished = [i for i in ideas if i.finished and not (i.meta.get("kind") == "repo" and i.meta.get("project") in projects)
                 and not home_project(site, i.meta.get("home", ""))]
-    out = ["<h1>Projects</h1>", '<p class="lede">Your projects, and the apps finished here. Each has a page of its '
-                                "own.</p>"]
+    view = settings(site).get("projects_view")
+    view = view if view in PROJECT_VIEWS else "covers"
+    out = [f'<div class="headrow"><h1>Projects</h1>{views_switch(site, view)}</div>',
+           '<p class="lede">Your projects, and the apps finished here. Each has a page of its own.</p>']
     if not projects and not finished:
         out.append(card("", '<p class="muted">No projects yet. Register one in <code>projects.toml</code>.</p>'))
-    covers = []
+    covers, rows, tiles = [], [], []
     setups = {s.project: s.status for s in load_proposals(site.proposals) if s.kind == SETUP_KIND}
     for name, p in projects.items():
         pa = audits.check_project(name, copies.view(name, p, site.copies))      # the app's copy (SPEC.md 5.9)
@@ -3954,20 +3985,44 @@ def page_projects(site: Site) -> View:
             state = f"{n} audit{'s' if n != 1 else ''}, all up to date"
         built = project_built(p, ideas)
         motif = drawings.project_motif(name, str(p.get("description", "")), built.motif if built else "",
-                                       copies.is_app(p))
+                                       copies.is_app(p), setup_picture(site, name))
         said = [f"Being built: {building[name].name}" if name in building else "", page_counts(site, name), state]
         line = ". ".join(x[:1].upper() + x[1:] for x in said if x) + "."
         tags = ["The app itself" if copies.is_app(p) else "Built here" if built else "Your code",
                 f"privacy: {p['privacy']}" if p.get("privacy") else ""]
         covers.append(project_cover(name, motif, line, tags))
+        rows.append(project_row(name, motif, line, tags, str(copies.folder_of(p))))
+        tiles.append(project_tile(f"/project/{quote(name)}", name, motif, drawings.hue(motif, name), line))
     tags = lambda i: [origin_label(i),                                                          # noqa: E731
                       f"Finished {day_label(conversation.day_of(conversation.created(i.item_dir / 'REPORT.md')))}"]
-    covers += [cover(i, tags(i)) for i in finished]
-    out.append(f'<div class="covers">{"".join(covers)}</div>')
+    for i in finished:
+        covers.append(cover(i, tags(i)))
+        rows.append(f'<a class="dev" href="{i.href}" style="{i.style}"><span class="t">{drawings.svg(i.motif)}</span>'
+                    f'<div><h3>{esc(i.name)}</h3><p>{esc(i.line or i.idea)}</p>'
+                    f'<div class="chips">{"".join(f"<span>{esc(t)}</span>" for t in tags(i) if t)}</div></div></a>')
+        tiles.append(project_tile(i.href, i.name, i.motif, i.hue, i.line or i.idea))
+    # The three ways to see them (the user's wish, 2026-12-11), all on the page: the switch only shows one.
+    out.append(f'<div class="pviews" id="pviews" data-view="{view}">'
+               f'<div class="pv pv-covers covers">{"".join(covers)}</div>'
+               f'<div class="pv pv-rows devs">{"".join(rows)}</div>'
+               f'<div class="pv pv-tiles shelfbox"><div class="shelf">{"".join(tiles)}</div></div></div>')
     out.append('<p class="muted small" style="margin-top:22px">The app never changes your folders. It works on its own '
                "copy of each, refreshed from what you commit there, and finished work goes into a folder only when you "
                "press the button on the project's page: a new folder the first time, and later that same folder.</p>")
     return View("Projects", "".join(out), "projects")
+
+
+PROJECT_VIEWS = {"covers": "Covers", "rows": "Rows", "tiles": "Tiles"}
+
+
+def views_switch(site: Site, view: str) -> str:
+    """Covers, Rows or Tiles for the Projects page. Without the page's script each is a form button;
+    live.js switches in place and saves the choice in the background."""
+    buttons = "".join(f'<button type="submit" name="value" value="{k}" class="{"on" if k == view else ""}" '
+                      f'aria-pressed="{"true" if k == view else "false"}">{label}</button>'
+                      for k, label in PROJECT_VIEWS.items())
+    return (f'<form class="seg2 views" method="post" action="/settings" data-views="pviews" aria-label="Show them as">'
+            f'{hidden(site, key="projects_view", back="/projects")}{buttons}</form>')
 
 
 def project_cover(name: str, motif: str, line: str, tags: list[str]) -> str:
@@ -3977,6 +4032,30 @@ def project_cover(name: str, motif: str, line: str, tags: list[str]) -> str:
     return (f'<a class="cover" href="/project/{quote(name)}" style="{style}" title="{esc(name)}">'
             f'{drawings.svg(motif, "m big")}{drawings.svg(motif)}<div><h3>{esc(name)}</h3><p>{esc(line)}</p>'
             f'<div class="tags">{chips}</div></div></a>')
+
+
+def project_row(name: str, motif: str, line: str, tags: list[str], folder: str) -> str:
+    """A project as a row, as the page used to show them, with its drawing and two buttons."""
+    style = drawings.cover_style(drawings.hue(motif, name))
+    chips = "".join(f"<span>{esc(t)}</span>" for t in tags if t)
+    buttons = (f'<a class="btn sm" href="/project/{quote(name)}">Open its page</a>'
+               + (f'<a class="btn sm" href="{esc(vscode_link(folder))}" title="{esc(folder)}">Open in VS Code</a>'
+                  if folder else ""))
+    return (f'<div class="dev" style="{style}"><a class="t" href="/project/{quote(name)}" tabindex="-1" aria-hidden="true">'
+            f'{drawings.svg(motif)}</a><div><h3><a href="/project/{quote(name)}">{esc(name)}</a></h3><p>{esc(line)}</p>'
+            f'<div class="chips">{chips}</div><div class="buttons" style="margin-top:8px">{buttons}</div></div></div>')
+
+
+def project_tile(href: str, name: str, motif: str, hue: str, line: str) -> str:
+    """A project as a small square, for when there are many."""
+    return (f'<a href="{href}" title="{esc(line)}"><span class="t" style="{drawings.cover_style(hue)}">'
+            f'{drawings.svg(motif)}</span>{esc(name)}</a>')
+
+
+def setup_picture(site: Site, name: str) -> str:
+    """The drawing a project's audit setup picked for it ("Picture:"), or ""."""
+    path = site.proposals / f"audit-setup-{slugify(name)}.md"
+    return split_head(read_doc(path)[0])[1].get("Picture", "") if path.is_file() else ""
 
 
 def project_built(project: dict, ideas: list[Idea]) -> Idea | None:
@@ -3992,7 +4071,7 @@ def project_motif(site: Site, name: str, project: dict, ideas: list[Idea] | None
     """A project's drawing, for its page's top (drawings.project_motif)."""
     built = project_built(project, load_ideas(site, site.state()) if ideas is None else ideas)
     return drawings.project_motif(name, str(project.get("description", "")), built.motif if built else "",
-                                  copies.is_app(project))
+                                  copies.is_app(project), setup_picture(site, name))
 
 
 def page_counts(site: Site, name: str) -> str:
@@ -5486,6 +5565,13 @@ class Handler(BaseHTTPRequestHandler):
                 with EDIT_LOCK:
                     write_json(site.state_dir / "settings.json", {**settings(site), "appearance": look})
                 return self.redirect(f"{target}?done=look_{look}")
+            if form.get("key") == "projects_view":
+                view = form.get("value", "")
+                if view not in PROJECT_VIEWS:
+                    return self.send_view(site, None, path)
+                with EDIT_LOCK:
+                    write_json(site.state_dir / "settings.json", {**settings(site), "projects_view": view})
+                return self.redirect(target)
             if form.get("key") != "start_windows":
                 return self.send_view(site, None, path)
             on = form.get("on") == "1"

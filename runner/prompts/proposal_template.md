@@ -4,6 +4,7 @@ Origin: <origin>
 Inbox line: "<the inbox line exactly as written>"
 Priority:
 Cost estimate: about <N> windows over <M> steps
+Picture: <the one drawing from the list of pictures that fits it best, by its name>
 
 ## Your notes
 (For the user: write your reason here when you reject this, or what to change when you set REVISE.)

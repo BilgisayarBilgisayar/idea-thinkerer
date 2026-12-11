@@ -77,6 +77,18 @@ class PromptTests(unittest.TestCase):
         self.assertNotIn("{{", text)
         self.assertIn("> an idea", text)
 
+    def test_new_ideas_and_projects_pick_a_picture(self):
+        """The user's wish of 2026-12-11: every new idea and project gets a picture of its own, picked by
+        the run that writes it up, from the drawings the pages have."""
+        for name, values in (("propose.md", {"line": "an idea", "origin": "your idea"}), ("revise.md", {}),
+                             ("audit_propose.md", {"file": "f", "layout": "l"})):
+            text = idle_runner.render_prompt(name, date="d", path="p", decisions="", learn_clause="",
+                                             project_note="", attachments="", project="p", **values)
+            self.assertNotIn("{{", text, name)
+            self.assertIn("Picture: <", text, name)
+            self.assertIn("- robot: a robot", text, name)
+            self.assertNotIn("- bulb:", text, name)
+
     def test_a_run_without_internet_is_not_a_failed_try(self):
         """The user's nights without internet (2026-12-06): such a run must not count against the step."""
         from claude_run import DISCONNECTED, UNREACHED, net_stop
@@ -107,7 +119,9 @@ class PromptTests(unittest.TestCase):
                  "tag_rule",
                  # the guide book around the map (SPEC.md 5.8, part 4)
                  "with_map", "read_map", "question_part", "feature_sections", "part_list", "guide_arrange",
-                 "small", "requests", "base", "audits_note"}
+                 "small", "requests", "base", "audits_note",
+                 # a picture for every new idea and project (2026-12-11)
+                 "pictures"}
         for f in idle_runner.PROMPTS.glob("*.md"):
             used = set(re.findall(r"\{\{(\w+)\}\}", f.read_text(encoding="utf-8")))
             self.assertLessEqual(used, known, f.name)
