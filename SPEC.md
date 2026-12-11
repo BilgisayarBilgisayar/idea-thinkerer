@@ -586,7 +586,10 @@ lab\<slug>\
 
    The `CLAUDE.md` says:
    - where the report, the proposal, the guide book and the step reports are
-   - that nothing has ever been run
+   - what was tested (`lab.run_status`, corrected 2026-12-11): which build steps ran their tests
+     in Ubuntu's sandbox (each step done there with commands is recorded in `item.json`
+     `tested_steps`), that nothing has run on Windows or called a real service yet, or, when no step
+     had commands, that nothing has ever been run
    - the first steps: set it up, run the tests and fix them, then the real services, with you
      typing any password or key yourself
    - to register the app in `projects.toml` once its tests pass and you agree
@@ -603,8 +606,8 @@ lab\<slug>\
    For work on an existing project, nothing is copied: your project stays untouched. The card's
    line has the chat apply `patches\all.patch` on a new branch, run the tests and fix them. Set
    `apps_home = ""` to leave new apps in `lab\`. *With the map (5.8, part 5), the runner makes that
-   branch itself, `thinkerer/<part id>`, without touching your working files. With part 1, the
-   handoff `CLAUDE.md` gets the "Codebase audits" note.*
+   branch itself, `thinkerer/<part id>`, without touching your working files.* Since part 1, the
+   handoff `CLAUDE.md` gets the "Codebase audits" note when the app has audits.
 
 `PROGRESS.md` format:
 

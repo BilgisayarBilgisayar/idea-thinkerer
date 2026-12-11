@@ -904,6 +904,9 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         # it before the next brief. (The user's decision of 2026-12-11, SPEC.md 5.8.)
         audits.repin_after_step(work, audit_before, lab.head(work))
         audits.run_script(work, "status")
+    if ubuntu and res.commands and progress and any(s.n == step and s.done for s in progress.steps):
+        # A step done in Ubuntu tested its own work there; the handoff says which (lab.run_status).
+        item["tested_steps"] = sorted(set(item.get("tested_steps") or []) | {step})
     if (phase.startswith("guide") or phase in LOOK_PHASES) and guide_note:
         note = guide_note
     if copy_failed:

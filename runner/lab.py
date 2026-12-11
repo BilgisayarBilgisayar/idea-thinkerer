@@ -713,8 +713,8 @@ def item_title(item_dir: Path, fallback: str) -> str:
 
 
 def handoff_text(item_dir: Path, item: dict, dest: Path, day: str | None = None) -> str:
-    """CLAUDE.md for a finished new app's own folder: where it came from, that it has never run,
-    and the first steps for the chat that gets it running."""
+    """CLAUDE.md for a finished new app's own folder: where it came from, what was tested (run_status),
+    and the first steps for the chat that gets it running on Windows."""
     name = dest.name
     record = [f"- `{item_dir}\\REPORT.md`: the final report. Read its definition of done (the "
               "\"needs you:\" lines), how to take the result, and what is untested or weak, before "
@@ -754,9 +754,7 @@ the user approved, then copied here on {day or time.strftime('%Y-%m-%d')} with i
 
 That folder is the scheduler's record: read it, never change it.
 
-## Status: never run
-Idle runs have no shell, so nothing in this app has ever been run: no install, no test, no call
-to a real service. Expect a round of fixes.
+{run_status(item_dir, item)}
 
 ## First steps, with the user
 1. Check what is installed (for Python, `py -0`) and set the app up as the report's "How to take
@@ -768,6 +766,32 @@ to a real service. Expect a round of fixes.
    (`[projects.{name}]`, `path = '{dest}'`), so it gets audits and future ideas can improve it.
 {look}{note}
 When the app runs, replace this file with notes on how to work on it{keep}.
+"""
+
+
+def run_status(item_dir: Path, item: dict) -> str:
+    """The handoff's status section. Build steps that had commands ran in Ubuntu's sandbox and tested
+    their own work there (SPEC.md section 6); each records itself in item.json "tested_steps"."""
+    progress = item_dir / "PROGRESS.md"
+    steps = [s.n for s in parse_progress(progress.read_text(encoding="utf-8")).steps] if progress.exists() else []
+    tested = sorted(set(item.get("tested_steps") or []))
+    if not tested:
+        return """## Status: never run
+Its build steps had no commands, so nothing in this app has ever been run: no install, no test, no
+call to a real service. Expect a round of fixes.
+"""
+    untested = [n for n in steps if n not in tested]
+    which = (f"All {len(steps)} of its build steps" if steps and not untested else
+             f"{len(tested)} of its {max(len(steps), len(tested))} build steps")
+    rest = (f" Steps {', '.join(f'{n:02d}' for n in untested)} ran no commands, so their code was never run."
+            if len(untested) > 1 else
+            f" Step {untested[0]:02d} ran no commands, so its code was never run." if untested else "")
+    return f"""## Status: tested on Linux, never run on Windows
+{which} ran in a sandbox in Ubuntu (Linux, under WSL): they installed what they needed
+there and ran their tests until they passed.{rest} Each step's report says what ran and what
+couldn't be run there. Nothing has run on Windows yet, and nothing has called a real service: the
+sandbox had no keys or logins, so online services were tested with fakes. The packages it installed
+were Linux ones and stayed behind. Expect a smaller round of fixes.
 """
 
 

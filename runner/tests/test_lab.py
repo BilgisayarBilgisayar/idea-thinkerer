@@ -710,6 +710,7 @@ class BaseConversationTests(unittest.TestCase):
         (self.item_dir / "PLAN.md").write_text("# Plan\n\n## Conventions\nsnake_case\n", encoding="utf-8")
         (self.tmp / "projects.toml").write_text("", encoding="utf-8")
         self.specs, self.saved, self.dropped, self.base_stop = [], set(), [], "finished"
+        self.step_commands = []                                # what a fake step "ran"
         self.saved_attrs = (idle_runner.LAB, claude_run.run, claude_run.saved_transcripts,
                             claude_run.drop_transcript, idle_runner.step_ubuntu)
         idle_runner.LAB = self.lab_dir
@@ -772,7 +773,7 @@ class BaseConversationTests(unittest.TestCase):
         (self.item_dir / "steps" / f"{step:02d}-report.md").write_text("r", encoding="utf-8")
         (self.item_dir / "app" / "x.py").write_text(f"x = {step}\n", encoding="utf-8")
         return self.cr.RunResult(f"r{n}", "finished", time.time(), time.time(), exit_code=0,
-                                 session_id=f"fork-{n}")
+                                 session_id=f"fork-{n}", commands=list(self.step_commands))
 
     def step(self, n, attempts=None):
         from types import SimpleNamespace
@@ -910,6 +911,16 @@ class BaseConversationTests(unittest.TestCase):
         self.assertFalse(spec.ubuntu or "Bash" in spec.tools or "Bash(git push *)" in spec.deny)
         self.assertEqual((spec.network, record["rules"]["commands"], record["rules"]["internet"]), ({}, False, "none"))
         self.assertIn("Read(old/**)", spec.deny)                  # files never read hold without commands too
+
+    def test_a_step_done_in_ubuntu_with_commands_is_recorded_for_the_handoff(self):
+        self.step(2)                                                     # on Windows: nothing ran
+        self.assertNotIn("tested_steps", lab.load_item(self.item_dir))
+        self.in_ubuntu()
+        self.step(3)                                                     # in Ubuntu, but it ran nothing
+        self.assertNotIn("tested_steps", lab.load_item(self.item_dir))
+        self.step_commands = [{"cmd": "pytest -q", "ok": True}]
+        self.step(4)
+        self.assertEqual(lab.load_item(self.item_dir)["tested_steps"], [4])
 
     def test_a_step_with_commands_is_told_how_to_use_them_and_reports_what_ran(self):
         """SPEC.md section 6: the commands section replaces "no shell", in the base and the step alike."""
@@ -1493,6 +1504,24 @@ class GuideBookTests(unittest.TestCase):
         text = (dest / "CLAUDE.md").read_text(encoding="utf-8")
         self.assertIn("## How it should look", text)
         self.assertIn("--screenshot=", text)
+
+    def test_the_handoff_says_what_the_steps_tested(self):
+        """Steps with commands tested their work in Ubuntu; the handoff no longer says nothing ever ran."""
+        self.write("PROGRESS.md", "# P\nStatus: DONE\n## Steps\n- [x] 01 a\n- [x] 02 b\n- [x] 03 c\n")
+        none = lab.run_status(self.item_dir, {"slug": "a"})
+        self.assertIn("## Status: never run", none)
+        self.assertIn("had no commands", none)
+        some = lab.run_status(self.item_dir, {"slug": "a", "tested_steps": [1, 3]})
+        self.assertIn("## Status: tested on Linux, never run on Windows", some)
+        self.assertIn("2 of its 3 build steps ran in a sandbox in Ubuntu", some)
+        self.assertIn("Step 02 ran no commands", some)
+        every = lab.run_status(self.item_dir, {"slug": "a", "tested_steps": [3, 2, 1, 1]})
+        self.assertIn("All 3 of its build steps", every)
+        self.assertNotIn("ran no commands", every)
+        dest = lab.take_home(self.item_dir, {"slug": "a", "tested_steps": [1, 2, 3]}, self.tmp / "home")
+        text = (dest / "CLAUDE.md").read_text(encoding="utf-8")
+        self.assertIn("never run on Windows", text)
+        self.assertNotIn("Idle runs have no shell", text)
 
     def test_the_home_copy_leaves_installed_packages_behind(self):
         """Build steps with commands install Linux packages into the app; Windows has no use for them."""
