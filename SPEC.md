@@ -41,8 +41,8 @@ Status: **APPROVED on 2026-12-01.** Decisions D1 to D3 are in section 11.
   in section 6.
 - **The map, agreed 2026-12-11:** a map of each project's parts, audits kept current while an app
   is built, and a page for every project, with requests that come back as branches. The design is
-  in 5.8 (`PRODUCT.md` section 10); it is built in seven parts (section 8). Part 1, audits during
-  builds, was built on 2026-12-11; parts 2 to 7 are not built yet.
+  in 5.8 (`PRODUCT.md` section 10); it is built in seven parts (section 8). Parts 1 (audits during
+  builds) and 2 (the map, to look at) were built on 2026-12-11; parts 3 to 7 are not built yet.
 
 Based on [DESIGN-NOTES.md](DESIGN-NOTES.md). Once you approve this spec, it wins wherever the two
 differ.
@@ -796,12 +796,12 @@ discussion below:
     most every 10 minutes) and the runner's Gemini reviews priced at API rates (`gemini.py`). The
     Gemini app's own usage can't be read.
 
-### 5.8 The map, audits that keep up, and every project (agreed 2026-12-11; part 1 built)
+### 5.8 The map, audits that keep up, and every project (agreed 2026-12-11; parts 1 and 2 built)
 
-Agreed with you on 2026-12-11: `PRODUCT.md` section 10 and your fifteen decisions in 10.10. Nothing
-here is built yet. It is built in seven parts (section 8), each tested before the next, and each
-part's text moves into the sections above once it's built, as the sandbox plan's did. Until then,
-5.1 to 5.7 describe what runs today.
+Agreed with you on 2026-12-11: `PRODUCT.md` section 10 and your fifteen decisions in 10.10. It is
+built in seven parts (section 8), each tested before the next. Parts 1 (audits during builds) and 2
+(the map, to look at) were built on 2026-12-11, and their passages below say so and how they were
+built; the rest is the agreed design, not built yet.
 
 **One home per fact** (from your friend's scheme). Nothing is kept in two places:
 
@@ -837,16 +837,22 @@ compare two versions (the idea of archify's before/after compare):
 ```
 
 - A part is `- <id>: <name> | <one line>`, indented two spaces per level inside the part that holds
-  it. Its `code:` line names the folders or files that build it, which is how a run finds its
-  audits.
+  it. Its `code:` line names the folders or files that build it, relative to the project's folder
+  (an item's `app\` or `repo\`), which is how a run finds its audits. A `note:` line holds a note
+  on the part. Both sit two spaces deeper than the part.
 - An id is made from the name once and never changes, so a rename shows as a rename. Ids are unique
   within a map.
 - A connection is `- <id> -> <id>: <label>`, with ` | <note>` when it has a note, and `<->` for
   both ways. It may join parts at any depth. When one end sits inside a closed part, the page draws
   the line to that closed part.
-- The page writes the whole file on Save, after checking it didn't change since the page was opened
-  (as About you does). A map that doesn't parse is never saved. A run that leaves one fails its
-  try, and the runner restores the file.
+- `runner\maps.py` reads, checks and writes the file (`parse`, `problems`, `render`) and counts
+  progress per part.
+- *Part 3:* the page writes the whole file on Save, after checking it didn't change since the page
+  was opened (as About you does). A map that doesn't parse is never saved.
+- A run that leaves a map that can't be read: a map run fails its try and both its files go back as
+  they were. A plan, outline, Gemini-revision or guide-change run keeps its other work, and the
+  runner puts the map back as it was, or removes it, so a map run draws it next. (As built: the
+  plan costs 8%, the map 5%.)
 
 **Where maps live.**
 - **A proposal:** a `## Map` section with the top parts only, `- <name>: <one line>`. While the idea
@@ -857,8 +863,9 @@ compare two versions (the idea of archify's before/after compare):
 - **A registered project:** `projects\<name>\` in this folder: `MAP.md`, `.map\`, the project's
   conversation and its requests. A handed-over app's map moves there when you register it.
 - **Work on a project** (an idea about it, or a bigger request): the item's `MAP.md` starts as a copy
-  of the project's map. The work changes the parts it touches there, and adds a part only for
-  something new. When you merge its branch, the runner
+  of the project's map (`lab.start_map`, built). The work changes the parts it touches there, and
+  adds a part only for something new. Until the project has its map, the work has none: drawing
+  its own would give the project's parts other ids. *Part 5:* when you merge its branch, the runner
   copies the item's map back. If the project's map changed meanwhile, parts merge by id, and a part
   changed on both sides waits for you.
 
@@ -868,19 +875,49 @@ compare two versions (the idea of archify's before/after compare):
 - A step that builds two parts names the main one.
 - A step for the whole project (setting up, a checkpoint across parts, the hand-over) names none.
 - A part's progress is its own steps and those of the parts inside it, counted when shown.
-- An item planned before maps existed gets one "map" run that writes `MAP.md` and adds the tags.
-  The runner checks that nothing else in the step lines changed.
+- An item planned before maps existed gets one "map" run (phase `map`, `prompts\execute_map.md`)
+  that writes `MAP.md` and adds the tags. It comes before the next brief, never between the steps
+  of one brief, and is skipped after 2 failed tries. The runner checks that `PROGRESS.md` changed
+  only by its tags, that every tag names a part on the map, and that some step got one; otherwise
+  both files go back as they were.
+- Gemini's revision and the guide change keep the tags and tag the steps they add, and may add a
+  part to `MAP.md` only for something new (the `{{map_keep}}` text).
 
 **Who draws.**
 - **Proposal and revise runs** write the rough map (3 to 7 top parts, one line each) and
   `## Before you decide`: the few points most likely to change your mind.
-- **Plan and outline runs** write `MAP.md`: the rough map's parts, opened into inner parts where that
-  helps. They tag the steps. The `code:` lines come from the files each step's outline names.
+- **Plan and outline runs** write `MAP.md` (built: `prompts\map_plan.md`, with the format and how to
+  draw in `prompts\map_format.md`): the rough map's parts, opened into inner parts where that helps.
+  They tag the steps. The `code:` lines come from the files each step's outline names.
 - **A "map" run** draws the first map of a registered project from its audits (`AUDIT_INDEX.md` and
-  each unit's `AUDIT.md`), reading code only where they don't answer. It writes only that project's
-  `MAP.md`. It is queued once a project's audits are current, and again from "Draw the map again" on
-  the project's page. Opus, high effort, `[costs] map` (5% to start, then measured).
-- **Brief runs** add `code:` lines for the folders their steps create.
+  each unit's `AUDIT.md`), reading code only where they don't answer (built: task `map`,
+  `prompts\map_draw.md`). It runs in `projects\<name>\` here, reads the project through
+  `--add-dir` under the project's deny rules and the files it marks as never read, and writes only
+  that `MAP.md`. If the project changes during the run, it fails and you get an alert. It is queued
+  after every other audit task once a project's audits are current, and, with part 5, again from
+  "Draw the map again" on the project's page. Opus, high effort (`[models] map`, `[effort] map`),
+  `[costs] map` (5% to start, then measured).
+- *Later (part 3):* brief runs add `code:` lines for the folders their steps create.
+
+**The Map tab** (built 2026-12-11, `runner\mapview.py`, plain until part 7). The page draws one level
+of the map at a time as SVG on the server: no script, nothing from the internet.
+- The parts inside the part you opened (the top parts first) are boxes in a grid. Each shows its
+  name, its line, "N of M steps" (counted from `PROGRESS.md`, the steps of its inner parts too), and
+  "K inside ▸" when it holds parts.
+- Connections are labelled lines with arrows. One whose end sits inside a box is drawn to that box.
+  Inside a part, connections to parts outside it are listed under the map.
+- Clicking a box opens its panel: its line and note, the parts inside it with "Open it ▸", its
+  steps with ticks, its `code:` paths and whether their audits are current, and its connections.
+  With nothing clicked, the panel lists the steps for the whole project.
+- The path at the top (`Map › Downloads › Engine`) leads back up. Addresses:
+  `/idea/<slug>?tab=map&in=<part>&part=<part>`.
+- A finished app registered as a project shows that project's map. Without a map the tab says why:
+  still a proposal, not planned, planned before maps (the map run comes next), or a copy of a
+  project waiting for the project's map. A map that can't be read shows its problems.
+- **Your projects:** `/project/<name>` shows a project's map (*part 5* adds the rest of that page).
+  The Projects page links to it with "See its map".
+- *Later:* the guide book's section for the part (part 4), the calls runs made in it (part 6), and
+  when it last changed and why (part 3).
 
 **The change run** (part 3). It answers a map you saved and a wish you wrote, the same way. It
 replaces guide_review and guide_apply (5.3, the guide book's steps 3 to 5) and the Send, Agree and
@@ -1089,10 +1126,13 @@ runs):
 **Prompts.**
 - **New:**
   - `execute_change.md`, which replaces `execute_guide_review.md` and `execute_guide_apply.md`
-  - `map_draw.md`, `audit_verify.md`, `audit_format.md` and `request.md`
+  - built: `map_format.md`, `map_plan.md`, `execute_map.md`, `map_draw.md` (part 2), and
+    `audit_verify.md`, `audit_format.md`, `audit_step.md`, `audit_lab.md` (part 1)
+  - `request.md`
 - **Changed:**
   - `propose.md`, `revise.md` and `proposal_template.md`: the rough map and "Before you decide"
-  - `execute_plan.md`, `execute_outline.md` and `plan_format.md`: `MAP.md` and the part tags
+  - built: `execute_plan.md` and `execute_outline.md` (`{{map}}`), `execute_council.md` and
+    `execute_guide_apply.md` (`{{map_keep}}`): `MAP.md` and the part tags
   - `execute_guide.md`: a section per part
   - `execute_brief.md`, and the prompts that tell steps and shared starts what to read: audits
     first
@@ -1456,11 +1496,14 @@ this order, each tested before the next:
    - the "Codebase audits" note for council and order66, and in every handoff `CLAUDE.md`
 
    Not yet tried on a real build: that needs your go while idle runs are paused.
-2. **The map, to look at:**
+2. **The map, to look at** (built 2026-12-11, `test_maps.py`, `test_map_runs.py` and the map tests in
+   `test_webui.py`):
    - `MAP.md` and its parser
    - the plan and outline runs draw it and tag the steps
-   - the map run for registered projects
-   - the Map tab with travel inside parts and progress per part
+   - the map run for registered projects, and for items planned before maps
+   - the Map tab with travel inside parts and progress per part, and a map page per project
+
+   Not yet tried on a real run: that needs your go while idle runs are paused.
 3. **Changing the map:** editing and saving, the free comparison, and the change run, which replaces
    guide_review and guide_apply. This includes `PRODUCT.md` part 3 (the message box with wishes).
 4. **The guide book and the proposal around the map.**

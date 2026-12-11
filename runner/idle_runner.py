@@ -27,11 +27,12 @@ import audits                                                          # noqa: E
 import claude_run                                                    # noqa: E402
 import council                                                         # noqa: E402
 import lab                                                             # noqa: E402
+import maps                                                            # noqa: E402
 import rules                                                           # noqa: E402
 import shots                                                      # noqa: E402
 import status                                                          # noqa: E402
 import wsl                                                             # noqa: E402
-from common import (IDEAS, LAB, LOGS, NOWIN, PROPOSALS, ROOT, RUNNER, STATE, find_claude,  # noqa: E402
+from common import (IDEAS, LAB, LOGS, NOWIN, PROJECT_DATA, PROPOSALS, ROOT, RUNNER, STATE, find_claude,  # noqa: E402
                     local, python_exe, read_json, write_json, write_text)
 from config import apply_settings, load_config, load_projects          # noqa: E402
 from decide import WEEK, Decision, Snapshot, Task, decide_all          # noqa: E402
@@ -252,8 +253,14 @@ def projects_for(opts) -> dict:
 
 
 def check_projects(opts, verify_days: float | None = None) -> list:
-    """Every registered project's audits; given verify_days, also which are due a second check."""
-    return [audits.check_project(name, p, verify_days) for name, p in projects_for(opts).items()]
+    """Every registered project's audits; given verify_days, also which are due a second check; and
+    whether it has its map yet (SPEC.md 5.8)."""
+    out = []
+    for name, p in projects_for(opts).items():
+        pa = audits.check_project(name, p, verify_days)
+        pa.has_map = (PROJECT_DATA / name / maps.MAP).exists()
+        out.append(pa)
+    return out
 
 
 def ensure_lab_audits(projects: dict, lab_dir: Path = LAB) -> None:
@@ -337,6 +344,7 @@ def cost_key(record: dict) -> str:
                 else "design" if title.endswith("write the design from the look you picked")
                 else "audit" if title.endswith("write and update the audits")
                 else "audit_verify" if title.endswith("check the audits against the code")
+                else "map" if title.endswith("draw the map")
                 else "report" if title.endswith("final report") else "step")
     return {"audit_propose": "propose"}.get(kind, kind)
 
@@ -389,7 +397,53 @@ def execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         return run_execute(task, cfg, st, reading, opts)
     if task.kind.startswith("audit"):
         return run_audit_task(task, cfg, st, reading, opts)
+    if task.kind == "map":
+        return run_map_task(task, cfg, st, reading, opts)
     return run_proposal_task(task, cfg, st, reading, opts)
+
+
+def run_map_task(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
+    """The first map of a registered project, drawn from its audits (SPEC.md 5.8, part 2). The run
+    reads the project and writes only projects\\<name>\\MAP.md here; the project must not change."""
+    name = task.data["project"]
+    project = projects_for(opts)[name]
+    path = Path(project["path"])
+    key = f"map:{name}"
+    folder = PROJECT_DATA / name
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / maps.MAP
+    before = audits.git_snapshot(path)
+    spec = claude_run.RunSpec(
+        kind="map", prompt=render_prompt("map_draw.md", date=time.strftime("%Y-%m-%d"), project=name,
+                                         path=str(path), file=str(target),
+                                         map_format=(PROMPTS / "map_format.md").read_text(encoding="utf-8").strip()),
+        cwd=folder, tools=PROPOSAL_TOOLS, add_dirs=[path],
+        model=opts.model or cfg["models"].get("map", "opus"), effort=opts.effort or cfg["effort"].get("map"),
+        writable=[str(target)], wrap_up_writable=[str(target)],
+        wrap_up_message=f"Quota wrap-up: finish {target.name} as it stands and stop.",
+        deny=lab.project_deny_rules(project) + audits.never_read_rules(path))
+    res = claude_run.run(spec, cfg, reading, watch_user=not opts.force,
+                         test_wrap_after=opts.test_wrap_up_after, test_kill_after=opts.test_kill_after)
+    outside = audits.git_snapshot(path) != before
+    found = maps.problems(target.read_text(encoding="utf-8")) if target.exists() else ["it wrote no map"]
+    if found and target.exists():
+        target.unlink()                     # the page never shows a map it can't read
+    ok = not found and not outside
+    note = "" if not found else (found[0] if found[0] == "it wrote no map" else
+                                 f"the map couldn't be read ({found[0]}), so it was removed")
+    if outside:
+        note = "FILES IN THE PROJECT CHANGED during the run; check `git status` there. " + note
+        st["meta"].setdefault("alerts", []).append(f"{local(time.time())}: {task.title}: {note}")
+    if ok:
+        st["attempts"].pop(key, None)
+    elif res.stop.startswith("finished"):
+        st["attempts"][key] = st["attempts"].get(key, 0) + 1
+    return {"id": res.run_id, "kind": "map", "title": task.title, "file": f"projects/{name}/{maps.MAP}",
+            "ok": ok, "note": note, "stop": res.stop, "started": res.started, "ended": res.ended,
+            "usage_before": res.usage_before, "usage_after": res.usage_after, "cost_usd": res.cost_usd,
+            "sandbox_enabled": res.sandbox_enabled, "denials": len(res.denials),
+            "exit_code": res.exit_code, "reply": res.reply[:500], "log": res.log, "model": spec.model,
+            "outside_changed": outside, "stderr": res.stderr[-500:]}
 
 
 def audit_rules(config_writable: bool) -> str:
@@ -694,6 +748,65 @@ def copy_data_problems(lab_dir: Path = LAB, projects: dict | None = None) -> lis
     return out
 
 
+MAP_DRAWERS = ("plan", "outline", "map")                          # runs that draw this work's map
+MAP_KEEPERS = ("plan", "outline", "council_revise", "guide_apply")  # runs whose map the runner checks after
+MAP_KEEP = ("\n   Each step line ends with the part it builds, `(part: <id>)`, from `MAP.md`: keep the tags, and give "
+            "every new or rewritten step one. If a step builds something no part covers, add that part to "
+            "`MAP.md` in its format (`- <id>: <name> | <one line>`, two spaces deeper per level inside another "
+            "part) and change nothing else there.")
+
+
+def map_values(phase: str, item: dict, drawing: bool, has_map: bool, workdir: str, has_audits: bool) -> dict:
+    """The map's parts of the build prompts (SPEC.md 5.8): drawing it (plan, outline, map) and keeping
+    the step tags (Gemini's revision, the guide change). Empty where this work has no map."""
+    project = item.get("project") if item.get("kind") == "repo" else None
+    start = (f"It starts as a copy of the map of {project}, already in `MAP.md`: keep its parts and their ids. "
+             "Reshape the parts this work changes (their lines, the parts inside them, their connections), "
+             "and add a part only for something new. Tag each step with the part it changes."
+             if project and has_map else
+             "If `PROPOSAL.md` has a `## Map` section, start from its parts.")
+    fmt = (PROMPTS / "map_format.md").read_text(encoding="utf-8").strip()
+    read_code = (f"Read the audits first (`{workdir}\\.claude_audits\\AUDIT_INDEX.md` and the `AUDIT.md` files "
+                 "it lists); look at code only where they and the reports don't say which part something "
+                 "belongs to." if has_audits else
+                 f"Look at the code in `{workdir}\\` only as far as you need to say which folders and files "
+                 "build each part.")
+    on = drawing and phase in ("plan", "outline")
+    return {
+        "map": render_prompt("map_plan.md", map_start=start, map_format=fmt) if on else "",
+        "map_also": ", plus `MAP.md` (\"The map\", below)," if on else "",
+        "map_except": " except `MAP.md`" if on or (phase == "council_revise" and has_map) else "",
+        "map_ticked": ", except to add their `(part: <id>)` tags (\"The map\", below)" if on else "",
+        "map_keep": MAP_KEEP if has_map and phase in ("council_revise", "guide_apply") else "",
+        "map_start": start, "map_format": fmt, "read_code": read_code,
+    }
+
+
+def settle_map_run(item_dir: Path, map_before: str | None, progress_before: str) -> str:
+    """After a map run: MAP.md must read as a map, every tag must name one of its parts, and
+    PROGRESS.md may differ only by its tags. Otherwise both files go back as they were. "" if fine."""
+    map_file, progress_file = item_dir / maps.MAP, item_dir / "PROGRESS.md"
+    after = progress_file.read_text(encoding="utf-8") if progress_file.exists() else ""
+    if not map_file.exists():
+        problem = "it wrote no map"
+    elif found := maps.problems(map_file.read_text(encoding="utf-8")):
+        problem = f"the map couldn't be read ({found[0]})"
+    elif maps.strip_tags(after) != maps.strip_tags(progress_before):
+        problem = "it changed PROGRESS.md beyond the step tags"
+    elif bad := maps.tag_problems(maps.parse(map_file.read_text(encoding="utf-8")), parse_progress(after).steps):
+        problem = bad[0]
+    elif not any(maps.part_tag(s.text) for s in parse_progress(after).steps):
+        problem = "it tagged no step"
+    else:
+        return ""
+    write_text(progress_file, progress_before)
+    if map_before is None:
+        map_file.unlink(missing_ok=True)
+    else:
+        write_text(map_file, map_before)
+    return f"the map run was undone: {problem}"
+
+
 def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     """One run on approved work in lab\\<slug>\\: plan the steps, do one step, or write the report."""
     d, now = task.data, time.time()
@@ -747,6 +860,13 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     plan_format = (PROMPTS / "plan_format.md").read_text(encoding="utf-8").strip() + "\n\n" + groups_format
     if eff.values["commands"] and ubuntu_wanted(cfg, opts):     # its steps will run their tests
         plan_format = plan_format.replace(CHECKPOINT_UNRUN, CHECKPOINT_RUN)
+    # The map (SPEC.md 5.8, part 2): planning draws it and tags each step with its part; a copy of a
+    # project starts from the project's map. Runs that change the plan keep the tags.
+    map_file = item_dir / maps.MAP
+    drawing = phase in MAP_DRAWERS and lab.map_ready(item)
+    map_before = lab.start_map(item_dir, item) if drawing else (
+        map_file.read_text(encoding="utf-8") if map_file.exists() else None)
+    values.update(map_values(phase, item, drawing, map_file.exists(), work.name, has_audits))
     own_file = {"guide": lab.GUIDE, "guide_apply": lab.GUIDE, "guide_review": lab.GUIDE_CHANGE}.get(phase)
     protected = lab_protected(item_dir, work, allow=own_file, design=phase in DESIGN_PHASES)
     watch_user = not (opts.force or d.get("keep_going"))
@@ -754,7 +874,8 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     # "plan": Opus, xhigh), brief each group of steps just before it ("brief": Opus), write the code
     # ("execute": Sonnet). Planning runs may write only their own files, never the code.
     role = ("plan" if phase in ("plan", "outline", "council_revise") else "brief" if phase in ("brief", "group")
-            else "guide" if phase.startswith("guide") or phase in LOOK_PHASES else "execute")
+            else "guide" if phase.startswith("guide") or phase in LOOK_PHASES else "map" if phase == "map"
+            else "execute")
     tries = st["attempts"].get(key, 0)
     model = opts.model or execute_model(cfg, role, tries)
     effort = opts.effort or cfg["effort"].get(role)
@@ -774,6 +895,10 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     elif phase == "council_revise":
         prompt = render_prompt("execute_council.md", **values, plan_format=plan_format)
         label = "council"
+    elif phase == "map":
+        prompt = render_prompt("execute_map.md", **values)
+        label = "map"
+        progress_before = progress_file.read_text(encoding="utf-8")
     elif phase == "group":
         prompt = render_prompt("execute_group.md", **values, groups_format=groups_format)
         label = "groups"
@@ -832,10 +957,13 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
 
     design = [str(item_dir / shots.DESIGN), str(item_dir / shots.DESIGN_DIR / shots.MOCK)]
     looks = [str(item_dir / shots.DESIGN_DIR / p) for p in (shots.LOOKS_NOTE, *shots.LOOK_PAGES)]
-    writable = ([str(progress_file), str(item_dir / "PLAN.md")] if phase in ("plan", "outline") else
+    writable = ([str(progress_file), str(item_dir / "PLAN.md")] + ([str(map_file)] if drawing else [])
+                if phase in ("plan", "outline") else
+                [str(progress_file), str(map_file)] if phase == "map" else
                 [str(item_dir / "PLAN.md")] if phase == "group" else
                 [str(item_dir / own_file)] if phase in ("guide", "guide_review") else
                 [str(progress_file), str(item_dir / "PLAN.md"), str(item_dir / lab.GUIDE)] + design
+                + ([str(map_file)] if map_before is not None else [])
                 if phase == "guide_apply" else
                 design + looks if phase == "looks" else
                 design if phase == "design" else
@@ -874,6 +1002,10 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     elif phase == "group":
         plan_file = item_dir / "PLAN.md"
         ok = plan_file.exists() and parse_groups(plan_file.read_text(encoding="utf-8")) is not None
+    elif phase == "map":
+        map_note = settle_map_run(item_dir, map_before, progress_before)
+        ok = not map_note and not stopped_early
+        progress = parse_progress(progress_file.read_text(encoding="utf-8"))
     elif phase == "brief":
         written = brief.exists() and brief.stat().st_size > 0 and brief.stat().st_mtime >= res.started - 1
         ok = bool(progress and (progress.state == "BLOCKED" or (written and not stopped_early)))
@@ -898,6 +1030,10 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     lab.commit(work, f"{label}{'' if ok else ' (unfinished)'}: {res.run_id}")
     patches = lab.export_patches(item_dir, item, step if phase == "step" else None)
     note = "" if ok else f"{label} not finished"
+    if phase == "map" and not ok and map_note:
+        note = map_note
+    elif phase in MAP_KEEPERS:                   # a broken map is put back; the run's own work stands
+        note = "; ".join(n for n in (note, lab.settle_map(item_dir, map_before)) if n)
     if audit_before is not None and progress and any(s.n == step and s.done for s in progress.steps):
         # The step kept the audits of the folders it changed (prompts\audit_step.md); they describe the
         # code as just committed. One that was behind before the step stays behind: a catch-up run fixes
@@ -1701,7 +1837,7 @@ def main() -> int:
                         help="force a hard stop this many seconds into the run")
     manual.add_argument("--only", metavar="KIND",
                         help="consider only tasks of this kind (execute, revise, propose, suggest, "
-                             "audit_propose, audit_setup, audit, audit_verify)")
+                             "audit_propose, audit_setup, audit, audit_verify, map)")
     manual.add_argument("--projects", metavar="FILE",
                         help="a projects file to use instead of projects.toml (keeps tests off real projects)")
     manual.add_argument("--ubuntu", action="store_true",

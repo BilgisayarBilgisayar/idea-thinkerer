@@ -14,6 +14,7 @@ LOGS = ROOT / "logs"
 IDEAS = ROOT / "ideas"
 PROPOSALS = IDEAS / "proposals"
 LAB = ROOT / "lab"
+PROJECT_DATA = ROOT / "projects"                       # per registered project: its map (SPEC.md 5.8)
 NOWIN = 0x08000000                                     # subprocess.CREATE_NO_WINDOW
 
 

@@ -63,6 +63,7 @@ class ProjectAudits:
     scopes: list[str] = field(default_factory=list)
     stale: list[str] = field(default_factory=list)
     due: list[str] = field(default_factory=list)     # due a second check against the code, longest-waiting first
+    has_map: bool | None = None                      # projects\<name>\MAP.md exists (None: not looked at)
 
 
 @dataclass

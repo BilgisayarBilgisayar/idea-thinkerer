@@ -307,7 +307,8 @@ class PlanExecuteTests(unittest.TestCase):
             self.assertEqual(idle_runner.cost_key({"kind": "execute", "title": title}), key)
         for name in ("execute_plan.md", "execute_outline.md"):
             text = idle_runner.render_prompt(name, date="d", slug="s", workdir="app", workdir_note="",
-                                             rules="r", plan_format="FORMAT", read_workdir="", base_line="", attachments="")
+                                             rules="r", plan_format="FORMAT", read_workdir="", base_line="", attachments="",
+                                             map="", map_also="", map_except="", map_ticked="")
             self.assertIn("FORMAT", text)
             self.assertIn("PLAN.md", text)
             self.assertNotIn("{{", text)

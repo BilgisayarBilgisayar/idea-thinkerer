@@ -1033,6 +1033,54 @@ class HttpTests(unittest.TestCase):
         self.request("POST", "/run", {"t": self.site.token, "kind": "propose", "target": "First idea"})
         self.assertEqual(self.launches, [webui.one_run("propose", "First idea")])
 
+    def test_the_map_tab(self):
+        """SPEC.md 5.8, part 2: the parts at one level, the panel of the part you click, progress per
+        part counted from the plan, and travel inside parts."""
+        page = self.request("GET", "/idea/throwaway-test-idea?tab=map")[3]
+        self.assertIn("No map yet. Once you approve it", page)               # still a proposal here
+        self.set_status("APPROVED")
+        self.assertIn("planned before maps", self.request("GET", "/idea/throwaway-test-idea?tab=map")[3])
+        (self.item / "PROGRESS.md").write_text(
+            PROGRESS.replace("- [x] 01 a done 2026-12-02", "- [x] 01 a done 2026-12-02 (part: engine)")
+                    .replace("- [ ] 02 b (about 5% of a window)", "- [ ] 02 b (about 5% of a window) (part: lib)"),
+            encoding="utf-8")
+        (self.item / "MAP.md").write_text(
+            "# Map: Throwaway\n\n## Parts\n- lib: Library | your films <and> series\n  code: app/lib/\n"
+            "- dl: Downloads | gets each file\n  - engine: Engine | resume and caps\n  - rules: Rules | quiet hours\n"
+            "\n## Connections\n- lib -> engine: sends what to get | one at a time\n- rules -> engine: allows\n",
+            encoding="utf-8")
+        page = self.request("GET", "/idea/throwaway-test-idea?tab=map")[3]
+        self.assertIn("<svg", page)
+        self.assertIn("your films &lt;and&gt; series", page)                 # escaped
+        self.assertIn("0 of 1 step", page)                                   # lib: step 02
+        self.assertIn("1 of 1 step · 2 inside ▸", page)                      # dl counts engine's step
+        self.assertIn("sends what to get", page)                             # drawn to the box holding engine
+        self.assertNotIn("allows", page)                                     # both ends inside dl: not at the top
+        page = self.request("GET", "/idea/throwaway-test-idea?tab=map&part=lib")[3]
+        self.assertIn("<h3>Library</h3>", page)
+        self.assertIn("○ 02 b", page)
+        self.assertIn("<code>app/lib/</code>", page)
+        self.assertIn("→ Engine: sends what to get", page)
+        page = self.request("GET", "/idea/throwaway-test-idea?tab=map&in=dl")[3]
+        self.assertIn('href="/idea/throwaway-test-idea?tab=map">Throwaway</a> › Downloads', page)
+        self.assertIn("allows", page)                                        # inside dl now
+        self.assertIn("Library → Engine: sends what to get (one at a time)", page)   # from outside
+        (self.item / "MAP.md").write_text("# Map: T\n\n## Parts\nprose\n", encoding="utf-8")
+        self.assertIn("This map can't be read", self.request("GET", "/idea/throwaway-test-idea?tab=map")[3])
+
+    def test_a_projects_map_page(self):
+        (self.root / "projects.toml").write_text("[projects.p]\npath = 'C:/nowhere'\n", encoding="utf-8")
+        self.assertNotIn("See its map", self.request("GET", "/projects")[3])
+        self.assertIn("No map yet", self.request("GET", "/project/p")[3])
+        (self.root / "projects" / "p").mkdir(parents=True)
+        (self.root / "projects" / "p" / "MAP.md").write_text("# Map: P\n\n## Parts\n- core: Core | the heart\n",
+                                                             encoding="utf-8")
+        self.assertIn('href="/project/p">See its map', self.request("GET", "/projects")[3])
+        page = self.request("GET", "/project/p?part=core")[3]
+        self.assertIn("<h3>Core</h3>", page)
+        self.assertNotIn("Steps ·", page)                                    # a project's map has no plan
+        self.assertEqual(self.request("GET", "/project/nope")[0], 404)
+
     def test_do_it_now_build_step(self):
         self.set_status("APPROVED")
         (self.item / "PROGRESS.md").write_text(PROGRESS.replace("State: BLOCKED", "State: ACTIVE"), encoding="utf-8")
@@ -1043,6 +1091,9 @@ class HttpTests(unittest.TestCase):
         lab.guide_agreed(self.item, approved=False)
         self.assertNotIn("Do just", self.request("GET", "/idea/throwaway-test-idea")[3])   # waits for your OK
         lab.guide_agreed(self.item, approved=True)
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
+        self.assertIn("Draw the map now", page)                              # planned before maps
+        (self.item / "MAP.md").write_text("# Map: T\n\n## Parts\n- a: A | one\n", encoding="utf-8")
         page = self.request("GET", "/idea/throwaway-test-idea")[3]
         self.assertIn("Write the brief for step 02 now", page)               # then the brief
         self.assertIn("Build the rest", page)

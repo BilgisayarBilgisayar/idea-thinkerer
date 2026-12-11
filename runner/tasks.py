@@ -134,6 +134,7 @@ class Item:
                                    # "try", "looks", "pick", "design", "unapproved" or "ok"; "" before
     audits: dict = field(default_factory=dict)   # the copy's audits (audits.lab_state): lists of scopes
                                    # "missing", "stale" and "unverified"; empty for finished items
+    needs_map: bool = False        # planned before maps: a "map" run draws MAP.md and tags the steps
 
     def group_of(self, n: int) -> tuple[int, int]:
         """The steps that share a brief with step n: its group from PLAN.md, or just n."""
@@ -296,6 +297,11 @@ def plan_execute(proposals: list[Proposal], items: dict[str, Item], seen: dict, 
                 phase, step, label = "audits", nxt.n if nxt else 0, "write and update the audits"
                 cost = costs["audit"] + costs.get("audit_verify", 3) * len(new)
                 extra.update(missing=new, stale=list(todo.get("stale", [])))
+            elif (item.needs_map and nxt and nxt.n not in item.briefs
+                  and attempts.get(f"execute:{slug}:map:0", 0) < runs["max_attempts"]):
+                # Planned before maps (SPEC.md 5.8): one run draws MAP.md and tags the steps, between
+                # groups. If it keeps failing, the build goes on without a map.
+                phase, cost, step, label = "map", costs.get("map", 5), 0, "draw the map"
             elif nxt and nxt.n not in item.briefs:
                 first, (_, last) = nxt.n, item.group_of(nxt.n)   # steps of the group already done need no brief
                 look = is_look_step(nxt.text)      # a brief never reaches past the functions into the look
@@ -354,6 +360,12 @@ def plan_audits(projects: list, proposals: list[Proposal], attempts: dict, cfg: 
         elif setup.status == "APPROVED" and attempts.get(f"audit_setup:{pa.name}", 0) < max_attempts:
             tasks.append(Task("audit_setup", f"{pa.name}: write the first audits", costs["audit_setup"],
                               {"project": pa.name, "proposal": setup.name}))
+    # The first map of a project, once its audits are current, after every other audit task (SPEC.md
+    # 5.8): the map run reads the audits, so it waits for them. has_map is None when nobody looked.
+    for pa in projects:
+        if (pa.git and pa.has_audits and not pa.stale and getattr(pa, "has_map", None) is False
+                and attempts.get(f"map:{pa.name}", 0) < max_attempts):
+            tasks.append(Task("map", f"{pa.name}: draw the map", costs.get("map", 5), {"project": pa.name}))
     return tasks
 
 
@@ -382,7 +394,8 @@ def plan_tasks(inbox: list[tuple[str, str]], proposals: list[Proposal], inbox_ma
 
     1. revise: proposals you asked to change
     2. propose, when the next inbox line is one of *your* ideas
-    3. audits on your projects: approved setups, setup proposals, stale refreshes
+    3. audits on your projects: approved setups, setup proposals, stale refreshes, then the first
+       map of a project whose audits are current
     4. execute: the next run on approved work (which keeps its own audits)
     5. propose, when the next inbox line is Gemini's
     6. audit_verify: a second check of one of your projects' audits

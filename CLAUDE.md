@@ -26,9 +26,10 @@ agreed design and wins over everything else. `STATUS.md` (generated) shows the l
   (`Origin: test`) and `--projects <test file>`; never test on the user's real ideas or projects.
 - **Don't read** `ideas\about-me.md` or anything under `state\` or `logs\` unless the task needs it.
   They hold personal and runtime data.
-- **Save `ideas\` at the end of each work session:** `git add ideas` and commit, so the proposals
-  and notes the UI and runs write have a history (the user's choice, 2026-12-10). Attachments stay
-  git-ignored. There's no remote, so this is a local history, not a backup.
+- **Save `ideas\` and `projects\` at the end of each work session:** `git add ideas projects` and
+  commit, so the proposals, notes and project maps the UI and runs write have a history (the user's
+  choice, 2026-12-10; `projects\` holds each registered project's `MAP.md` since 2026-12-11).
+  Attachments stay git-ignored. There's no remote, so this is a local history, not a backup.
 
 ## Codebase audits
 Before reading source to understand structure, check `.claude_audits/AUDIT_INDEX.md` first.

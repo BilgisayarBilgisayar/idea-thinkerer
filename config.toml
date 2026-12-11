@@ -83,6 +83,7 @@ audit = 3                          # refreshing a project's stale audits (also a
                                    # audit_verify for each audit it writes new)
 audit_setup = 10                   # writing a project's first audits after you approve the units
 audit_verify = 3                   # checking one audit against its code (SPEC 5.8; a first guess, to measure)
+map = 5                            # drawing a map: a project's from its audits, or an item planned before maps
 
 [audits]                           # SPEC 5.8: audits during builds and the second check (2026-12-11)
 verify_days = 30                   # your projects: an audit whose code changed is checked again at most this often

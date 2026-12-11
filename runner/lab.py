@@ -32,9 +32,10 @@ from pathlib import Path
 import attachments
 import audits
 import council
+import maps
 import rules
 import shots
-from common import LAB, NOWIN, read_json, write_json, write_text
+from common import LAB, NOWIN, PROJECT_DATA, read_json, write_json, write_text
 from tasks import STEP_RE, Item, is_look_step, parse_groups, parse_progress
 
 # A neutral identity for the lab copies' own commits; never the user's.
@@ -255,13 +256,64 @@ def load_items(lab: Path = LAB) -> dict[str, Item]:
                                bool(progress and any(not s.done for s in progress.steps)))
         building = (progress is not None and progress.state != "DONE" and item.get("kind") in ("app", "repo")
                     and (workdir(item_dir, item) / ".git").is_dir())
+        needs_map = (progress is not None and progress.state != "DONE" and bool(progress.steps)
+                     and not needs_outline and not (item_dir / maps.MAP).exists() and map_ready(item))
         items[item_dir.name] = Item(item_dir.name, progress, interrupted, needs_outline, review,
                                     briefs_written(item_dir), groups or (),
                                     needs_groups=plan_file.exists() and groups is None,
                                     guide=guide_state(item_dir) if plan_file.exists() else "",
                                     design=look_gate(item_dir, progress) if plan_file.exists() else "",
-                                    audits=audit_todo(item_dir, item) if building else {})
+                                    audits=audit_todo(item_dir, item) if building else {},
+                                    needs_map=needs_map)
     return items
+
+
+# ---------- the map (SPEC.md 5.8, part 2) ----------
+
+def project_map(item: dict, data: Path | None = None) -> Path | None:
+    """The map of the registered project a copy of a project works on, if it has one yet."""
+    name = item.get("project")
+    if item.get("kind") != "repo" or not name:
+        return None
+    f = (data or PROJECT_DATA) / name / maps.MAP
+    return f if f.exists() else None
+
+
+def map_ready(item: dict, data: Path | None = None) -> bool:
+    """Whether this work can have its map: a new app draws its own; a copy of a project starts from
+    the project's map, so it waits for that one (drawn from the project's audits) to exist, and the
+    ids stay the project's."""
+    return item.get("kind") != "repo" or project_map(item, data) is not None
+
+
+def start_map(item_dir: Path, item: dict, data: Path | None = None) -> str | None:
+    """Before a run that draws this work's map: a copy of a project gets the project's map to start
+    from. Returns MAP.md's text from before (None if there was none), to put back if the run fails."""
+    target = item_dir / maps.MAP
+    before = target.read_text(encoding="utf-8") if target.exists() else None
+    source = project_map(item, data)
+    if before is None and source is not None:
+        write_text(target, source.read_text(encoding="utf-8"))
+    return before
+
+
+def settle_map(item_dir: Path, before: str | None) -> str:
+    """After a run that may write MAP.md: one that can't be read is put back as it was (or removed),
+    so the page never shows a broken map and a map run draws it again. Returns a note, "" if fine."""
+    target = item_dir / maps.MAP
+    if not target.exists():
+        return ""
+    found = maps.problems(target.read_text(encoding="utf-8"))
+    progress = item_dir / "PROGRESS.md"
+    if not found and progress.exists():
+        steps = parse_progress(progress.read_text(encoding="utf-8")).steps
+        bad = maps.tag_problems(maps.parse(target.read_text(encoding="utf-8")), steps)
+        return f"the map is fine, but {bad[0]}" + (f" (and {len(bad) - 1} more)" if len(bad) > 1 else "") if bad else ""
+    if before is None:
+        target.unlink()
+    else:
+        write_text(target, before)
+    return f"the map it wrote couldn't be read ({found[0]}), so it was {'removed' if before is None else 'put back'}"
 
 
 BRIEF_RE = re.compile(r"^(\d+)(?:-(\d+))?-brief\.md$")

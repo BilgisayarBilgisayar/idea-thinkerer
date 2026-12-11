@@ -16,7 +16,7 @@ after it follow the plan with less, so settle every point here.
    step's details left to its brief. You may also rewrite the
    unticked step lines in `PROGRESS.md`: at most about 600 new lines per step, numbered on from the
    last ticked step, in the same format. Don't change ticked steps or `State:`. If you change the
-   steps, update `## Brief groups` in `PLAN.md` to match.
+   steps, update `## Brief groups` in `PLAN.md` to match.{{map_keep}}
 4. Write `COUNCIL.md` in this format:
 
 ```markdown
@@ -32,7 +32,7 @@ after it follow the plan with less, so settle every point here.
 - <anything the user should decide or know, or "Nothing.">
 ```
 
-5. Change no other file, and don't change the code. Reply with one sentence.
+5. Change no other file{{map_except}}, and don't change the code. Reply with one sentence.
 
 ## PLAN.md format
 

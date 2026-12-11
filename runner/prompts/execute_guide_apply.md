@@ -14,7 +14,7 @@ I'd do it", as changed by the user's last reply, which wins where they differ). 
    you changed or added.
 3. Update the step list in `PROGRESS.md` to match. **Never untick, remove or reword a finished
    (`- [x]`) step.** You may change, reorder, remove or add unfinished steps; number them on from
-   the last finished step without gaps, each with its "(about N% of a window)" estimate.
+   the last finished step without gaps, each with its "(about N% of a window)" estimate.{{map_keep}}
 4. Update `GUIDE.md` so it describes the agreed result, keeping the user's wording where it stands,
    and remove the open questions that are now answered.
 5. If `DESIGN.md` exists and the change touches how it looks (a new screen, other colours, other

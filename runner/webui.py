@@ -61,6 +61,8 @@ import drawings                                                        # noqa: E
 import gemini                                                          # noqa: E402
 import idle_runner                                                     # noqa: E402
 import lab                                                             # noqa: E402
+import maps                                                            # noqa: E402
+import mapview                                                         # noqa: E402
 import rules                                                           # noqa: E402
 import shots                                                       # noqa: E402
 from common import (NOWIN, ROOT, RUNNER, local, minutes, python_exe, read_json, write_json,  # noqa: E402
@@ -504,6 +506,7 @@ class Site:
     logs = property(lambda self: self.root / "logs")
     pause = property(lambda self: self.root / "PAUSE")
     projects_file = property(lambda self: self.root / "projects.toml")
+    project_data = property(lambda self: self.root / "projects")   # per project: its map (SPEC.md 5.8)
 
     def config(self) -> dict:
         return apply_settings(load_config(self.root / "config.toml"), settings(self))
@@ -1295,6 +1298,7 @@ def build_controls(site: Site, st: dict, name: str, here: str) -> str:
                      "guide_apply": "Change the plan to match the guide now",
                      "audits": "Write and update the audits now",
                      "verify": "Check the audits against the code now",
+                     "map": "Draw the map now",
                      "looks": "Design the three looks now", "design": "Write the design from my pick now",
                      "brief": f"Write the brief for {steps} now"}.get(
                 task.data["phase"], f"Do just step {first:02d}")
@@ -1830,6 +1834,7 @@ main{padding:16px 12px 40px}h1{font-size:38px}
 .week .wk{min-width:0}
 }
 """
+CSS += mapview.CSS
 
 
 def render(site: Site, view: View, here: str = "/", notice: str = "", error: str = "") -> str:
@@ -2162,7 +2167,7 @@ def how_card(cfg: dict) -> str:
 
 
 RUN_KINDS = {"execute": "Build", "propose": "Proposal", "revise": "Revision", "audit": "Audit",
-             "audit_verify": "Audit check",
+             "audit_verify": "Audit check", "map": "Map",
              "suggest": "Suggestions", "probe": "Usage probe"}
 
 
@@ -2246,7 +2251,7 @@ COST_GROUPS = (("Writing and revising proposals", {"propose", "revise"}),
                ("Guide books", {"guide", "guide_review", "guide_apply"}),
                ("Looks and designs", {"looks", "design"}),
                ("Building steps and reports", {"step", "report"}),
-               ("Audits", {"audit", "audit_verify"}), ("Usage checks", {"probe"}))
+               ("Audits", {"audit", "audit_verify"}), ("Maps", {"map"}), ("Usage checks", {"probe"}))
 
 
 def cost_group(run: dict) -> str:
@@ -2675,8 +2680,8 @@ def page_work(site: Site) -> View:
 
 # ---------- one idea's page ----------
 
-TABS = (("conversation", "Conversation"), ("proposal", "Proposal"), ("guide", "Guide book"), ("progress", "Progress"),
-        ("files", "Files"), ("rules", "Rules"))
+TABS = (("conversation", "Conversation"), ("map", "Map"), ("proposal", "Proposal"), ("guide", "Guide book"),
+        ("progress", "Progress"), ("files", "Files"), ("rules", "Rules"))
 
 
 def bubble(m, base: str) -> str:
@@ -3255,7 +3260,7 @@ def rule_change_action(site: Site, slug: str, item_dir: Path, form: dict) -> str
 
 def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str = "", priority: str = "",
               answer: str = "", reply: str = "", status: int = 200, chat: str = "",
-              draft: dict | None = None) -> View | None:
+              draft: dict | None = None, at: str = "", part: str = "") -> View | None:
     st, cfg = site.state(), site.config()
     i = find_idea(site, st, slug)
     if i is None:
@@ -3304,6 +3309,8 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
         else:
             out.append(rule_change_card(site, i))
             out.append(chat_card(site, i, chat or reply))
+    elif tab == "map":
+        out.append(map_tab(site, i, at, part))
     elif tab == "proposal":
         if not ptext:
             out.append(card("", "<p class=\"muted\">The proposal isn't written yet. It says what would be built, why it "
@@ -3720,14 +3727,91 @@ def page_projects(site: Site) -> View:
         style = drawings.cover_style(drawings.hue(motif, name))
         privacy = f' <span class="badge s-blocked">privacy: {esc(p["privacy"])}</span>' if p.get("privacy") else ""
         folder = str(p.get("path", ""))
+        has_map = (site.project_data / name / maps.MAP).exists()
+        buttons = ((f'<a class="btn sm" href="/project/{quote(name)}">See its map</a>' if has_map else "")
+                   + (f'<a class="btn sm" href="{esc(vscode_link(folder))}" title="{esc(folder)}">Open in VS Code</a>'
+                      if folder else ""))
         rows.append(f'<div class="dev" style="{style}"><span class="t">{drawings.svg(motif)}</span><div>'
                     f"<h3>{esc(name)}{privacy}</h3><p>{esc(state)}</p>"
-                    + (f'<div class="buttons" style="margin-top:8px"><a class="btn sm" href="{esc(vscode_link(folder))}" '
-                       f'title="{esc(folder)}">Open in VS Code</a></div>' if folder else "") + "</div></div>")
+                    + (f'<div class="buttons" style="margin-top:8px">{buttons}</div>' if buttons else "")
+                    + "</div></div>")
     out.append(f'<div class="devs">{"".join(rows)}</div>')
     out.append('<p class="muted small">Idle runs never change these folders, except audit files under '
                "<code>.claude_audits\\</code>. Work on a project happens in a copy, and comes back as a patch.</p>")
     return View("Projects", "".join(out), "projects")
+
+
+def map_units(root: Path | None) -> dict | None:
+    """A folder's audits by scope, for a map's panel; None when it has none."""
+    if root is None or not (root / audits.AUDITS).is_dir():
+        return None
+    return {u.scope: u for u in audits.read_units(root)}
+
+
+def home_project(site: Site, home: str) -> str:
+    """The registered project a finished app was handed over to, by its folder; "" if none."""
+    if not home:
+        return ""
+    want = os.path.normcase(os.path.normpath(home))
+    return next((name for name, p in load_projects(site.projects_file).items()
+                 if os.path.normcase(os.path.normpath(str(p.get("path", "")))) == want), "")
+
+
+def map_tab(site: Site, i, at: str, part: str) -> str:
+    """The Map tab of one idea (SPEC.md 5.8, part 2): its parts at one level, the panel of the part
+    you clicked, and progress per part, counted from the plan."""
+    link = lambda inside, pid: (f"{i.href}?tab=map" + (f"&in={quote(inside)}" if inside else "")    # noqa: E731
+                                + (f"&part={quote(pid)}" if pid else ""))
+    own = i.item_dir / maps.MAP if i.item_dir else None
+    project = i.project
+    if own is not None and own.exists():
+        work = lab.workdir(i.item_dir, i.meta) if i.meta.get("kind") in ("app", "repo") else None
+        picture, side = mapview.view(read_doc(own)[0], at, part, i.progress.steps if i.progress else [],
+                                     map_units(work), link)
+        return card("", picture) + (card("", side) if side else "")
+    home = home_project(site, i.meta.get("home", "")) if i.finished else ""
+    theirs = site.project_data / home / maps.MAP if home else None
+    if theirs is not None and theirs.exists():
+        path = Path(load_projects(site.projects_file)[home].get("path", ""))
+        picture, side = mapview.view(read_doc(theirs)[0], at, part, None, map_units(path), link)
+        return (card("", f'<p class="small muted" style="margin:0 0 8px">The map of {esc(home)}, drawn from its '
+                         f'audits.</p>{picture}') + (card("", side) if side else ""))
+    if i.status != "APPROVED":
+        why = ("Once you approve it, the planning run draws its map: its parts, and which step builds "
+               "which.")
+    elif not i.progress:
+        why = "The planning run draws it, with the plan."
+    elif i.finished:
+        why = ("It was built before maps. Once its folder is registered as a project and has audits, its "
+               "map is drawn from them.")
+    elif i.meta.get("kind") == "repo" and not (site.project_data / project / maps.MAP).exists():
+        why = (f"This work's map starts from the map of {esc(project)}, which is drawn from its audits once "
+               "they are current. Until then it is built without one.")
+    else:
+        why = ("It was planned before maps. The next run on it, before its next brief, draws the map and "
+               "names the part each step builds.")
+    return card("", f'<p class="muted">No map yet. {why}</p>')
+
+
+def page_project(site: Site, name: str, at: str = "", part: str = "") -> View | None:
+    """A registered project's page. For now its map (part 2); its conversation, requests and the rest
+    come with part 5 (SPEC.md 5.8)."""
+    projects = load_projects(site.projects_file)
+    if name not in projects:
+        return None
+    p = projects[name]
+    link = lambda inside, pid: (f"/project/{quote(name)}" + ("?" if inside or pid else "")   # noqa: E731
+                                + "&".join(x for x in ((f"in={quote(inside)}" if inside else ""),
+                                                       (f"part={quote(pid)}" if pid else "")) if x))
+    out = [f'<p class="crumbs"><a href="/projects">Projects</a></p><h1>{esc(name)}</h1>']
+    f = site.project_data / name / maps.MAP
+    if f.exists():
+        picture, side = mapview.view(read_doc(f)[0], at, part, None, map_units(Path(p.get("path", ""))), link)
+        out.append(card("Map", picture) + (card("", side) if side else ""))
+    else:
+        out.append(card("Map", '<p class="muted">No map yet. It is drawn from the project\'s audits once they are '
+                               "current.</p>"))
+    return View(name, "".join(out), "projects")
 
 
 def page_file(site: Site, rel: str) -> View | None:
@@ -4148,7 +4232,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.redirect(f"/idea/{quote(m.group(2))}" + (f"?{urlencode(rest)}" if rest else ""))
         m = re.fullmatch(r"/idea/([^/]+)", path)
         if m:
-            return self.send_view(site, page_idea(site, m.group(1), query.get("tab", "")), path, query)
+            return self.send_view(site, page_idea(site, m.group(1), query.get("tab", ""), at=query.get("in", ""),
+                                                  part=query.get("part", "")), path, query)
+        m = re.fullmatch(r"/project/([^/]+)", path)
+        if m:
+            return self.send_view(site, page_project(site, unquote(m.group(1)), query.get("in", ""),
+                                                     query.get("part", "")), path, query)
         if path == "/static/live.js":
             return self.send_bytes(200, LIVE_JS.encode("utf-8"), "text/javascript; charset=utf-8")
         m = re.fullmatch(r"/live/([a-z]+)", path)
