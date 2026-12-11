@@ -29,7 +29,8 @@ BUILD = ROOT / "lab" / "improve-my-piano-practice-software-project-piano-p"
 TITLE = "Piano Practice Studio, next version"
 LOOKS = (("look-1-rooms.html", "Rooms", "rooms.js"),
          ("look-2-board.html", "Board", "board.js"),
-         ("look-3-sky.html", "Night sky", "sky.js"))
+         ("look-3-sky.html", "Night sky", "sky.js"),
+         ("look-4-palace.html", "Mind palace", "palace.js"))
 TABS = ("Conversation", "Map", "Requests", "Audits", "Proposal", "Guide book", "Progress", "Files", "Rules")
 ORDER = ("cobalt", "pink", "sun", "mint", "grape", "tangerine", "sky", "lime")   # a hue per top part
 
