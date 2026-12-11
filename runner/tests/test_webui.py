@@ -370,6 +370,22 @@ class FileAccessTests(unittest.TestCase):
         self.assertIsNone(webui.valid_item(self.site, "x"))                     # no item.json
 
 
+class ProjectDrawingTests(unittest.TestCase):
+    def test_each_project_gets_a_drawing_of_its_own(self):
+        """The user's request of 2026-12-11: a drawing per project, not a folder for most of them."""
+        import drawings
+        names = {"Building_Acc": "building", "council": "council", "order66": "power", "piano-practice": "piano",
+                 "gramirli": "text", "something-else": "folder"}
+        for name, motif in names.items():
+            self.assertEqual(drawings.project_motif(name), motif, name)
+        self.assertEqual(drawings.project_motif("watch-companion", built="film"), "film")    # its idea's drawing
+        self.assertEqual(drawings.project_motif("plant-pal", built="bulb"), "folder")        # the bulb is the app's
+        self.assertEqual(drawings.project_motif("_claude", app=True), "bulb")
+        self.assertEqual(drawings.subject("Building a gym tracker"), "bar")                  # ideas: unchanged
+        for motif in drawings.MOTIF_HUE:
+            self.assertIn(motif, drawings.MOTIFS)
+
+
 class RunRulesTests(unittest.TestCase):
     def test_a_runs_row_says_what_it_could_do(self):
         row = {"kind": "execute", "title": "A: x: step 02", "ok": True, "started": 1, "ended": 61,
@@ -1218,7 +1234,7 @@ class HttpTests(unittest.TestCase):
 
     def test_a_projects_map_page(self):
         (self.root / "projects.toml").write_text("[projects.p]\npath = 'C:/nowhere'\n", encoding="utf-8")
-        self.assertIn('href="/project/p">Open its page', self.request("GET", "/projects")[3])
+        self.assertIn('<a class="cover" href="/project/p"', self.request("GET", "/projects")[3])
         self.assertIn("No map yet", self.request("GET", "/project/p?tab=map")[3])
         (self.root / "projects" / "p").mkdir(parents=True)
         (self.root / "projects" / "p" / "MAP.md").write_text("# Map: P\n\n## Parts\n- core: Core | the heart\n",
@@ -1459,7 +1475,8 @@ class HttpTests(unittest.TestCase):
         self.assertIn('action="/work/throwaway-test-idea', page)                 # its forms are the idea's
         self.assertIn("No requests yet", self.request("GET", "/project/p?tab=requests")[3])
         projects = self.request("GET", "/projects")[3]
-        self.assertIn("being built: Throwaway test idea", projects)
+        self.assertIn("Being built: Throwaway test idea", projects)
+        self.assertNotIn("Your code</h2>", projects)                            # no heading over everything
         # finished: the project's page again, with how it was built; its own tabs stay at its address
         (self.item / "PROGRESS.md").write_text(PROGRESS.replace("State: BLOCKED", "State: DONE"), encoding="utf-8")
         (self.item / "REPORT.md").write_text("# Report\n", encoding="utf-8")
@@ -1512,7 +1529,10 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.request("GET", "/idea/throwaway-test-idea?tab=progress")[0], 200)
         page = self.request("GET", "/project/plant-pal")[3]
         self.assertIn("Built here as", page)
-        self.assertIn("built here", page)
+        self.assertIn("<span>Built here</span>", page)
+        projects = self.request("GET", "/projects")[3]
+        self.assertIn("<span>Built here</span>", projects)                      # one cover, under its project's name
+        self.assertNotIn('href="/idea/throwaway-test-idea"', projects)
         self.assertNotIn("Register it", self.request("GET", "/idea/throwaway-test-idea?tab=conversation")[3])
         self.assertEqual(self.request("POST", "/work/throwaway-test-idea/register", {"t": self.site.token})[0], 409)
 

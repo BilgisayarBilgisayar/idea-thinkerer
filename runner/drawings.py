@@ -52,6 +52,15 @@ MOTIFS = {
               '<path d="M18 27l-4 3 4 3M30 27l4 3-4 3M26 25l-4 10"/>',
     "bulb": '<path d="M18 30c-4-3-6-7-6-11a12 12 0 0 1 24 0c0 4-2 8-6 11v5H18z"/><path d="M19 39h10M21 43h6M24 30v-8l-3-3M24 22l3-3"/>',
     "clip": '<path d="M30 14L17 27a4 4 0 0 0 6 6l14-14a7 7 0 0 0-10-10L12 24a10 10 0 0 0 14 14l11-11"/>',
+    # Your projects' own (2026-12-11): a building with its sensor's trace, two voices, the kill switch.
+    "building": '<path d="M9 42V10h17v32M26 19h11v23M4 42h40"/>'
+                '<path d="M14 16h2M19 16h2M14 22h2M19 22h2M14 28h2M19 28h2M14 34h2M19 34h2M30 25h3M30 31h3"/>'
+                '<path d="M29 9c1.6-3.5 3.2 3.5 4.8 0s3.2 3.5 4.8 0 3.2 3.5 4.8 0" class="thin"/>',
+    "council": '<path d="M7 9h20a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H15l-6 5v-5H7a3 3 0 0 1-3-3V12a3 3 0 0 1 3-3z"/>'
+               '<path d="M34 19h7a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-1v5l-6-5h-8a3 3 0 0 1-3-3v-3"/>'
+               '<path d="M11 17h.01M17 17h.01M23 17h.01"/>',
+    "power": '<path d="M15.5 13.5a14 14 0 1 0 17 0"/><path d="M24 6v17"/>'
+             '<path d="M8 8l3 3M40 8l-3 3" class="thin"/>',
 }
 
 # What an idea is about, from words in its title and its idea line: the motif with the most hits wins.
@@ -78,7 +87,12 @@ HUES = {"cobalt": ("#2F54EB", "#fff"), "sun": ("#FFC21A", "#1A1C29"), "tangerine
         "sky": ("#2FB0F0", "#0D2233"), "lime": ("#9ED532", "#1A1C29")}
 MOTIF_HUE = {"film": "cobalt", "piano": "sun", "note": "pink", "cube": "tangerine", "truss": "sky", "text": "grape",
              "summit": "mint", "wave": "pink", "mesh": "cobalt", "book": "sun", "ibeam": "tangerine", "chart": "mint",
-             "bar": "grape", "shield": "sky", "curves": "lime", "folder": "cobalt"}
+             "bar": "grape", "shield": "sky", "curves": "lime", "folder": "cobalt", "building": "mint",
+             "council": "pink", "power": "tangerine"}
+
+# Your projects' drawings by name (the user's request of 2026-12-11), before the idea subjects. Kept apart
+# from SUBJECTS so an idea that only says "building" doesn't get a building.
+PROJECT_SUBJECTS = [("building", r"building"), ("council", r"council"), ("power", r"order ?66|kill switch")]
 
 
 def svg(name: str, cls: str = "m") -> str:
@@ -95,6 +109,22 @@ def subject(*texts: str) -> str:
         if n > hits:
             best, hits = name, n
     return best
+
+
+def project_motif(name: str, description: str = "", built: str = "", app: bool = False) -> str:
+    """A project's drawing: the bulb for the app itself, the idea's drawing for an app built here
+    (`built`), then its own by name, then what its name and description are about; the folder when
+    nothing fits."""
+    if app:
+        return "bulb"
+    if built and built != "bulb":                    # the bulb is the app's own
+        return built
+    text = f"{name} {description}".lower()
+    for motif, pattern in PROJECT_SUBJECTS:
+        if re.search(pattern, text):
+            return motif
+    found = subject(re.sub(r"[-_]", " ", name), description)
+    return found if found != "bulb" else "folder"
 
 
 def hue(motif: str, key: str) -> str:

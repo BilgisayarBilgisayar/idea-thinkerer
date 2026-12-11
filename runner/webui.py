@@ -3929,16 +3929,11 @@ def page_projects(site: Site) -> View:
     # An app with a project's page is found under its project (one page per app, PRODUCT.md 11.2).
     finished = [i for i in ideas if i.finished and not (i.meta.get("kind") == "repo" and i.meta.get("project") in projects)
                 and not home_project(site, i.meta.get("home", ""))]
-    out = ["<h1>Projects</h1>", '<p class="lede">What was finished here, and the code you already had.</p>']
-    if finished:
-        out.append(section_head("Finished here", len(finished)))
-        tags = lambda i: [origin_label(i),                                                      # noqa: E731
-                          f"Finished {day_label(conversation.day_of(conversation.created(i.item_dir / 'REPORT.md')))}"]
-        out.append('<div class="covers">' + "".join(cover(i, tags(i)) for i in finished) + "</div>")
-    out.append(section_head("Your code", len(projects), "registered in projects.toml"))
-    if not projects:
-        out.append(card("", '<p class="muted">No projects registered in <code>projects.toml</code>.</p>'))
-    rows = []
+    out = ["<h1>Projects</h1>", '<p class="lede">Your projects, and the apps finished here. Each has a page of its '
+                                "own.</p>"]
+    if not projects and not finished:
+        out.append(card("", '<p class="muted">No projects yet. Register one in <code>projects.toml</code>.</p>'))
+    covers = []
     setups = {s.project: s.status for s in load_proposals(site.proposals) if s.kind == SETUP_KIND}
     for name, p in projects.items():
         pa = audits.check_project(name, copies.view(name, p, site.copies))      # the app's copy (SPEC.md 5.9)
@@ -3952,28 +3947,52 @@ def page_projects(site: Site) -> View:
                      "REJECTED": "no audits: you said no to them"}.get(
                 setups.get(name, ""), "no audits yet: Claude proposes audit units first")
         elif pa.stale:
-            state = f"{len(pa.scopes)} audits, {len(pa.stale)} out of date (idle runs refresh them)"
+            n = len(pa.scopes)
+            state = f"{n} audit{'s' if n != 1 else ''}, {len(pa.stale)} out of date (idle runs refresh them)"
         else:
-            state = f"{len(pa.scopes)} audits, all up to date"
-        motif = drawings.subject(name, p.get("description", "")) if drawings.subject(name) != "bulb" else "folder"
-        style = drawings.cover_style(drawings.hue(motif, name))
-        privacy = f' <span class="badge s-blocked">privacy: {esc(p["privacy"])}</span>' if p.get("privacy") else ""
-        folder = str(p.get("path", ""))
-        waiting = "; ".join(x for x in (f"being built: {building[name].name}" if name in building else "",
-                                        page_counts(site, name)) if x)
-        buttons = (f'<a class="btn sm" href="/project/{quote(name)}">Open its page</a>'
-                   + (f'<a class="btn sm" href="{esc(vscode_link(folder))}" title="{esc(folder)}">Open in VS Code</a>'
-                      if folder else ""))
-        rows.append(f'<div class="dev" style="{style}"><span class="t">{drawings.svg(motif)}</span><div>'
-                    f'<h3><a href="/project/{quote(name)}">{esc(name)}</a>{privacy}</h3><p>{esc(state)}</p>'
-                    + (f'<p class="small">{esc(waiting)}</p>' if waiting else "")
-                    + f'<div class="buttons" style="margin-top:8px">{buttons}</div>'
-                    + "</div></div>")
-    out.append(f'<div class="devs">{"".join(rows)}</div>')
-    out.append('<p class="muted small">The app never changes these folders. It works on its own copy of each, '
-               "refreshed from what you commit there, and finished work goes into a folder only when you press the "
-               "button on the project's page: a new folder the first time, and later that same folder.</p>")
+            n = len(pa.scopes)
+            state = f"{n} audit{'s' if n != 1 else ''}, all up to date"
+        built = project_built(p, ideas)
+        motif = drawings.project_motif(name, str(p.get("description", "")), built.motif if built else "",
+                                       copies.is_app(p))
+        said = [f"Being built: {building[name].name}" if name in building else "", page_counts(site, name), state]
+        line = ". ".join(x[:1].upper() + x[1:] for x in said if x) + "."
+        tags = ["The app itself" if copies.is_app(p) else "Built here" if built else "Your code",
+                f"privacy: {p['privacy']}" if p.get("privacy") else ""]
+        covers.append(project_cover(name, motif, line, tags))
+    tags = lambda i: [origin_label(i),                                                          # noqa: E731
+                      f"Finished {day_label(conversation.day_of(conversation.created(i.item_dir / 'REPORT.md')))}"]
+    covers += [cover(i, tags(i)) for i in finished]
+    out.append(f'<div class="covers">{"".join(covers)}</div>')
+    out.append('<p class="muted small" style="margin-top:22px">The app never changes your folders. It works on its own '
+               "copy of each, refreshed from what you commit there, and finished work goes into a folder only when you "
+               "press the button on the project's page: a new folder the first time, and later that same folder.</p>")
     return View("Projects", "".join(out), "projects")
+
+
+def project_cover(name: str, motif: str, line: str, tags: list[str]) -> str:
+    """A project on the Projects page, drawn like an idea's cover: its drawing on a colour of its own."""
+    chips = "".join(f"<span>{esc(t)}</span>" for t in tags if t)
+    style = drawings.cover_style(drawings.hue(motif, name))
+    return (f'<a class="cover" href="/project/{quote(name)}" style="{style}" title="{esc(name)}">'
+            f'{drawings.svg(motif, "m big")}{drawings.svg(motif)}<div><h3>{esc(name)}</h3><p>{esc(line)}</p>'
+            f'<div class="tags">{chips}</div></div></a>')
+
+
+def project_built(project: dict, ideas: list[Idea]) -> Idea | None:
+    """The finished new app this project's folder came from (Watch Companion), if any: its drawing is
+    the project's."""
+    want = {os.path.normcase(os.path.normpath(str(x)))
+            for x in (copies.folder_of(project), project.get("original")) if x}
+    return next((i for i in ideas if i.finished and i.meta.get("home")
+                 and os.path.normcase(os.path.normpath(i.meta["home"])) in want), None)
+
+
+def project_motif(site: Site, name: str, project: dict, ideas: list[Idea] | None = None) -> str:
+    """A project's drawing, for its page's top (drawings.project_motif)."""
+    built = project_built(project, load_ideas(site, site.state()) if ideas is None else ideas)
+    return drawings.project_motif(name, str(project.get("description", "")), built.motif if built else "",
+                                  copies.is_app(project))
 
 
 def page_counts(site: Site, name: str) -> str:
@@ -4505,7 +4524,6 @@ def page_project(site: Site, name: str, tab: str = "", error: str = "", at: str 
     reqs = projectwork.load(p.item_dir)
     results = projectwork.load_results(p.item_dir)
     built = project_ideas(site, st, name, p.folder)
-    idea = built[-1] if built else None
     working = project_phase(site, st, name)
     ready = [b for b in results if b.get("state") == "ready"]
     waiting = [r for r in reqs if r.get("state") in projectwork.OPEN]
@@ -4515,7 +4533,7 @@ def page_project(site: Site, name: str, tab: str = "", error: str = "", at: str 
               "audits": "1" if setup_waits else ""}
     nav = "".join(f'<a href="?tab={k}"' + (' class="on" aria-current="page"' if k == tab else "") + f">{label}"
                   + (f"<small>{counts[k]}</small>" if counts.get(k) else "") + "</a>" for k, label in PROJECT_TABS)
-    out = [project_hero(site, name, project, p, idea), error_box(error)]
+    out = [project_hero(site, name, project, p), error_box(error)]
     if working:
         out.append('<div class="banner info">' + ("Claude is answering you right now." if working == "change" else
                                                   "Claude is doing your requests right now.")
@@ -4565,13 +4583,14 @@ def build_bubbles(site: Site, st: dict, i: Idea) -> str:
     return "".join(bubble(m, f"lab/{i.slug}") for m in msgs)
 
 
-def project_hero(site: Site, name: str, project: dict, p: ProjectRef, idea=None, building: Idea | None = None) -> str:
+def project_hero(site: Site, name: str, project: dict, p: ProjectRef, building: Idea | None = None) -> str:
     """The top of a project's page: its name, your folder (which the app only reads), and Open in VS
     Code for that folder; while an idea is built on it, that idea's name too. The coloured wrapper it
     opens is closed by the page."""
-    motif = drawings.subject(name, project.get("description", "")) if drawings.subject(name) != "bulb" else "folder"
-    tags = ["Your code", f"privacy: {project['privacy']}" if project.get("privacy") else "",
-            "built here" if idea else "", "being built" if building else "",
+    ideas = load_ideas(site, site.state())
+    motif, built = project_motif(site, name, project, ideas), project_built(project, ideas)
+    tags = ["The app itself" if copies.is_app(project) else "Built here" if built else "Your code",
+            f"privacy: {project['privacy']}" if project.get("privacy") else "", "being built" if building else "",
             "" if (p.folder / ".git").exists() else "not a git repository"]
     crumb = ' · <a href="/work">In development</a>' if building else ""
     now = (f"<p>Being built now: <b>{esc(building.name)}</b>" + (f". {esc(building.line)}" if building.line else "")
