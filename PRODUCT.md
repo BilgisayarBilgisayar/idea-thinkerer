@@ -478,8 +478,8 @@ working (they redirect), and no file on disk changes format.
    - Not built yet: the box with stage buttons, messages on an idea before its proposal, editing
      and removing ideas.
 4. **The rest.** *Not built yet, except as noted.*
-   - Projects with Register and Open in VS Code (Open in VS Code is done). *Since 2026-12-11:*
-     part 5 of section 10, with a page for every project.
+   - Projects with Register and Open in VS Code (done: Register was built on 2026-12-11 with part 5
+     of section 10, along with a page for every project).
    - the Suggestions shelf
    - cost per idea (done: the idea's page and Activity)
    - notifications, if you want them
