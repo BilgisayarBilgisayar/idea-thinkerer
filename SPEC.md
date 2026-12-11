@@ -221,25 +221,28 @@ first (your decision of 2026-12-03): proposals cost a few percent while a build 
 so a new idea of yours isn't stuck behind a build.
 
 1. **Revising proposals** that you marked `REVISE`.
-2. **Developing your next inbox idea into a proposal** (the "Your ideas" section, top to bottom).
-3. **Audits on your projects:** approved setups, setup proposals, then refreshing stale audits.
+2. **Answering you:** the change run for a map you saved, a wish or a message, first on ideas in
+   development, then on your projects (5.8, parts 3 and 5).
+3. **Small requests on your projects** (5.8, part 5): one run per project for those waiting.
+4. **Developing your next inbox idea into a proposal** (the "Your ideas" section, top to bottom).
+5. **Audits on your projects:** approved setups, setup proposals, then refreshing stale audits.
    Until 2026-12-11 this came fifth, after builds, and never ran (section 9).
-4. **The next run of the active approved item,** which includes its own audits (5.8). Only one
+6. **The next run of the active approved item,** which includes its own audits (5.8). Only one
    approved item is active at a time (`max_active_items = 1`), so items get finished rather than
    just started. This answers the "half-polished utilities" point in your profile. When the active
    item is done, the next `APPROVED` one becomes active, ordered by `Priority:` and then by
    approval date.
-5. **Developing the next of Gemini's suggestions into a proposal**, once your ideas all have one.
+7. **Developing the next of Gemini's suggestions into a proposal**, once your ideas all have one.
    Proposals of either kind pause while 5 are waiting for your review (`max_open_proposals = 5`),
    so you don't get flooded.
-6. **A second check of one audit on your projects** (`audit_verify`, 5.8).
-7. **One of Claude's own suggestions,** only when every inbox idea already has a proposal. At
+8. **A second check of one audit on your projects** (`audit_verify`, 5.8).
+9. **One of Claude's own suggestions,** only when every inbox idea already has a proposal. At
    most one per week, under the same 5-proposal limit.
 
 After a run the runner checks the gates again and can start another task in the same spend zone.
 
-**Changes with the map (5.8):** part 1 brought in items 3, 4's audits and 6. Answers to you and
-requests on your projects come with parts 3 and 5; the full order is at the end of 5.8.
+**Changes with the map (5.8):** part 1 brought in items 5, 6's audits and 8; part 3 brought in
+item 2 for ideas, and part 5 item 2 for projects and item 3.
 
 ### 5.2 Proposals
 Each proposal is `ideas\proposals\<slug>.md`, from this template:
@@ -618,8 +621,9 @@ lab\<slug>\
 
    For work on an existing project, nothing is copied: your project stays untouched. The card's
    line has the chat apply `patches\all.patch` on a new branch, run the tests and fix them. Set
-   `apps_home = ""` to leave new apps in `lab\`. *With the map (5.8, part 5), the runner makes that
-   branch itself, `thinkerer/<part id>`, without touching your working files.* Since part 1, the
+   `apps_home = ""` to leave new apps in `lab\`. *Since part 5 of the map (5.8, built 2026-12-11),
+   the runner makes that branch itself at the hand-over, `thinkerer/<part id>`, without touching
+   your working files, and the card names it; the patches are still written.* Since part 1, the
    handoff `CLAUDE.md` gets the "Codebase audits" note when the app has audits.
 
 `PROGRESS.md` format:
@@ -812,13 +816,13 @@ discussion below:
     most every 10 minutes) and the runner's Gemini reviews priced at API rates (`gemini.py`). The
     Gemini app's own usage can't be read.
 
-### 5.8 The map, audits that keep up, and every project (agreed 2026-12-11; parts 1 to 4 built)
+### 5.8 The map, audits that keep up, and every project (agreed 2026-12-11; parts 1 to 5 built)
 
 Agreed with you on 2026-12-11: `PRODUCT.md` section 10 and your fifteen decisions in 10.10. It is
 built in seven parts (section 8), each tested before the next. Parts 1 (audits during builds), 2
-(the map, to look at), 3 (changing the map) and 4 (the guide book and the proposal around the map)
-were built on 2026-12-11, and their passages below say so and how they were built; the rest is the
-agreed design, not built yet. None has had a real run yet: your choice of 2026-12-11 is that the
+(the map, to look at), 3 (changing the map), 4 (the guide book and the proposal around the map) and
+5 (every project) were built on 2026-12-11, and their passages below say so and how they were
+built; the rest is the agreed design, not built yet. None has had a real run yet: your choice of 2026-12-11 is that the
 first real runs come once all seven parts are built.
 
 **One home per fact** (from your friend's scheme). Nothing is kept in two places:
@@ -886,11 +890,14 @@ compare two versions (the idea of archify's before/after compare):
 - **A registered project:** `projects\<name>\` in this folder: `MAP.md`, `.map\`, the project's
   conversation and its requests. A handed-over app's map moves there when you register it.
 - **Work on a project** (an idea about it, or a bigger request): the item's `MAP.md` starts as a copy
-  of the project's map (`lab.start_map`, built). The work changes the parts it touches there, and
-  adds a part only for something new. Until the project has its map, the work has none: drawing
-  its own would give the project's parts other ids. *Part 5:* when you merge its branch, the runner
-  copies the item's map back. If the project's map changed meanwhile, parts merge by id, and a part
-  changed on both sides waits for you.
+  of the project's map (`lab.start_map`, built), which is also kept as `.map\project-base.md`. The
+  work changes the parts it touches there, and adds a part only for something new. Until the project
+  has its map, the work has none: drawing its own would give the project's parts other ids. *Part 5,
+  built:* when you merge its branch, the runner merges the item's map into the project's
+  (`maps.merge`, three-way by id, field by field, against `project-base.md`). What only the work
+  changed comes in, and what only you changed stays. Where both changed the same thing, the
+  project's version stays and the Requests tab lists it. The merge waits while a change of yours on
+  the project is waiting for Claude.
 
 **Steps name their part.** The plan and outline runs end each step line in `PROGRESS.md` with
 `(part: <id>)`, for example `- [ ] 14 Download engine: resume and speed caps (part: engine)`, and
@@ -924,9 +931,10 @@ compare two versions (the idea of archify's before/after compare):
   `prompts\map_draw.md`). It runs in `projects\<name>\` here, reads the project through
   `--add-dir` under the project's deny rules and the files it marks as never read, and writes only
   that `MAP.md`. If the project changes during the run, it fails and you get an alert. It is queued
-  after every other audit task once a project's audits are current, and, with part 5, again from
-  "Draw the map again" on the project's page. Opus, high effort (`[models] map`, `[effort] map`),
-  `[costs] map` (5% to start, then measured).
+  after every other audit task once a project's audits are current. Opus, high effort (`[models]
+  map`, `[effort] map`), `[costs] map` (5% to start, then measured). *Left out in part 5:* a "Draw
+  the map again" button. A map you want different, you change on the project's Map tab; a fresh
+  drawing would give the parts new ids, which waiting requests and ideas about the project rely on.
 - **Brief runs** (part 3, built) add `code:` lines for the folders and files their steps create
   (`{{map_code}}`). The runner checks that nothing else in `MAP.md` changed
   (`maps.only_code_changed`); otherwise it puts the map back and says so in the run's note, and the
@@ -952,13 +960,14 @@ of the map at a time as SVG on the server: no script, nothing from the internet.
   problems.
 - While the guide book waits for your OK, a note above the map says that approving it approves the
   map too (part 4).
-- **Your projects:** `/project/<name>` shows a project's map (*part 5* adds the rest of that page).
-  The Projects page links to it with "See its map".
+- **Your projects:** the Map tab of `/project/<name>` (part 5). The Projects page links to the page
+  with "Open its page". A project's map has no plan, so its panels show no steps.
 - *Later:* the calls runs made in a part (part 6).
 
 **Changing the map on the Map tab** (part 3, built 2026-12-11, `webui.map_tab`, `map_action`, plain
-until part 7). Only for work in development that isn't finished, and not while Claude answers a
-change; a project's map stays read-only until part 5.
+until part 7). For work in development that isn't finished, and (since part 5) for a registered
+project that is a git repository; never while Claude answers a change. A project's change has no
+Undo: a small one becomes a request, which you discard instead.
 - Under the map: **+ Part** at the level shown, and **Edit the map as text** (the whole `MAP.md` in a
   box; a text that can't be read isn't kept, and your text stays in the box with the problems).
 - In the panel of the part you clicked: **Change this part** (name, line, note), **Put it inside**
@@ -1039,7 +1048,8 @@ and the Send, Agree and Close box of 5.7.
    files attached for the change and keeps the discussion as "dropped". The conversation shows
    every discussion, and map changes not answered yet. It costs nothing, and no run reads it.
 10. **Who may write what.** `CHANGE.md` only the change run; `.map\` no run; the user's side of it
-   only the page (`/work/<slug>/chat`, `/work/<slug>/map`), under the page's edit lock.
+   only the page (`/work/<slug>/chat`, `/work/<slug>/map`, and for a project `/project/<name>/chat`
+   and `/project/<name>/map`), under the page's edit lock.
 
 **The guide book and the proposal around the map** (part 4, built 2026-12-11: `prompts\execute_guide.md`,
 `lab.split_guide`, `webui.guide_card`, `webui.proposal_tab`, plain until part 7). `GUIDE.md` is:
@@ -1106,14 +1116,17 @@ history or patches.
   unit (3% to start, then measured). Skipped after 2 failed tries.
 - **The hand-over.** `take_home` copies `.claude_audits\` with the app, since it copies git-ignored
   files too. The handoff `CLAUDE.md` includes the "Codebase audits" note when the app has audits.
-  *Part 5:* on Register, the runner installs the staleness hooks (`audit_status.py install-hooks`),
-  and no setup proposal is needed.
+  *Part 5, built:* on Register, the page installs the staleness hooks (`audit_status.py
+  install-hooks`), and no setup proposal is needed.
 - **Work on a copy of a project.** At setup, the runner copies the project's audits that were
   current at the copy's source commit, re-pinned to the copy's baseline (`audits.copy_project_audits`).
   Their verified pins are dropped, since the check was of the project, not the copy. A unit that
-  wasn't current is left out, and the catch-up writes it. *Part 5:* when you merge the branch, the
-  runner copies the audits the work updated back into the project. They are pinned to the merge if
-  the merged files match the branch. Otherwise the next refresh catches up.
+  wasn't current is left out, and the catch-up writes it. *Part 5, built:* when the branch is made,
+  the runner keeps the copy's audits that the work changed and that are current
+  (`audits.keep_changed`, in `.map\branches\<id>\audits\`). When you merge the branch, it copies
+  them into the project pinned to the branch's commit, with no verified pin (`audits.copy_back`).
+  If your merge left those files as the branch had them, the audits are current; otherwise they
+  show as stale and the next refresh catches up.
 
 **Audits on your projects** (part 1, built 2026-12-11).
 - **Two pins.** `AUDIT.md`'s frontmatter gains `last_verified_commit` next to `last_audited_commit`.
@@ -1122,47 +1135,108 @@ history or patches.
   - `~\.audit` is shared with your interactive `/audit-update`. Audits without the new pin keep
     working and count as never verified.
   - The skill has a verify mode for the second check (`/audit-update verify`).
-- **Second checks in idle time** (`audit_verify`, sixth in 5.1): one unit per run. A unit is due when
+- **Second checks in idle time** (`audit_verify`, eighth in 5.1): one unit per run. A unit is due when
   it was never verified, or when its code changed since the check and the check is older than
   `[audits] verify_days` (30). Never-verified units come first.
-- **Growing folders** (*part 5*). In a project whose units you approved, a folder that meets the unit
-  rule is suggested on the project's page. It's added when you agree.
+- **Growing folders** (part 5, built). In a project whose units you approved, the Audits tab of its
+  page lists folders that the unit rule now gives and no audit covers (`webui.growing_folders`,
+  free: `git ls-files`). A folder holding the same code as the unit around it isn't listed. "Add
+  it" writes the folder to `projects\<name>\units.json`; the next refresh writes its first audit
+  (`audit_refresh.md`, `{{missing}}`), costing `audit` plus `audit_verify` per new unit.
 - **The note.** After a successful setup, the runner adds the "Codebase audits" note to the project's
   `CLAUDE.md`, or writes a `CLAUDE.md` holding only the note if there is none
   (`audits.add_claude_note`, D3). council and order66 got theirs on 2026-12-11.
 
-**Every project** (part 5).
-- **The page,** `/project/<name>`: the map, the conversation, requests, finished changes, audits,
-  rules, and Open in VS Code. Once a handed-over app is registered, its `/idea/<slug>` and its
-  `/project/<name>` are one page.
-- **Requests.** A message on the page, or a change made on the project's map, goes to the change
-  run, which answers in `projects\<name>\CHANGE.md`. After `What I understood:` come the parts it
-  touches, which it reshapes on the map as for any change (points 7 and 9 above), then a size line:
-  `Size: small (about N%)` or `Size: bigger`. Problems and changes are handled alike. If the request
-  is unclear, it asks instead.
-  - **Small and clear:** it becomes a request in `projects\<name>\requests.json` and starts by itself.
-    Discard drops the result.
-  - **Bigger:** the answer is a short proposal (what, cost, risks) with Approve and Not now. Approve
-    writes `ideas\proposals\<slug>.md` as `APPROVED`, about this project, with the conversation as
-    its notes, and it takes the normal path.
-- **Doing requests.** The project's requests get a lab item of their own (`lab\<name>-requests\`),
-  set up like any copy of a project (5.3) with its audits. One request run takes every small request
-  waiting on that project, as many as fit in a run. It runs like a build step: in Ubuntu's sandbox,
-  under the project's rules, on Sonnet, with Opus on a retry. The change run's answer serves as its
-  brief. For each request it reads the audits first, writes a test that shows the problem, fixes it
-  and runs the tests. Then it updates the audits and reports per request.
-- **Branches.** The runner turns the work into a branch in the real project, `thinkerer/<part id>`
-  (with `-2` and so on if the name is taken), starting from the commit the copy was made from.
-  - It builds the branch through a temporary index (`git read-tree`, `git apply --cached`,
-    `write-tree`, `commit-tree`, `update-ref`), so your working files, your index and your current
-    branch are never touched.
-  - The page shows what changed and what was tested. You merge the branch in VS Code. The runner
-    sees the merge (`git merge-base --is-ancestor`) and marks the work as taken. Discard deletes the
-    branch.
-  - Ideas about a project use the same at the hand-over, instead of the line that applies
-    `patches\all.patch` (5.3, step 7). The patches are still written.
+**Every project** (part 5, built 2026-12-11: `runner\projectwork.py`, `runner\branches.py`, the
+`project_change` and `requests` phases of `idle_runner`, and `webui.page_project`; plain until
+part 7).
+- **The page,** `/project/<name>`, from "Open its page" on the Projects page. Its tabs:
+  - **Conversation:** the message box, and every discussion with what came of it (a request, a
+    proposal, not now, a branch, merged or deleted).
+  - **Map:** the project's map, which you can change as in part 3.
+  - **Requests:** the branches to look at, with what each request was, whether it was tested, its
+    report, the `git diff` line and Discard; the requests still to do; those that couldn't be done,
+    with why, Try again and Discard; and what's settled.
+  - **Audits:** each unit, current or not and checked against the code or not, and growing folders.
+  - **Rules:** the rules runs on it work under, read-only (from `projects.toml` and the project's
+    `.claude\settings.json`).
+
+  A card beside the tabs says what waits and for whom. Once a handed-over app is registered,
+  `/idea/<slug>` opens `/project/<name>`, whose conversation starts with how the app was built; the
+  idea's own tabs are still there with `?tab=`.
+- **Requests.** A message on the page (with files, which go to `projects\<name>\attachments\`), or a
+  change saved on the project's map, waits for the project's change run (task `project_change`,
+  `prompts\project_change.md`, `tasks.plan_project_changes`). Opus, high effort, `[costs] change`, 2
+  tries per change (`project_change:<name>:<hash of CHANGE.md and MAP.md>`). It runs in
+  `projects\<name>\` here and reads the project through `--add-dir`, under the project's deny rules
+  and the files it marks as never read. It may write only that `CHANGE.md` and `MAP.md`. If the
+  project changes during the run, the run fails and you get an alert. Its answer in `CHANGE.md` has:
+  - `What I understood:`
+  - `### What it touches`, the parts it reshapes on the map as for any change (points 7 and 9 above)
+  - `### What the run does`
+  - a size line, `Size: small (about N%)` (small means up to `[requests] small_up_to`, 6%) or
+    `Size: bigger`
+  - an `Outcome:` line. Problems and changes are handled alike.
+
+  What happens next depends on the answer (`settle_project_change`):
+  - **Small and clear** (`applied`): it becomes a request in `projects\<name>\requests.json`, with
+    the parts it touches and its size, and the map as it was is kept in
+    `.map\requests\<id>-map.md`. Discard on the Requests tab drops it and puts the map back, as long
+    as the map hasn't changed since.
+  - **Bigger** (`asks` with a `### Proposal`: Title, What it is, Cost, Risks; an `applied` that says
+    bigger is treated the same): the map goes back, and the page shows the proposal with Approve and
+    Not now, or you reply. Approve (`projectwork.approve_offer`) writes
+    `ideas\proposals\<slug>.md` as `APPROVED`: Origin "your request on <name>", Project, the
+    conversation as its notes, What it is, Risks, and "Where it lives". The files you sent go with
+    it. It takes the normal path. Not now keeps the discussion as "not now".
+  - **Unclear** (`asks` without a proposal): its options as buttons, with Reply and "Drop my
+    request".
+  - A project's change has no Undo: Discard does that job.
+- **Doing requests** (task `requests`, `tasks.plan_requests`). One run takes the requests waiting on
+  a project, up to `[requests] per_run` (4) and `max_cost` (12% by their sizes). It costs their
+  sizes, at least `[costs] step`, and tries count per batch (`requests:<name>:<ids and tries>`).
+  - **The copy.** Each run gets a fresh copy of the project at its HEAD, `lab\<name>-requests\`
+    (`git archive`, a baseline commit, the project's current audits; `item.json` says `requests`, so
+    it is never taken for an idea). The copy check of 5.3 runs on it. Each request is written to
+    `requests\<id>.md` from its discussion, with its files.
+  - **The run** works like a build step (`prompts\request.md`, `prompts\rules_request.md`): in
+    Ubuntu's sandbox when the project's rules allow commands, under its rules, on Sonnet, with Opus
+    on a retry. It may write the copy's `repo\` and `reports\`. For each request it reads the
+    audits first, writes a test that shows the problem, fixes it, runs the tests and updates the
+    audits. Then it writes `reports\<id>.md`, ending with `Tested: yes|no` and `Done: yes|no`.
+  - **After it** (`settle_requests`), each report is copied to `projects\<name>\reports\`.
+    - A request whose report says it isn't done fails, with the reason.
+    - One with no report waits for the next run.
+    - If the run changed no file, the requests fail.
+    - At the last try, the requests left fail. "Try again" gives a failed request fresh tries.
+- **Branches.** The runner turns the work into one commit on a branch in your project,
+  `thinkerer/<the first part it touches>` (`-2` and so on if the name is taken), on top of the
+  commit the copy was made from (`branches.make_branch`).
+  - It builds the commit through a temporary index (`GIT_INDEX_FILE`, `read-tree` of that commit,
+    then each changed file hashed into your repo with `hash-object --path`, so your line-ending
+    settings apply, then `write-tree`, `commit-tree`, and `update-ref` only while the name is
+    free). Your working files, your index and your current branch are never touched. The commit is
+    by "idea thinkerer", unsigned, with no hooks.
+  - `projects\<name>\branches.json` records each branch: its commit and base, the requests on it,
+    and the files it changes.
+  - You merge the branch in VS Code when you like. Every pass of the runner, and every time you open
+    the page, checks the open branches for free (`projectwork.settle_branches`, `git for-each-ref
+    --contains`).
+    - Another branch of yours holds the commit: you merged it. The work is taken: its requests are
+      marked merged, and its audits come back (above).
+    - The branch is gone and nothing holds the commit: its requests count as dropped.
+  - **Discard** deletes the branch and drops its requests. It refuses while the branch is checked
+    out, or once you've added commits to it.
+  - **Ideas about a project** get the same at the hand-over (`hand_over_branch`, 5.3, step 7). Their
+    take card names the branch, and the project's Requests tab lists it; their map comes back when
+    you merge it (above). The patches are still written.
+- **Register** (built): on a finished app's page, once you've taken it home to a git repository.
+  One click adds `[projects.<name>]` with its path to `projects.toml`, keeping what's there and
+  checking that the file still reads. It installs the audit hooks when the app has audits, and
+  copies the map the app was built with to `projects\<name>\MAP.md`, as answered.
 - **Privacy** is as for every run on a strict project: the deny rules, the copy check, no open
-  internet, and no Gemini.
+  internet, and no Gemini. The page writes only in `projects\<name>\`, `projects.toml` (Register),
+  and your project's `thinkerer/*` branches (Discard).
 
 **"Calls I made" and "Investigate this with Claude"** (part 6).
 - **Step reports gain `## Calls I made`:** `- <what it chose> instead of <the other option>: <why>`,
@@ -1187,9 +1261,11 @@ history or patches.
 **The queue with the map.** 5.1 becomes this order (parts 1, 3 and 5 bring it in):
 1. Revising proposals you marked `REVISE`.
 2. Answering you: a change run for a map you saved, a wish or a request, on any idea or project
-   (built for ideas in development in part 3, `tasks.plan_changes`).
+   (built for ideas in development in part 3, `tasks.plan_changes`, and for projects in part 5,
+   `tasks.plan_project_changes`).
 3. Small requests on your projects, problems and changes alike (your correction of 2026-12-11:
-   requests don't wait). A bigger one you approved is approved work (6), in the order you set.
+   requests don't wait; built in part 5, `tasks.plan_requests`). A bigger one you approved is
+   approved work (6), in the order you set.
 4. Your next inbox idea becoming a proposal.
 5. Audits on your projects, in this order: approved setups, stale refreshes, then the first map of
    a project whose audits are current. This moves up from 5th of 6, where it never ran.
@@ -1205,7 +1281,9 @@ runs):
 - `change` 6 (built)
 - `map` 5 (built)
 - `audit_verify` 3 per unit (built)
-- a request run: `step`
+- a project's change run: `change` (built)
+- a request run: the sizes its requests were given, at least `step` (built). `[requests]`:
+  `small_up_to` 6, `per_run` 4, `max_cost` 12.
 - `guide_review` and `guide_apply` are gone (part 3).
 
 **Prompts.**
@@ -1214,7 +1292,7 @@ runs):
     `execute_guide_apply.md`
   - built: `map_format.md`, `map_plan.md`, `execute_map.md`, `map_draw.md` (part 2), and
     `audit_verify.md`, `audit_format.md`, `audit_step.md`, `audit_lab.md` (part 1)
-  - `request.md`
+  - built (part 5): `project_change.md`, `request.md` and `rules_request.md`
 - **Changed:**
   - built (part 4): `proposal_template.md` (`## Map` and `## Before you decide`, which propose,
     suggest and revise follow) and `revise.md` (adds them to an older proposal)
@@ -1227,8 +1305,9 @@ runs):
     `execute_change.md` (keeps the sections in step with the map)
   - `execute_brief.md`, and the prompts that tell steps and shared starts what to read: audits
     first
-  - `execute_step.md`: keep the audits, and "Calls I made"
-  - `execute_report.md`
+  - built (part 5): `audit_refresh.md` (`{{missing}}`: the folders you added); for an idea about a
+    project, the report run's `{{take}}` says the runner puts the work on its branch
+  - `execute_step.md`: "Calls I made" (part 6)
 
 **Who may write what** (adds to the table in section 6):
 
@@ -1238,11 +1317,13 @@ runs):
 | Brief | its brief and `PROGRESS.md` as before, and only `code:` lines in `MAP.md` (built) |
 | Map | that project's `MAP.md` (or the item's, for an item planned before maps, with its tags in `PROGRESS.md`, and its `GUIDE.md` when that is from before maps: built) |
 | Verify | `.claude_audits\` only |
-| Step, request | as a step today; the copy's `.claude_audits\` is inside its folder already |
+| Step | as before; the copy's `.claude_audits\` is inside its folder already |
+| Project change | that project's `projects\<name>\CHANGE.md` and `MAP.md` (built) |
+| Request | its copy's `repo\` and `reports\` (built) |
 
-No run writes `.map\`, `INVESTIGATE.md` or `INVESTIGATE-ANSWER.md`. No run writes anything in your
-real projects except `.claude_audits\` (D1). The runner itself writes `thinkerer/*` branches and the
-`CLAUDE.md` note (D3).
+No run writes `.map\`, `requests.json`, `branches.json`, `INVESTIGATE.md` or `INVESTIGATE-ANSWER.md`.
+No run writes anything in your real projects except `.claude_audits\` (D1). The runner itself writes
+`thinkerer/*` branches, the audits a merged branch brings back, and the `CLAUDE.md` note (D3).
 
 ## 6. Sandbox and permissions
 
@@ -1617,7 +1698,17 @@ this order, each tested before the next:
      the rough map on the Map tab until the plan
 
    Not yet tried on a real run: your choice is to try all parts once all seven are built.
-5. **Every project:** project pages, requests, branches, and Register.
+5. **Every project** (built 2026-12-11, `test_projectwork.py`, `test_branches.py`, and the project
+   page tests in `test_webui.py`):
+   - the project's page with its tabs, the message box and its change run: small requests, bigger
+     ones offered as proposals (Approve, Not now), unclear ones as questions
+   - the request run in a fresh copy, and its branch in your project, made without touching your
+     working files; merges and deletions seen for free; Discard and Try again
+   - ideas about a project coming back as a branch, their maps merged into the project's
+   - the audits a branch updated coming back when you merge it; growing folders
+   - Register
+
+   Not yet tried on a real run: your choice is to try all parts once all seven are built.
 6. **"Calls I made" and `INVESTIGATE.md`.**
 7. **The look of the map:** three looks, a pick, then the design.
 
@@ -1690,8 +1781,8 @@ D1 and D2 were made on 2026-12-01, and D3 on 2026-12-11.
   - The "Codebase audits" note in `CLAUDE.md` once a project's audits are set up. Where there is no
     `CLAUDE.md`, it writes a new one holding only the note.
 
-  Claude runs still write only `.claude_audits\` there (D1). The note was built on 2026-12-11; the
-  branches come with part 5 (5.8).
+  Claude runs still write only `.claude_audits\` there (D1). The note and the branches (part 5,
+  5.8) were built on 2026-12-11.
 
 ## Appendix A: `config.toml` defaults
 
@@ -1734,4 +1825,9 @@ build_steps = true                 # the code's default is false; on since 2026-
 [audits]                           # 5.8, part 1
 verify_days = 30                   # a changed unit's second check is due once the last is this old
 verify_units_per_run = 4           # units per catch-up or second-check run in a build
+
+[requests]                         # 5.8, part 5: what you ask for on a project's page
+small_up_to = 6                    # up to this size (% of a 5-hour window) a request is done by itself
+per_run = 4                        # one request run takes at most this many requests on a project,
+max_cost = 12                      # ...and at most this much work in all (at least one request)
 ```

@@ -92,6 +92,12 @@ ask_above = 75                     # it asks you first if the change would cost 
                                    # 5-hour window: about 10% of a week (1% of a week was 7-8% of a window,
                                    # from the decisions logs of 12-02 to 12-10)
 
+[requests]                         # SPEC 5.8, part 5: what you ask for on a project's page
+small_up_to = 6                    # a request this size or smaller (% of a 5-hour window) is done by itself;
+                                   # a bigger one comes back as a short proposal for you to approve
+per_run = 4                        # one request run takes at most this many waiting requests on a project,
+max_cost = 12                      # ...and at most this much work in all (at least one request)
+
 [audits]                           # SPEC 5.8: audits during builds and the second check (2026-12-11)
 verify_days = 30                   # your projects: an audit whose code changed is checked again at most this often
 verify_units_per_run = 4           # audits one build run writes new or checks, at most

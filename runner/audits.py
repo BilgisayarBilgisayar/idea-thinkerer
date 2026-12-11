@@ -64,6 +64,11 @@ class ProjectAudits:
     stale: list[str] = field(default_factory=list)
     due: list[str] = field(default_factory=list)     # due a second check against the code, longest-waiting first
     has_map: bool | None = None                      # projects\<name>\MAP.md exists (None: not looked at)
+    # What you asked for on the project's page (projectwork.py, part 5), filled in by the runner:
+    change: str = ""                                 # lab.change_state of projects\<name>\
+    change_key: int = 0                              # lab.change_key: which change the tries count for
+    batch: list = field(default_factory=list)        # the requests the next run takes (projectwork.batch)
+    new_units: list = field(default_factory=list)    # folders you agreed to add as units, without an audit yet
 
 
 @dataclass
@@ -308,6 +313,53 @@ def copy_project_audits(project: Path, base_commit: str, work: Path, baseline: s
         write_text(dest, re.sub(PIN_RE.format(key="last_verified_commit") + r"\n?", "", text, flags=re.MULTILINE))
         set_pins(dest, audited=baseline)
         copied.append(u.scope)
+    return copied
+
+
+def _unpinned(text: str) -> str:
+    for key in ("last_audited_commit", "last_verified_commit"):
+        text = re.sub(PIN_RE.format(key=key) + r"\n?", "", text, flags=re.MULTILINE)
+    return text
+
+
+def keep_changed(work: Path, project: Path, kept: Path) -> list[str]:
+    """When work on a copy of a project becomes a branch (SPEC.md 5.8, part 5): the audits it wrote or
+    updated are kept in `kept` (mirroring .claude_audits\\) for copy_back once you merge, since the
+    copy may be gone by then. Only audits current in the copy and different from the project's are
+    kept. Returns their scopes."""
+    src, ours = work / AUDITS, project / AUDITS
+    if not ours.is_dir():
+        return []
+    out = []
+    for u in read_units(work):
+        if u.stale or not u.audited:
+            continue
+        rel = u.path.relative_to(src)
+        text = u.path.read_text(encoding="utf-8")
+        if (ours / rel).exists() and _unpinned((ours / rel).read_text(encoding="utf-8")) == _unpinned(text):
+            continue
+        (kept / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(u.path, kept / rel)
+        out.append(u.scope)
+    return out
+
+
+def copy_back(kept: Path, project: Path, commit: str) -> list[str]:
+    """Once you merged the branch: the kept audits go into the project, pinned to the branch's commit,
+    which is now in your history. So each is current while your project still has that code, and the
+    next refresh catches up if it changed since. Their second-check pin is dropped: that check was of
+    the copy. Returns the scopes copied."""
+    dest_root = project / AUDITS
+    if not dest_root.is_dir() or not kept.is_dir():
+        return []
+    copied = []
+    for f in sorted(kept.rglob("AUDIT.md")):
+        dest = dest_root / f.relative_to(kept)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        text = f.read_text(encoding="utf-8")
+        write_text(dest, re.sub(PIN_RE.format(key="last_verified_commit") + r"\n?", "", text, flags=re.MULTILINE))
+        if set_pins(dest, audited=commit):
+            copied.append(parse_frontmatter(text).get("scope") or str(f.parent.relative_to(kept)).replace("\\", "/"))
     return copied
 
 

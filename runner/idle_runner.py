@@ -24,10 +24,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import attachments                                                     # noqa: E402
 import audits                                                          # noqa: E402
+import branches                                                        # noqa: E402
 import claude_run                                                    # noqa: E402
 import council                                                         # noqa: E402
 import lab                                                             # noqa: E402
 import maps                                                            # noqa: E402
+import projectwork                                                     # noqa: E402
 import rules                                                           # noqa: E402
 import shots                                                      # noqa: E402
 import status                                                          # noqa: E402
@@ -252,15 +254,29 @@ def projects_for(opts) -> dict:
     return load_projects(Path(opts.projects)) if getattr(opts, "projects", None) else load_projects()
 
 
-def check_projects(opts, verify_days: float | None = None) -> list:
-    """Every registered project's audits; given verify_days, also which are due a second check; and
-    whether it has its map yet (SPEC.md 5.8)."""
+def check_projects(opts, verify_days: float | None = None, cfg: dict | None = None) -> list:
+    """Every registered project's audits; given verify_days, also which are due a second check;
+    whether it has its map yet (SPEC.md 5.8); and what you asked for on its page (part 5): a change
+    waiting for its answer, and the requests the next run takes (given cfg)."""
     out = []
     for name, p in projects_for(opts).items():
         pa = audits.check_project(name, p, verify_days)
-        pa.has_map = (PROJECT_DATA / name / maps.MAP).exists()
+        folder = PROJECT_DATA / name
+        pa.has_map = (folder / maps.MAP).exists()
+        pa.change = lab.change_state(folder) if folder.is_dir() else ""
+        if pa.change:
+            pa.change_key = lab.change_key(folder)
+        if cfg is not None and folder.is_dir():
+            pa.batch = request_batch(folder, cfg)
+        pa.new_units = [s for s in projectwork.added_units(folder) if s not in pa.scopes] if pa.has_audits else []
         out.append(pa)
     return out
+
+
+def request_batch(folder: Path, cfg: dict) -> list[dict]:
+    """The requests the next run on a project takes ([requests] per_run and max_cost)."""
+    r = cfg.get("requests", {})
+    return projectwork.batch(folder, cfg["costs"]["step"], int(r.get("per_run", 4)), float(r.get("max_cost", 12)))
 
 
 def ensure_lab_audits(projects: dict, lab_dir: Path = LAB) -> None:
@@ -274,6 +290,17 @@ def ensure_lab_audits(projects: dict, lab_dir: Path = LAB) -> None:
             lab.ensure_audits(item_dir, item, projects)
         except Exception as e:                            # noqa: BLE001  (never crash a trigger over it)
             say(f"{item_dir.name}: couldn't set up its audits folder: {e}")
+
+
+def settle_all_branches(projects: dict, data: Path | None = None) -> None:
+    """Free, every pass: the branches you merged or deleted in your projects (projectwork.settle_branches)."""
+    data = data or PROJECT_DATA
+    for name, p in projects.items():
+        try:
+            for note in projectwork.settle_branches(name, p, data / name):
+                say(f"{name}: {note}")
+        except Exception as e:                            # noqa: BLE001  (never crash a trigger over it)
+            say(f"{name}: couldn't check its branches: {e}")
 
 
 def render_prompt(name: str, **values: str) -> str:
@@ -306,6 +333,8 @@ def task_key(task: Task) -> str:
         return "suggest:"
     if task.kind == "execute":
         return f"execute:{d['slug']}:{d['phase']}:{d['step']}"
+    if task.kind in ("project_change", "requests"):          # a new change, or a new try, counts afresh
+        return f"{task.kind}:{d['project']}:{d['key']}"
     return f"{task.kind}:{d.get('project', '')}"
 
 
@@ -346,7 +375,7 @@ def cost_key(record: dict) -> str:
                 else "audit_verify" if title.endswith("check the audits against the code")
                 else "map" if title.endswith("draw the map")
                 else "report" if title.endswith("final report") else "step")
-    return {"audit_propose": "propose"}.get(kind, kind)
+    return {"audit_propose": "propose", "project_change": "change", "requests": "step"}.get(kind, kind)
 
 
 def calibrate(cfg: dict) -> int:
@@ -399,6 +428,10 @@ def execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         return run_audit_task(task, cfg, st, reading, opts)
     if task.kind == "map":
         return run_map_task(task, cfg, st, reading, opts)
+    if task.kind == "project_change":
+        return run_project_change(task, cfg, st, reading, opts)
+    if task.kind == "requests":
+        return run_requests(task, cfg, st, reading, opts)
     return run_proposal_task(task, cfg, st, reading, opts)
 
 
@@ -444,6 +477,346 @@ def run_map_task(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
             "sandbox_enabled": res.sandbox_enabled, "denials": len(res.denials),
             "exit_code": res.exit_code, "reply": res.reply[:500], "log": res.log, "model": spec.model,
             "outside_changed": outside, "stderr": res.stderr[-500:]}
+
+
+NO_MAP_PROJECT = "this project has no map yet (it is drawn from its audits), so leave the map out."
+
+
+def run_project_change(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
+    """Your message, files or map change on a project's page (SPEC.md 5.8, part 5): one run answers
+    in projects\\<name>\\CHANGE.md. A small, clear one becomes a request, done next in a copy of the
+    project; a bigger one is a short proposal for you to approve; an unclear one asks you first. It
+    reads the project and writes only CHANGE.md and MAP.md here; the project must not change."""
+    name = task.data["project"]
+    project = projects_for(opts)[name]
+    path = Path(project["path"])
+    folder = PROJECT_DATA / name
+    key = task_key(task)
+    before = start_change(folder)
+    outside_before = audits.git_snapshot(path)
+    has_map = (folder / maps.MAP).exists()
+    changed = before["map_changes"]
+    fmt = lambda x: f"{float(x):g}"                                          # noqa: E731
+    prompt = render_prompt(
+        "project_change.md", date=time.strftime("%Y-%m-%d"), project=name, path=str(path),
+        map_changes=("\n".join(f"- {c['text']}" for c in changed) if changed else
+                     "(nothing: the user didn't change the map)" if has_map else "(nothing: the project has no map yet)"),
+        wrote=change_wrote(folder),
+        attached=attached_note(folder, lab.pending_attachments(folder), PROJECT_ATTACHED),
+        audits_read=(f" (`{path}\\.claude_audits\\AUDIT_INDEX.md`, then the `AUDIT.md` of the units their "
+                     "`code:` lines name)" if (path / audits.AUDITS).is_dir() else ""),
+        step_cost=fmt(cfg["costs"]["step"]), small=fmt(cfg.get("requests", {}).get("small_up_to", 6)),
+        map_apply=MAP_APPLY if has_map else NO_MAP_PROJECT,
+        map_format=(PROMPTS / "map_format.md").read_text(encoding="utf-8").strip())
+    target, change = folder / maps.MAP, folder / lab.CHANGE
+    spec = claude_run.RunSpec(
+        kind="project_change", prompt=prompt, cwd=folder, tools=PROPOSAL_TOOLS, add_dirs=[path],
+        model=opts.model or cfg["models"].get("change", "opus"), effort=opts.effort or cfg["effort"].get("change"),
+        writable=[str(change)] + ([str(target)] if has_map else []), wrap_up_writable=[str(change)],
+        protected=[str(folder / lab.MAP_DIR / "*"), str(folder / attachments.ATTACH / "*"),
+                   str(folder / projectwork.REQUESTS), str(folder / projectwork.BRANCHES),
+                   str(folder / projectwork.REPORTS / "*")],
+        wrap_up_message="Quota wrap-up: finish your answer in CHANGE.md as it stands, with its Outcome line, and stop.",
+        deny=lab.project_deny_rules(project) + audits.never_read_rules(path),
+        meta={"title": task.title, "project": name, "phase": "change"})
+    res = claude_run.run(spec, cfg, reading, watch_user=not opts.force,
+                         test_wrap_after=opts.test_wrap_up_after, test_kill_after=opts.test_kill_after)
+    stopped_early = not res.stop.startswith("finished")
+    outside = audits.git_snapshot(path) != outside_before
+    ok, note = settle_project_change(folder, res, stopped_early, before)
+    if outside:
+        note = "FILES IN THE PROJECT CHANGED during the run; check `git status` there. " + note
+        st["meta"].setdefault("alerts", []).append(f"{local(time.time())}: {task.title}: {note}")
+    if ok:
+        st["attempts"].pop(key, None)
+    elif not stopped_early or claude_run.is_runaway(res.stop):
+        st["attempts"][key] = st["attempts"].get(key, 0) + 1
+    return {"id": res.run_id, "kind": "project_change", "title": task.title, "file": f"projects/{name}/{lab.CHANGE}",
+            "ok": ok and not outside, "note": note, "stop": res.stop, "started": res.started, "ended": res.ended,
+            "usage_before": res.usage_before, "usage_after": res.usage_after, "cost_usd": res.cost_usd,
+            "sandbox_enabled": res.sandbox_enabled, "denials": len(res.denials), "exit_code": res.exit_code,
+            "reply": res.reply[:500], "log": res.log, "model": spec.model, "effort": spec.effort,
+            "outside_changed": outside, "stderr": res.stderr[-500:]}
+
+
+def settle_project_change(folder: Path, res, stopped_early: bool, before: dict) -> tuple[bool, str]:
+    """After a project's change run. Its answer must end with what happened:
+    - "applied" (small): the map keeps the parts it reshaped, and the request waits for its run.
+    - "asks": a question, or with `Size: bigger` a short proposal (Approve or Not now). The map stays
+      as it was; so does an "applied" that says bigger.
+    - "no change": a question answered.
+    Anything else puts the map and the discussion back as they were. Returns (ok, note)."""
+    snap, files = before["snapshot"], (maps.MAP, lab.CHANGE)
+    change = folder / lab.CHANGE
+    answer = lab.last_answer(folder)
+    fresh = (change.exists() and change.stat().st_mtime >= res.started - 1 and bool(answer)
+             and answer != before["answer"])
+    result = lab.outcome(answer) if fresh and not stopped_early else ""
+
+    def undone(note: str) -> tuple[bool, str]:
+        lab.restore(folder, snap, files)
+        lab.drop_snapshots(folder)
+        return False, note
+
+    if not result:
+        return undone("" if stopped_early or not fresh else
+                      "its answer didn't end with an Outcome line, so nothing was changed")
+    kind, pct = projectwork.size(answer)
+    if result == "applied" and kind == "bigger":
+        result = "asks"                                     # a bigger one waits for your OK first
+    rec = lab.change_record(folder)
+    map_parts = {p for c in before["map_changes"] for p in c["parts"]}
+    if result in ("asks", "no change"):
+        lab.restore(folder, snap, (maps.MAP,))
+        lab.drop_snapshots(folder)
+        rec.pop("offer", None)
+        if result == "asks":
+            offer = projectwork.offer(answer) if kind == "bigger" else {}
+            if offer:
+                rec["offer"] = offer
+            rec["change"] = {**(rec.get("change") or {}), "state": "asks", "answered": time.time()}
+            lab.save_change_record(folder, rec)
+            return True, ("Claude offers a short proposal for your request: approve it, or say not now" if offer
+                          else "Claude asks you first about your request")
+        lab.keep_answered(folder)
+        lab.archive_change(folder, "no change", map_changes=[c["text"] for c in before["map_changes"]],
+                           parts=sorted(map_parts))
+        rec["change"] = None
+        rec.pop("attached", None)
+        lab.save_change_record(folder, rec)
+        return True, "Claude answered you; nothing needed to change"
+    map_file = folder / maps.MAP
+    new_map = map_file.read_text(encoding="utf-8") if map_file.exists() else None
+    if new_map is not None and (found := maps.problems(new_map)):
+        return undone(f"the map it wrote couldn't be read ({found[0]}), so nothing was changed")
+    m = maps.parse(new_map) if new_map is not None else None
+    if before["map"] is not None and m is not None:
+        try:
+            map_parts |= {p for c in maps.compare(maps.parse(before["map"]), m) for p in c["parts"]}
+        except maps.MapError:
+            pass
+    in_order = projectwork.touched(answer, m) + [p.id for p in maps.walk(m) if p.id in map_parts] if m else []
+    parts = list(dict.fromkeys(p for p in in_order if m and p in m.index))
+    old = folder / lab.MAP_DIR / snap
+    old = old / "answered.md" if (old / "answered.md").is_file() else old / maps.MAP
+    record = lab.archive_change(folder, "request", map_changes=[c["text"] for c in before["map_changes"]],
+                                parts=parts)
+    lab.keep_answered(folder)
+    r = projectwork.add_request(folder, answer, parts, record, pct,
+                                old.read_text(encoding="utf-8") if old.is_file() else None)
+    rec["change"] = None
+    rec.pop("attached", None)
+    rec.pop("offer", None)
+    lab.save_change_record(folder, rec)
+    lab.drop_snapshots(folder)
+    return True, f"Claude took your request (number {r['id']}); the next run on the project does it"
+
+
+def change_wrote(item_dir: Path) -> str:
+    """For a change run: where the user's words are, and which round this is."""
+    n = int((lab.change_record(item_dir).get("change") or {}).get("round") or 1)
+    return ("**What the user wrote** is in `CHANGE.md`"
+            + (f": this is round {n}, so it also holds your earlier answers. Answer their latest message"
+               if n > 1 else "") + ".")
+
+
+def run_requests(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
+    """Small requests on a project (SPEC.md 5.8, part 5): one run takes the waiting ones that fit, in
+    a fresh copy of the project, like a build step (Ubuntu's sandbox under the project's rules, Sonnet,
+    Opus on a retry, the copy check for a strict project). For each request it writes a test that
+    shows it, fixes it, runs the tests, updates the audits and reports. What it did comes back as one
+    branch in the project (branches.make_branch)."""
+    d, now = task.data, time.time()
+    name, key = d["project"], task_key(task)
+    projects = projects_for(opts)
+    project = projects[name]
+    folder, repo = PROJECT_DATA / name, Path(project["path"])
+    ids = [int(x) for x in d["ids"]]
+
+    def failed(note: str, stop: str, record: str = "") -> dict:
+        st["attempts"][key] = st["attempts"].get(key, 0) + 1
+        if st["attempts"][key] >= cfg["runs"]["max_attempts"]:     # they wait for you: Try again or Discard
+            for rid in ids:
+                if (projectwork.find(projectwork.load(folder), rid) or {}).get("state") in projectwork.OPEN:
+                    projectwork.update(folder, rid, state="failed", note=note)
+            st["attempts"].pop(key, None)
+        return {"id": record or time.strftime("%Y%m%d-%H%M%S") + "-requests", "kind": "requests", "title": task.title,
+                "file": f"projects/{name}/{projectwork.REQUESTS}", "ok": False, "note": note, "stop": stop,
+                "started": now, "ended": time.time(), "usage_before": None, "usage_after": None}
+
+    try:
+        item_dir, item = projectwork.fresh_copy(name, project, projects, LAB)
+    except Exception as e:                                # noqa: BLE001  (setup must never crash a trigger)
+        return failed(f"the copy of {name} couldn't be made: {e}", "error: setup")
+    eff = item_rules(item_dir, item, projects)
+    found = copy_data(item_dir, item, project, eff)
+    if found:                       # a strict project's data must never be in a run's folder (SPEC.md 6)
+        st["attempts"][key] = cfg["runs"]["max_attempts"] - 1
+        return failed(f"no run started: the copy holds files {name}'s rules mark as data: " + ", ".join(found[:10]),
+                      "error: data files in the copy")
+    taken = projectwork.start_batch(folder, item_dir, ids)
+    if not taken:
+        return failed("none of these requests waits any more", "error: nothing to do")
+    ids = [r["id"] for r in taken]
+    work = lab.workdir(item_dir, item)
+    has_audits = (work / audits.AUDITS).is_dir()
+    ubuntu = step_ubuntu(cfg, opts) if eff.values["commands"] else None
+    tries = st["attempts"].get(key, 0)
+    listed = "\n".join(f"- `requests\\{r['id']}.md`: {' '.join(str(r.get('understood') or '').split())[:300]}"
+                       for r in taken)
+    audit_text = (render_prompt("audit_step.md", workdir=work.name,
+                                audit_format=(PROMPTS / "audit_format.md").read_text(encoding="utf-8").strip())
+                  if has_audits else "")
+    audit_text = re.sub(r"\bsteps\b", "requests", re.sub(r"\bstep\b", "request", audit_text))
+    prompt = render_prompt(
+        "request.md", date=time.strftime("%Y-%m-%d"), project=name, slug=item_dir.name, base=item["base_commit"][:10],
+        requests="\n" + listed + "\n",
+        attachments=("\n" + attachments.prompt_note(item_dir / attachments.ATTACH, attachments.ATTACH,
+                                                    "Use the ones a request's discussion names.")
+                     if (item_dir / attachments.ATTACH).is_dir() else ""),
+        audits_note="" if has_audits else " (this project has no audits yet: read the code its brief names)",
+        audits=audit_text,
+        rules=exec_rules(commands_rule(eff, work.name) if ubuntu else None, "rules_request.md"))
+    spec = claude_run.RunSpec(
+        kind="execute", prompt=prompt, cwd=item_dir, tools=PROPOSAL_TOOLS + (["Bash"] if ubuntu else []),
+        model=opts.model or execute_model(cfg, "execute", tries), effort=opts.effort or cfg["effort"].get("execute"),
+        ubuntu=bool(ubuntu), shell=bool(ubuntu), network=rules.network(eff) if ubuntu else {},
+        writable=[str(work / "*"), str(item_dir / projectwork.REPORTS / "*")],
+        wrap_up_writable=[str(item_dir / projectwork.REPORTS / "*")],
+        protected=[str(item_dir / "item.json"), str(item_dir / "requests" / "*"),
+                   str(item_dir / attachments.ATTACH / "*"), str(work / ".git" / "*")],
+        wrap_up_message=("Quota wrap-up: stop working now. Write the report of the request you are on, saying "
+                         "exactly where you stopped, with `Done: no`, then stop."),
+        deny=rules.deny_rules(eff, commands=bool(ubuntu)),
+        meta={"title": task.title, "project": name, "phase": "requests", "slug": item_dir.name})
+    audit_before = audits.snapshot(work) if has_audits else None
+    res = claude_run.run(spec, cfg, reading, watch_user=not opts.force,
+                         test_wrap_after=opts.test_wrap_up_after, test_kill_after=opts.test_kill_after)
+    stopped_early = not res.stop.startswith("finished")
+    lab.commit(work, f"requests {', '.join(map(str, ids))}: {res.run_id}")
+    ok, note = settle_requests(folder, item_dir, item, repo, taken, res, stopped_early, audit_before, bool(ubuntu))
+    if ok:
+        st["attempts"].pop(key, None)
+    elif not stopped_early or claude_run.is_runaway(res.stop):
+        st["attempts"][key] = st["attempts"].get(key, 0) + 1
+        if st["attempts"][key] >= cfg["runs"]["max_attempts"]:
+            for r in taken:                        # failed twice: they wait for you (Try again or Discard)
+                if (projectwork.find(projectwork.load(folder), r["id"]) or {}).get("state") in projectwork.OPEN:
+                    projectwork.update(folder, r["id"], state="failed", note=note or "the run failed twice")
+            st["attempts"].pop(key, None)
+    item["last_run"] = {"id": res.run_id, "stop": res.stop, "ok": ok, "at": time.time(), "requests": ids}
+    lab.save_item(item_dir, item)
+    return {"id": res.run_id, "kind": "requests", "title": task.title, "file": f"projects/{name}/{projectwork.REQUESTS}",
+            "ok": ok, "note": note, "stop": res.stop, "started": res.started, "ended": res.ended,
+            "usage_before": res.usage_before, "usage_after": res.usage_after, "cost_usd": res.cost_usd,
+            "sandbox_enabled": res.sandbox_enabled, "denials": len(res.denials), "ubuntu": res.ubuntu,
+            "rules": rules.summary(eff, bool(ubuntu)), "commands": claude_run.command_record(res.commands),
+            "exit_code": res.exit_code, "reply": res.reply[:500], "log": res.log, "model": spec.model,
+            "effort": spec.effort, "stderr": res.stderr[-500:]}
+
+
+def settle_requests(folder: Path, item_dir: Path, item: dict, repo: Path, taken: list[dict], res,
+                    stopped_early: bool, audit_before: dict | None, ubuntu: bool) -> tuple[bool, str]:
+    """After a request run: each request's report goes to projects\\<name>\\reports\\. The ones done
+    come back as one branch in the project, with the audits they updated kept for when you merge it.
+    The ones not done are failed, with the report's reason. A run cut short gives every request back
+    to the queue. Returns (ok, note)."""
+    ids = [r["id"] for r in taken]
+    if stopped_early:
+        projectwork.back_to_waiting(folder, ids)
+        return False, ""
+    work = lab.workdir(item_dir, item)
+    reports, done, not_done = {}, [], []
+    for rid in ids:
+        text = projectwork.report_of(item_dir, rid)
+        if text:
+            write_text(folder / projectwork.REPORTS / f"{rid}.md", text)
+        reports[rid] = text
+        state = projectwork.report_done(text)
+        (done if state else not_done if state is False else []).append(rid)
+    for rid in not_done:
+        why = [ln.strip() for ln in reports[rid].splitlines() if ln.strip() and not projectwork.DONE_RE.match(ln)
+               and not projectwork.TESTED_RE.match(ln)][-1:] or ["it couldn't be done"]
+        projectwork.update(folder, rid, state="failed", note=why[0][:300], run=res.run_id)
+    unreported = [rid for rid in ids if rid not in done and rid not in not_done]
+    projectwork.back_to_waiting(folder, unreported)
+    if not done:
+        return (not unreported), ("no report for request " + ", ".join(map(str, unreported)) if unreported else
+                                  "the run couldn't do " + ("it" if len(ids) == 1 else "them") + ": see the report")
+    if audit_before is not None:
+        audits.repin_after_step(work, audit_before, lab.head(work))
+    reqs = {r["id"]: r for r in projectwork.load(folder)}
+    first = reqs.get(done[0]) or {}
+    try:
+        files = branches.changed_files(work, item["baseline"])
+    except branches.BranchError as e:
+        files, err = [], str(e)
+    else:
+        err = "the run changed no file: see its report"
+    if not files:
+        for rid in done:
+            projectwork.update(folder, rid, state="failed", note=err, run=res.run_id)
+        return False, err
+    try:
+        name = projectwork.branch_name(repo, first.get("parts") or [], first.get("understood") or "")
+        lines = [f"- {' '.join(str(reqs[rid].get('understood') or '').split())[:200]}" for rid in done if rid in reqs]
+        message = (f"{(first.get('understood') or 'Your request')[:70]}\n\n"
+                   f"Made by the idea thinkerer from your request{'s' if len(done) > 1 else ''} on this project "
+                   f"(run {res.run_id}):\n" + "\n".join(lines) + "\n")
+        commit = branches.make_branch(repo, item["base_commit"], work, item["baseline"], name, message)
+    except branches.BranchError as e:
+        for rid in done:
+            projectwork.update(folder, rid, state="failed", note=f"the branch couldn't be made: {e}", run=res.run_id)
+        return False, f"the branch couldn't be made: {e}"
+    b = projectwork.add_branch(folder, name=name, commit=commit, base=item["base_commit"], **{"from": "requests"},
+                               requests=done, title=first.get("understood", ""), files=[p for _, p in files],
+                               run=res.run_id)
+    audits.keep_changed(work, repo, projectwork.branch_folder(folder, b["id"]) / "audits")
+    for rid in done:
+        projectwork.update(folder, rid, state="built", branch=name, commit=commit, base=item["base_commit"],
+                           run=res.run_id, tested=ubuntu and bool(res.commands) and projectwork.report_tested(reports[rid]))
+    left = f"; not done: {', '.join(map(str, not_done))}" if not_done else ""
+    return True, f"request{'s' if len(done) > 1 else ''} {', '.join(map(str, done))} came back as {name}{left}"
+
+
+def idea_branch_name(item_dir: Path, item: dict, repo: Path) -> str:
+    """The branch an idea about a project comes back on: thinkerer/<the first part its steps built>,
+    or its name when it has no map."""
+    m = lab.item_map(item_dir)
+    progress = item_dir / "PROGRESS.md"
+    steps = parse_progress(progress.read_text(encoding="utf-8")).steps if progress.exists() else []
+    built = [p.id for p, _ in maps.built_by(m, steps)] if m else []
+    return branches.free_name(repo, built[0] if built else item_dir.name)
+
+
+def hand_over_branch(item_dir: Path, item: dict, project: dict, data: Path | None = None) -> str:
+    """After the final report of an idea about a project: its work becomes a branch in the project,
+    with what the runner needs once you merge it (the audits it updated, its map and the project's
+    map it started from: projectwork.settle_branches). The patches are still written. Returns a note."""
+    name, repo, data = item["project"], Path(project["path"]), data or PROJECT_DATA
+    work = lab.workdir(item_dir, item)
+    want = item["branch_name"]
+    if branches.exists(repo, want):                   # taken since the report named it
+        want = branches.free_name(repo, want[len(branches.PREFIX):])
+    title = lab.item_title(item_dir, item_dir.name)
+    try:
+        commit = branches.make_branch(repo, item["base_commit"], work, item["baseline"], want,
+                                      f"{title[:70]}\n\nMade by the idea thinkerer: lab\\{item_dir.name}\\REPORT.md "
+                                      "says what it does and what to check.\n")
+        files = [p for _, p in branches.changed_files(work, item["baseline"])]
+    except branches.BranchError as e:
+        return f"the branch couldn't be made ({e}); apply patches\\all.patch instead"
+    folder = data / name
+    b = projectwork.add_branch(folder, name=want, commit=commit, base=item["base_commit"], **{"from": "idea"},
+                               slug=item_dir.name, title=title, files=files)
+    kept = projectwork.branch_folder(folder, b["id"])
+    audits.keep_changed(work, repo, kept / "audits")
+    for src, dest in ((item_dir / maps.MAP, "map.md"), (item_dir / lab.MAP_DIR / lab.PROJECT_BASE, "base-map.md")):
+        if src.is_file():
+            write_text(kept / dest, src.read_text(encoding="utf-8"))
+    item["branch"] = {"name": want, "commit": commit, "id": b["id"]}
+    lab.save_item(item_dir, item)
+    return f"the work came back as the branch {want} in {name}"
 
 
 def audit_rules(config_writable: bool) -> str:
@@ -495,8 +868,13 @@ def run_audit_task(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
                                    rules=audit_rules(False), scopes=scope_list(d["scopes"]))
             protected = [str(audits_dir / ".gitignore"), str(audits_dir / "config.json")]
         else:
+            new = list(d.get("missing") or [])           # folders you agreed to add as units (part 5)
             prompt = render_prompt("audit_refresh.md", **values, rules=audit_rules(False),
-                                   scopes=scope_list(d["scopes"]))
+                                   scopes=scope_list(d["scopes"]) if d["scopes"] else "none",
+                                   missing=(f"\n\nThe user also agreed to add these folders as units of their own: "
+                                            f"{scope_list(new)}. Write an audit for each, as the skill's Setup mode "
+                                            "does in its step 5 (only that step: the folder and its config.json "
+                                            "are set up already)." if new else ""))
             protected = [str(audits_dir / ".gitignore"), str(audits_dir / "config.json")]
         spec = claude_run.RunSpec(
             kind=kind, prompt=prompt, cwd=path, tools=PROPOSAL_TOOLS + ["Skill", "Bash"],
@@ -528,11 +906,10 @@ def run_audit_task(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         audits.run_script(path, "status")                      # regenerates AUDIT_INDEX.md
         pa = audits.check_project(name, project)
         wanted = audits.parse_units((PROPOSALS / d["proposal"]).read_text(encoding="utf-8")) \
-            if kind == "audit_setup" else d["scopes"]
+            if kind == "audit_setup" else d["scopes"] + list(d.get("missing") or [])
         missing = [s for s in wanted if s not in pa.scopes]
         unchecked = unverified(path, d["scopes"]) if kind == "audit_verify" else []
-        ok = pa.has_audits and not pa.stale and (kind in ("audit", "audit_verify") or not missing) \
-            and not unchecked
+        ok = pa.has_audits and not pa.stale and (kind == "audit_verify" or not missing) and not unchecked
         if not ok:
             note = (f"still stale: {', '.join(pa.stale)}" if pa.stale else
                     f"no audit for: {', '.join(missing)}" if missing else
@@ -706,9 +1083,10 @@ def commands_rule(eff: rules.Effective, workdir: str) -> str:
     return text.replace("{{workdir}}", workdir).replace("{{internet}}", internet).replace("{{tools}}", tools)
 
 
-def exec_rules(commands: str | None = None) -> str:
-    """rules_exec.md, with the "no shell" rule replaced by `commands` for a run that has them."""
-    text = (PROMPTS / "rules_exec.md").read_text(encoding="utf-8").strip()
+def exec_rules(commands: str | None = None, name: str = "rules_exec.md") -> str:
+    """rules_exec.md (or the request runs' rules_request.md), with the "no shell" rule replaced by
+    `commands` for a run that has them."""
+    text = (PROMPTS / name).read_text(encoding="utf-8").strip()
     return NO_SHELL_RULE.sub(lambda _: commands.rstrip() + "\n", text) if commands else text
 
 
@@ -1015,7 +1393,15 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
                                if has_audits else "")
         label = f"step {step:02d}"
     else:
-        take = (f"apply `patches\\all.patch` in `{item['project_path']}` with `git apply`. It is based on "
+        # An idea about a project comes back as a branch in the project (SPEC.md 5.8, part 5), made
+        # once the report is written; the report names it, so it's chosen now.
+        if repo and project and not item.get("branch"):
+            item["branch_name"] = idea_branch_name(item_dir, item, Path(project["path"]))
+            lab.save_item(item_dir, item)
+        take = (f"the runner puts this work on a new branch, `{item['branch_name']}`, in `{item['project_path']}`, "
+                f"made from commit {item['base_commit'][:10]}; the user looks at it in VS Code and merges it. "
+                "`patches\\all.patch` holds the same changes." if repo and item.get("branch_name") else
+                f"apply `patches\\all.patch` in `{item['project_path']}` with `git apply`. It is based on "
                 f"commit {item['base_commit'][:10]}; if that repo has moved on, apply it on a branch made "
                 "from that commit." if repo else f"copy `{work.name}\\` to wherever the app should live.")
         prompt = render_prompt("execute_report.md", **values, take=take)
@@ -1123,6 +1509,8 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         note = guide_note
     if copy_failed:
         note = "the step couldn't start as a copy of its base conversation; the next run starts fresh"
+    if phase == "report" and ok and repo and project and item.get("branch_name") and not item.get("branch"):
+        note = hand_over_branch(item_dir, item, project)
     home = cfg["runs"].get("apps_home")
     if phase == "report" and ok and not repo and home and not item.get("home"):
         try:                               # its own folder, with a CLAUDE.md for the chat that runs it
@@ -1323,7 +1711,13 @@ def settle_guide(item_dir: Path, res, stopped_early: bool) -> tuple[bool, str]:
     return False, ""
 
 
-def attached_note(item_dir: Path, pending: list[str]) -> str:
+ITEM_ATTACHED = ("Say how each fits what is already built and the plan: which steps use it and how, what it "
+                 "changes, and anything that conflicts with finished steps.")
+PROJECT_ATTACHED = ("A screenshot often shows the problem itself. Say how each fits the project, and name in "
+                    "\"What the run does\" the ones the run needs.")
+
+
+def attached_note(item_dir: Path, pending: list[str], how: str = ITEM_ATTACHED) -> str:
     """For the change run: the files the user attached for this change, with their comments."""
     if not pending:
         return ""
@@ -1331,9 +1725,7 @@ def attached_note(item_dir: Path, pending: list[str]) -> str:
     lines = "\n".join(f"- `attachments\\{n}`: {' '.join((notes.get(n) or '(no comment)').split())[:1500]}"
                       for n in pending)
     return ("\n\n**The user attached files for this change** (with their comments):\n"
-            f"{lines}\n\nOpen them (images and PDFs can be read too). Say how each fits what is already "
-            "built and the plan: which steps use it and how, what it changes, and anything that conflicts "
-            "with finished steps. Never change the attachments.")
+            f"{lines}\n\nOpen them (images and PDFs can be read too). {how} Never change the attachments.")
 
 
 # The change run (SPEC.md 5.8, part 3; PRODUCT.md 3C and 10.3). It answers a map you saved, a wish,
@@ -1372,8 +1764,6 @@ def change_prompt(item_dir: Path, values: dict, eff: rules.Effective, cfg: dict,
                   workdir: str) -> str:
     """The change run's prompt: your map changes, your words (CHANGE.md), the files you attached, and
     when it must ask you first."""
-    rec = lab.change_record(item_dir)
-    n = int((rec.get("change") or {}).get("round") or 1)
     changed = lab.map_changes(item_dir)
     has_map = (item_dir / maps.MAP).exists()
     progress_file = item_dir / "PROGRESS.md"
@@ -1390,9 +1780,7 @@ def change_prompt(item_dir: Path, values: dict, eff: rules.Effective, cfg: dict,
         built=f"{built} of its {len(steps)} steps are built." if steps else "",
         map_changes=("\n".join(f"- {c['text']}" for c in changed) if changed else
                      "(nothing: the user didn't change the map)" if has_map else "(nothing: this work has no map yet)"),
-        wrote=("**What the user wrote** is in `CHANGE.md`"
-               + (f": this is round {n}, so it also holds your earlier answers. Answer their latest message"
-                  if n > 1 else "") + "."),
+        wrote=change_wrote(item_dir),
         attached=attached_note(item_dir, lab.pending_attachments(item_dir)),
         audits_read=(f" (`{workdir}\\.claude_audits\\AUDIT_INDEX.md`, then the `AUDIT.md` of the units their "
                      "`code:` lines name)" if has_audits else ""),
@@ -1936,13 +2324,14 @@ def trigger(args) -> int:
             paused = (ROOT / "PAUSE").exists()       # re-read: the UI's pause button acts between runs too
             if not args.dry_run and not paused:
                 ensure_lab_audits(projects_for(args))
+                settle_all_branches(projects_for(args))
             items = lab.load_items()
             keep_going = keep_going_slugs(proposals, items) if not args.dry_run else \
                 {s for s in read_json(KEEP_GOING, {}) if isinstance(s, str)}
             tasks = plan_tasks(inbox, proposals, st["inbox_map"], st["attempts"],
                                st["meta"].get("last_suggestion"), cfg, time.time(),
                                items=items, seen=st["seen"],
-                               projects=check_projects(args, cfg.get("audits", {}).get("verify_days", 30)),
+                               projects=check_projects(args, cfg.get("audits", {}).get("verify_days", 30), cfg),
                                keep_going=keep_going)
             if args.only:
                 tasks = [t for t in tasks if t.kind == args.only]

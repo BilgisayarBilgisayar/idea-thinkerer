@@ -219,10 +219,10 @@ def set_note(folder: Path, name: str, note: str) -> bool:
     return False
 
 
-def merge(src: Path, dest: Path, move: bool) -> list[str]:
-    """Bring src's attachments into dest (renaming any that clash), moving or copying them. Returns
-    the names they have in dest."""
-    entries = load(src)
+def merge(src: Path, dest: Path, move: bool, only: list[str] | None = None) -> list[str]:
+    """Bring src's attachments into dest (renaming any that clash), moving or copying them; only the
+    ones named, if `only` is given. Returns the names they have in dest."""
+    entries = [e for e in load(src) if only is None or e["name"] in only]
     if not entries:
         return []
     have = load(dest)
@@ -244,7 +244,9 @@ def merge(src: Path, dest: Path, move: bool) -> list[str]:
         have.append({**e, "name": name})
         names.append(name)
     save(dest, have)
-    if move:
+    if move and only is not None:
+        save(src, [e for e in load(src) if e["name"] not in only])
+    elif move:
         for f in (INDEX, NOTES):
             (src / f).unlink(missing_ok=True)
         if src.exists() and not any(src.iterdir()):

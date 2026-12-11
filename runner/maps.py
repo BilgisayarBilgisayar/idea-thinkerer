@@ -454,6 +454,88 @@ def rough_text(section: str, title: str = "") -> str:
             + ("\n\n## Connections\n" + "\n".join(conns) if conns else "") + "\n")
 
 
+# ---------- merging two maps (part 5) ----------
+#
+# An idea about one of your projects starts from the project's map and reshapes it. When you merge its
+# branch, the project's map takes those changes, part by part (by id), against the map the idea
+# started from, so changes made to the project's map meanwhile stay.
+
+FIELDS = ("name", "line", "code", "note", "parent")
+
+
+def merge(base: Map, ours: Map, theirs: Map) -> tuple[Map, list[str]]:
+    """Three-way merge by id: what `theirs` changed against `base` goes into `ours`. Where both changed
+    the same thing differently, ours stays, and the conflict is listed in words. Returns (the merged
+    map, the conflicts). Free: no Claude run."""
+    conflicts: list[str] = []
+    rec = lambda m, pid: {f: list(getattr(m.index[pid], f)) if f == "code" else getattr(m.index[pid], f)  # noqa: E731
+                          for f in FIELDS}
+    merged: dict[str, dict] = {}
+    order = [p.id for p in walk(ours)] + [p.id for p in walk(theirs) if p.id not in ours.index]
+    for pid in order:
+        b = rec(base, pid) if pid in base.index else None
+        o = rec(ours, pid) if pid in ours.index else None
+        t = rec(theirs, pid) if pid in theirs.index else None
+        if b is None:                                   # new on one side, or on both
+            merged[pid] = o or t
+            if o and t and o != t:
+                conflicts.append(f"\"{o['name']}\" ({pid}) was added on both sides; the project's version stays")
+            continue
+        if o is None:                                   # removed from the project's map: stays removed
+            if t is not None and t != b:
+                conflicts.append(f"\"{b['name']}\" ({pid}) was removed from the project's map, so the idea's "
+                                 "changes to it were left out")
+            continue
+        if t is None:                                   # the idea removed it
+            if o == b:
+                continue
+            conflicts.append(f"the idea removed \"{b['name']}\" ({pid}), but it changed on the project's map "
+                             "meanwhile, so it stays")
+            merged[pid] = o
+            continue
+        out = dict(o)
+        for f in FIELDS:
+            if t[f] != b[f] and o[f] == b[f]:
+                out[f] = t[f]
+            elif t[f] != b[f] and o[f] != t[f]:
+                conflicts.append(f"\"{o['name']}\" ({pid}): its {f} changed on both sides; the project's stays")
+        merged[pid] = out
+    m = Map(ours.title or theirs.title)
+    for pid, r in merged.items():
+        m.index[pid] = Part(pid, r["name"], r["line"], list(r["code"]), r["note"], parent=r["parent"])
+    for pid, p in m.index.items():                      # a part whose holder is gone, or that would hold
+        seen, up = {pid}, p.parent                      # itself, goes to the top
+        while up and up in m.index and up not in seen:
+            seen.add(up)
+            up = m.index[up].parent
+        if p.parent not in m.index or up in seen:
+            p.parent = ""
+    for pid in merged:
+        m.children(m.index[pid].parent).append(m.index[pid])
+
+    def keyed(x: Map) -> dict:
+        return {(c.a, c.b): c for c in x.connections}
+
+    cb, co, ct = keyed(base), keyed(ours), keyed(theirs)
+    conns: dict = {}
+    for k in list(co) + [k for k in ct if k not in co]:
+        b, o, t = cb.get(k), co.get(k), ct.get(k)
+        val = lambda c: (c.label, c.note, c.both) if c else None      # noqa: E731
+        if o is None and b is not None:
+            continue                                    # removed from the project's map
+        if t is None and b is not None and val(o) == val(b):
+            continue                                    # the idea removed it
+        if t is not None and val(t) != val(b) and val(o) == val(b):
+            conns[k] = t
+        else:
+            conns[k] = o or t
+    m.connections = [Connection(c.a, c.b, c.label, c.note, c.both) for c in conns.values()
+                     if c.a in m.index and c.b in m.index]
+    if not m.parts:
+        raise MapError(["the merged map has no parts"])
+    return m, conflicts
+
+
 def shown_at(m: Map, pid: str, inside: str = "") -> str:
     """The box that stands for pid when the page shows the parts inside `inside`: pid itself, or the
     part at that level that holds it. "" when pid is outside what's shown (or is `inside` itself)."""

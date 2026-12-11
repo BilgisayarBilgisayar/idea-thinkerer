@@ -247,7 +247,7 @@ def load_items(lab: Path = LAB) -> dict[str, Item]:
     reviews = council.wanted(lab)
     for item_dir in sorted(p for p in lab.iterdir() if p.is_dir()):
         item = load_item(item_dir)
-        if item is None:
+        if item is None or item.get("requests"):      # a project's requests' copy (projectwork.py)
             continue
         progress_file = item_dir / "PROGRESS.md"
         progress = parse_progress(progress_file.read_text(encoding="utf-8")) if progress_file.exists() else None
@@ -295,14 +295,21 @@ def map_ready(item: dict, data: Path | None = None) -> bool:
     return item.get("kind") != "repo" or project_map(item, data) is not None
 
 
+PROJECT_BASE = "project-base.md"     # in .map\\: the project's map a copy of a project started from
+
+
 def start_map(item_dir: Path, item: dict, data: Path | None = None) -> str | None:
     """Before a run that draws this work's map: a copy of a project gets the project's map to start
-    from. Returns MAP.md's text from before (None if there was none), to put back if the run fails."""
+    from, kept as .map\\project-base.md too, so its changes can go back into the project's map once
+    you merge its branch (part 5). Returns MAP.md's text from before (None if there was none), to put
+    back if the run fails."""
     target = item_dir / maps.MAP
     before = target.read_text(encoding="utf-8") if target.exists() else None
     source = project_map(item, data)
     if before is None and source is not None:
-        write_text(target, source.read_text(encoding="utf-8"))
+        text = source.read_text(encoding="utf-8")
+        write_text(target, text)
+        write_text(item_dir / MAP_DIR / PROJECT_BASE, text)
     return before
 
 
@@ -992,9 +999,10 @@ def undo_new_look(item_dir: Path, aside: Path) -> None:
         save_design_record(item_dir, record)
 
 
-def drop_change(item_dir: Path) -> None:
+def drop_change(item_dir: Path, result: str = "dropped", **facts) -> None:
     """Drop my change: the map goes back to the version Claude last answered, the files you attached
-    for it are removed, and the discussion goes to What changed as dropped."""
+    for it are removed, and the discussion goes to What changed as dropped (or as `result`: on a
+    project's page, a bigger request you approved, or put off with Not now)."""
     rec = change_record(item_dir)
     changed = map_changes(item_dir)
     old = answered_map(item_dir)
@@ -1003,8 +1011,8 @@ def drop_change(item_dir: Path) -> None:
     for name in pending_attachments(item_dir):
         attachments.remove(item_dir / attachments.ATTACH, name)
     if (item_dir / CHANGE).exists() or changed:
-        archive_change(item_dir, "dropped", map_changes=[c["text"] for c in changed],
-                       parts=sorted({p for c in changed for p in c["parts"]}))
+        archive_change(item_dir, result, map_changes=[c["text"] for c in changed],
+                       parts=sorted({p for c in changed for p in c["parts"]}), **facts)
     rec.pop("attached", None)
     rec["change"] = None
     save_change_record(item_dir, rec)

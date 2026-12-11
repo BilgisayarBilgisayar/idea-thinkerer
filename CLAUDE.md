@@ -12,7 +12,12 @@ agreed design and wins over everything else. `STATUS.md` (generated) shows the l
   - attachments; for an approved item: your side of a change (`CHANGE.md`, `.map\`), its map
     (`MAP.md`, saved from the Map tab's draft), the guide's approval (`.guide\`), its look picks,
     a blocked item's PROGRESS.md answer, and its `rules.json`
-  - `projects.toml`, only for "Apply to all work on <project>" on a rule-change card
+  - `projects.toml`, only for "Apply to all work on <project>" on a rule-change card, and Register
+    (it adds a project)
+  - on a project's page (`/project/<name>`): your side of a change (`projects\<name>\CHANGE.md`,
+    `.map\`, `attachments\`), its `MAP.md`, and `requests.json`, `branches.json` and `units.json`;
+    in the project itself only Discard (it deletes a `thinkerer/*` branch), Register's audit hooks,
+    and the audits a merged branch brings back to `.claude_audits\`
   - `state\settings.json`, `council.json` and `keep_going.json`, and the PAUSE file
 
   Its "Do it now" buttons start `idle_runner.py --force --only <kind> --target <name>`. "Build the
@@ -29,8 +34,8 @@ agreed design and wins over everything else. `STATUS.md` (generated) shows the l
   They hold personal and runtime data.
 - **Save `ideas\` and `projects\` at the end of each work session:** `git add ideas projects` and
   commit, so the proposals, notes and project maps the UI and runs write have a history (the user's
-  choice, 2026-12-10; `projects\` holds each registered project's `MAP.md` since 2026-12-11).
-  Attachments stay git-ignored. There's no remote, so this is a local history, not a backup.
+  choice, 2026-12-10; `projects\` holds each registered project's `MAP.md`, conversation, requests
+  and branches since 2026-12-11). Attachments stay git-ignored. There's no remote, so this is a local history, not a backup.
 
 ## Codebase audits
 Before reading source to understand structure, check `.claude_audits/AUDIT_INDEX.md` first.

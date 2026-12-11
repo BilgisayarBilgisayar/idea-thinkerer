@@ -40,6 +40,9 @@ DEFAULTS = {
               "audit_verify": 3, "map": 5},
     # The change run asks you first above this cost, in % of a 5-hour window (about 10% of a week).
     "change": {"ask_above": 75},
+    # What you ask for on a project's page (SPEC.md 5.8, part 5): done by itself up to this size; one
+    # request run takes at most per_run of them, and at most max_cost of work.
+    "requests": {"small_up_to": 6, "per_run": 4, "max_cost": 12},
     # Audits during builds and the second check (SPEC.md 5.8, the user's decisions of 2026-12-11).
     "audits": {"verify_days": 30,          # your projects: check an audit against changed code at most this often
                "verify_units_per_run": 4},  # audits one lab run writes or checks, at most

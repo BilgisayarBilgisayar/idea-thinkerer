@@ -354,6 +354,46 @@ def plan_changes(proposals: list[Proposal], items: dict[str, Item], attempts: di
     return out
 
 
+def plan_project_changes(projects: list, attempts: dict, cfg: dict) -> list[Task]:
+    """The change run for what you wrote, attached or changed on a project's page (SPEC.md 5.8, part
+    5), right after the changes to your ideas: requests don't wait (the user's correction of
+    2026-12-11). Tries count per change, as for ideas (lab.change_key)."""
+    out = []
+    for pa in projects:
+        key = getattr(pa, "change_key", 0)
+        if (pa.git and getattr(pa, "change", "") == "review"
+                and attempts.get(f"project_change:{pa.name}:{key}", 0) < cfg["runs"]["max_attempts"]):
+            out.append(Task("project_change", f"{pa.name}: answer your request", cfg["costs"].get("change", 6),
+                            {"project": pa.name, "key": key}))
+    return out
+
+
+def batch_key(reqs: list[dict]) -> str:
+    """Which requests a run's tries count for (projectwork.py): Try again on a failed one makes it a
+    new try."""
+    return ",".join(f"{r['id']}.{int(r.get('tries') or 0)}" for r in reqs)
+
+
+def plan_requests(projects: list, attempts: dict, cfg: dict) -> list[Task]:
+    """One run for the small requests waiting on a project, as many as fit (pa.batch), ahead of
+    proposals and builds. Its cost is what the change run sized them at (a build step each, if it
+    didn't say)."""
+    out = []
+    step = cfg["costs"]["step"]
+    for pa in projects:
+        batch = getattr(pa, "batch", None) or []
+        if not pa.git or not batch:
+            continue
+        key = batch_key(batch)
+        if attempts.get(f"requests:{pa.name}:{key}", 0) >= cfg["runs"]["max_attempts"]:
+            continue
+        cost = max(step, sum(float(r.get("size") or step) for r in batch))
+        what = "your request" if len(batch) == 1 else f"your {len(batch)} requests"
+        out.append(Task("requests", f"{pa.name}: do {what}", cost,
+                        {"project": pa.name, "ids": [r["id"] for r in batch], "key": key}))
+    return out
+
+
 def plan_audits(projects: list, proposals: list[Proposal], attempts: dict, cfg: dict,
                 open_count: int) -> list[Task]:
     """Audit work for registered git projects (projects: audits.ProjectAudits records).
@@ -370,9 +410,13 @@ def plan_audits(projects: list, proposals: list[Proposal], attempts: dict, cfg: 
         if not pa.git:
             continue
         if pa.has_audits:
-            if pa.stale and attempts.get(f"audit:{pa.name}", 0) < max_attempts:
-                tasks.append(Task("audit", f"{pa.name}: refresh {len(pa.stale)} stale audit(s)",
-                                  costs["audit"], {"project": pa.name, "scopes": list(pa.stale)}))
+            new = list(getattr(pa, "new_units", None) or [])     # growing folders you agreed to add (part 5)
+            if (pa.stale or new) and attempts.get(f"audit:{pa.name}", 0) < max_attempts:
+                what = ", ".join(x for x in (f"refresh {len(pa.stale)} stale audit(s)" if pa.stale else "",
+                                             f"write {len(new)} new one(s)" if new else "") if x)
+                tasks.append(Task("audit", f"{pa.name}: {what}",
+                                  costs["audit"] + costs.get("audit_verify", 3) * len(new),
+                                  {"project": pa.name, "scopes": list(pa.stale), "missing": new}))
             continue
         setup = setups.get(pa.name)
         if setup is None:
@@ -416,7 +460,9 @@ def plan_tasks(inbox: list[tuple[str, str]], proposals: list[Proposal], inbox_ma
     and of 2026-12-11: audit work ahead of builds, SPEC.md 5.8):
 
     1. revise: proposals you asked to change
-    2. change: answer a change of yours to work in development (a map you saved, a wish, files)
+    2. change: answer a change of yours to work in development (a map you saved, a wish, files), then
+       what you asked for on a project's page (project_change)
+    2b. requests: the small requests on your projects (part 5: requests don't wait)
     3. propose, when the next inbox line is one of *your* ideas
     4. audits on your projects: approved setups, setup proposals, stale refreshes, then the first
        map of a project whose audits are current
@@ -434,6 +480,8 @@ def plan_tasks(inbox: list[tuple[str, str]], proposals: list[Proposal], inbox_ma
         if p.status == "REVISE" and attempts.get(f"revise:{p.name}", 0) < runs["max_attempts"]:
             tasks.append(Task("revise", p.title, costs["revise"], {"proposal": p.name}))
     tasks += plan_changes(proposals, items or {}, attempts, cfg, keep_going)
+    tasks += plan_project_changes(projects or [], attempts, cfg)
+    tasks += plan_requests(projects or [], attempts, cfg)
 
     open_count = sum(1 for p in proposals if p.status == "PROPOSED")
     pending = [(o, line) for o, line in inbox if line not in inbox_map]

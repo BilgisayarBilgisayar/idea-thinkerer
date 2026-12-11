@@ -190,6 +190,50 @@ def changes(item_dir: Path) -> list[Message]:
     return msgs
 
 
+OUTCOME_WORDS = {"not now": "**Not now.**", "approved": "**Approved it as an idea about this project.**"}
+
+
+def project(folder: Path, requests: list[dict], branches: list[dict]) -> list[Message]:
+    """A project's page (SPEC.md 5.8, part 5): your requests and Claude's answers, then what came of
+    them: each request done (on its branch) or not, the branches you merged or discarded, and the
+    branches ideas about the project came back on. Oldest first."""
+    msgs = changes(folder)
+    for r in lab.change_history(folder):
+        words = OUTCOME_WORDS.get(r.get("outcome"))
+        if words:
+            at = float(r.get("at") or 0)
+            msgs.append(Message("you", day_of(at), "change", words + (
+                f" Its proposal is `{r['proposal']}`, on the Ideas page." if r.get("proposal") else ""), at=at))
+    for r in requests:
+        rid, run_at = r.get("id"), float(r.get("ran") or r.get("at") or 0)
+        if r.get("state") == "built" or r.get("state") == "taken":
+            msgs.append(Message("claude", day_of(run_at), "built",
+                                f"Did request {rid}: it's on the branch `{r.get('branch', '')}`"
+                                + (", tested." if r.get("tested") else ", not tested here.")
+                                + " Look at it in VS Code and merge it when you like.", ("See it", "requests"),
+                                at=run_at))
+        elif r.get("state") == "failed":
+            msgs.append(Message("claude", day_of(run_at), "built",
+                                f"Couldn't do request {rid}: {r.get('note') or 'see its report'}.",
+                                ("See it", "requests"), at=run_at))
+        if r.get("state") == "discarded":
+            at = float(r.get("discarded") or 0)
+            msgs.append(Message("you", day_of(at), "change", f"**Discarded request {rid}.**", at=at))
+    for b in branches:
+        at = float(b.get("settled") or 0)
+        if b.get("from") == "idea":
+            made = float(b.get("at") or 0)
+            msgs.append(Message("claude", day_of(made), "done", f"“{b.get('title', '')}” came back as the branch "
+                                f"`{b['name']}`.", ("See it", "requests"), at=made))
+        if b.get("state") == "taken":
+            msgs.append(Message("you", day_of(at), "done", f"**Merged `{b['name']}`.**"
+                                + (" Its map changes are in the project's map now." if b.get("map_merged") else ""),
+                                at=at))
+        elif b.get("state") == "gone":
+            msgs.append(Message("you", day_of(at), "change", f"**Deleted `{b['name']}`** in the project.", at=at))
+    return sorted(msgs, key=Message.key)
+
+
 def _work(item_dir: Path, runs: list[dict], home: str) -> list[Message]:
     msgs: list[Message] = []
     ptext = (item_dir / "PROGRESS.md").read_text(encoding="utf-8") if (item_dir / "PROGRESS.md").exists() else ""

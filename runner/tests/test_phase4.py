@@ -106,7 +106,8 @@ class PromptTests(unittest.TestCase):
                  "map_code", "built", "map_changes", "wrote", "step_cost", "brief_cost", "ask_above", "map_apply",
                  "tag_rule",
                  # the guide book around the map (SPEC.md 5.8, part 4)
-                 "with_map", "read_map", "question_part", "feature_sections", "part_list", "guide_arrange"}
+                 "with_map", "read_map", "question_part", "feature_sections", "part_list", "guide_arrange",
+                 "small", "requests", "base", "audits_note"}
         for f in idle_runner.PROMPTS.glob("*.md"):
             used = set(re.findall(r"\{\{(\w+)\}\}", f.read_text(encoding="utf-8")))
             self.assertLessEqual(used, known, f.name)

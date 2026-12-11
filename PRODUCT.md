@@ -489,7 +489,7 @@ working (they redirect), and no file on disk changes format.
 
 ## 10. The map: a project's parts, audits that keep up, and every project (agreed 2026-12-11)
 
-**Agreed with you on 2026-12-11. Parts 1 to 4 are built; parts 5 to 7 are not built yet (10.9).** It grew from a friend's way of organizing big
+**Agreed with you on 2026-12-11. Parts 1 to 5 are built; parts 6 and 7 are not built yet (10.9).** It grew from a friend's way of organizing big
 projects and from three projects on GitHub (archify, visual-explainer and Understand-Anything),
 used as ideas only: nothing of theirs is installed or run. It replaces the two proposals that were
 here, fixes and changes for every project (now 10.6) and how runs handle problems (now 10.7), with
@@ -677,6 +677,30 @@ every project I put on there and add or change stuff from there as well."
 - **Register** (part 4 of section 9) becomes part of this: once an app runs, one click makes it a
   project.
 
+*As built on 2026-12-11 (plain until part 7):*
+- **The page.** "Open its page" on the Projects page leads to a project's page. It has five tabs:
+  - **Conversation:** your messages and Claude's answers.
+  - **Map:** you change it as on an idea's.
+  - **Requests:** the branches to look at, what's still to do, and what couldn't be done.
+  - **Audits:** with the folders that have grown.
+  - **Rules.**
+- **Answers.** Claude answers your message in the next idle run:
+  - **Small:** it waits on the Requests tab as a request.
+  - **Bigger:** a short proposal with Approve and Not now. Approve turns it into approved work about
+    the project, with the conversation as its notes and your files with it.
+  - **Unclear:** a question with buttons.
+- **The request run.** It takes up to four small requests at once and comes back as one branch,
+  `thinkerer/<part>`. Each request has its report and says whether it was tested.
+- **Merging.** The page notices by itself when you merge a branch or delete it. Discard deletes the
+  branch for you, but never one you've checked out or added commits to. A request that fails twice
+  waits with the reason and Try again.
+- **Ideas about a project** come back the same way, and their map changes go into the project's map
+  when you merge. Where you and the idea changed the same thing, yours stays and the page says so.
+- **Register** is one button on a finished app's page. Afterwards the app's idea page opens its
+  project page, which starts with how the app was built.
+- **"Draw the map again" was left out.** A project's map is changed on its Map tab. A fresh drawing
+  would give the parts new ids, which waiting requests and ideas about the project rely on.
+
 ### 10.7 When runs make their own calls or get stuck (was section 11)
 You asked on 2026-12-10 whether builds can solve problems the way an interactive chat does. Inside a
 project they mostly can: they run tests, fix what fails, and try up to two other approaches before
@@ -740,7 +764,11 @@ Seven parts. Each works on its own and is tested before the next.
    - approving the guide book approves the map
    - an older guide book arranged around the map when its map is drawn
    - proposals with a rough map and "Before you decide", which the proposal's page opens with
-5. **Every project:** project pages, requests, branches, and Register (from part 4 of section 9).
+5. **Every project.** Built on 2026-12-11, not yet tried on a real run.
+   - a page for every project, with its message box, map, requests, audits and rules
+   - small requests done by themselves and coming back as a branch; bigger ones as a short proposal
+   - ideas about a project coming back as a branch, with their map merged into the project's
+   - growing folders, and Register (from part 4 of section 9)
 6. **"Calls I made", and "Investigate this with Claude".**
 7. **The look of the map.**
 
