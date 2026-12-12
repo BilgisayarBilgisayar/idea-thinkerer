@@ -43,6 +43,10 @@ backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:999px;paddi
 border:1px solid var(--line);border-radius:999px;padding:4px}
 .zoom button{border:0;background:none;border-radius:999px;min-width:32px;height:30px;padding:0 11px;color:var(--mist);font-size:14px}
 .zoom button:hover{background:var(--act-bg);color:var(--act-fg)}
+.depth{display:flex;align-items:center;gap:9px;margin-left:auto;background:color-mix(in srgb,var(--card) 88%,transparent);
+backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:999px;padding:4px 14px;font-size:13.5px;color:var(--mist)}
+.depth input{width:96px;margin:0;accent-color:var(--lamp);cursor:pointer}
+.depth output{min-width:1ch;color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
 .hint{position:absolute;left:18px;bottom:14px;margin:0;max-width:calc(50% - 250px);font-size:13px;line-height:1.35;color:var(--dim);
 transition:opacity .6s;pointer-events:none}
 .hint.gone{opacity:0}

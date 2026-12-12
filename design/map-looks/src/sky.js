@@ -6,7 +6,7 @@
 window.LOOK = (function () {
   const RC = 64, TURN = 420;              // the middle moon's radius; seconds for one slow turn
   let A, cam, view, world, svg, stars, bodies = {}, place = {}, wires = [], cur = {at: null, part: ""}, built = false;
-  let spin = 0, idle = true, busy = false, last = 0, RX = 300, RY = 230;
+  let spin = 0, idle = true, busy = false, last = 0, RX = 300, RY = 230, drawn = 0;
   const GX = 160, GY = 120;               // how far beyond the ring the parts outside wait
 
   function radius(id) { return 25 + 6 * Math.min(A.size(id) - 1, 4); }
@@ -44,23 +44,41 @@ window.LOOK = (function () {
   function body(id, at) {
     const center = id === at, p = id ? A.P[id] : null, el = document.createElement("div");
     const r = center ? RC : place[id].r, f = A.frac(p);
-    el.className = "body" + (center ? " center" : "") + (place[id] && place[id].ghost ? " ghost" : "") + (p && p.children.length ? " ringed" : "");
+    el.className = "body" + (center ? " center" : "") + (place[id] && place[id].ghost ? " ghost" : "") + (p && p.children.length ? " ringed" : "") +
+                   (p && !center && place[id] && !place[id].ghost && A.opens(id) ? " open" : "");
     el.setAttribute("data-id", id);
     el.tabIndex = 0;
     el.setAttribute("role", "button");
     el.setAttribute("aria-label", p ? p.name : A.D.title);
     el.style.setProperty("--h", p ? p.own : "var(--lamp)");
     el.style.setProperty("--r", r + "px");
+    const open = !!p && !center && !place[id].ghost && A.opens(id);   // the slider lets you see inside it
     const sub = center ? (A.count(p) ? A.count(p) + " steps built" : "") :
       place[id].ghost ? "in " + (p.parent ? A.P[p.parent].name : A.D.title) :
+      open ? "" :
       p.children.length ? p.children.length + (p.children.length === 1 ? " part" : " parts") + " inside" :
       A.count(p) ? A.count(p) + " steps" : "";
-    el.innerHTML = (p && p.children.length && !center && !place[id].ghost ? '<span class="ring"></span>' : "") +
+    el.innerHTML = (p && p.children.length && !open && !center && !place[id].ghost ? '<span class="ring"></span>' : "") +
+      (open ? satellites(id, r) : "") +
       '<span class="orb">' + A.moon(f === null ? null : f, r) + "</span>" +
       '<span class="lab"><span class="name">' + A.esc(p ? p.name : A.D.title) + "</span>" +
       (center && (p ? p.line : A.D.build) ? '<span class="say">' + A.esc(p ? p.line : A.D.build) + "</span>" : "") +
+      (open ? '<span class="kids">' + names(id) + "</span>" : "") +
       (sub ? '<span class="sub">' + A.esc(sub) + "</span>" : "") + "</span>";
     return el;
+  }
+  function satellites(id, r) {           // its own parts circle it, small moons lit as far as they're built
+    const kids = A.P[id].children, n = kids.length;
+    return kids.map(function (c, i) {
+      const a = (-90 + i * 360 / n + (n === 2 ? 90 : 0)) * Math.PI / 180, q = A.P[c], d = r + 17;
+      return '<span class="sat" style="left:' + (Math.cos(a) * d).toFixed(1) + "px;top:" + (Math.sin(a) * d).toFixed(1) +
+             "px;--h:" + q.own + '" title="' + A.esc(q.name) + '">' + A.moon(A.frac(q), A.opens(c) ? 7.5 : 6) + "</span>";
+    }).join("");
+  }
+  function names(id) {                   // and their names under it; a part that opens too lists its own
+    return A.P[id].children.map(function (c) {
+      return A.esc(A.P[c].name) + (A.opens(c) ? " <i>(" + names(c) + ")</i>" : "");
+    }).join('<i> · </i>');
   }
   function build(at) {
     const lv = level(at);
@@ -153,8 +171,14 @@ window.LOOK = (function () {
     return el.animate(frames, Object.assign({easing: "cubic-bezier(.3,.7,.2,1)", fill: "backwards"}, opts)).finished.catch(function () {});
   }
   function show(s, animate) {
-    const prev = cur;
+    const prev = cur, deep = drawn !== A.depth();
     cur = s;
+    drawn = A.depth();
+    if (built && animate && s.at === prev.at && deep) {   // the slider moved: the moons open where they are
+      build(s.at); select(s.part);
+      Object.keys(bodies).forEach(function (id) { anim(bodies[id], [{opacity: .35}, {opacity: 1}], {duration: 380}); });
+      return;
+    }
     if (built && animate && s.at === prev.at) { select(s.part); fit(true); return; }
     if (!built || !animate || A.REDUCED) { build(s.at); fit(false); select(s.part); return; }
     busy = true;
@@ -296,6 +320,13 @@ background:radial-gradient(closest-side,var(--sky2) 62%,transparent)}
 .body.ghost .sub{color:var(--dim)}
 .body.sel .orb{filter:drop-shadow(0 0 6px var(--lamp)) drop-shadow(0 0 22px color-mix(in srgb,var(--lamp) 70%,transparent))}
 .body.sel .name{color:var(--lamptext)}
+.body .sat{position:absolute;transform:translate(-50%,-50%);pointer-events:none;line-height:0;
+filter:drop-shadow(0 0 5px color-mix(in srgb,var(--h) 70%,transparent))}
+.body .sat .moon .disc{fill:color-mix(in srgb,var(--h) 24%,var(--side));stroke:var(--h);stroke-width:1.3}
+.body.open .lab{top:calc(var(--r) + 29px)}
+.body .kids{width:max-content;max-width:max(240px,calc(200px * var(--inv,1)));white-space:normal;margin-top:3px;
+font-size:max(12px,calc(10px * var(--inv,1)));line-height:1.35;color:var(--mist);text-align:center;text-shadow:0 1px 6px var(--side)}
+.body .kids i{font-style:normal;color:var(--dim)}
 .say-line{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;font-size:max(12.5px,calc(12px * var(--inv,1)));color:var(--text);background:var(--card);
 border:1px solid color-mix(in srgb,var(--lamp) 60%,transparent);border-radius:999px;padding:2px 9px;opacity:0;pointer-events:none;transition:opacity .2s}
 .say-line.on{opacity:1}

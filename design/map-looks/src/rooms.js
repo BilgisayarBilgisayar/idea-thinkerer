@@ -3,8 +3,9 @@
    until it fills the view, and the rooms inside grow readable. */
 "use strict";
 window.LOOK = (function () {
-  const LEAF_W = 240, LEAF_H = 122, HEAD = [100, 86, 78], PAD = 22, GAP = 18;
-  let A, cam, world, lines, L = {}, boxes = {}, labels = {}, bounds, cur = {at: "", part: ""}, linkset = [];
+  const LEAF_W = 240, LEAF_H = 122, SMALL_W = 182, SMALL_H = 76, HEAD = [100, 86, 78], PAD = 22, GAP = 18;
+  let A, cam, view, world, lines, L = {}, boxes = {}, labels = {}, bounds, cur = {at: "", part: ""}, linkset = [];
+  let shape = 0, settling = 0;
 
   // ---------- the plan: rooms packed in columns, the shape closest to the space they go in
   function pack(items, aspect) {
@@ -32,9 +33,14 @@ window.LOOK = (function () {
     });
     return {w: best.w, h: best.h, pos: pos};
   }
+  function small(id) { return A.rel(id) >= 2; }     // a block inside a block: its name, and no more
   function measure(id) {
     const p = A.P[id];
-    if (!p.children.length) { p._m = {w: LEAF_W, h: LEAF_H}; return p._m; }
+    if (!A.opens(id)) {                 // a closed block: a main one has room for its name, line and what's inside
+      const more = p.children.length ? 26 : 0;
+      p._m = small(id) ? {w: SMALL_W, h: SMALL_H} : p.depth ? {w: LEAF_W, h: LEAF_H + more} : {w: 300, h: 140 + more};
+      return p._m;
+    }
     const items = p.children.map(function (c) { const m = measure(c); return {id: c, w: m.w, h: m.h}; });
     const pk = pack(items, 1.55), head = HEAD[Math.min(p.depth, 2)];
     p._m = {w: Math.max(pk.w + 2 * PAD, 320), h: pk.h + head + PAD, pk: pk, head: head};
@@ -43,44 +49,58 @@ window.LOOK = (function () {
   function place(id, x, y, w) {
     const p = A.P[id], m = p._m;
     L[id] = {x: x, y: y, w: w, h: m.h};
-    if (!p.children.length) return;
+    if (!A.opens(id)) return;
     const ox = x + (w - m.pk.w) / 2, oy = y + m.head;
     p.children.forEach(function (c) { const q = m.pk.pos[c]; place(c, ox + q.x, oy + q.y, q.w); });
   }
   function layout() {
     L = {};
     const items = A.D.top.map(function (id) { const m = measure(id); return {id: id, w: m.w, h: m.h}; });
-    const a = cam.area(), top = pack(items, Math.max(1.2, a.w / a.h));
+    const top = pack(items, Math.max(1.2, shape));
     A.D.top.forEach(function (id) { const q = top.pos[id]; place(id, q.x, q.y, q.w); });
     bounds = {x: 0, y: 0, w: top.w, h: top.h};
   }
 
-  // ---------- drawing the rooms
+  // ---------- drawing the rooms: a room you saw before keeps its place in the page and glides to its new one
   function draw() {
-    world.innerHTML = "";
-    lines = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    lines.setAttribute("class", "lines");
-    boxes = {};
+    if (!lines) {
+      lines = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      lines.setAttribute("class", "lines");
+      world.appendChild(lines);
+    }
+    const keep = {};
     walk(A.D.top);
-    world.appendChild(lines);
+    Object.keys(boxes).forEach(function (id) { if (!keep[id]) boxes[id].remove(); });
+    boxes = keep;
     function walk(ids) {
       ids.forEach(function (id) {
-        const p = A.P[id], r = L[id], el = document.createElement("div");
-        const f = A.frac(p), n = A.count(p);
-        el.className = "room d" + Math.min(p.depth, 2) + (p.children.length ? " box" : " leaf");
-        el.setAttribute("data-id", id);
-        el.tabIndex = 0;
-        el.setAttribute("role", "button");
-        el.setAttribute("aria-label", p.name + (p.line ? ": " + p.line : ""));
+        const p = A.P[id], r = L[id], open = A.opens(id), tiny = !open && small(id);
+        const f = A.frac(p), n = A.count(p), hid = open ? 0 : p.children.length;
+        let el = boxes[id];
+        if (!el) {
+          el = document.createElement("div");
+          el.setAttribute("data-id", id);
+          el.tabIndex = 0;
+          el.setAttribute("role", "button");
+          el.setAttribute("aria-label", p.name + (p.line ? ": " + p.line : ""));
+          el.classList.add("born");
+          world.insertBefore(el, lines);
+        }
+        el.className = "room d" + Math.min(p.depth, 2) + (open ? " box" : " leaf") + (tiny ? " small" : "") +
+                       (el.classList.contains("born") ? " born" : "");
         el.style.cssText = "left:" + r.x + "px;top:" + r.y + "px;width:" + r.w + "px;height:" + r.h + "px;--h:" + p.hue;
-        el.innerHTML = '<div class="head"><h3>' + A.esc(p.name) + "</h3>" +
-          (f === null ? "" : '<span class="pg">' + A.moon(f, p.depth ? 9 : 11) + (n ? "<small>" + n + "</small>" : "") + "</span>") +
-          "</div>" + (p.line ? "<p>" + A.esc(p.line) + "</p>" : "");
-        world.appendChild(el);
-        boxes[id] = el;
-        walk(p.children);
+        const html = '<div class="head"><h3>' + A.esc(p.name) + "</h3>" +
+          (f === null ? "" : '<span class="pg">' + A.moon(f, p.depth ? 9 : 11) + (n && !tiny ? "<small>" + n + "</small>" : "") + "</span>") +
+          "</div>" + (p.line && !tiny ? "<p>" + A.esc(p.line) + "</p>" : "") +
+          (hid ? '<span class="more">' + (tiny ? "+" + hid : hid + (hid === 1 ? " part" : " parts") + " inside") + "</span>" : "");
+        if (el._html !== html) { el.innerHTML = html; el._html = html; }
+        keep[id] = el;
+        if (open) walk(p.children);
       });
     }
+    requestAnimationFrame(function () {   // new rooms fade in where they belong
+      Object.keys(keep).forEach(function (id) { keep[id].classList.remove("born"); });
+    });
   }
 
   // ---------- connections between the rooms you can see from where you are
@@ -146,9 +166,17 @@ window.LOOK = (function () {
 
   // ---------- where you are
   function show(s, animate) {
-    const relayout = !bounds || !animate;
+    const glide = !!bounds && animate && !A.REDUCED;
     cur = s;
-    if (relayout) { layout(); draw(); }
+    if (!glide || !shape) {               // the plan takes the screen's shape, without the sheet, so opening one moves nothing
+      const r = view.getBoundingClientRect();
+      shape = r.width / Math.max(1, r.height - 112);
+    }
+    world.classList.toggle("glide", glide);
+    if (glide) world.classList.add("moving");
+    layout(); draw();
+    clearTimeout(settling);
+    settling = setTimeout(function () { world.classList.remove("glide", "moving"); }, glide ? 640 : 0);
     Object.keys(boxes).forEach(function (id) {
       const near = A.inside(id, s.at) || A.inside(s.at, id);
       boxes[id].classList.toggle("far", !!s.at && !near);
@@ -164,7 +192,7 @@ window.LOOK = (function () {
   function init(api) {
     A = api;
     world = document.getElementById("world");
-    const view = document.getElementById("view");
+    view = document.getElementById("view");
     cam = A.Camera(view, world, {min: .18, max: 2.6});
     cam.onchange = function () { if (lines) zoomed(); };
     LOOK.camera = cam;
@@ -202,6 +230,16 @@ display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hi
 .room.leaf p{-webkit-line-clamp:3}
 .room .pg{display:flex;align-items:center;gap:6px;flex:none;font-size:12.5px;color:var(--mist);font-variant-numeric:tabular-nums}
 .room.s p,.room.s .pg small{display:none}.room.xs .head{visibility:hidden}
+.glide .room{transition:opacity .5s,border-color .2s,background .2s,box-shadow .3s,left .55s cubic-bezier(.3,.7,.2,1),
+top .55s cubic-bezier(.3,.7,.2,1),width .55s cubic-bezier(.3,.7,.2,1),height .55s cubic-bezier(.3,.7,.2,1)}
+.room.born{opacity:0}
+.room.small{border-radius:14px;padding:10px 13px}
+.room.small h3{font-size:16.5px;line-height:1.12;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.room .more{display:block;margin-top:6px;font-size:12.5px;color:var(--mist)}
+.room.small .more{position:absolute;right:11px;bottom:7px;margin:0;font-size:12px}
+.room.xs .more{display:none}
+.lines{z-index:2;transition:opacity .25s}.lbl{z-index:3}
+.moving .lines,.moving .lbl{opacity:0!important}
 .room.far{opacity:.3}
 .room.here{border-color:var(--h)}
 .room.sel{border-color:var(--lamp);box-shadow:0 0 0 1px var(--lamp),0 0 28px color-mix(in srgb,var(--lamp) 35%,transparent)}

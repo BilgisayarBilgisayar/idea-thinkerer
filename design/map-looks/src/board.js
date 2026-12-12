@@ -6,7 +6,7 @@
 window.LOOK = (function () {
   const CW = 252, COLW = 384, ROWH = 262, MINK = .62;
   let A, cam, view, world, svg, cards = {}, pos = {}, wires = [], cur = {at: null, part: ""}, built = false, frame = null;
-  let drag = null, dragged = false;
+  let drag = null, dragged = false, drawn = 0;
 
   // ---------- one level of the map as a board
   function level(at) {
@@ -19,7 +19,7 @@ window.LOOK = (function () {
     });
     return {nodes: nodes, inner: inner, outer: outer};
   }
-  function layered(lv) {                 // left to right in the order things flow; a loop is cut where it closes
+  function layered(lv, H) {              // left to right in the order things flow; a loop is cut where it closes
     const out = {}, layer = {}, seen = {}, order = [], back = new Set();
     lv.nodes.forEach(function (n) { out[n] = []; });
     lv.inner.forEach(function (l) { out[l.a].push(l.b); });
@@ -38,8 +38,12 @@ window.LOOK = (function () {
       return layer[a] - layer[b] || lv.nodes.indexOf(a) - lv.nodes.indexOf(b);
     });
     const n = flow.length, C = n <= 4 ? n : Math.ceil(Math.sqrt(n * 1.8));
-    const p = {};
-    flow.forEach(function (id, i) { p[id] = {x: (i % C) * COLW, y: Math.floor(i / C) * ROWH}; });
+    const p = {}, rowTop = [0];           // a row is as tall as its tallest cover, so covers that open deep fit
+    flow.forEach(function (id, i) {
+      const r = Math.floor(i / C);
+      rowTop[r + 1] = Math.max(rowTop[r + 1] || 0, rowTop[r] + Math.max(ROWH - 92, H[id] || 0) + 92);
+    });
+    flow.forEach(function (id, i) { p[id] = {x: (i % C) * COLW, y: rowTop[Math.floor(i / C)]}; });
     const maxX = (C - 1) * COLW;
     const ghosts = {};                    // outside parts: those sending in on the left, the rest on the right
     lv.outer.forEach(function (l) {
@@ -71,11 +75,19 @@ window.LOOK = (function () {
   }
 
   // ---------- drawing a board
+  function inner(id) {                   // the blocks inside a cover, as deep as the slider opens them
+    return '<div class="in">' + A.P[id].children.map(function (c) {
+      const q = A.P[c], hid = A.opens(c) ? 0 : q.children.length;
+      return '<div class="sub"><b>' + A.esc(q.name) + "</b>" + (hid ? "<small>+" + hid + "</small>" : "") +
+             (A.opens(c) ? inner(c) : "") + "</div>";
+    }).join("") + "</div>";
+  }
   function build(at) {
-    const lv = level(at);
-    pos = layered(lv);
-    const mine = saved(at);
-    Object.keys(mine).forEach(function (id) { if (pos[id] && !pos[id].ghost) { pos[id].x = mine[id].x; pos[id].y = mine[id].y; } });
+    const lv = level(at), ghosts = [];
+    lv.outer.forEach(function (l) {
+      const g = lv.nodes.indexOf(l.a) < 0 ? l.a : l.b;
+      if (ghosts.indexOf(g) < 0) ghosts.push(g);
+    });
     world.innerHTML = "";
     cards = {};
     svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -86,8 +98,8 @@ window.LOOK = (function () {
     frame.className = "title";
     frame.innerHTML = "<h2>" + A.esc(top ? top.name : A.D.title) + "</h2><p>" + A.esc(top ? top.line : A.D.build) + "</p>";
     world.appendChild(frame);
-    Object.keys(pos).forEach(function (id) {
-      const p = A.P[id], el = document.createElement("div"), ghost = pos[id].ghost;
+    lv.nodes.concat(ghosts).forEach(function (id) {
+      const p = A.P[id], el = document.createElement("div"), ghost = ghosts.indexOf(id) >= 0;
       el.className = ghost ? "card ghost" : "card";
       el.setAttribute("data-id", id);
       el.setAttribute("data-nopan", "");
@@ -103,14 +115,19 @@ window.LOOK = (function () {
         el.innerHTML = (f === null ? "" : A.moon(f, 70, "art")) +
           '<div class="row">' + (f === null ? '<span class="pg">Not built yet</span>' : '<span class="pg">' + A.moon(f, 8) + (n ? n + " steps" : "In your code") + "</span>") + "</div>" +
           "<h3>" + A.esc(p.name) + "</h3>" + (p.line ? "<p>" + A.esc(p.line) + "</p>" : "") +
-          (p.children.length ? '<div class="in">' + p.children.map(function (c) { return "<span>" + A.esc(A.P[c].name) + "</span>"; }).join("") +
-            '</div><button type="button" class="open" data-open>Go inside</button>' : "");
+          (p.children.length ? (A.opens(id) ? inner(id) : '<p class="more">' + p.children.length +
+            (p.children.length === 1 ? " part" : " parts") + " inside</p>") +
+            '<button type="button" class="open" data-open>Go inside</button>' : "");
       }
       world.appendChild(el);
       cards[id] = el;
-      put(id);
     });
-    Object.keys(cards).forEach(function (id) { pos[id].w = cards[id].offsetWidth; pos[id].h = cards[id].offsetHeight; });
+    const H = {};
+    Object.keys(cards).forEach(function (id) { H[id] = cards[id].offsetHeight; });
+    pos = layered(lv, H);
+    const mine = saved(at);
+    Object.keys(mine).forEach(function (id) { if (pos[id] && !pos[id].ghost) { pos[id].x = mine[id].x; pos[id].y = mine[id].y; } });
+    Object.keys(cards).forEach(function (id) { put(id); pos[id].w = cards[id].offsetWidth; pos[id].h = cards[id].offsetHeight; });
     const b = box();
     frame.style.left = b.x + "px";
     frame.style.top = (b.y - 118) + "px";
@@ -210,10 +227,16 @@ window.LOOK = (function () {
     return el.animate(frames, Object.assign({easing: "cubic-bezier(.3,.7,.2,1)", fill: "backwards"}, opts)).finished.catch(function () {});
   }
   function show(s, animate) {
-    const prev = cur;
+    const prev = cur, deep = drawn !== A.depth();
     cur = s;
-    if (built && animate && s.at === prev.at) { select(s.part); reveal(s.part); return; }
+    drawn = A.depth();
+    if (built && animate && s.at === prev.at && !deep) { select(s.part); reveal(s.part); return; }
     if (!built || !animate || A.REDUCED) { build(s.at); fit(false); select(s.part); reveal(s.part); return; }
+    if (s.at === prev.at) {               // the slider moved: the covers open or close where they stand
+      build(s.at); fit(true); select(s.part);
+      Object.keys(cards).forEach(function (id) { anim(cards[id], [{opacity: .4}, {opacity: 1}], {duration: 320}); });
+      return;
+    }
     const deeper = s.at && A.inside(s.at, prev.at || "") && s.at !== prev.at;
     const via = deeper ? A.path(s.at)[A.path(prev.at || "").length] : (prev.at ? A.path(prev.at)[A.path(s.at).length] : "");
     const outs = Object.keys(cards).map(function (id) {
@@ -327,8 +350,13 @@ overflow:hidden;filter:var(--cover-filter);box-shadow:0 2px 0 #00000026;transiti
 .card .pg .moon .disc{fill:none;stroke:#FFF6DE;stroke-width:1.4}.card .pg .moon .lit{fill:#FFF1C9}
 .card h3{position:relative;font-family:"Sitka Display","Sitka Heading",Georgia,serif;font-weight:700;font-size:25px;line-height:1.04;margin-top:10px}
 .card p{position:relative;font-size:13.5px;line-height:1.36;margin:6px 0 0;opacity:.92}
-.card .in{position:relative;display:flex;flex-wrap:wrap;gap:5px;margin-top:11px}
-.card .in span{font-size:11.5px;font-weight:600;border-radius:999px;padding:2px 9px;background:color-mix(in srgb,var(--f) 17%,transparent)}
+.card .in{position:relative;display:flex;flex-wrap:wrap;gap:6px;margin-top:11px}
+.card .sub{border-radius:12px;padding:6px 10px;background:color-mix(in srgb,var(--f) 15%,transparent);font-size:12.5px;line-height:1.25}
+.card .sub b{font-weight:650}.card .sub small{margin-left:5px;font-size:11px;opacity:.75}
+.card .sub .in{margin-top:5px;gap:4px}
+.card .sub .sub{border-radius:999px;padding:2px 8px;font-size:11.5px;background:color-mix(in srgb,var(--f) 16%,transparent)}
+.card .sub .sub b{font-weight:550}
+.card .more{font-size:12.5px;font-weight:600;opacity:.8}
 .card .open{position:relative;margin-top:12px;border:0;border-radius:999px;padding:6px 14px;font-size:13px;font-weight:600;
 background:var(--f);color:var(--c)}
 .card.ghost{width:200px;background:none;color:var(--mist);border:1.5px dashed var(--line);filter:none;box-shadow:none;padding:12px 14px}

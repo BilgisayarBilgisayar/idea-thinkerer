@@ -29,23 +29,29 @@ window.LOOK = (function () {
   }
   function card(id) {
     const p = A.P[id], el = document.createElement("div"), d = Math.min(p.depth, 2);
-    el.className = "card d" + d + (p.children.length ? " stack" : "");
     el.setAttribute("data-id", id);
     el.setAttribute("data-nopan", "");
     el.tabIndex = 0;
     el.setAttribute("role", "button");
     el.setAttribute("aria-label", p.name + (p.line ? ": " + p.line : ""));
     el.style.cssText = "width:" + WIDTH[d] + "px;--h:" + p.own + ";--tilt:" + tilt(id).toFixed(2) + "deg";
+    return el;
+  }
+  function fill(id) {                   // what a card says; its parts still in the drawer make a pile behind it
+    const p = A.P[id], el = cards[id], hid = A.opens(id) ? 0 : p.children.length;
     let foot;
     if (p.total) foot = tally(p.done, p.total) + '<span class="hand">' + p.done + " of " + p.total + " built</span>" +
                         (p.done === p.total ? '<span class="stamp">Built</span>' : "");
     else if (p.code.length) foot = '<span class="stamp">In your code</span>';
     else foot = '<span class="hand faint">not started</span>';
-    el.innerHTML = '<i class="tape"></i><i class="pin"></i>' +
+    const html = '<i class="tape"></i><i class="pin"></i>' +
       "<h3>" + A.esc(p.name) + "</h3>" + (p.line ? "<p>" + A.esc(p.line) + "</p>" : "") +
       '<div class="foot">' + foot + "</div>" +
-      (p.children.length ? '<span class="hand inside">' + p.children.length + " more pinned around it</span>" : "");
-    return el;
+      (hid ? '<span class="hand inside">' + hid + (hid === 1 ? " more card" : " more cards") + " under it</span>" : "");
+    const keep = ["sel", "near", "far", "lift"].filter(function (c) { return el.classList.contains(c); });
+    el.className = "card d" + Math.min(p.depth, 2) + (hid ? " stack" : "") + (keep.length ? " " + keep.join(" ") : "");
+    if (el._html !== html) { el.innerHTML = html; el._html = html; }
+    notes[id].h = el.offsetHeight;
   }
 
   // ---------- the web: a small physics of pushing cards, pencil ties and string
@@ -57,19 +63,18 @@ window.LOOK = (function () {
     });
     function place(id, x, y, a) {
       notes[id].x = x; notes[id].y = y;
-      const kids = A.P[id].children;
+      const kids = A.P[id].children.filter(function (c) { return notes[c]; });
       kids.forEach(function (c, j) {
         const b = a + (j - (kids.length - 1) / 2) * .7;
         place(c, x + Math.cos(b) * 300, y + Math.sin(b) * 240, b);
       });
     }
   }
-  function near(id) {                   // the cards a card is tied to: its part, its own parts, its strings
+  function near(id) {                   // the cards a card is tied to: its part, its strings, and the cards under it
     const s = new Set([id]), p = A.P[id];
-    if (p.parent) s.add(p.parent);
-    p.children.forEach(function (c) { s.add(c); });
-    A.D.connections.forEach(function (c) { if (c.a === id) s.add(c.b); if (c.b === id) s.add(c.a); });
-    A.D.parts.forEach(function (q) { if (A.inside(q.id, id)) s.add(q.id); });   // and everything pinned under it
+    if (p.parent && notes[p.parent]) s.add(p.parent);
+    threads.forEach(function (t) { if (t.c.a === id) s.add(t.c.b); if (t.c.b === id) s.add(t.c.a); });
+    Object.keys(notes).forEach(function (q) { if (A.inside(q, id)) s.add(q); });
     return s;
   }
   function tick(focus) {
@@ -124,7 +129,7 @@ window.LOOK = (function () {
     Object.keys(attrs || {}).forEach(function (k) { el.setAttribute(k, attrs[k]); });
     return el;
   }
-  function build() {
+  function build() {                    // a fresh wall
     const r = cam.area(), aspect = r.w / Math.max(1, r.h);
     squash = Math.max(.45, Math.min(4, aspect * aspect));   // the web takes the screen's shape: wide here, tall on a phone
     world.innerHTML = "";
@@ -133,19 +138,36 @@ window.LOOK = (function () {
     world.appendChild(spot);
     svg = ns("svg", {"class": "web"});
     world.appendChild(svg);
-    notes = {}; cards = {};
-    A.D.parts.forEach(function (p) {
-      const el = card(p.id);
-      world.appendChild(el);
-      cards[p.id] = el;
-      notes[p.id] = {x: 0, y: 0, vx: 0, vy: 0, w: el.offsetWidth, h: el.offsetHeight};
+    notes = {}; cards = {}; threads = []; ties = [];
+    sync();
+    seed();
+    settle("", PRE);
+    built = true;
+  }
+  function sync() {                     // the cards on the wall: what the slider and where you are let you see
+    const want = A.D.parts.filter(function (p) { return A.visible(p.id); }).map(function (p) { return p.id; });
+    Object.keys(cards).forEach(function (id) {
+      if (want.indexOf(id) < 0) { cards[id].remove(); delete cards[id]; delete notes[id]; }
     });
-    ties = A.D.parts.filter(function (p) { return p.parent; }).map(function (p) {
-      const t = {a: p.parent, b: p.id, el: ns("path", {"class": "tie"})};
+    want.forEach(function (id, k) {
+      if (cards[id]) return;
+      const el = card(id), par = notes[A.P[id].parent];
+      world.appendChild(el);
+      cards[id] = el;
+      const a = k * 2.4;                  // a new card comes out from under the card that held it
+      notes[id] = {x: par ? par.x + Math.cos(a) * 40 : 0, y: par ? par.y + Math.sin(a) * 30 : 0, vx: 0, vy: 0,
+                   w: el.offsetWidth, h: 0};
+    });
+    want.forEach(fill);
+    svg.innerHTML = "";
+    threads.forEach(function (t) { t.tag.remove(); });
+    ties = want.filter(function (id) { return notes[A.P[id].parent]; }).map(function (id) {
+      const t = {a: A.P[id].parent, b: id, el: ns("path", {"class": "tie"})};
       svg.appendChild(t.el);
       return t;
     });
-    threads = A.D.connections.map(function (c) {
+    threads = A.links(new Set(want)).map(function (l) {   // a string to a card under another ties to the card on top
+      const c = {a: l.a, b: l.b, label: l.items.map(function (x) { return x.label; }).join("; ")};
       const t = {c: c, g: ns("g", {"class": "thread"})};
       t.shadow = ns("path", {"class": "shade"}); t.yarn = ns("path", {"class": "yarn"});
       t.hit = ns("path", {"class": "hit"}); t.tick = ns("path", {"class": "dir"});
@@ -160,9 +182,7 @@ window.LOOK = (function () {
       t.g.addEventListener("mouseleave", function () { t.over = false; mark(); });
       return t;
     });
-    seed();
-    settle("", PRE);
-    built = true;
+    svg.querySelectorAll(".thread").forEach(function (g) { svg.appendChild(g); });   // strings over the pencil ties
   }
   function pin(id) { const n = notes[id]; return {x: n.x, y: n.y - n.h / 2 + 7}; }
   function free(t, p0, c, p1) {         // a spot along the string where its tag covers the least of any card
@@ -272,12 +292,16 @@ window.LOOK = (function () {
     });
     return {x: x0, y: y0, w: x1 - x0, h: y1 - y0};
   }
-  function focus() { return cur.part || cur.at; }   // the open card, or the part you went into
+  function focus() {                    // the open card, or the part you went into: the nearest one on the wall
+    let f = cur.part || cur.at;
+    while (f && !notes[f]) f = A.P[f].parent;
+    return f || "";
+  }
 
   function show(s, animate) {
     const first = !built;
-    if (first || !animate) build();
     cur = s;
+    if (first || !animate) build(); else sync();
     mark();
     const to = glide(animate ? 820 : 0), f = focus();
     const ids = f ? Array.from(near(f)) : Object.keys(notes);   // look at the thought and what it's tied to

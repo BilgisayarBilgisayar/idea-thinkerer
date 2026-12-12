@@ -48,6 +48,40 @@ window.MapLooks = (function () {
   }
   function size(id) { let n = 1; P[id].children.forEach(function (c) { n += size(c); }); return n; }
 
+  // ---------- how deep a block opens (the slider): at 1 you see the blocks, at 2 the blocks inside each
+  // block by name, at 3 those open too. Going into a block always opens it, one level more each time.
+  const MAXD = 1 + D.parts.reduce(function (m, p) { return Math.max(m, p.depth); }, 0);
+  let depth = Math.min(MAXD, Math.max(1, parseInt(new URLSearchParams(location.hash.slice(1)).get("depth"), 10) ||
+                                         parseInt(stored("map-depth"), 10) || 2));
+  function stored(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+  function onPath(id) { return !!id && inside(state.at, id); }   // you are in it, or in a part inside it
+  function rel(id) {                      // how many levels a part sits below the block you are in
+    let n = 0;
+    while (id && !onPath(id)) { n++; id = P[id].parent; }
+    return n;
+  }
+  function opens(id) { return P[id].children.length > 0 && rel(id) < depth; }
+  function visible(id) { const p = P[id]; return !p.parent || opens(p.parent); }
+  function setDepth(d) {
+    d = Math.min(MAXD, Math.max(1, d));
+    if (d === depth) return;
+    depth = d;
+    try { localStorage.setItem("map-depth", String(d)); } catch (e) { /* a private window */ }
+    const s = $("depth");
+    if (s) { s.value = d; s.nextElementSibling.textContent = d; }
+    window.LOOK.show(state, true);
+  }
+  function slider() {                     // the slider sits in the bar, beside the zoom
+    if (MAXD < 2) return;
+    const box = document.createElement("div");
+    box.className = "depth";
+    box.innerHTML = '<label for="depth" title="How many levels each block opens">Depth</label>' +
+      '<input type="range" id="depth" min="1" max="' + MAXD + '" step="1" value="' + depth + '">' +
+      '<output for="depth">' + depth + "</output>";
+    document.querySelector(".bar").insertBefore(box, document.querySelector(".zoom"));
+    box.querySelector("input").addEventListener("input", function (e) { setDepth(parseInt(e.target.value, 10)); });
+  }
+
   // ---------- drawing
   function esc(s) {
     return String(s).replace(/[&<>"]/g, function (ch) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[ch]; });
@@ -272,8 +306,10 @@ window.MapLooks = (function () {
   function start() {
     const api = {D: D, P: P, kids: kids, path: path, inside: inside, shown: shown, links: links, frac: frac,
                  count: count, size: size, esc: esc, moon: moon, clip: clip, Camera: Camera, go: go,
-                 state: function () { return state; }, hint: hint, toast: toast, REDUCED: REDUCED};
+                 state: function () { return state; }, hint: hint, toast: toast, REDUCED: REDUCED,
+                 depth: function () { return depth; }, rel: rel, opens: opens, visible: visible};
     theme(new URLSearchParams(location.hash.slice(1)).get("theme") === "day");
+    slider();
     window.LOOK.init(api);
     if (window.LOOK.hint) $("hint").textContent = window.LOOK.hint;
     show(read(), false);

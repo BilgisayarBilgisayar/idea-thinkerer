@@ -45,6 +45,10 @@ backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:999px;paddi
 border:1px solid var(--line);border-radius:999px;padding:4px}
 .zoom button{border:0;background:none;border-radius:999px;min-width:32px;height:30px;padding:0 11px;color:var(--mist);font-size:14px}
 .zoom button:hover{background:var(--act-bg);color:var(--act-fg)}
+.depth{display:flex;align-items:center;gap:9px;margin-left:auto;background:color-mix(in srgb,var(--card) 88%,transparent);
+backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:999px;padding:4px 14px;font-size:13.5px;color:var(--mist)}
+.depth input{width:96px;margin:0;accent-color:var(--lamp);cursor:pointer}
+.depth output{min-width:1ch;color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
 .hint{position:absolute;left:18px;bottom:14px;margin:0;max-width:calc(50% - 250px);font-size:13px;line-height:1.35;color:var(--dim);
 transition:opacity .6s;pointer-events:none}
 .hint.gone{opacity:0}
@@ -180,6 +184,40 @@ window.MapLooks = (function () {
     return p.total ? p.done + " of " + p.total : "";
   }
   function size(id) { let n = 1; P[id].children.forEach(function (c) { n += size(c); }); return n; }
+
+  // ---------- how deep a block opens (the slider): at 1 you see the blocks, at 2 the blocks inside each
+  // block by name, at 3 those open too. Going into a block always opens it, one level more each time.
+  const MAXD = 1 + D.parts.reduce(function (m, p) { return Math.max(m, p.depth); }, 0);
+  let depth = Math.min(MAXD, Math.max(1, parseInt(new URLSearchParams(location.hash.slice(1)).get("depth"), 10) ||
+                                         parseInt(stored("map-depth"), 10) || 2));
+  function stored(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+  function onPath(id) { return !!id && inside(state.at, id); }   // you are in it, or in a part inside it
+  function rel(id) {                      // how many levels a part sits below the block you are in
+    let n = 0;
+    while (id && !onPath(id)) { n++; id = P[id].parent; }
+    return n;
+  }
+  function opens(id) { return P[id].children.length > 0 && rel(id) < depth; }
+  function visible(id) { const p = P[id]; return !p.parent || opens(p.parent); }
+  function setDepth(d) {
+    d = Math.min(MAXD, Math.max(1, d));
+    if (d === depth) return;
+    depth = d;
+    try { localStorage.setItem("map-depth", String(d)); } catch (e) { /* a private window */ }
+    const s = $("depth");
+    if (s) { s.value = d; s.nextElementSibling.textContent = d; }
+    window.LOOK.show(state, true);
+  }
+  function slider() {                     // the slider sits in the bar, beside the zoom
+    if (MAXD < 2) return;
+    const box = document.createElement("div");
+    box.className = "depth";
+    box.innerHTML = '<label for="depth" title="How many levels each block opens">Depth</label>' +
+      '<input type="range" id="depth" min="1" max="' + MAXD + '" step="1" value="' + depth + '">' +
+      '<output for="depth">' + depth + "</output>";
+    document.querySelector(".bar").insertBefore(box, document.querySelector(".zoom"));
+    box.querySelector("input").addEventListener("input", function (e) { setDepth(parseInt(e.target.value, 10)); });
+  }
 
   // ---------- drawing
   function esc(s) {
@@ -405,8 +443,10 @@ window.MapLooks = (function () {
   function start() {
     const api = {D: D, P: P, kids: kids, path: path, inside: inside, shown: shown, links: links, frac: frac,
                  count: count, size: size, esc: esc, moon: moon, clip: clip, Camera: Camera, go: go,
-                 state: function () { return state; }, hint: hint, toast: toast, REDUCED: REDUCED};
+                 state: function () { return state; }, hint: hint, toast: toast, REDUCED: REDUCED,
+                 depth: function () { return depth; }, rel: rel, opens: opens, visible: visible};
     theme(new URLSearchParams(location.hash.slice(1)).get("theme") === "day");
+    slider();
     window.LOOK.init(api);
     if (window.LOOK.hint) $("hint").textContent = window.LOOK.hint;
     show(read(), false);
@@ -480,23 +520,29 @@ window.LOOK = (function () {
   }
   function card(id) {
     const p = A.P[id], el = document.createElement("div"), d = Math.min(p.depth, 2);
-    el.className = "card d" + d + (p.children.length ? " stack" : "");
     el.setAttribute("data-id", id);
     el.setAttribute("data-nopan", "");
     el.tabIndex = 0;
     el.setAttribute("role", "button");
     el.setAttribute("aria-label", p.name + (p.line ? ": " + p.line : ""));
     el.style.cssText = "width:" + WIDTH[d] + "px;--h:" + p.own + ";--tilt:" + tilt(id).toFixed(2) + "deg";
+    return el;
+  }
+  function fill(id) {                   // what a card says; its parts still in the drawer make a pile behind it
+    const p = A.P[id], el = cards[id], hid = A.opens(id) ? 0 : p.children.length;
     let foot;
     if (p.total) foot = tally(p.done, p.total) + '<span class="hand">' + p.done + " of " + p.total + " built</span>" +
                         (p.done === p.total ? '<span class="stamp">Built</span>' : "");
     else if (p.code.length) foot = '<span class="stamp">In your code</span>';
     else foot = '<span class="hand faint">not started</span>';
-    el.innerHTML = '<i class="tape"></i><i class="pin"></i>' +
+    const html = '<i class="tape"></i><i class="pin"></i>' +
       "<h3>" + A.esc(p.name) + "</h3>" + (p.line ? "<p>" + A.esc(p.line) + "</p>" : "") +
       '<div class="foot">' + foot + "</div>" +
-      (p.children.length ? '<span class="hand inside">' + p.children.length + " more pinned around it</span>" : "");
-    return el;
+      (hid ? '<span class="hand inside">' + hid + (hid === 1 ? " more card" : " more cards") + " under it</span>" : "");
+    const keep = ["sel", "near", "far", "lift"].filter(function (c) { return el.classList.contains(c); });
+    el.className = "card d" + Math.min(p.depth, 2) + (hid ? " stack" : "") + (keep.length ? " " + keep.join(" ") : "");
+    if (el._html !== html) { el.innerHTML = html; el._html = html; }
+    notes[id].h = el.offsetHeight;
   }
 
   // ---------- the web: a small physics of pushing cards, pencil ties and string
@@ -508,19 +554,18 @@ window.LOOK = (function () {
     });
     function place(id, x, y, a) {
       notes[id].x = x; notes[id].y = y;
-      const kids = A.P[id].children;
+      const kids = A.P[id].children.filter(function (c) { return notes[c]; });
       kids.forEach(function (c, j) {
         const b = a + (j - (kids.length - 1) / 2) * .7;
         place(c, x + Math.cos(b) * 300, y + Math.sin(b) * 240, b);
       });
     }
   }
-  function near(id) {                   // the cards a card is tied to: its part, its own parts, its strings
+  function near(id) {                   // the cards a card is tied to: its part, its strings, and the cards under it
     const s = new Set([id]), p = A.P[id];
-    if (p.parent) s.add(p.parent);
-    p.children.forEach(function (c) { s.add(c); });
-    A.D.connections.forEach(function (c) { if (c.a === id) s.add(c.b); if (c.b === id) s.add(c.a); });
-    A.D.parts.forEach(function (q) { if (A.inside(q.id, id)) s.add(q.id); });   // and everything pinned under it
+    if (p.parent && notes[p.parent]) s.add(p.parent);
+    threads.forEach(function (t) { if (t.c.a === id) s.add(t.c.b); if (t.c.b === id) s.add(t.c.a); });
+    Object.keys(notes).forEach(function (q) { if (A.inside(q, id)) s.add(q); });
     return s;
   }
   function tick(focus) {
@@ -575,7 +620,7 @@ window.LOOK = (function () {
     Object.keys(attrs || {}).forEach(function (k) { el.setAttribute(k, attrs[k]); });
     return el;
   }
-  function build() {
+  function build() {                    // a fresh wall
     const r = cam.area(), aspect = r.w / Math.max(1, r.h);
     squash = Math.max(.45, Math.min(4, aspect * aspect));   // the web takes the screen's shape: wide here, tall on a phone
     world.innerHTML = "";
@@ -584,19 +629,36 @@ window.LOOK = (function () {
     world.appendChild(spot);
     svg = ns("svg", {"class": "web"});
     world.appendChild(svg);
-    notes = {}; cards = {};
-    A.D.parts.forEach(function (p) {
-      const el = card(p.id);
-      world.appendChild(el);
-      cards[p.id] = el;
-      notes[p.id] = {x: 0, y: 0, vx: 0, vy: 0, w: el.offsetWidth, h: el.offsetHeight};
+    notes = {}; cards = {}; threads = []; ties = [];
+    sync();
+    seed();
+    settle("", PRE);
+    built = true;
+  }
+  function sync() {                     // the cards on the wall: what the slider and where you are let you see
+    const want = A.D.parts.filter(function (p) { return A.visible(p.id); }).map(function (p) { return p.id; });
+    Object.keys(cards).forEach(function (id) {
+      if (want.indexOf(id) < 0) { cards[id].remove(); delete cards[id]; delete notes[id]; }
     });
-    ties = A.D.parts.filter(function (p) { return p.parent; }).map(function (p) {
-      const t = {a: p.parent, b: p.id, el: ns("path", {"class": "tie"})};
+    want.forEach(function (id, k) {
+      if (cards[id]) return;
+      const el = card(id), par = notes[A.P[id].parent];
+      world.appendChild(el);
+      cards[id] = el;
+      const a = k * 2.4;                  // a new card comes out from under the card that held it
+      notes[id] = {x: par ? par.x + Math.cos(a) * 40 : 0, y: par ? par.y + Math.sin(a) * 30 : 0, vx: 0, vy: 0,
+                   w: el.offsetWidth, h: 0};
+    });
+    want.forEach(fill);
+    svg.innerHTML = "";
+    threads.forEach(function (t) { t.tag.remove(); });
+    ties = want.filter(function (id) { return notes[A.P[id].parent]; }).map(function (id) {
+      const t = {a: A.P[id].parent, b: id, el: ns("path", {"class": "tie"})};
       svg.appendChild(t.el);
       return t;
     });
-    threads = A.D.connections.map(function (c) {
+    threads = A.links(new Set(want)).map(function (l) {   // a string to a card under another ties to the card on top
+      const c = {a: l.a, b: l.b, label: l.items.map(function (x) { return x.label; }).join("; ")};
       const t = {c: c, g: ns("g", {"class": "thread"})};
       t.shadow = ns("path", {"class": "shade"}); t.yarn = ns("path", {"class": "yarn"});
       t.hit = ns("path", {"class": "hit"}); t.tick = ns("path", {"class": "dir"});
@@ -611,9 +673,7 @@ window.LOOK = (function () {
       t.g.addEventListener("mouseleave", function () { t.over = false; mark(); });
       return t;
     });
-    seed();
-    settle("", PRE);
-    built = true;
+    svg.querySelectorAll(".thread").forEach(function (g) { svg.appendChild(g); });   // strings over the pencil ties
   }
   function pin(id) { const n = notes[id]; return {x: n.x, y: n.y - n.h / 2 + 7}; }
   function free(t, p0, c, p1) {         // a spot along the string where its tag covers the least of any card
@@ -723,12 +783,16 @@ window.LOOK = (function () {
     });
     return {x: x0, y: y0, w: x1 - x0, h: y1 - y0};
   }
-  function focus() { return cur.part || cur.at; }   // the open card, or the part you went into
+  function focus() {                    // the open card, or the part you went into: the nearest one on the wall
+    let f = cur.part || cur.at;
+    while (f && !notes[f]) f = A.P[f].parent;
+    return f || "";
+  }
 
   function show(s, animate) {
     const first = !built;
-    if (first || !animate) build();
     cur = s;
+    if (first || !animate) build(); else sync();
     mark();
     const to = glide(animate ? 820 : 0), f = focus();
     const ids = f ? Array.from(near(f)) : Object.keys(notes);   // look at the thought and what it's tied to
