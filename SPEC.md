@@ -26,7 +26,7 @@ Status: **APPROVED on 2026-12-01.** Decisions D1 to D3 are in section 11.
     check, a single `SETUP_KIND`, and log pruning.
   - 72 unit tests.
 - **Live since 2026-12-02 21:12.**
-  - The go-live work is in commit `a39ea10`. This project's audits were refreshed and it's
+  - The go-live work is in commit `6d2173c`. This project's audits were refreshed and it's
     registered in `projects.toml`.
   - The scheduled task "Claude idle scheduler" is installed. Its first trigger exited with result 0
     and skipped because the reset was 3 h 27 min away.
