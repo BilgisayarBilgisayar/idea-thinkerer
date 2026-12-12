@@ -42,7 +42,8 @@ Status: **APPROVED on 2026-12-01.** Decisions D1 to D3 are in section 11.
 - **The map, agreed 2026-12-11:** a map of each project's parts, audits kept current while an app
   is built, and a page for every project, with requests that come back as branches. The design is
   in 5.8 (`PRODUCT.md` section 10); it is built in seven parts (section 8). Parts 1 to 6 were built
-  on 2026-12-11; part 7 (the map's look) comes after the first real runs.
+  on 2026-12-11; part 7 (the map's look) on 2026-12-12: four looks you switch between on the Map
+  tab, on trial for about a week before you pick one.
 - **The app's own copy, 2026-12-11:** after the first real runs you decided that the app never
   writes in your folders. It works on its own copy of each project, a project and the work on it
   share one page, and finished work goes to a new folder the first time and into that folder after
@@ -840,14 +841,14 @@ discussion below:
     most every 10 minutes) and the runner's Gemini reviews priced at API rates (`gemini.py`). The
     Gemini app's own usage can't be read.
 
-### 5.8 The map, audits that keep up, and every project (agreed 2026-12-11; parts 1 to 6 built)
+### 5.8 The map, audits that keep up, and every project (agreed 2026-12-11; all seven parts built)
 
 Agreed with you on 2026-12-11: `PRODUCT.md` section 10 and your fifteen decisions in 10.10. It is
 built in seven parts (section 8), each tested before the next. Parts 1 (audits during builds), 2
 (the map, to look at), 3 (changing the map), 4 (the guide book and the proposal around the map), 5
 (every project) and 6 ("Calls I made" and "Investigate this with Claude") were built on
 2026-12-11, and their passages below say so and how they were built; part 7, the look of the map,
-is not built yet. None has had a real run yet: your choice of 2026-12-11 is that the
+was built on 2026-12-12 (the Map tab, below). None has had a real run yet: your choice of 2026-12-11 is that the
 first real runs come once all seven parts are built.
 
 **One home per fact** (from your friend's scheme). Nothing is kept in two places:
@@ -855,7 +856,7 @@ first real runs come once all seven parts are built.
 | Fact | Lives in | Written by |
 |---|---|---|
 | A project's parts, what's inside what, connections, notes | `MAP.md` | plan, outline, map and change runs; you on the Map tab |
-| Where the boxes sit on the page | `.map\layout.json` | the page only; no run reads it |
+| Where you moved the covers in the Board look | your browser (its local storage), per map and level | the page only; no run reads it |
 | What a part does for you | its section of `GUIDE.md` | guide and change runs (and a map run arranging a guide from before maps) |
 | The steps, their order, the part each builds | `PLAN.md`, `PROGRESS.md` | plan, outline and change runs; steps tick their own |
 | How far a part has come | nowhere: counted from `PROGRESS.md` when shown | the runner |
@@ -966,19 +967,39 @@ compare two versions (the idea of archify's before/after compare):
   (`maps.only_code_changed`); otherwise it puts the map back and says so in the run's note, and the
   brief stands.
 
-**The Map tab** (built 2026-12-11, `runner\mapview.py`, plain until part 7). The page draws one level
-of the map at a time as SVG on the server: no script, nothing from the internet.
-- The parts inside the part you opened (the top parts first) are boxes in a grid. Each shows its
-  name, its line, "N of M steps" (counted from `PROGRESS.md`, the steps of its inner parts too), and
-  "K inside ▸" when it holds parts.
-- Connections are labelled lines with arrows. One whose end sits inside a box is drawn to that box.
-  Inside a part, connections to parts outside it are listed under the map.
-- Clicking a box opens its panel: its line and note, the parts inside it with "Open it ▸", its
-  section of the guide book ("In the guide book", part 4), its steps with ticks, its `code:` paths
-  and whether their audits are current, and its connections. With nothing clicked, the panel lists
-  the steps for the whole project.
-- The path at the top (`Map › Downloads › Engine`) leads back up. Addresses:
-  `/idea/<slug>?tab=map&in=<part>&part=<part>`.
+**The Map tab** (built 2026-12-11 and given its look on 2026-12-12, part 7: `runner\mapstage.py`,
+`runner\static\map\`). The map spans the page under the tabs, as tall as the window, and opening the
+tab scrolls it into view. The server writes the map's data (as JSON) and each part's card; the app's
+own script, `/static/map.js`, draws the map from them. Nothing runs in the page and nothing comes
+from the internet (the Content-Security-Policy allows only the app's own scripts).
+- **Four looks**, switched in place on the dock at the bottom of the map: Rooms (blocks nested in
+  blocks), Board (covers on a dotted board, with the parts inside each cover as chips; you can drag
+  them around), Night sky (moons around the project, with small moons for the parts inside) and
+  Mind palace (cards pinned on a wall, tied with red thread, the default). The look you pick is kept
+  in `state\settings.json` (`map_look`) and used on every map. You asked for all four on trial for
+  about a week (2026-12-12); then you pick one and the others go.
+- **Depth**, the slider in the bar: how many levels each block opens. At 1 you see the blocks; at 2
+  each block with the parts inside it by name; at 3 those open too. Going into a part always opens
+  it. The slider remembers its place in your browser.
+- Each part shows its name, its line and its progress as a moon ("N of M" steps, counted from
+  `PROGRESS.md`, the steps of its inner parts too; full when it is already in your code and no step
+  builds it; a dashed outline when nothing builds it yet). Connections are lines with their labels;
+  one whose end sits inside a part that isn't open is drawn to that part.
+- Drag to move around, scroll or pinch to zoom, − and + and "Whole map" in the bar, and a button that
+  makes the map fill the window. Esc closes the open part, then goes up a level, then leaves the full
+  window.
+- Clicking a part opens its card on the right (at the bottom on a phone): where it sits, its line,
+  its progress, its note ("Keep in mind"), the parts inside it, what it works with (each a link),
+  the steps that build it with ticks (a step of a part inside it names that part), its `code:` paths
+  and whether their audits are current, its section of the guide book ("In the guide book", part 4),
+  when a change last touched it, the calls its steps made (part 6) and, where the map can change,
+  "Change this part" and "Connections" (part 3). Under the map: "+ Part" at the level you're at,
+  "Edit the map as text", the steps for the whole work, and what changed.
+- Where you are is kept in the address, so Back, Forward and a reload keep your place, without
+  reloading the page: `/idea/<slug>?tab=map&in=<part>&part=<part>`. The trail in the bar leads back
+  up. The Map tab never reloads by itself.
+- The design pages in `design\map-looks` (`make_map_looks.py`) are made with the same code and files,
+  from the piano build's map, with a Day/Night button.
 - A finished app registered as a project shows that project's map. Until planning draws the map, a
   proposal with a rough map shows that (part 4), saying the full one comes with the plan. Without
   any map the tab says why: still a proposal, not planned, planned before maps (the map run comes
@@ -987,11 +1008,14 @@ of the map at a time as SVG on the server: no script, nothing from the internet.
 - While the guide book waits for your OK, a note above the map says that approving it approves the
   map too (part 4).
 - **Your projects:** the Map tab of `/project/<name>` (part 5). The Projects page links to the page
-  with "Open its page". A project's map has no plan, so its panels show no steps.
+  with "Open its page". A project's map has no plan, so its cards show no steps ("In your code" or
+  "Not in the code yet"); a proposal's rough map says "Not planned yet".
 - The calls the part's steps made on their own, with "Reverse this" (part 6, below).
+- The proposal tab keeps its small drawing of the rough map (`runner\mapview.py`, drawn on the
+  server).
 
-**Changing the map on the Map tab** (part 3, built 2026-12-11, `webui.map_tab`, `map_action`, plain
-until part 7). For work in development that isn't finished, and (since part 5) for a registered
+**Changing the map on the Map tab** (part 3, built 2026-12-11, `webui.map_tab`, `map_action`; its
+forms sit in each part's card since part 7). For work in development that isn't finished, and (since part 5) for a registered
 project that is a git repository; never while Claude answers a change. A project's change has no
 Undo: a small one becomes a request, which you discard instead.
 - Under the map: **+ Part** at the level shown, and **Edit the map as text** (the whole `MAP.md` in a

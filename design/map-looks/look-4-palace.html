@@ -1,23 +1,20 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Map, look: Mind palace</title><style>/* The app's look 4 (design\DESIGN.md): night colours on :root, day colours on :root.day. */
+<title>Map, look: Mind palace</title><style>/* The page around the map in the design pages, as on a project's page: the app's colours (look 4,
+   design\DESIGN.md), its header and its tabs. The map's own styles are runner\static\map\map.css. */
 :root{--bg:#131D33;--side:#0E1629;--card:#192540;--card2:#1F2C4A;--line:#28375A;--text:#E8ECF4;--mist:#9AA6BE;--dim:#6E7B95;
---lamp:#F2C46D;--lamptext:#F2C46D;--onlamp:#1D1A12;--tide:#7FCFC6;--act-bg:#ffffff14;--act-fg:#E8ECF4;
---moon-disc:#131D33;--moon-ring:#B9C4DC;--moon-lit:#F4E3B8;--star:#C9D4F0;--dot:#2A3A60;--string:#8C9AB8;
---cover-filter:brightness(.94) saturate(.95);--sky1:#0E1629;--sky2:#172446;color-scheme:dark}
+--lamp:#F2C46D;--lamptext:#F2C46D;--onlamp:#1D1A12;--tide:#7FCFC6;--act-bg:#ffffff14;--act-fg:#E8ECF4;--code:#1F2C4A;
+--moon-disc:#131D33;--moon-ring:#B9C4DC;--moon-lit:#F4E3B8;--star:#C9D4F0;
+--cover-filter:brightness(.94) saturate(.95);color-scheme:dark}
 :root.day{--bg:#ECEEF4;--side:#FFFFFF;--card:#FFFFFF;--card2:#F4F5F9;--line:#DCE0EA;--text:#181B2A;--mist:#596078;--dim:#858CA2;
---lamp:#FFC21A;--lamptext:#8A5F00;--onlamp:#181B2A;--tide:#0E8F7E;--act-bg:#181B2A;--act-fg:#FFFFFF;
---moon-disc:#FFFFFF;--moon-ring:#8F98AE;--moon-lit:#FFC21A;--star:#9AA8D0;--dot:#CDD3E2;--string:#7E879C;
---cover-filter:none;--sky1:#E4E9F5;--sky2:#F6F3EA;color-scheme:light}
+--lamp:#FFC21A;--lamptext:#8A5F00;--onlamp:#181B2A;--tide:#0E8F7E;--act-bg:#181B2A;--act-fg:#FFFFFF;--code:#F4F5F9;
+--moon-disc:#FFFFFF;--moon-ring:#8F98AE;--moon-lit:#FFC21A;--star:#9AA8D0;
+--cover-filter:none;color-scheme:light}
 *{box-sizing:border-box}html,body{margin:0;height:100%}
 body{background:var(--bg);color:var(--text);font:15px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
 display:flex;flex-direction:column;overflow:hidden}
 h1,h2,h3{font-family:"Sitka Heading","Sitka Text",Georgia,serif;font-weight:500;margin:0}
-button{font:inherit;color:inherit;cursor:pointer}
 a{color:var(--tide)}
-:focus-visible{outline:2px solid var(--lamp);outline-offset:3px}
-
-/* the page around the map, as on a project's page */
 .top{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap;padding:16px 24px 12px}
 .who{display:flex;align-items:center;gap:14px}
 .who .tile{display:grid;place-items:center;width:52px;height:52px;border-radius:14px;background:#FFC21A;color:#1A1C29;filter:var(--cover-filter)}
@@ -27,128 +24,151 @@ a{color:var(--tide)}
 .tabs{display:flex;gap:4px;background:var(--card);border-radius:999px;padding:4px;border:1px solid var(--line);overflow:auto;max-width:100%}
 .tabs a{padding:6px 14px;border-radius:999px;font-size:13.5px;color:var(--mist);white-space:nowrap;text-decoration:none}
 .tabs a.on{background:var(--act-bg);color:var(--act-fg)}
-
-/* the map's stage */
-.stage{position:relative;flex:1;min-height:0;margin:0 12px 12px;border-radius:26px;overflow:hidden;background:var(--side);
-border:1px solid var(--line)}
-.view{position:absolute;inset:0;overflow:hidden;touch-action:none;cursor:grab;outline:none}
-.view.panning{cursor:grabbing}
-.world{position:absolute;left:0;top:0;transform-origin:0 0}
-.bar{position:absolute;left:14px;right:14px;top:12px;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;pointer-events:none}
-.bar>*{pointer-events:auto}
-.where{display:flex;flex-wrap:wrap;align-items:center;gap:2px;background:color-mix(in srgb,var(--card) 88%,transparent);
-backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:999px;padding:4px 6px}
-.where a{padding:4px 11px;border-radius:999px;color:var(--mist);text-decoration:none;font-size:13.5px;cursor:pointer}
-.where a:hover{color:var(--text)}.where a.here{color:var(--text);font-weight:600}
-.where i{color:var(--dim);font-style:normal;font-size:12px}
-.zoom{display:flex;gap:4px;background:color-mix(in srgb,var(--card) 88%,transparent);backdrop-filter:blur(8px);
-border:1px solid var(--line);border-radius:999px;padding:4px}
-.zoom button{border:0;background:none;border-radius:999px;min-width:32px;height:30px;padding:0 11px;color:var(--mist);font-size:14px}
-.zoom button:hover{background:var(--act-bg);color:var(--act-fg)}
-.depth{display:flex;align-items:center;gap:9px;margin-left:auto;background:color-mix(in srgb,var(--card) 88%,transparent);
-backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:999px;padding:4px 14px;font-size:13.5px;color:var(--mist)}
-.depth input{width:96px;margin:0;accent-color:var(--lamp);cursor:pointer}
-.depth output{min-width:1ch;color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
-.hint{position:absolute;left:18px;bottom:14px;margin:0;max-width:calc(50% - 250px);font-size:13px;line-height:1.35;color:var(--dim);
-transition:opacity .6s;pointer-events:none}
-.hint.gone{opacity:0}
-.dock{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;align-items:center;gap:4px;
-background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 4px 4px 14px;font-size:13.5px;
-box-shadow:0 6px 24px #0000002e}
-.dock span{color:var(--dim);margin-right:4px}
-.dock a{padding:5px 13px;border-radius:999px;color:var(--mist);text-decoration:none;white-space:nowrap}
-.dock a:hover{color:var(--text)}.dock a.on{background:var(--act-bg);color:var(--act-fg)}
-.dock button{border:1px solid var(--line);background:none;border-radius:999px;padding:4px 12px;margin-left:6px;color:var(--mist)}
-.toast{position:absolute;left:50%;bottom:66px;transform:translate(-50%,10px);background:var(--act-bg);color:var(--act-fg);
-padding:8px 16px;border-radius:999px;font-size:13.5px;opacity:0;transition:opacity .25s,transform .25s;pointer-events:none}
-:root:not(.day) .toast{background:#E8ECF4;color:#181B2A}
-.toast.on{opacity:1;transform:translate(-50%,0)}
-
-/* the sheet of the part you opened */
-.panel{position:absolute;top:12px;right:12px;bottom:12px;width:372px;max-width:calc(100% - 24px);background:var(--card);
-border:1px solid var(--line);border-radius:22px;padding:20px 22px 24px;overflow:auto;transform:translateX(calc(100% + 30px));
-transition:transform .42s cubic-bezier(.3,.7,.2,1);z-index:5}
-.panel.open{transform:none}
-.panel .close{position:absolute;top:14px;right:14px;border:0;background:var(--card2);width:30px;height:30px;border-radius:50%;
-color:var(--mist);font-size:17px;line-height:1}
-.panel .path{font-size:12.5px;color:var(--mist);padding-right:36px}
-.panel .path a{color:inherit;cursor:pointer;text-decoration:none}.panel .path a:hover{color:var(--text);text-decoration:underline}
-.panel h2{font-family:"Sitka Display","Sitka Heading",Georgia,serif;font-size:31px;line-height:1.05;font-weight:600;margin:6px 0 0}
-.panel .line{font-family:"Sitka Text",Georgia,serif;font-size:16px;line-height:1.45;margin:8px 0 0}
-.panel .sw{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--h);margin-right:7px;vertical-align:1px}
-.panel .prog{display:flex;align-items:center;gap:10px;margin:14px 0 0;font-size:14px;color:var(--mist)}
-.panel .prog b{color:var(--text);font-weight:600}
-.panel .keep{margin:14px 0 0;background:color-mix(in srgb,var(--lamp) 14%,var(--card));border-radius:14px;padding:10px 13px;
-font-family:"Sitka Text",Georgia,serif;font-size:15px;line-height:1.45}
-.panel .keep small{display:block;font-family:"Segoe UI Variable Text","Segoe UI",sans-serif;font-size:12px;color:var(--lamptext);font-weight:600}
-.panel h3{font-family:"Segoe UI Variable Text","Segoe UI",sans-serif;font-size:13px;font-weight:600;color:var(--mist);margin:18px 0 7px}
-.panel ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px}
-.panel li{font-size:14px;line-height:1.4}
-.panel .links a{display:block;padding:7px 10px;border-radius:12px;background:var(--card2);color:var(--text);text-decoration:none;cursor:pointer}
-.panel .links a:hover{background:color-mix(in srgb,var(--h,var(--tide)) 18%,var(--card2))}
-.panel .links small{display:block;color:var(--mist);font-size:12.5px}
-.panel .links .dir{color:var(--dim);font-size:12px;margin-right:4px}
-.panel .chips{display:flex;flex-wrap:wrap;gap:6px}
-.panel .chips a{padding:4px 11px;border-radius:999px;background:color-mix(in srgb,var(--h) 22%,var(--card2));color:var(--text);
-text-decoration:none;font-size:13.5px;cursor:pointer}
-.panel .steps li{display:grid;grid-template-columns:20px 26px minmax(0,1fr);align-items:baseline;color:var(--mist)}
-.panel .steps li.done{color:var(--text)}.panel .steps .ck{color:var(--tide);font-weight:700}
-.panel .steps .n{font-variant-numeric:tabular-nums;font-size:12.5px;color:var(--dim)}
-.panel .steps em{font-style:normal;font-size:12px;color:var(--dim)}
-.panel code{font:12.5px/1.4 Consolas,monospace;background:var(--card2);border-radius:7px;padding:2px 7px}
-.panel .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
-.panel .acts button{border:1px solid var(--line);background:none;border-radius:999px;padding:7px 15px;font-size:14px}
-.panel .acts button.main{background:var(--lamp);border-color:var(--lamp);color:var(--onlamp);font-weight:600}
-
-.moon .disc{fill:var(--moon-disc);stroke:var(--moon-ring);stroke-width:1.3}.moon .lit{fill:var(--moon-lit)}
-.moon.none .disc{stroke-dasharray:2.5 3}
-
+.mp-stage{flex:1;min-height:0;height:auto;margin:0 12px 12px}
 @media (max-width:760px){
 .top{padding:10px 12px 8px}.top h1{font-size:20px}.who .tile{width:40px;height:40px}.tabs{display:none}
-.stage{margin:0 6px 6px;border-radius:20px}
-.panel{top:auto;left:8px;right:8px;bottom:8px;width:auto;max-height:58%;transform:translateY(calc(100% + 20px))}
-.dock{bottom:10px;font-size:12.5px;padding:3px}.dock span{display:none}.dock a{padding:4px 10px}.hint{display:none}
-.bar{flex-wrap:wrap}.where a{padding:3px 8px;font-size:12.5px}
-.zoom button[data-zoom="home"]{display:none}
+.mp-stage{margin:0 6px 6px;height:auto}
 }
-body.sheet .zoom{margin-right:396px}
-@media (max-width:760px){body.sheet .zoom{margin-right:0}}
-@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
-.still *{transition:none!important;animation:none!important}
+/* The map's stage (SPEC.md 5.8, part 7), in the app's look (design\DESIGN.md): night colours by default,
+   day colours under :root.day. Everything here sits under .mp-stage, so it can't touch the page around it;
+   each look adds its own rules under .look-NAME (map.js scopes them). */
+.mp-stage{--dot:#2A3A60;--string:#8C9AB8;--sky1:#0E1629;--sky2:#172446;
+position:relative;height:calc(100vh - 96px);min-height:540px;margin:0 0 18px;border-radius:26px;overflow:hidden;
+background:var(--side);border:1px solid var(--line);color:var(--text)}
+:root.day .mp-stage{--dot:#CDD3E2;--string:#7E879C;--sky1:#E4E9F5;--sky2:#F6F3EA}
+.mp-stage.big{position:fixed;inset:10px;z-index:60;height:auto;min-height:0;margin:0;box-shadow:0 0 0 100vmax #00000080}
+html.mp-big{overflow:hidden}
+.mp-stage button{font:inherit;color:inherit;cursor:pointer}
+.mp-stage :focus-visible{outline:2px solid var(--lamp);outline-offset:3px}
+.mp-stage .world :is(h1,h2,h3){font-family:"Sitka Heading","Sitka Text",Georgia,serif;font-weight:500;margin:0}
+.mp-stage .view{position:absolute;inset:0;overflow:hidden;touch-action:none;cursor:grab;outline:none}
+.mp-stage .view.panning{cursor:grabbing}
+.mp-stage .world{position:absolute;left:0;top:0;transform-origin:0 0}
+.mp-stage .bar{position:absolute;left:14px;right:14px;top:12px;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;
+pointer-events:none;z-index:4}
+.mp-stage .bar>*{pointer-events:auto}
+.mp-stage .where{display:flex;align-items:center;gap:2px;background:color-mix(in srgb,var(--card) 88%,transparent);
+backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:999px;padding:4px 6px;margin:0;min-width:0;overflow:hidden}
+.mp-stage .where a{padding:4px 11px;border-radius:999px;color:var(--mist);text-decoration:none;font-size:13.5px;cursor:pointer;
+white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:2.5em;flex:0 1 auto}
+.mp-stage .where a.here{flex-shrink:0;max-width:100%}
+.mp-stage .depth,.mp-stage .zoom{flex:none}.mp-stage .zoom button{white-space:nowrap}
+.mp-stage .where a:hover{color:var(--text)}.mp-stage .where a.here{color:var(--text);font-weight:600}
+.mp-stage .where i{color:var(--dim);font-style:normal;font-size:12px}
+.mp-stage .zoom{display:flex;gap:4px;background:color-mix(in srgb,var(--card) 88%,transparent);backdrop-filter:blur(8px);
+border:1px solid var(--line);border-radius:999px;padding:4px}
+.mp-stage .zoom button{border:0;background:none;border-radius:999px;min-width:32px;height:30px;padding:0 11px;color:var(--mist);font-size:14px}
+.mp-stage .zoom button:hover{background:var(--act-bg);color:var(--act-fg)}
+.mp-stage .zoom button[aria-pressed="true"]{background:var(--act-bg);color:var(--act-fg)}
+.mp-stage .depth{display:flex;align-items:center;gap:9px;margin-left:auto;background:color-mix(in srgb,var(--card) 88%,transparent);
+backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:999px;padding:4px 14px;font-size:13.5px;color:var(--mist)}
+.mp-stage .depth label{font-weight:400;display:inline;margin:0}
+.mp-stage .depth input{width:96px;margin:0;padding:0;accent-color:var(--lamp);cursor:pointer;background:none;border:0}
+.mp-stage .depth output{min-width:1ch;color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+.mp-stage .hint{position:absolute;left:18px;bottom:14px;margin:0;max-width:calc(50% - 280px);font-size:13px;line-height:1.35;color:var(--dim);
+transition:opacity .6s;pointer-events:none}
+.mp-stage .hint.gone{opacity:0}
+.mp-stage .dock{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;align-items:center;gap:4px;margin:0;
+background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 4px 4px 14px;font-size:13.5px;
+box-shadow:0 6px 24px #0000002e;z-index:4;white-space:nowrap}
+.mp-stage .dock span{color:var(--dim);margin-right:4px}
+.mp-stage .dock [data-look-pick]{border:0;background:none;padding:5px 13px;border-radius:999px;color:var(--mist);text-decoration:none;white-space:nowrap}
+.mp-stage .dock [data-look-pick]:hover{color:var(--text)}
+.mp-stage .dock [data-look-pick].on{background:var(--act-bg);color:var(--act-fg)}
+.mp-stage .dock [data-theme-toggle]{border:1px solid var(--line);background:none;border-radius:999px;padding:4px 12px;margin-left:6px;color:var(--mist)}
+.mp-stage .toast{position:absolute;left:50%;bottom:66px;transform:translate(-50%,10px);background:var(--act-bg);color:var(--act-fg);
+padding:8px 16px;border-radius:999px;font-size:13.5px;opacity:0;transition:opacity .25s,transform .25s;pointer-events:none;z-index:6}
+:root:not(.day) .mp-stage .toast{background:#E8ECF4;color:#181B2A}
+.mp-stage .toast.on{opacity:1;transform:translate(-50%,0)}
+.mp-stage noscript p{position:absolute;inset:0;display:grid;place-items:center;margin:0;color:var(--mist)}
+
+/* the sheet of the part you opened */
+.mp-stage .panel{position:absolute;top:12px;right:12px;bottom:12px;width:372px;max-width:calc(100% - 24px);background:var(--card);
+border:1px solid var(--line);border-radius:22px;padding:20px 22px 24px;overflow:auto;transform:translateX(calc(100% + 30px));
+transition:transform .42s cubic-bezier(.3,.7,.2,1);z-index:5;overflow-wrap:anywhere}
+.mp-stage .panel.open{transform:none}
+.mp-stage .panel .close{position:absolute;top:14px;right:14px;border:0;background:var(--card2);width:30px;height:30px;border-radius:50%;
+color:var(--mist);font-size:17px;line-height:1}
+.mp-stage .panel .path{font-size:12.5px;color:var(--mist);padding-right:36px}
+.mp-stage .panel .path a{color:inherit;cursor:pointer;text-decoration:none}
+.mp-stage .panel .path a:hover{color:var(--text);text-decoration:underline}
+.mp-stage .panel h2{font-family:"Sitka Display","Sitka Heading",Georgia,serif;font-size:31px;line-height:1.05;font-weight:600;margin:6px 0 0}
+.mp-stage .panel .line{font-family:"Sitka Text",Georgia,serif;font-size:16px;line-height:1.45;margin:8px 0 0}
+.mp-stage .panel .sw{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--h);margin-right:7px;vertical-align:1px}
+.mp-stage .panel .prog{display:flex;align-items:center;gap:10px;margin:14px 0 0;font-size:14px;color:var(--mist)}
+.mp-stage .panel .prog b{color:var(--text);font-weight:600}
+.mp-stage .panel .keep{margin:14px 0 0;background:color-mix(in srgb,var(--lamp) 14%,var(--card));border-radius:14px;padding:10px 13px;
+font-family:"Sitka Text",Georgia,serif;font-size:15px;line-height:1.45}
+.mp-stage .panel .keep small{display:block;font-family:"Segoe UI Variable Text","Segoe UI",sans-serif;font-size:12px;color:var(--lamptext);font-weight:600}
+.mp-stage .panel h3{font-family:"Segoe UI Variable Text","Segoe UI",sans-serif;font-size:13px;font-weight:600;color:var(--mist);margin:18px 0 7px}
+.mp-stage .panel ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px}
+.mp-stage .panel li{font-size:14px;line-height:1.4}
+.mp-stage .panel .links a{display:block;padding:7px 10px;border-radius:12px;background:var(--card2);color:var(--text);text-decoration:none;cursor:pointer}
+.mp-stage .panel .links a:hover{background:color-mix(in srgb,var(--h,var(--tide)) 18%,var(--card2))}
+.mp-stage .panel .links small{display:block;color:var(--mist);font-size:12.5px}
+.mp-stage .panel .links .dir{color:var(--dim);font-size:12px;margin-right:4px}
+.mp-stage .panel .chips{display:flex;flex-wrap:wrap;gap:6px}
+.mp-stage .panel .chips a{padding:4px 11px;border-radius:999px;background:color-mix(in srgb,var(--h) 22%,var(--card2));color:var(--text);
+text-decoration:none;font-size:13.5px;cursor:pointer}
+.mp-stage .panel .steps li{display:grid;grid-template-columns:20px 26px minmax(0,1fr);align-items:baseline;color:var(--mist)}
+.mp-stage .panel .steps li.done{color:var(--text)}.mp-stage .panel .steps .ck{color:var(--tide);font-weight:700}
+.mp-stage .panel .steps .n{font-variant-numeric:tabular-nums;font-size:12.5px;color:var(--dim)}
+.mp-stage .panel .steps em{font-style:normal;font-size:12px;color:var(--dim)}
+.mp-stage .panel code{font:12.5px/1.4 Consolas,monospace;background:var(--card2);border-radius:7px;padding:2px 7px}
+.mp-stage .panel .note{font-size:13px;color:var(--mist);margin:8px 0 0}
+.mp-stage .panel .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+.mp-stage .panel .acts button{border:1px solid var(--line);background:none;border-radius:999px;padding:7px 15px;font-size:14px}
+.mp-stage .panel .acts button.main{background:var(--lamp);border-color:var(--lamp);color:var(--onlamp);font-weight:600}
+.mp-stage .panel .more-of{margin-top:6px}
+.mp-stage .panel .md{font-size:14.5px;line-height:1.55}
+.mp-stage .panel details{margin-top:16px}
+.mp-stage .panel details>summary{font-weight:600;font-size:14px}
+
+.mp-stage .moon .disc{fill:var(--moon-disc);stroke:var(--moon-ring);stroke-width:1.3}.mp-stage .moon .lit{fill:var(--moon-lit)}
+.mp-stage .moon.none .disc{stroke-dasharray:2.5 3}
+
+.mp-stage.has-sheet .zoom{margin-right:396px}
+.mp-stage.has-sheet .dock{left:calc(50% - 198px)}       /* centred in what the sheet leaves free */
+.mp-stage.has-sheet .hint{opacity:0}
+@media (max-width:1180px){.mp-stage.has-sheet .depth label{display:none}}
+@media (max-width:760px){
+.mp-stage.has-sheet .dock{left:50%}
+.mp-stage{border-radius:20px;height:calc(100vh - 60px)}
+.mp-stage .panel{top:auto;left:8px;right:8px;bottom:8px;width:auto;max-height:58%;transform:translateY(calc(100% + 20px))}
+.mp-stage .dock{bottom:10px;font-size:12.5px;padding:3px}.mp-stage .dock span{display:none}
+.mp-stage .dock [data-look-pick]{padding:4px 10px}.mp-stage .hint{display:none}
+.mp-stage .bar{flex-wrap:wrap}.mp-stage .where a{padding:3px 8px;font-size:12.5px}
+.mp-stage .zoom button[data-zoom="home"]{display:none}
+.mp-stage.has-sheet .zoom{margin-right:0}
+}
+@media (prefers-reduced-motion:reduce){.mp-stage *{transition:none!important;animation:none!important}}
+.still .mp-stage *{transition:none!important;animation:none!important}
 </style></head>
-<body class="look-palace">
+<body>
 <header class="top">
   <div class="who"><span class="tile"><svg class="m" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="11" width="34" height="26" rx="1.5"/><path d="M15.5 25v12M24 25v12M32.5 25v12"/><path d="M13.5 11h4v14h-4zM22 11h4v14h-4zM30.5 11h4v14h-4z" class="fill"/></svg></span><div><div class="crumb">Projects / piano-practice / In development</div>
   <h1>Piano Practice Studio, next version</h1></div></div>
   <nav class="tabs" aria-label="Tabs"><a>Conversation</a><a class=on>Map</a><a>Requests</a><a>Audits</a><a>Proposal</a><a>Guide book</a><a>Progress</a><a>Files</a><a>Rules</a></nav>
 </header>
-<main class="stage" id="stage">
-  <div class="view" id="view" tabindex="-1"><div class="world" id="world"></div></div>
-  <div class="bar"><nav class="where" id="where" aria-label="Where you are"></nav>
-    <div class="zoom"><button type="button" data-zoom="out" aria-label="Zoom out">&minus;</button>
-    <button type="button" data-zoom="in" aria-label="Zoom in">+</button>
-    <button type="button" data-zoom="home">Whole map</button></div></div>
-  <aside class="panel" id="panel" aria-live="polite"></aside>
-  <p class="hint" id="hint">Drag to move around, scroll to zoom, click a part to open it. Esc goes back.</p>
-  <div class="dock" aria-label="Looks to compare"><span>Look</span><a href="look-1-rooms.html">Rooms</a><a href="look-2-board.html">Board</a><a href="look-3-sky.html">Night sky</a><a href="look-4-palace.html" class=on aria-current=page>Mind palace</a>
-    <button type="button" id="theme">Day</button></div>
-  <div class="toast" id="toast" role="status"></div>
-</main>
-<script>window.MAP_DATA = {"title": "Piano Practice", "build": "Piano Practice Studio, next version", "top": ["note-maker", "songs", "practice-studio", "history"], "parts": [{"id": "note-maker", "name": "Note maker", "line": "turns any piano tutorial video into a song file of notes", "note": "you pick the video; its settings, key boxes and notes go in a folder named after it", "code": ["Video Analysis Dashboard.py"], "parent": "", "children": ["key-setup", "note-reading"], "depth": 0, "hue": "#2F54EB", "ink": "#fff", "own": "#2F54EB", "ownInk": "#fff", "done": 0, "total": 3, "steps": [{"n": 12, "title": "Extraction state machine", "optional": false, "done": false, "own": false}, {"n": 13, "title": "Extractor video choice and per-video config", "optional": false, "done": false, "own": true}, {"n": 14, "title": "Two-drag key calibration", "optional": false, "done": false, "own": false}]}, {"id": "key-setup", "name": "Key setup", "line": "one box and the first and last key names mark every key; tune the colours", "note": "assumes a straight-on keyboard in the video; angled or cropped videos need keys fixed by hand", "code": ["Video Analysis Dashboard.py"], "parent": "note-maker", "children": [], "depth": 1, "hue": "#2F54EB", "ink": "#fff", "own": "#FF5C9A", "ownInk": "#fff", "done": 0, "total": 1, "steps": [{"n": 14, "title": "Two-drag key calibration", "optional": false, "done": false, "own": true}]}, {"id": "note-reading", "name": "Note reading", "line": "watches every frame for lit keys and writes down each note, flickers ignored", "note": "", "code": ["Video Analysis Dashboard.py"], "parent": "note-maker", "children": [], "depth": 1, "hue": "#2F54EB", "ink": "#fff", "own": "#FFC21A", "ownInk": "#1A1C29", "done": 0, "total": 1, "steps": [{"n": 12, "title": "Extraction state machine", "optional": false, "done": false, "own": true}]}, {"id": "songs", "name": "Songs", "line": "the note files you practise, one per song, with that song's saved settings", "note": "old four-column song files still load", "code": ["piano_core/notes.py"], "parent": "", "children": [], "depth": 0, "hue": "#FF5C9A", "ink": "#fff", "own": "#FF5C9A", "ownInk": "#fff", "done": 1, "total": 1, "steps": [{"n": 1, "title": "Pull out the pure note logic with no behaviour change", "optional": false, "done": true, "own": true}]}, {"id": "practice-studio", "name": "Practice studio", "line": "notes fall onto an on-screen keyboard while you play along, and every note is scored", "note": "", "code": ["Piano Edu.py", "piano_core/inputs.py"], "parent": "", "children": ["playback", "key-input", "practice-mode", "scoring", "tempo-tools", "recording", "sessions", "review"], "depth": 0, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#FFC21A", "ownInk": "#1A1C29", "done": 1, "total": 8, "steps": [{"n": 2, "title": "Input and crash fixes", "optional": false, "done": true, "own": false}, {"n": 3, "title": "Scoring engine", "optional": false, "done": false, "own": false}, {"n": 4, "title": "Wire the scoring into the studio", "optional": false, "done": false, "own": false}, {"n": 5, "title": "Latency calibration and global settings", "optional": false, "done": false, "own": false}, {"n": 6, "title": "Session flow", "optional": false, "done": false, "own": false}, {"n": 8, "title": "Loop trainer", "optional": false, "done": false, "own": false}, {"n": 17, "title": "Microphone verification core", "optional": true, "done": false, "own": false}, {"n": 18, "title": "Microphone mode in the studio", "optional": true, "done": false, "own": false}]}, {"id": "playback", "name": "Playback and sound", "line": "shows the falling notes and plays them through MIDI, or only the other hand", "note": "", "code": ["Piano Edu.py"], "parent": "practice-studio", "children": [], "depth": 1, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#14B88A", "ownInk": "#fff", "done": 0, "total": 0, "steps": []}, {"id": "key-input", "name": "Your keys", "line": "your MIDI keyboard on any channel and the PC keys, each press timed", "note": "presses use the keyboard's own timestamps; if they look wrong the studio falls back to frame timing", "code": ["piano_core/inputs.py", "Piano Edu.py"], "parent": "practice-studio", "children": ["microphone"], "depth": 1, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#7B4DFF", "ownInk": "#fff", "done": 1, "total": 3, "steps": [{"n": 2, "title": "Input and crash fixes", "optional": false, "done": true, "own": true}, {"n": 17, "title": "Microphone verification core", "optional": true, "done": false, "own": false}, {"n": 18, "title": "Microphone mode in the studio", "optional": true, "done": false, "own": false}]}, {"id": "microphone", "name": "Microphone mode", "line": "listens to your piano instead of the MIDI keyboard", "note": "optional, built only if you say yes; likely weak on low bass, dense chords and wrong notes", "code": [], "parent": "key-input", "children": [], "depth": 2, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#FF8F1F", "ownInk": "#1A1C29", "done": 0, "total": 2, "steps": [{"n": 17, "title": "Microphone verification core", "optional": true, "done": false, "own": true}, {"n": 18, "title": "Microphone mode in the studio", "optional": true, "done": false, "own": true}]}, {"id": "practice-mode", "name": "Practice mode", "line": "waits for you to play the right keys, one or both hands", "note": "", "code": ["Piano Edu.py"], "parent": "practice-studio", "children": [], "depth": 1, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#FF8F1F", "ownInk": "#1A1C29", "done": 0, "total": 0, "steps": []}, {"id": "scoring", "name": "Timing scores", "line": "judges each note hit, early, late or missed, in milliseconds, as you play", "note": "the ±50 ms and ±150 ms windows are settings, not fixed", "code": [], "parent": "practice-studio", "children": ["latency"], "depth": 1, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#2FB0F0", "ownInk": "#0D2233", "done": 0, "total": 3, "steps": [{"n": 3, "title": "Scoring engine", "optional": false, "done": false, "own": true}, {"n": 4, "title": "Wire the scoring into the studio", "optional": false, "done": false, "own": true}, {"n": 5, "title": "Latency calibration and global settings", "optional": false, "done": false, "own": false}]}, {"id": "latency", "name": "Latency calibration", "line": "tap along with 16 clicks so scores allow for your setup's delay", "note": "", "code": [], "parent": "scoring", "children": [], "depth": 2, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#9ED532", "ownInk": "#1A1C29", "done": 0, "total": 1, "steps": [{"n": 5, "title": "Latency calibration and global settings", "optional": false, "done": false, "own": true}]}, {"id": "tempo-tools", "name": "Speed, loop and metronome", "line": "slow down, repeat a passage, keep the beat", "note": "", "code": ["Piano Edu.py"], "parent": "practice-studio", "children": ["loop-trainer"], "depth": 1, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#9ED532", "ownInk": "#1A1C29", "done": 0, "total": 1, "steps": [{"n": 8, "title": "Loop trainer", "optional": false, "done": false, "own": false}]}, {"id": "loop-trainer", "name": "Loop trainer", "line": "speeds up or slows down across loop passes and loops your worst section", "note": "sections are 4-second windows unless the song has a BPM and a downbeat", "code": [], "parent": "tempo-tools", "children": [], "depth": 2, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#2F54EB", "ownInk": "#fff", "done": 0, "total": 1, "steps": [{"n": 8, "title": "Loop trainer", "optional": false, "done": false, "own": true}]}, {"id": "recording", "name": "Recording", "line": "records your own playing and plays it back", "note": "playing back a recording is never scored", "code": ["Piano Edu.py"], "parent": "practice-studio", "children": [], "depth": 1, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#2F54EB", "ownInk": "#fff", "done": 0, "total": 0, "steps": []}, {"id": "sessions", "name": "Sessions", "line": "one run from start to dashboard, each loop pass scored on its own, Enter starts again", "note": "", "code": [], "parent": "practice-studio", "children": [], "depth": 1, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#FF5C9A", "ownInk": "#fff", "done": 0, "total": 1, "steps": [{"n": 6, "title": "Session flow", "optional": false, "done": false, "own": true}]}, {"id": "review", "name": "Dashboard", "line": "opens with ESC or at the song's end: wrong notes, timing graph, sections, progress", "note": "", "code": ["Piano Edu.py"], "parent": "practice-studio", "children": [], "depth": 1, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#FFC21A", "ownInk": "#1A1C29", "done": 0, "total": 0, "steps": []}, {"id": "history", "name": "Practice history", "line": "every session saved per song, with your progress over time", "note": "", "code": [], "parent": "", "children": ["report"], "depth": 0, "hue": "#14B88A", "ink": "#fff", "own": "#14B88A", "ownInk": "#fff", "done": 0, "total": 2, "steps": [{"n": 9, "title": "Practice history", "optional": false, "done": false, "own": true}, {"n": 10, "title": "Session report", "optional": false, "done": false, "own": false}]}, {"id": "report", "name": "Session report", "line": "one page per session that opens on your phone or PC", "note": "no app and no syncing; you copy the file to your phone yourself", "code": [], "parent": "history", "children": [], "depth": 1, "hue": "#14B88A", "ink": "#fff", "own": "#7B4DFF", "ownInk": "#fff", "done": 0, "total": 1, "steps": [{"n": 10, "title": "Session report", "optional": false, "done": false, "own": true}]}], "connections": [{"a": "note-maker", "b": "songs", "label": "makes new songs", "note": "", "both": false}, {"a": "songs", "b": "practice-studio", "label": "opens a song", "note": "note name, start, length and hand for each note", "both": false}, {"a": "key-setup", "b": "note-reading", "label": "gives the key positions", "note": "the video size setting must match between both", "both": false}, {"a": "tempo-tools", "b": "playback", "label": "sets speed, loop and beat", "note": "", "both": false}, {"a": "tempo-tools", "b": "songs", "label": "remembers speed, beat and loop points per song", "note": "", "both": false}, {"a": "practice-mode", "b": "playback", "label": "holds the music until you play", "note": "", "both": false}, {"a": "key-input", "b": "practice-mode", "label": "the keys you hold", "note": "", "both": false}, {"a": "key-input", "b": "scoring", "label": "each press, timed", "note": "", "both": false}, {"a": "key-input", "b": "recording", "label": "your presses become the take", "note": "", "both": false}, {"a": "microphone", "b": "key-input", "label": "heard notes count as presses", "note": "wrong notes from the microphone are only \"uncertain\"", "both": false}, {"a": "scoring", "b": "practice-mode", "label": "says when a chord counts", "note": "the wait uses the scoring window", "both": false}, {"a": "latency", "b": "scoring", "label": "shifts every offset by your setup's delay", "note": "", "both": false}, {"a": "scoring", "b": "sessions", "label": "scores each pass", "note": "", "both": false}, {"a": "sessions", "b": "review", "label": "the session's passes, wrong notes and timing", "note": "", "both": false}, {"a": "sessions", "b": "loop-trainer", "label": "each finished pass sets the next speed", "note": "", "both": false}, {"a": "review", "b": "loop-trainer", "label": "the SECTIONS view picks the worst section to loop", "note": "", "both": false}, {"a": "recording", "b": "songs", "label": "saves your playing as a song", "note": "", "both": false}, {"a": "recording", "b": "playback", "label": "plays your take back", "note": "", "both": false}, {"a": "sessions", "b": "history", "label": "saves each session when the dashboard opens", "note": "", "both": false}, {"a": "history", "b": "review", "label": "fills the PROGRESS view", "note": "", "both": false}], "whole": {"done": 2, "total": 19}};</script>
-<script>/* What the three looks share: the map's data, the camera (drag, scroll, pinch, smooth flights), the
-   sheet of the part you opened, and where you are, kept in the address so Back works without a reload.
-   Each look sets window.LOOK = {init(api), show(state, animate), home()}. */
+<section class="mp-stage look-palace" data-look="palace" data-route="hash" data-key="design" aria-label="The map of Piano Practice"><script type="application/json" class="mp-data">{"title": "Piano Practice", "build": "Piano Practice Studio, next version", "top": ["note-maker", "songs", "practice-studio", "history"], "parts": [{"id": "note-maker", "name": "Note maker", "line": "turns any piano tutorial video into a song file of notes", "note": "you pick the video; its settings, key boxes and notes go in a folder named after it", "code": ["Video Analysis Dashboard.py"], "parent": "", "children": ["key-setup", "note-reading"], "depth": 0, "hue": "#2F54EB", "ink": "#fff", "own": "#2F54EB", "ownInk": "#fff", "done": 0, "total": 3, "steps": [{"n": 12, "title": "Extraction state machine", "optional": false, "done": false, "own": false}, {"n": 13, "title": "Extractor video choice and per-video config", "optional": false, "done": false, "own": true}, {"n": 14, "title": "Two-drag key calibration", "optional": false, "done": false, "own": false}]}, {"id": "key-setup", "name": "Key setup", "line": "one box and the first and last key names mark every key; tune the colours", "note": "assumes a straight-on keyboard in the video; angled or cropped videos need keys fixed by hand", "code": ["Video Analysis Dashboard.py"], "parent": "note-maker", "children": [], "depth": 1, "hue": "#2F54EB", "ink": "#fff", "own": "#FF5C9A", "ownInk": "#fff", "done": 0, "total": 1, "steps": [{"n": 14, "title": "Two-drag key calibration", "optional": false, "done": false, "own": true}]}, {"id": "note-reading", "name": "Note reading", "line": "watches every frame for lit keys and writes down each note, flickers ignored", "note": "", "code": ["Video Analysis Dashboard.py"], "parent": "note-maker", "children": [], "depth": 1, "hue": "#2F54EB", "ink": "#fff", "own": "#FFC21A", "ownInk": "#1A1C29", "done": 0, "total": 1, "steps": [{"n": 12, "title": "Extraction state machine", "optional": false, "done": false, "own": true}]}, {"id": "songs", "name": "Songs", "line": "the note files you practise, one per song, with that song's saved settings", "note": "old four-column song files still load", "code": ["piano_core/notes.py"], "parent": "", "children": [], "depth": 0, "hue": "#FF5C9A", "ink": "#fff", "own": "#FF5C9A", "ownInk": "#fff", "done": 1, "total": 1, "steps": [{"n": 1, "title": "Pull out the pure note logic with no behaviour change", "optional": false, "done": true, "own": true}]}, {"id": "practice-studio", "name": "Practice studio", "line": "notes fall onto an on-screen keyboard while you play along, and every note is scored", "note": "", "code": ["Piano Edu.py", "piano_core/inputs.py"], "parent": "", "children": ["playback", "key-input", "practice-mode", "scoring", "tempo-tools", "recording", "sessions", "review"], "depth": 0, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#FFC21A", "ownInk": "#1A1C29", "done": 1, "total": 8, "steps": [{"n": 2, "title": "Input and crash fixes", "optional": false, "done": true, "own": false}, {"n": 3, "title": "Scoring engine", "optional": false, "done": false, "own": false}, {"n": 4, "title": "Wire the scoring into the studio", "optional": false, "done": false, "own": false}, {"n": 5, "title": "Latency calibration and global settings", "optional": false, "done": false, "own": false}, {"n": 6, "title": "Session flow", "optional": false, "done": false, "own": false}, {"n": 8, "title": "Loop trainer", "optional": false, "done": false, "own": false}, {"n": 17, "title": "Microphone verification core", "optional": true, "done": false, "own": false}, {"n": 18, "title": "Microphone mode in the studio", "optional": true, "done": false, "own": false}]}, {"id": "playback", "name": "Playback and sound", "line": "shows the falling notes and plays them through MIDI, or only the other hand", "note": "", "code": ["Piano Edu.py"], "parent": "practice-studio", "children": [], "depth": 1, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#14B88A", "ownInk": "#fff", "done": 0, "total": 0, "steps": []}, {"id": "key-input", "name": "Your keys", "line": "your MIDI keyboard on any channel and the PC keys, each press timed", "note": "presses use the keyboard's own timestamps; if they look wrong the studio falls back to frame timing", "code": ["piano_core/inputs.py", "Piano Edu.py"], "parent": "practice-studio", "children": ["microphone"], "depth": 1, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#7B4DFF", "ownInk": "#fff", "done": 1, "total": 3, "steps": [{"n": 2, "title": "Input and crash fixes", "optional": false, "done": true, "own": true}, {"n": 17, "title": "Microphone verification core", "optional": true, "done": false, "own": false}, {"n": 18, "title": "Microphone mode in the studio", "optional": true, "done": false, "own": false}]}, {"id": "microphone", "name": "Microphone mode", "line": "listens to your piano instead of the MIDI keyboard", "note": "optional, built only if you say yes; likely weak on low bass, dense chords and wrong notes", "code": [], "parent": "key-input", "children": [], "depth": 2, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#FF8F1F", "ownInk": "#1A1C29", "done": 0, "total": 2, "steps": [{"n": 17, "title": "Microphone verification core", "optional": true, "done": false, "own": true}, {"n": 18, "title": "Microphone mode in the studio", "optional": true, "done": false, "own": true}]}, {"id": "practice-mode", "name": "Practice mode", "line": "waits for you to play the right keys, one or both hands", "note": "", "code": ["Piano Edu.py"], "parent": "practice-studio", "children": [], "depth": 1, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#FF8F1F", "ownInk": "#1A1C29", "done": 0, "total": 0, "steps": []}, {"id": "scoring", "name": "Timing scores", "line": "judges each note hit, early, late or missed, in milliseconds, as you play", "note": "the ±50 ms and ±150 ms windows are settings, not fixed", "code": [], "parent": "practice-studio", "children": ["latency"], "depth": 1, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#2FB0F0", "ownInk": "#0D2233", "done": 0, "total": 3, "steps": [{"n": 3, "title": "Scoring engine", "optional": false, "done": false, "own": true}, {"n": 4, "title": "Wire the scoring into the studio", "optional": false, "done": false, "own": true}, {"n": 5, "title": "Latency calibration and global settings", "optional": false, "done": false, "own": false}]}, {"id": "latency", "name": "Latency calibration", "line": "tap along with 16 clicks so scores allow for your setup's delay", "note": "", "code": [], "parent": "scoring", "children": [], "depth": 2, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#9ED532", "ownInk": "#1A1C29", "done": 0, "total": 1, "steps": [{"n": 5, "title": "Latency calibration and global settings", "optional": false, "done": false, "own": true}]}, {"id": "tempo-tools", "name": "Speed, loop and metronome", "line": "slow down, repeat a passage, keep the beat", "note": "", "code": ["Piano Edu.py"], "parent": "practice-studio", "children": ["loop-trainer"], "depth": 1, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#9ED532", "ownInk": "#1A1C29", "done": 0, "total": 1, "steps": [{"n": 8, "title": "Loop trainer", "optional": false, "done": false, "own": false}]}, {"id": "loop-trainer", "name": "Loop trainer", "line": "speeds up or slows down across loop passes and loops your worst section", "note": "sections are 4-second windows unless the song has a BPM and a downbeat", "code": [], "parent": "tempo-tools", "children": [], "depth": 2, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#2F54EB", "ownInk": "#fff", "done": 0, "total": 1, "steps": [{"n": 8, "title": "Loop trainer", "optional": false, "done": false, "own": true}]}, {"id": "recording", "name": "Recording", "line": "records your own playing and plays it back", "note": "playing back a recording is never scored", "code": ["Piano Edu.py"], "parent": "practice-studio", "children": [], "depth": 1, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#2F54EB", "ownInk": "#fff", "done": 0, "total": 0, "steps": []}, {"id": "sessions", "name": "Sessions", "line": "one run from start to dashboard, each loop pass scored on its own, Enter starts again", "note": "", "code": [], "parent": "practice-studio", "children": [], "depth": 1, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#FF5C9A", "ownInk": "#fff", "done": 0, "total": 1, "steps": [{"n": 6, "title": "Session flow", "optional": false, "done": false, "own": true}]}, {"id": "review", "name": "Dashboard", "line": "opens with ESC or at the song's end: wrong notes, timing graph, sections, progress", "note": "", "code": ["Piano Edu.py"], "parent": "practice-studio", "children": [], "depth": 1, "hue": "#FFC21A", "ink": "#1A1C29", "own": "#FFC21A", "ownInk": "#1A1C29", "done": 0, "total": 0, "steps": []}, {"id": "history", "name": "Practice history", "line": "every session saved per song, with your progress over time", "note": "", "code": [], "parent": "", "children": ["report"], "depth": 0, "hue": "#14B88A", "ink": "#fff", "own": "#14B88A", "ownInk": "#fff", "done": 0, "total": 2, "steps": [{"n": 9, "title": "Practice history", "optional": false, "done": false, "own": true}, {"n": 10, "title": "Session report", "optional": false, "done": false, "own": false}]}, {"id": "report", "name": "Session report", "line": "one page per session that opens on your phone or PC", "note": "no app and no syncing; you copy the file to your phone yourself", "code": [], "parent": "history", "children": [], "depth": 1, "hue": "#14B88A", "ink": "#fff", "own": "#7B4DFF", "ownInk": "#fff", "done": 0, "total": 1, "steps": [{"n": 10, "title": "Session report", "optional": false, "done": false, "own": true}]}], "connections": [{"a": "note-maker", "b": "songs", "label": "makes new songs", "note": "", "both": false}, {"a": "songs", "b": "practice-studio", "label": "opens a song", "note": "note name, start, length and hand for each note", "both": false}, {"a": "key-setup", "b": "note-reading", "label": "gives the key positions", "note": "the video size setting must match between both", "both": false}, {"a": "tempo-tools", "b": "playback", "label": "sets speed, loop and beat", "note": "", "both": false}, {"a": "tempo-tools", "b": "songs", "label": "remembers speed, beat and loop points per song", "note": "", "both": false}, {"a": "practice-mode", "b": "playback", "label": "holds the music until you play", "note": "", "both": false}, {"a": "key-input", "b": "practice-mode", "label": "the keys you hold", "note": "", "both": false}, {"a": "key-input", "b": "scoring", "label": "each press, timed", "note": "", "both": false}, {"a": "key-input", "b": "recording", "label": "your presses become the take", "note": "", "both": false}, {"a": "microphone", "b": "key-input", "label": "heard notes count as presses", "note": "wrong notes from the microphone are only \"uncertain\"", "both": false}, {"a": "scoring", "b": "practice-mode", "label": "says when a chord counts", "note": "the wait uses the scoring window", "both": false}, {"a": "latency", "b": "scoring", "label": "shifts every offset by your setup's delay", "note": "", "both": false}, {"a": "scoring", "b": "sessions", "label": "scores each pass", "note": "", "both": false}, {"a": "sessions", "b": "review", "label": "the session's passes, wrong notes and timing", "note": "", "both": false}, {"a": "sessions", "b": "loop-trainer", "label": "each finished pass sets the next speed", "note": "", "both": false}, {"a": "review", "b": "loop-trainer", "label": "the SECTIONS view picks the worst section to loop", "note": "", "both": false}, {"a": "recording", "b": "songs", "label": "saves your playing as a song", "note": "", "both": false}, {"a": "recording", "b": "playback", "label": "plays your take back", "note": "", "both": false}, {"a": "sessions", "b": "history", "label": "saves each session when the dashboard opens", "note": "", "both": false}, {"a": "history", "b": "review", "label": "fills the PROGRESS view", "note": "", "both": false}], "whole": {"done": 2, "total": 19}}</script><div class="view" tabindex="-1"><div class="world"></div></div><div class="bar"><nav class="where" aria-label="Where you are"></nav><div class="zoom"><button type="button" data-zoom="out" aria-label="Zoom out">&minus;</button><button type="button" data-zoom="in" aria-label="Zoom in">+</button><button type="button" data-zoom="home">Whole map</button><button type="button" data-zoom="big" aria-pressed="false" aria-label="Fill the window" title="Fill the window"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg></button></div></div><aside class="panel" aria-live="polite" data-mp-level></aside><p class="hint"></p><div class="dock" aria-label="Look of the map"><span>Look</span><button type="button" name="value" value="rooms" data-look-pick="rooms" class="" aria-pressed="false">Rooms</button><button type="button" name="value" value="board" data-look-pick="board" class="" aria-pressed="false">Board</button><button type="button" name="value" value="sky" data-look-pick="sky" class="" aria-pressed="false">Night sky</button><button type="button" name="value" value="palace" data-look-pick="palace" class="on" aria-pressed="true">Mind palace</button><button type="button" data-theme-toggle>Day</button></div><div class="toast" role="status"></div><noscript><p>The map is drawn by the app's script: it needs JavaScript on.</p></noscript><template data-part="note-maker"><button class="close" type="button" data-close aria-label="Close">&times;</button><div class="path"><a data-go="" href="#">Piano Practice</a></div><h2><span class="sw"></span>Note maker</h2><p class="line">turns any piano tutorial video into a song file of notes</p><div class="prog"><svg class="moon" viewBox="0 0 29 29" width="29" height="29" aria-hidden="true"><circle cx="14.5" cy="14.5" r="13" class="disc"/></svg><span><b>0 of 3</b> steps built, with the parts inside it</span></div><div class="keep"><small>Keep in mind</small>you pick the video; its settings, key boxes and notes go in a folder named after it</div><h3>Inside it</h3><div class="chips"><a data-go="note-maker" data-part="key-setup" href="#in=note-maker&amp;part=key-setup">Key setup</a><a data-go="note-maker" data-part="note-reading" href="#in=note-maker&amp;part=note-reading">Note reading</a></div><h3>Works with</h3><ul class="links"><li><a data-go="" data-part="songs" href="#part=songs" style="--h:#FF5C9A"><span class="dir">to</span>Songs<small>makes new songs</small></a></li></ul><h3>Built in these steps</h3><ul class="steps"><li class=""><span class="ck"></span><span class="n">12</span><span>Extraction state machine <em>(Note reading)</em></span></li><li class=""><span class="ck"></span><span class="n">13</span><span>Extractor video choice and per-video config</span></li><li class=""><span class="ck"></span><span class="n">14</span><span>Two-drag key calibration <em>(Key setup)</em></span></li></ul><h3>Its code</h3><div class="chips"><code>Video Analysis Dashboard.py</code></div><div class="acts"><button type="button" class="main" data-mock="Change this part">Change this part</button><button type="button" data-mock="Add a part inside">Add a part inside</button></div></template><template data-part="key-setup"><button class="close" type="button" data-close aria-label="Close">&times;</button><div class="path"><a data-go="" href="#">Piano Practice</a> / <a data-go="note-maker" href="#in=note-maker">Note maker</a></div><h2><span class="sw"></span>Key setup</h2><p class="line">one box and the first and last key names mark every key; tune the colours</p><div class="prog"><svg class="moon" viewBox="0 0 29 29" width="29" height="29" aria-hidden="true"><circle cx="14.5" cy="14.5" r="13" class="disc"/></svg><span><b>0 of 1</b> step built</span></div><div class="keep"><small>Keep in mind</small>assumes a straight-on keyboard in the video; angled or cropped videos need keys fixed by hand</div><h3>Works with</h3><ul class="links"><li><a data-go="note-maker" data-part="note-reading" href="#in=note-maker&amp;part=note-reading" style="--h:#2F54EB"><span class="dir">to</span>Note reading<small>gives the key positions (the video size setting must match between both)</small></a></li></ul><h3>Built in these steps</h3><ul class="steps"><li class=""><span class="ck"></span><span class="n">14</span><span>Two-drag key calibration</span></li></ul><h3>Its code</h3><div class="chips"><code>Video Analysis Dashboard.py</code></div><div class="acts"><button type="button" class="main" data-mock="Change this part">Change this part</button><button type="button" data-mock="Add a part inside">Add a part inside</button></div></template><template data-part="note-reading"><button class="close" type="button" data-close aria-label="Close">&times;</button><div class="path"><a data-go="" href="#">Piano Practice</a> / <a data-go="note-maker" href="#in=note-maker">Note maker</a></div><h2><span class="sw"></span>Note reading</h2><p class="line">watches every frame for lit keys and writes down each note, flickers ignored</p><div class="prog"><svg class="moon" viewBox="0 0 29 29" width="29" height="29" aria-hidden="true"><circle cx="14.5" cy="14.5" r="13" class="disc"/></svg><span><b>0 of 1</b> step built</span></div><h3>Works with</h3><ul class="links"><li><a data-go="note-maker" data-part="key-setup" href="#in=note-maker&amp;part=key-setup" style="--h:#2F54EB"><span class="dir">from</span>Key setup<small>gives the key positions (the video size setting must match between both)</small></a></li></ul><h3>Built in these steps</h3><ul class="steps"><li class=""><span class="ck"></span><span class="n">12</span><span>Extraction state machine</span></li></ul><h3>Its code</h3><div class="chips"><code>Video Analysis Dashboard.py</code></div><div class="acts"><button type="button" class="main" data-mock="Change this part">Change this part</button><button type="button" data-mock="Add a part inside">Add a part inside</button></div></template><template data-part="songs"><button class="close" type="button" data-close aria-label="Close">&times;</button><div class="path"><a data-go="" href="#">Piano Practice</a></div><h2><span class="sw"></span>Songs</h2><p class="line">the note files you practise, one per song, with that song&#x27;s saved settings</p><div class="prog"><svg class="moon" viewBox="0 0 29 29" width="29" height="29" aria-hidden="true"><circle cx="14.5" cy="14.5" r="13" class="disc"/><circle cx="14.5" cy="14.5" r="13" class="lit"/></svg><span><b>1 of 1</b> step built</span></div><div class="keep"><small>Keep in mind</small>old four-column song files still load</div><h3>Works with</h3><ul class="links"><li><a data-go="" data-part="note-maker" href="#part=note-maker" style="--h:#2F54EB"><span class="dir">from</span>Note maker<small>makes new songs</small></a></li><li><a data-go="" data-part="practice-studio" href="#part=practice-studio" style="--h:#FFC21A"><span class="dir">to</span>Practice studio<small>opens a song (note name, start, length and hand for each note)</small></a></li><li><a data-go="practice-studio" data-part="tempo-tools" href="#in=practice-studio&amp;part=tempo-tools" style="--h:#FFC21A"><span class="dir">from</span>Speed, loop and metronome<small>remembers speed, beat and loop points per song</small></a></li><li><a data-go="practice-studio" data-part="recording" href="#in=practice-studio&amp;part=recording" style="--h:#FFC21A"><span class="dir">from</span>Recording<small>saves your playing as a song</small></a></li></ul><h3>Built in these steps</h3><ul class="steps"><li class="done"><span class="ck">&#10003;</span><span class="n">01</span><span>Pull out the pure note logic with no behaviour change</span></li></ul><h3>Its code</h3><div class="chips"><code>piano_core/notes.py</code></div><div class="acts"><button type="button" class="main" data-mock="Change this part">Change this part</button><button type="button" data-mock="Add a part inside">Add a part inside</button></div></template><template data-part="practice-studio"><button class="close" type="button" data-close aria-label="Close">&times;</button><div class="path"><a data-go="" href="#">Piano Practice</a></div><h2><span class="sw"></span>Practice studio</h2><p class="line">notes fall onto an on-screen keyboard while you play along, and every note is scored</p><div class="prog"><svg class="moon" viewBox="0 0 29 29" width="29" height="29" aria-hidden="true"><circle cx="14.5" cy="14.5" r="13" class="disc"/><path class="lit" d="M14.5 1.5A13 13 0 0 1 14.5 27.5A9.75 13 0 0 0 14.5 1.5z"/></svg><span><b>1 of 8</b> steps built, with the parts inside it</span></div><h3>Inside it</h3><div class="chips"><a data-go="practice-studio" data-part="playback" href="#in=practice-studio&amp;part=playback">Playback and sound</a><a data-go="practice-studio" data-part="key-input" href="#in=practice-studio&amp;part=key-input">Your keys</a><a data-go="practice-studio" data-part="practice-mode" href="#in=practice-studio&amp;part=practice-mode">Practice mode</a><a data-go="practice-studio" data-part="scoring" href="#in=practice-studio&amp;part=scoring">Timing scores</a><a data-go="practice-studio" data-part="tempo-tools" href="#in=practice-studio&amp;part=tempo-tools">Speed, loop and metronome</a><a data-go="practice-studio" data-part="recording" href="#in=practice-studio&amp;part=recording">Recording</a><a data-go="practice-studio" data-part="sessions" href="#in=practice-studio&amp;part=sessions">Sessions</a><a data-go="practice-studio" data-part="review" href="#in=practice-studio&amp;part=review">Dashboard</a></div><h3>Works with</h3><ul class="links"><li><a data-go="" data-part="songs" href="#part=songs" style="--h:#FF5C9A"><span class="dir">from</span>Songs<small>opens a song (note name, start, length and hand for each note)</small></a></li></ul><h3>Built in these steps</h3><ul class="steps"><li class="done"><span class="ck">&#10003;</span><span class="n">02</span><span>Input and crash fixes <em>(Your keys)</em></span></li><li class=""><span class="ck"></span><span class="n">03</span><span>Scoring engine <em>(Timing scores)</em></span></li><li class=""><span class="ck"></span><span class="n">04</span><span>Wire the scoring into the studio <em>(Timing scores)</em></span></li><li class=""><span class="ck"></span><span class="n">05</span><span>Latency calibration and global settings <em>(Latency calibration)</em></span></li><li class=""><span class="ck"></span><span class="n">06</span><span>Session flow <em>(Sessions)</em></span></li><li class=""><span class="ck"></span><span class="n">08</span><span>Loop trainer <em>(Loop trainer)</em></span></li><li class=""><span class="ck"></span><span class="n">17</span><span>Microphone verification core <em>(Microphone mode)</em> <em>optional</em></span></li><li class=""><span class="ck"></span><span class="n">18</span><span>Microphone mode in the studio <em>(Microphone mode)</em> <em>optional</em></span></li></ul><h3>Its code</h3><div class="chips"><code>Piano Edu.py</code> <code>piano_core/inputs.py</code></div><div class="acts"><button type="button" class="main" data-mock="Change this part">Change this part</button><button type="button" data-mock="Add a part inside">Add a part inside</button></div></template><template data-part="playback"><button class="close" type="button" data-close aria-label="Close">&times;</button><div class="path"><a data-go="" href="#">Piano Practice</a> / <a data-go="practice-studio" href="#in=practice-studio">Practice studio</a></div><h2><span class="sw"></span>Playback and sound</h2><p class="line">shows the falling notes and plays them through MIDI, or only the other hand</p><div class="prog"><svg class="moon" viewBox="0 0 29 29" width="29" height="29" aria-hidden="true"><circle cx="14.5" cy="14.5" r="13" class="disc"/><circle cx="14.5" cy="14.5" r="13" class="lit"/></svg><span>Already in your code; this work doesn't change it</span></div><h3>Works with</h3><ul class="links"><li><a data-go="practice-studio" data-part="tempo-tools" href="#in=practice-studio&amp;part=tempo-tools" style="--h:#FFC21A"><span class="dir">from</span>Speed, loop and metronome<small>sets speed, loop and beat</small></a></li><li><a data-go="practice-studio" data-part="practice-mode" href="#in=practice-studio&amp;part=practice-mode" style="--h:#FFC21A"><span class="dir">from</span>Practice mode<small>holds the music until you play</small></a></li><li><a data-go="practice-studio" data-part="recording" href="#in=practice-studio&amp;part=recording" style="--h:#FFC21A"><span class="dir">from</span>Recording<small>plays your take back</small></a></li></ul><h3>Its code</h3><div class="chips"><code>Piano Edu.py</code></div><div class="acts"><button type="button" class="main" data-mock="Change this part">Change this part</button><button type="button" data-mock="Add a part inside">Add a part inside</button></div></template><template data-part="key-input"><button class="close" type="button" data-close aria-label="Close">&times;</button><div class="path"><a data-go="" href="#">Piano Practice</a> / <a data-go="practice-studio" href="#in=practice-studio">Practice studio</a></div><h2><span class="sw"></span>Your keys</h2><p class="line">your MIDI keyboard on any channel and the PC keys, each press timed</p><div class="prog"><svg class="moon" viewBox="0 0 29 29" width="29" height="29" aria-hidden="true"><circle cx="14.5" cy="14.5" r="13" class="disc"/><path class="lit" d="M14.5 1.5A13 13 0 0 1 14.5 27.5A4.33 13 0 0 0 14.5 1.5z"/></svg><span><b>1 of 3</b> steps built, with the parts inside it</span></div><div class="keep"><small>Keep in mind</small>presses use the keyboard&#x27;s own timestamps; if they look wrong the studio falls back to frame timing</div><h3>Inside it</h3><div class="chips"><a data-go="key-input" data-part="microphone" href="#in=key-input&amp;part=microphone">Microphone mode</a></div><h3>Works with</h3><ul class="links"><li><a data-go="practice-studio" data-part="practice-mode" href="#in=practice-studio&amp;part=practice-mode" style="--h:#FFC21A"><span class="dir">to</span>Practice mode<small>the keys you hold</small></a></li><li><a data-go="practice-studio" data-part="scoring" href="#in=practice-studio&amp;part=scoring" style="--h:#FFC21A"><span class="dir">to</span>Timing scores<small>each press, timed</small></a></li><li><a data-go="practice-studio" data-part="recording" href="#in=practice-studio&amp;part=recording" style="--h:#FFC21A"><span class="dir">to</span>Recording<small>your presses become the take</small></a></li><li><a data-go="key-input" data-part="microphone" href="#in=key-input&amp;part=microphone" style="--h:#FFC21A"><span class="dir">from</span>Microphone mode<small>heard notes count as presses (wrong notes from the microphone are only &quot;uncertain&quot;)</small></a></li></ul><h3>Built in these steps</h3><ul class="steps"><li class="done"><span class="ck">&#10003;</span><span class="n">02</span><span>Input and crash fixes</span></li><li class=""><span class="ck"></span><span class="n">17</span><span>Microphone verification core <em>(Microphone mode)</em> <em>optional</em></span></li><li class=""><span class="ck"></span><span class="n">18</span><span>Microphone mode in the studio <em>(Microphone mode)</em> <em>optional</em></span></li></ul><h3>Its code</h3><div class="chips"><code>piano_core/inputs.py</code> <code>Piano Edu.py</code></div><div class="acts"><button type="button" class="main" data-mock="Change this part">Change this part</button><button type="button" data-mock="Add a part inside">Add a part inside</button></div></template><template data-part="microphone"><button class="close" type="button" data-close aria-label="Close">&times;</button><div class="path"><a data-go="" href="#">Piano Practice</a> / <a data-go="practice-studio" href="#in=practice-studio">Practice studio</a> / <a data-go="key-input" href="#in=key-input">Your keys</a></div><h2><span class="sw"></span>Microphone mode</h2><p class="line">listens to your piano instead of the MIDI keyboard</p><div class="prog"><svg class="moon" viewBox="0 0 29 29" width="29" height="29" aria-hidden="true"><circle cx="14.5" cy="14.5" r="13" class="disc"/></svg><span><b>0 of 2</b> steps built</span></div><div class="keep"><small>Keep in mind</small>optional, built only if you say yes; likely weak on low bass, dense chords and wrong notes</div><h3>Works with</h3><ul class="links"><li><a data-go="practice-studio" data-part="key-input" href="#in=practice-studio&amp;part=key-input" style="--h:#FFC21A"><span class="dir">to</span>Your keys<small>heard notes count as presses (wrong notes from the microphone are only &quot;uncertain&quot;)</small></a></li></ul><h3>Built in these steps</h3><ul class="steps"><li class=""><span class="ck"></span><span class="n">17</span><span>Microphone verification core <em>optional</em></span></li><li class=""><span class="ck"></span><span class="n">18</span><span>Microphone mode in the studio <em>optional</em></span></li></ul><div class="acts"><button type="button" class="main" data-mock="Change this part">Change this part</button><button type="button" data-mock="Add a part inside">Add a part inside</button></div></template><template data-part="practice-mode"><button class="close" type="button" data-close aria-label="Close">&times;</button><div class="path"><a data-go="" href="#">Piano Practice</a> / <a data-go="practice-studio" href="#in=practice-studio">Practice studio</a></div><h2><span class="sw"></span>Practice mode</h2><p class="line">waits for you to play the right keys, one or both hands</p><div class="prog"><svg class="moon" viewBox="0 0 29 29" width="29" height="29" aria-hidden="true"><circle cx="14.5" cy="14.5" r="13" class="disc"/><circle cx="14.5" cy="14.5" r="13" class="lit"/></svg><span>Already in your code; this work doesn't change it</span></div><h3>Works with</h3><ul class="links"><li><a data-go="practice-studio" data-part="playback" href="#in=practice-studio&amp;part=playback" style="--h:#FFC21A"><span class="dir">to</span>Playback and sound<small>holds the music until you play</small></a></li><li><a data-go="practice-studio" data-part="key-input" href="#in=practice-studio&amp;part=key-input" style="--h:#FFC21A"><span class="dir">from</span>Your keys<small>the keys you hold</small></a></li><li><a data-go="practice-studio" data-part="scoring" href="#in=practice-studio&amp;part=scoring" style="--h:#FFC21A"><span class="dir">from</span>Timing scores<small>says when a chord counts (the wait uses the scoring window)</small></a></li></ul><h3>Its code</h3><div class="chips"><code>Piano Edu.py</code></div><div class="acts"><button type="button" class="main" data-mock="Change this part">Change this part</button><button type="button" data-mock="Add a part inside">Add a part inside</button></div></template><template data-part="scoring"><button class="close" type="button" data-close aria-label="Close">&times;</button><div class="path"><a data-go="" href="#">Piano Practice</a> / <a data-go="practice-studio" href="#in=practice-studio">Practice studio</a></div><h2><span class="sw"></span>Timing scores</h2><p class="line">judges each note hit, early, late or missed, in milliseconds, as you play</p><div class="prog"><svg class="moon" viewBox="0 0 29 29" width="29" height="29" aria-hidden="true"><circle cx="14.5" cy="14.5" r="13" class="disc"/></svg><span><b>0 of 3</b> steps built, with the parts inside it</span></div><div class="keep"><small>Keep in mind</small>the ±50 ms and ±150 ms windows are settings, not fixed</div><h3>Inside it</h3><div class="chips"><a data-go="scoring" data-part="latency" href="#in=scoring&amp;part=latency">Latency calibration</a></div><h3>Works with</h3><ul class="links"><li><a data-go="practice-studio" data-part="key-input" href="#in=practice-studio&amp;part=key-input" style="--h:#FFC21A"><span class="dir">from</span>Your keys<small>each press, timed</small></a></li><li><a data-go="practice-studio" data-part="practice-mode" href="#in=practice-studio&amp;part=practice-mode" style="--h:#FFC21A"><span class="dir">to</span>Practice mode<small>says when a chord counts (the wait uses the scoring window)</small></a></li><li><a data-go="scoring" data-part="latency" href="#in=scoring&amp;part=latency" style="--h:#FFC21A"><span class="dir">from</span>Latency calibration<small>shifts every offset by your setup&#x27;s delay</small></a></li><li><a data-go="practice-studio" data-part="sessions" href="#in=practice-studio&amp;part=sessions" style="--h:#FFC21A"><span class="dir">to</span>Sessions<small>scores each pass</small></a></li></ul><h3>Built in these steps</h3><ul class="steps"><li class=""><span class="ck"></span><span class="n">03</span><span>Scoring engine</span></li><li class=""><span class="ck"></span><span class="n">04</span><span>Wire the scoring into the studio</span></li><li class=""><span class="ck"></span><span class="n">05</span><span>Latency calibration and global settings <em>(Latency calibration)</em></span></li></ul><div class="acts"><button type="button" class="main" data-mock="Change this part">Change this part</button><button type="button" data-mock="Add a part inside">Add a part inside</button></div></template><template data-part="latency"><button class="close" type="button" data-close aria-label="Close">&times;</button><div class="path"><a data-go="" href="#">Piano Practice</a> / <a data-go="practice-studio" href="#in=practice-studio">Practice studio</a> / <a data-go="scoring" href="#in=scoring">Timing scores</a></div><h2><span class="sw"></span>Latency calibration</h2><p class="line">tap along with 16 clicks so scores allow for your setup&#x27;s delay</p><div class="prog"><svg class="moon" viewBox="0 0 29 29" width="29" height="29" aria-hidden="true"><circle cx="14.5" cy="14.5" r="13" class="disc"/></svg><span><b>0 of 1</b> step built</span></div><h3>Works with</h3><ul class="links"><li><a data-go="practice-studio" data-part="scoring" href="#in=practice-studio&amp;part=scoring" style="--h:#FFC21A"><span class="dir">to</span>Timing scores<small>shifts every offset by your setup&#x27;s delay</small></a></li></ul><h3>Built in these steps</h3><ul class="steps"><li class=""><span class="ck"></span><span class="n">05</span><span>Latency calibration and global settings</span></li></ul><div class="acts"><button type="button" class="main" data-mock="Change this part">Change this part</button><button type="button" data-mock="Add a part inside">Add a part inside</button></div></template><template data-part="tempo-tools"><button class="close" type="button" data-close aria-label="Close">&times;</button><div class="path"><a data-go="" href="#">Piano Practice</a> / <a data-go="practice-studio" href="#in=practice-studio">Practice studio</a></div><h2><span class="sw"></span>Speed, loop and metronome</h2><p class="line">slow down, repeat a passage, keep the beat</p><div class="prog"><svg class="moon" viewBox="0 0 29 29" width="29" height="29" aria-hidden="true"><circle cx="14.5" cy="14.5" r="13" class="disc"/></svg><span><b>0 of 1</b> step built, with the parts inside it</span></div><h3>Inside it</h3><div class="chips"><a data-go="tempo-tools" data-part="loop-trainer" href="#in=tempo-tools&amp;part=loop-trainer">Loop trainer</a></div><h3>Works with</h3><ul class="links"><li><a data-go="practice-studio" data-part="playback" href="#in=practice-studio&amp;part=playback" style="--h:#FFC21A"><span class="dir">to</span>Playback and sound<small>sets speed, loop and beat</small></a></li><li><a data-go="" data-part="songs" href="#part=songs" style="--h:#FF5C9A"><span class="dir">to</span>Songs<small>remembers speed, beat and loop points per song</small></a></li></ul><h3>Built in these steps</h3><ul class="steps"><li class=""><span class="ck"></span><span class="n">08</span><span>Loop trainer <em>(Loop trainer)</em></span></li></ul><h3>Its code</h3><div class="chips"><code>Piano Edu.py</code></div><div class="acts"><button type="button" class="main" data-mock="Change this part">Change this part</button><button type="button" data-mock="Add a part inside">Add a part inside</button></div></template><template data-part="loop-trainer"><button class="close" type="button" data-close aria-label="Close">&times;</button><div class="path"><a data-go="" href="#">Piano Practice</a> / <a data-go="practice-studio" href="#in=practice-studio">Practice studio</a> / <a data-go="tempo-tools" href="#in=tempo-tools">Speed, loop and metronome</a></div><h2><span class="sw"></span>Loop trainer</h2><p class="line">speeds up or slows down across loop passes and loops your worst section</p><div class="prog"><svg class="moon" viewBox="0 0 29 29" width="29" height="29" aria-hidden="true"><circle cx="14.5" cy="14.5" r="13" class="disc"/></svg><span><b>0 of 1</b> step built</span></div><div class="keep"><small>Keep in mind</small>sections are 4-second windows unless the song has a BPM and a downbeat</div><h3>Works with</h3><ul class="links"><li><a data-go="practice-studio" data-part="sessions" href="#in=practice-studio&amp;part=sessions" style="--h:#FFC21A"><span class="dir">from</span>Sessions<small>each finished pass sets the next speed</small></a></li><li><a data-go="practice-studio" data-part="review" href="#in=practice-studio&amp;part=review" style="--h:#FFC21A"><span class="dir">from</span>Dashboard<small>the SECTIONS view picks the worst section to loop</small></a></li></ul><h3>Built in these steps</h3><ul class="steps"><li class=""><span class="ck"></span><span class="n">08</span><span>Loop trainer</span></li></ul><div class="acts"><button type="button" class="main" data-mock="Change this part">Change this part</button><button type="button" data-mock="Add a part inside">Add a part inside</button></div></template><template data-part="recording"><button class="close" type="button" data-close aria-label="Close">&times;</button><div class="path"><a data-go="" href="#">Piano Practice</a> / <a data-go="practice-studio" href="#in=practice-studio">Practice studio</a></div><h2><span class="sw"></span>Recording</h2><p class="line">records your own playing and plays it back</p><div class="prog"><svg class="moon" viewBox="0 0 29 29" width="29" height="29" aria-hidden="true"><circle cx="14.5" cy="14.5" r="13" class="disc"/><circle cx="14.5" cy="14.5" r="13" class="lit"/></svg><span>Already in your code; this work doesn't change it</span></div><div class="keep"><small>Keep in mind</small>playing back a recording is never scored</div><h3>Works with</h3><ul class="links"><li><a data-go="practice-studio" data-part="key-input" href="#in=practice-studio&amp;part=key-input" style="--h:#FFC21A"><span class="dir">from</span>Your keys<small>your presses become the take</small></a></li><li><a data-go="" data-part="songs" href="#part=songs" style="--h:#FF5C9A"><span class="dir">to</span>Songs<small>saves your playing as a song</small></a></li><li><a data-go="practice-studio" data-part="playback" href="#in=practice-studio&amp;part=playback" style="--h:#FFC21A"><span class="dir">to</span>Playback and sound<small>plays your take back</small></a></li></ul><h3>Its code</h3><div class="chips"><code>Piano Edu.py</code></div><div class="acts"><button type="button" class="main" data-mock="Change this part">Change this part</button><button type="button" data-mock="Add a part inside">Add a part inside</button></div></template><template data-part="sessions"><button class="close" type="button" data-close aria-label="Close">&times;</button><div class="path"><a data-go="" href="#">Piano Practice</a> / <a data-go="practice-studio" href="#in=practice-studio">Practice studio</a></div><h2><span class="sw"></span>Sessions</h2><p class="line">one run from start to dashboard, each loop pass scored on its own, Enter starts again</p><div class="prog"><svg class="moon" viewBox="0 0 29 29" width="29" height="29" aria-hidden="true"><circle cx="14.5" cy="14.5" r="13" class="disc"/></svg><span><b>0 of 1</b> step built</span></div><h3>Works with</h3><ul class="links"><li><a data-go="practice-studio" data-part="scoring" href="#in=practice-studio&amp;part=scoring" style="--h:#FFC21A"><span class="dir">from</span>Timing scores<small>scores each pass</small></a></li><li><a data-go="practice-studio" data-part="review" href="#in=practice-studio&amp;part=review" style="--h:#FFC21A"><span class="dir">to</span>Dashboard<small>the session&#x27;s passes, wrong notes and timing</small></a></li><li><a data-go="tempo-tools" data-part="loop-trainer" href="#in=tempo-tools&amp;part=loop-trainer" style="--h:#FFC21A"><span class="dir">to</span>Loop trainer<small>each finished pass sets the next speed</small></a></li><li><a data-go="" data-part="history" href="#part=history" style="--h:#14B88A"><span class="dir">to</span>Practice history<small>saves each session when the dashboard opens</small></a></li></ul><h3>Built in these steps</h3><ul class="steps"><li class=""><span class="ck"></span><span class="n">06</span><span>Session flow</span></li></ul><div class="acts"><button type="button" class="main" data-mock="Change this part">Change this part</button><button type="button" data-mock="Add a part inside">Add a part inside</button></div></template><template data-part="review"><button class="close" type="button" data-close aria-label="Close">&times;</button><div class="path"><a data-go="" href="#">Piano Practice</a> / <a data-go="practice-studio" href="#in=practice-studio">Practice studio</a></div><h2><span class="sw"></span>Dashboard</h2><p class="line">opens with ESC or at the song&#x27;s end: wrong notes, timing graph, sections, progress</p><div class="prog"><svg class="moon" viewBox="0 0 29 29" width="29" height="29" aria-hidden="true"><circle cx="14.5" cy="14.5" r="13" class="disc"/><circle cx="14.5" cy="14.5" r="13" class="lit"/></svg><span>Already in your code; this work doesn't change it</span></div><h3>Works with</h3><ul class="links"><li><a data-go="practice-studio" data-part="sessions" href="#in=practice-studio&amp;part=sessions" style="--h:#FFC21A"><span class="dir">from</span>Sessions<small>the session&#x27;s passes, wrong notes and timing</small></a></li><li><a data-go="tempo-tools" data-part="loop-trainer" href="#in=tempo-tools&amp;part=loop-trainer" style="--h:#FFC21A"><span class="dir">to</span>Loop trainer<small>the SECTIONS view picks the worst section to loop</small></a></li><li><a data-go="" data-part="history" href="#part=history" style="--h:#14B88A"><span class="dir">from</span>Practice history<small>fills the PROGRESS view</small></a></li></ul><h3>Its code</h3><div class="chips"><code>Piano Edu.py</code></div><div class="acts"><button type="button" class="main" data-mock="Change this part">Change this part</button><button type="button" data-mock="Add a part inside">Add a part inside</button></div></template><template data-part="history"><button class="close" type="button" data-close aria-label="Close">&times;</button><div class="path"><a data-go="" href="#">Piano Practice</a></div><h2><span class="sw"></span>Practice history</h2><p class="line">every session saved per song, with your progress over time</p><div class="prog"><svg class="moon" viewBox="0 0 29 29" width="29" height="29" aria-hidden="true"><circle cx="14.5" cy="14.5" r="13" class="disc"/></svg><span><b>0 of 2</b> steps built, with the parts inside it</span></div><h3>Inside it</h3><div class="chips"><a data-go="history" data-part="report" href="#in=history&amp;part=report">Session report</a></div><h3>Works with</h3><ul class="links"><li><a data-go="practice-studio" data-part="sessions" href="#in=practice-studio&amp;part=sessions" style="--h:#FFC21A"><span class="dir">from</span>Sessions<small>saves each session when the dashboard opens</small></a></li><li><a data-go="practice-studio" data-part="review" href="#in=practice-studio&amp;part=review" style="--h:#FFC21A"><span class="dir">to</span>Dashboard<small>fills the PROGRESS view</small></a></li></ul><h3>Built in these steps</h3><ul class="steps"><li class=""><span class="ck"></span><span class="n">09</span><span>Practice history</span></li><li class=""><span class="ck"></span><span class="n">10</span><span>Session report <em>(Session report)</em></span></li></ul><div class="acts"><button type="button" class="main" data-mock="Change this part">Change this part</button><button type="button" data-mock="Add a part inside">Add a part inside</button></div></template><template data-part="report"><button class="close" type="button" data-close aria-label="Close">&times;</button><div class="path"><a data-go="" href="#">Piano Practice</a> / <a data-go="history" href="#in=history">Practice history</a></div><h2><span class="sw"></span>Session report</h2><p class="line">one page per session that opens on your phone or PC</p><div class="prog"><svg class="moon" viewBox="0 0 29 29" width="29" height="29" aria-hidden="true"><circle cx="14.5" cy="14.5" r="13" class="disc"/></svg><span><b>0 of 1</b> step built</span></div><div class="keep"><small>Keep in mind</small>no app and no syncing; you copy the file to your phone yourself</div><h3>Built in these steps</h3><ul class="steps"><li class=""><span class="ck"></span><span class="n">10</span><span>Session report</span></li></ul><div class="acts"><button type="button" class="main" data-mock="Change this part">Change this part</button><button type="button" data-mock="Add a part inside">Add a part inside</button></div></template></section>
+<script>/* What the looks of the map share (SPEC.md 5.8, part 7): the map's data, the camera (drag, scroll, pinch,
+   smooth flights), the sheet of the part you opened, where you are (kept in the address, so Back works
+   without a reload), the depth slider, and the switch between looks, in place.
+
+   A look registers itself with MapLooks.look(name, factory). The factory makes a fresh look each time it
+   is chosen: {init(api), show(state, animate), home(), hint}. The page holds one stage:
+     <section class="mp-stage look-NAME" data-look="NAME" data-route="query|hash" data-key="...">
+   with the map's data as JSON (script.mp-data), the view, the bar, the sheet, the dock, and one
+   <template data-part="ID"> per part: the card the sheet shows, written by the server. */
 "use strict";
 window.MapLooks = (function () {
-  const D = window.MAP_DATA;
-  const P = {};
-  D.parts.forEach(function (p) { P[p.id] = p; });
-  // No motion when the system asks for less, and none in the pictures the generator takes (#shot=1).
-  const SHOT = new URLSearchParams(location.hash.slice(1)).has("shot");
-  const REDUCED = SHOT || matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (SHOT) document.documentElement.classList.add("still");
-  const $ = function (id) { return document.getElementById(id); };
-  let state = {at: "", part: ""};
+  const factories = {};
+  function look(name, make) { factories[name] = make; }
+
+  let stage = null, D = null, P = {}, SHOT = false, REDUCED = false, route = "hash";
+  let state = {at: "", part: ""}, cur = null, curName = "", api = null, styleEl = null;
+  let MAXD = 1, depth = 2;
+  function q(sel) { return stage.querySelector(sel); }
 
   // ---------- the map
   function kids(id) { return id ? P[id].children : D.top; }
@@ -187,9 +207,6 @@ window.MapLooks = (function () {
 
   // ---------- how deep a block opens (the slider): at 1 you see the blocks, at 2 the blocks inside each
   // block by name, at 3 those open too. Going into a block always opens it, one level more each time.
-  const MAXD = 1 + D.parts.reduce(function (m, p) { return Math.max(m, p.depth); }, 0);
-  let depth = Math.min(MAXD, Math.max(1, parseInt(new URLSearchParams(location.hash.slice(1)).get("depth"), 10) ||
-                                         parseInt(stored("map-depth"), 10) || 2));
   function stored(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
   function onPath(id) { return !!id && inside(state.at, id); }   // you are in it, or in a part inside it
   function rel(id) {                      // how many levels a part sits below the block you are in
@@ -204,18 +221,18 @@ window.MapLooks = (function () {
     if (d === depth) return;
     depth = d;
     try { localStorage.setItem("map-depth", String(d)); } catch (e) { /* a private window */ }
-    const s = $("depth");
-    if (s) { s.value = d; s.nextElementSibling.textContent = d; }
-    window.LOOK.show(state, true);
+    const s = q(".depth input");
+    if (s) { s.value = d; q(".depth output").textContent = d; }
+    cur.show(state, true);
   }
   function slider() {                     // the slider sits in the bar, beside the zoom
-    if (MAXD < 2) return;
+    if (MAXD < 2 || q(".depth")) return;
     const box = document.createElement("div");
     box.className = "depth";
-    box.innerHTML = '<label for="depth" title="How many levels each block opens">Depth</label>' +
-      '<input type="range" id="depth" min="1" max="' + MAXD + '" step="1" value="' + depth + '">' +
-      '<output for="depth">' + depth + "</output>";
-    document.querySelector(".bar").insertBefore(box, document.querySelector(".zoom"));
+    box.innerHTML = '<label for="mp-depth" title="How many levels each block opens">Depth</label>' +
+      '<input type="range" id="mp-depth" min="1" max="' + MAXD + '" step="1" value="' + depth + '">' +
+      '<output for="mp-depth">' + depth + "</output>";
+    q(".bar").insertBefore(box, q(".zoom"));
     box.querySelector("input").addEventListener("input", function (e) { setDepth(parseInt(e.target.value, 10)); });
   }
 
@@ -242,6 +259,33 @@ window.MapLooks = (function () {
     const s = Math.min(sx, sy, 1);
     return {x: from.x + dx * s, y: from.y + dy * s};
   }
+  // A look's CSS applies only inside its stage: every selector is put under .look-NAME (a :root.day one
+  // keeps :root.day in front), so nothing a look draws can change the page around the map.
+  function scope(css, pre) {
+    css = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    let out = "", i = 0;
+    while (i < css.length) {
+      const open = css.indexOf("{", i);
+      if (open < 0) break;
+      const head = css.slice(i, open).trim();
+      let level = 1, j = open + 1;
+      while (j < css.length && level) { if (css[j] === "{") level++; else if (css[j] === "}") level--; j++; }
+      const body = css.slice(open + 1, j - 1);
+      if (/^@(media|supports)/.test(head)) out += head + "{" + scope(body, pre) + "}\n";
+      else if (head.charAt(0) === "@") out += head + "{" + body + "}\n";
+      else out += head.split(",").map(function (s) { return under(s.trim(), pre); }).join(",") + "{" + body + "}\n";
+      i = j;
+    }
+    return out;
+  }
+  function under(sel, pre) {
+    if (sel.indexOf(pre) >= 0) return sel;
+    if (sel.indexOf(":root") === 0) {
+      const sp = sel.indexOf(" ");
+      return sp < 0 ? sel + " " + pre : sel.slice(0, sp) + " " + pre + sel.slice(sp);
+    }
+    return pre + " " + sel;
+  }
 
   // ---------- the camera: screen = world * k + (x, y)
   function Camera(view, world, opts) {
@@ -254,9 +298,9 @@ window.MapLooks = (function () {
     };
     cam.set = function (x, y, k) { cam.x = x; cam.y = y; cam.k = k; cam.apply(); };
     cam.area = function () {
-      const r = view.getBoundingClientRect();
-      const side = document.body.classList.contains("sheet") && r.width > 760 ? 396 : 0;
-      const low = document.body.classList.contains("sheet") && r.width <= 760 ? r.height * .58 : 0;
+      const r = view.getBoundingClientRect(), open = stage.classList.contains("has-sheet");
+      const side = open && r.width > 760 ? 396 : 0;
+      const low = open && r.width <= 760 ? r.height * .58 : 0;
       return {x: 0, y: 56, w: r.width - side, h: r.height - 56 - 56 - low};
     };
     cam.fit = function (b, pad, maxK) {   // the camera that shows box b whole, inside the free area
@@ -336,74 +380,37 @@ window.MapLooks = (function () {
     return cam;
   }
 
-  // ---------- the sheet of the part you opened
+  // ---------- the sheet of the part you opened: its card, as the server wrote it
   function sheet(id) {
-    const panel = $("panel");
+    const panel = q(".panel");
     if (!id) {
-      panel.classList.remove("open"); document.body.classList.remove("sheet");
+      panel.classList.remove("open"); stage.classList.remove("has-sheet");
       return;
     }
-    const p = P[id];
-    const crumbs = ['<a data-go="">' + esc(D.title) + "</a>"].concat(path(id).slice(0, -1).map(function (a) {
-      return '<a data-go="' + a + '">' + esc(P[a].name) + "</a>";
-    })).join(" / ");
-    const f = frac(p);
-    const prog = p.total ? "<b>" + p.done + " of " + p.total + "</b> steps built" + (p.children.length ? ", with the parts inside it" : "")
-      : p.code.length ? "Already in your code; this build doesn't change it" : "Nothing builds it yet";
-    const out = ['<button class="close" type="button" data-close aria-label="Close">&times;</button>',
-                 '<div class="path">' + crumbs + "</div>",
-                 '<h2><span class="sw"></span>' + esc(p.name) + "</h2>",
-                 p.line ? '<p class="line">' + esc(p.line) + "</p>" : "",
-                 '<div class="prog">' + moon(f, 13) + "<span>" + prog + "</span></div>"];
-    if (p.note) out.push('<div class="keep"><small>Keep in mind</small>' + esc(p.note) + "</div>");
-    if (p.children.length) {
-      out.push("<h3>Inside it</h3><div class=\"chips\">" + p.children.map(function (c) {
-        return '<a data-go="' + id + '" data-part="' + c + '">' + esc(P[c].name) + "</a>";
-      }).join("") + "</div>");
-    }
-    const mine = D.connections.filter(function (c) { return c.a === id || c.b === id; });
-    if (mine.length) {
-      out.push('<h3>Works with</h3><ul class="links">' + mine.map(function (c) {
-        const other = c.a === id ? c.b : c.a, to = c.a === id;
-        return '<li><a data-go="' + (P[other].parent || "") + '" data-part="' + other + '" style="--h:' + P[other].hue + '">' +
-               '<span class="dir">' + (to ? "to" : "from") + "</span>" + esc(P[other].name) +
-               "<small>" + esc(c.label) + (c.note ? " (" + esc(c.note) + ")" : "") + "</small></a></li>";
-      }).join("") + "</ul>");
-    }
-    if (p.steps.length) {
-      out.push('<h3>Built in these steps</h3><ul class="steps">' + p.steps.map(function (s) {
-        return '<li class="' + (s.done ? "done" : "") + '"><span class="ck">' + (s.done ? "&#10003;" : "") + "</span>" +
-               '<span class="n">' + String(s.n).padStart(2, "0") + "</span><span>" + esc(s.title) +
-               (s.own ? "" : " <em>(" + esc(partOf(s, id)) + ")</em>") + (s.optional ? " <em>optional</em>" : "") + "</span></li>";
-      }).join("") + "</ul>");
-    }
-    if (p.code.length) out.push("<h3>Its code</h3><div class=\"chips\">" + p.code.map(function (c) {
-      return "<code>" + esc(c) + "</code>"; }).join(" ") + "</div>");
-    out.push('<div class="acts"><button type="button" class="main" data-mock="Change this part">Change this part</button>' +
-             '<button type="button" data-mock="Add a part inside">Add a part inside</button></div>');
-    panel.innerHTML = out.join("");
-    panel.style.setProperty("--h", p.hue);
-    panel.querySelector(".sw").style.background = p.hue;
-    panel.classList.add("open"); document.body.classList.add("sheet");
-  }
-  function partOf(step, id) {             // which part inside id a step builds, for the sheet
-    const hit = D.parts.find(function (q) { return inside(q.id, id) && q.id !== id &&
-      q.steps.some(function (s) { return s.n === step.n && s.own; }); });
-    return hit ? hit.name : "";
+    const t = q('template[data-part="' + CSS.escape(id) + '"]');
+    panel.replaceChildren(t ? t.content.cloneNode(true) : document.createTextNode(""));
+    panel.style.setProperty("--h", P[id].hue);
+    panel.scrollTop = 0;
+    panel.classList.add("open"); stage.classList.add("has-sheet");
   }
 
-  // ---------- where you are: #in=<part>&part=<part>, so Back and Forward work without a reload
+  // ---------- where you are: ?in=<part>&part=<part> in the app (#in=... in the design pages), so Back,
+  // Forward and a reload all keep your place
+  function params() { return new URLSearchParams(route === "query" ? location.search : location.hash.slice(1)); }
   function read() {
-    const h = new URLSearchParams(location.hash.slice(1));
-    const ok = function (v) { return v && P[v] ? v : ""; };
-    return {at: ok(h.get("in")), part: ok(h.get("part"))};
+    const h = params(), ok = function (v) { return v && P[v] ? v : ""; };
+    let at = ok(h.get("in"));
+    if (at && !P[at].children.length) at = P[at].parent || "";      // you can only be inside a part with parts
+    return {at: at, part: ok(h.get("part"))};
   }
   function write(s) {
-    const q = new URLSearchParams();
-    if (s.at) q.set("in", s.at);
-    if (s.part) q.set("part", s.part);
-    if (document.documentElement.classList.contains("day")) q.set("theme", "day");
-    return "#" + q.toString();
+    const h = params();
+    ["in", "part", "done", "err", "edit", "shot"].forEach(function (k) { h.delete(k); });
+    if (s.at) h.set("in", s.at);
+    if (s.part) h.set("part", s.part);
+    if (route === "query") return location.pathname + "?" + h.toString();
+    if (document.documentElement.classList.contains("day")) h.set("theme", "day"); else h.delete("theme");
+    return "#" + h.toString();
   }
   function go(s, replace) {
     s = {at: s.at || "", part: s.part || ""};
@@ -415,86 +422,1150 @@ window.MapLooks = (function () {
     state = s;
     where(s.at);
     sheet(s.part);
-    window.LOOK.show(s, animate);
+    level(s);
+    cur.show(s, animate);
   }
   function where(at) {
     const ids = [""].concat(path(at));
-    $("where").innerHTML = ids.map(function (id, n) {
+    q(".where").innerHTML = ids.map(function (id, n) {
       return (n ? "<i>/</i>" : "") + '<a data-go="' + id + '" class="' + (id === at ? "here" : "") + '">' +
              esc(id ? P[id].name : D.title) + "</a>";
     }).join("");
   }
+  function level(s) {                     // forms on the page about the level you're at follow you there
+    document.querySelectorAll("[data-mp-level]").forEach(function (box) {
+      box.querySelectorAll('input[name="at"],input[name="inside"]').forEach(function (i) { i.value = s.at; });
+      box.querySelectorAll('input[name="part"]').forEach(function (i) { i.value = s.part; });
+      box.querySelectorAll("[data-mp-level-name]").forEach(function (n) { n.textContent = s.at ? " inside " + P[s.at].name : ""; });
+      box.querySelectorAll("a[data-mp-edit]").forEach(function (a) { a.href = write({at: s.at, part: ""}) + "&edit=text"; });
+    });
+  }
+
+  // ---------- the looks, switched in place
+  function use(name) {
+    if (!factories[name]) name = Object.keys(factories)[0];
+    if (styleEl) { styleEl.remove(); styleEl = null; }
+    if (curName) stage.classList.remove("look-" + curName);
+    const old = q(".view"), view = document.createElement("div"), world = document.createElement("div");
+    view.className = "view"; view.tabIndex = -1;
+    world.className = "world";
+    view.appendChild(world);
+    old.replaceWith(view);                  // a fresh view: nothing the last look hung on it stays
+    curName = name;
+    stage.classList.add("look-" + name);
+    stage.setAttribute("data-look", name);
+    stage.querySelectorAll("[data-look-pick]").forEach(function (b) {
+      const on = b.getAttribute("data-look-pick") === name;
+      b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    cur = factories[name]();
+    api = Object.assign({}, base, {view: view, world: world, camera: null});
+    cur.init(api);
+    q(".hint").textContent = cur.hint || "Drag to move around, scroll to zoom, click a part to open it. Esc goes back.";
+    cur.show(state, false);
+  }
+  function pick(name) {                   // a look picked on the dock; the app remembers it in the background
+    if (name === curName) return;
+    use(name);
+    const form = q("form.dock");
+    if (form && window.fetch) {
+      const data = new URLSearchParams(new FormData(form));
+      data.set("value", name);
+      fetch(form.action, {method: "POST", body: data, redirect: "manual"}).catch(function () {});
+    }
+  }
 
   // ---------- small things
   let hinted = false;
-  function hint() { if (!hinted) { hinted = true; $("hint").classList.add("gone"); } }
+  function hint() { if (!hinted) { hinted = true; q(".hint").classList.add("gone"); } }
   let toastTimer = 0;
   function toast(text) {
-    const t = $("toast");
+    const t = q(".toast");
     t.textContent = text; t.classList.add("on");
     clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove("on"); }, 2200);
   }
-  function theme(day) {
+  function theme(day) {                   // the design pages' own day/night button; the app sets its theme itself
     document.documentElement.classList.toggle("day", day);
-    $("theme").textContent = day ? "Night" : "Day";
-    if (window.LOOK.theme) window.LOOK.theme(day);
+    const b = q("[data-theme-toggle]");
+    if (b) b.textContent = day ? "Night" : "Day";
   }
-
-  function start() {
-    const api = {D: D, P: P, kids: kids, path: path, inside: inside, shown: shown, links: links, frac: frac,
-                 count: count, size: size, esc: esc, moon: moon, clip: clip, Camera: Camera, go: go,
-                 state: function () { return state; }, hint: hint, toast: toast, REDUCED: REDUCED,
-                 depth: function () { return depth; }, rel: rel, opens: opens, visible: visible};
-    theme(new URLSearchParams(location.hash.slice(1)).get("theme") === "day");
-    slider();
-    window.LOOK.init(api);
-    if (window.LOOK.hint) $("hint").textContent = window.LOOK.hint;
-    show(read(), false);
-    window.addEventListener("popstate", function () { show(read(), true); });
-    window.addEventListener("hashchange", function () { const s = read(); if (s.at !== state.at || s.part !== state.part) show(s, true); });
-    document.addEventListener("click", function (e) {
-      const g = e.target.closest("[data-go]");
-      if (g) { e.preventDefault(); go({at: g.getAttribute("data-go"), part: g.getAttribute("data-part") || ""}); return; }
-      if (e.target.closest("[data-close]")) { go({at: state.at, part: ""}); return; }
-      const m = e.target.closest("[data-mock]");
-      if (m) toast("In the app, " + m.getAttribute("data-mock").toLowerCase() + " opens its form here.");
-    });
-    document.addEventListener("keydown", function (e) {
-      if (e.key === "Escape") {
-        if (state.part) go({at: state.at, part: ""});
-        else if (state.at) go({at: P[state.at].parent, part: ""});
-      } else if ((e.key === "+" || e.key === "=") && !e.target.closest("input,textarea")) zoomBy(1.3);
-      else if (e.key === "-" && !e.target.closest("input,textarea")) zoomBy(1 / 1.3);
-    });
-    document.querySelector(".zoom").addEventListener("click", function (e) {
-      const b = e.target.closest("button");
-      if (!b) return;
-      const z = b.getAttribute("data-zoom");
-      if (z === "home") window.LOOK.home(); else zoomBy(z === "in" ? 1.35 : 1 / 1.35);
-    });
-    $("theme").addEventListener("click", function () {
-      theme(!document.documentElement.classList.contains("day"));
-      history.replaceState(null, "", write(state));
-    });
-    let t = 0;
-    window.addEventListener("resize", function () { clearTimeout(t); t = setTimeout(function () { window.LOOK.show(state, false); }, 120); });
+  function big(on) {                      // the map fills the window, and back
+    stage.classList.toggle("big", on);
+    document.documentElement.classList.toggle("mp-big", on);
+    const b = q('[data-zoom="big"]');
+    if (b) { b.setAttribute("aria-pressed", on ? "true" : "false"); b.title = on ? "Back into the page" : "Fill the window"; }
+    requestAnimationFrame(function () { cur.show(state, false); });
   }
   function zoomBy(f) {
-    const cam = window.LOOK.camera;
+    const cam = api.camera;
     if (!cam) return;
     const a = cam.area();
     cam.zoomAt(a.x + a.w / 2, a.y + a.h / 2, f, 260);
     hint();
   }
-  return {start: start};
+  function typing(t) { return !!(t && t.closest && t.closest("input,textarea,select,[contenteditable]")); }
+
+  const base = {kids: kids, path: path, inside: inside, shown: shown, links: links, frac: frac, count: count, size: size,
+                esc: esc, moon: moon, clip: clip, Camera: Camera, go: go, hint: hint, toast: toast,
+                state: function () { return state; }, depth: function () { return depth; }, rel: rel, opens: opens,
+                visible: visible,
+                style: function (css) {
+                  styleEl = document.createElement("style");
+                  styleEl.setAttribute("data-map-look", curName);
+                  styleEl.textContent = scope(css, ".look-" + curName);
+                  document.head.appendChild(styleEl);
+                }};
+
+  function start(el) {
+    stage = el;
+    D = JSON.parse(q("script.mp-data").textContent);
+    P = {};
+    D.parts.forEach(function (p) { P[p.id] = p; });
+    route = stage.getAttribute("data-route") || "hash";
+    // No motion when the system asks for less, and none in the pictures taken for the design (shot=1).
+    SHOT = params().has("shot");
+    REDUCED = SHOT || matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (SHOT) document.documentElement.classList.add("still");
+    MAXD = 1 + D.parts.reduce(function (m, p) { return Math.max(m, p.depth); }, 0);
+    depth = Math.min(MAXD, Math.max(1, parseInt(params().get("depth"), 10) || parseInt(stored("map-depth"), 10) || 2));
+    Object.assign(base, {D: D, P: P, REDUCED: REDUCED, key: stage.getAttribute("data-key") || ""});
+    if (route === "hash") theme(params().get("theme") === "day");
+    slider();
+    state = read();
+    where(state.at); sheet(state.part); level(state);
+    use(stage.getAttribute("data-look") || "rooms");
+    if (route === "query" && !SHOT && window.scrollY === 0) {   // the map is what you came to this tab for
+      const top = document.querySelector("nav.seg2") || stage;
+      const y = top.getBoundingClientRect().top + window.scrollY - 12;
+      if (y > 0) window.scrollTo(0, y);
+    }
+
+    window.addEventListener("popstate", function () { show(read(), true); });
+    window.addEventListener("hashchange", function () {
+      if (route !== "hash") return;
+      const s = read();
+      if (s.at !== state.at || s.part !== state.part) show(s, true);
+    });
+    stage.addEventListener("click", function (e) {
+      const g = e.target.closest("[data-go]");
+      if (g) { e.preventDefault(); go({at: g.getAttribute("data-go"), part: g.getAttribute("data-part") || ""}); return; }
+      if (e.target.closest("[data-close]")) { go({at: state.at, part: ""}); return; }
+      const lk = e.target.closest("[data-look-pick]");
+      if (lk) { e.preventDefault(); pick(lk.getAttribute("data-look-pick")); return; }
+      const z = e.target.closest("[data-zoom]");
+      if (z) {
+        const how = z.getAttribute("data-zoom");
+        if (how === "home") cur.home(); else if (how === "big") big(!stage.classList.contains("big"));
+        else zoomBy(how === "in" ? 1.35 : 1 / 1.35);
+        return;
+      }
+      if (e.target.closest("[data-theme-toggle]")) {
+        theme(!document.documentElement.classList.contains("day"));
+        history.replaceState(null, "", write(state));
+        return;
+      }
+      const m = e.target.closest("[data-mock]");
+      if (m) toast("In the app, " + m.getAttribute("data-mock").toLowerCase() + " opens its form here.");
+    });
+    document.addEventListener("keydown", function (e) {
+      if (typing(e.target)) return;
+      if (e.key === "Escape") {
+        if (state.part) go({at: state.at, part: ""});
+        else if (state.at) go({at: P[state.at].parent, part: ""});
+        else if (stage.classList.contains("big")) big(false);
+      } else if (e.key === "+" || e.key === "=") zoomBy(1.3);
+      else if (e.key === "-") zoomBy(1 / 1.3);
+    });
+    let t = 0;
+    window.addEventListener("resize", function () { clearTimeout(t); t = setTimeout(function () { cur.show(state, false); }, 120); });
+  }
+  function boot() {                       // the last line of the script: every look has registered by now
+    const go = function () { const s = document.querySelector(".mp-stage"); if (s) start(s); };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", go); else go();
+  }
+  return {look: look, boot: boot};
 })();
-</script>
-<script>/* Look 4, Mind palace: the whole map on one dark wall, every part at once. Parts are index cards pinned
+
+/* Look 1, Rooms: the map as a floor plan. Every part is a room, the parts inside it are rooms within it,
+   and the whole plan is one picture you move over. Clicking a room walks into it: the camera glides
+   until it fills the view, and the rooms inside grow readable. */
+"use strict";
+MapLooks.look("rooms", function () {
+  const LEAF_W = 240, LEAF_H = 122, SMALL_W = 182, SMALL_H = 76, HEAD = [100, 86, 78], PAD = 22, GAP = 18;
+  let A, cam, view, world, lines, L = {}, boxes = {}, labels = {}, bounds, cur = {at: "", part: ""}, linkset = [];
+  let shape = 0, settling = 0;
+
+  // ---------- the plan: rooms packed in columns, the shape closest to the space they go in
+  function pack(items, aspect) {
+    let best = null;
+    for (let cols = 1; cols <= items.length; cols++) {
+      const col = [];
+      for (let c = 0; c < cols; c++) col.push({h: 0, w: 0, list: []});
+      items.forEach(function (it) {
+        let c = col[0];
+        col.forEach(function (d) { if (d.h < c.h) c = d; });
+        c.list.push(it); c.h += it.h + GAP; c.w = Math.max(c.w, it.w);
+      });
+      const W = col.reduce(function (t, c) { return t + c.w; }, 0) + GAP * (cols - 1);
+      const H = Math.max.apply(null, col.map(function (c) { return c.h - GAP; }));
+      const area = items.reduce(function (t, it) { return t + it.w * it.h; }, 0);
+      const score = Math.abs(Math.log((W / H) / aspect)) + 1.4 * (1 - area / (W * H));
+      if (!best || score < best.score) best = {score: score, w: W, h: H, col: col};
+    }
+    const pos = {};
+    let x = 0;
+    best.col.forEach(function (c) {
+      let y = 0;
+      c.list.forEach(function (it) { pos[it.id] = {x: x, y: y, w: c.w}; y += it.h + GAP; });
+      x += c.w + GAP;
+    });
+    return {w: best.w, h: best.h, pos: pos};
+  }
+  function small(id) { return A.rel(id) >= 2; }     // a block inside a block: its name, and no more
+  function measure(id) {
+    const p = A.P[id];
+    if (!A.opens(id)) {                 // a closed block: a main one has room for its name, line and what's inside
+      const more = p.children.length ? 26 : 0;
+      p._m = small(id) ? {w: SMALL_W, h: SMALL_H} : p.depth ? {w: LEAF_W, h: LEAF_H + more} : {w: 300, h: 140 + more};
+      return p._m;
+    }
+    const items = p.children.map(function (c) { const m = measure(c); return {id: c, w: m.w, h: m.h}; });
+    const pk = pack(items, 1.55), head = HEAD[Math.min(p.depth, 2)];
+    p._m = {w: Math.max(pk.w + 2 * PAD, 320), h: pk.h + head + PAD, pk: pk, head: head};
+    return p._m;
+  }
+  function place(id, x, y, w) {
+    const p = A.P[id], m = p._m;
+    L[id] = {x: x, y: y, w: w, h: m.h};
+    if (!A.opens(id)) return;
+    const ox = x + (w - m.pk.w) / 2, oy = y + m.head;
+    p.children.forEach(function (c) { const q = m.pk.pos[c]; place(c, ox + q.x, oy + q.y, q.w); });
+  }
+  function layout() {
+    L = {};
+    const items = A.D.top.map(function (id) { const m = measure(id); return {id: id, w: m.w, h: m.h}; });
+    const top = pack(items, Math.max(1.2, shape));
+    A.D.top.forEach(function (id) { const q = top.pos[id]; place(id, q.x, q.y, q.w); });
+    bounds = {x: 0, y: 0, w: top.w, h: top.h};
+  }
+
+  // ---------- drawing the rooms: a room you saw before keeps its place in the page and glides to its new one
+  function draw() {
+    if (!lines) {
+      lines = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      lines.setAttribute("class", "lines");
+      world.appendChild(lines);
+    }
+    const keep = {};
+    walk(A.D.top);
+    Object.keys(boxes).forEach(function (id) { if (!keep[id]) boxes[id].remove(); });
+    boxes = keep;
+    function walk(ids) {
+      ids.forEach(function (id) {
+        const p = A.P[id], r = L[id], open = A.opens(id), tiny = !open && small(id);
+        const f = A.frac(p), n = A.count(p), hid = open ? 0 : p.children.length;
+        let el = boxes[id];
+        if (!el) {
+          el = document.createElement("div");
+          el.setAttribute("data-id", id);
+          el.tabIndex = 0;
+          el.setAttribute("role", "button");
+          el.setAttribute("aria-label", p.name + (p.line ? ": " + p.line : ""));
+          el.classList.add("born");
+          world.insertBefore(el, lines);
+        }
+        el.className = "room d" + Math.min(p.depth, 2) + (open ? " box" : " leaf") + (tiny ? " mini" : "") +
+                       (el.classList.contains("born") ? " born" : "");
+        el.style.cssText = "left:" + r.x + "px;top:" + r.y + "px;width:" + r.w + "px;height:" + r.h + "px;--h:" + p.hue;
+        const html = '<div class="head"><h3>' + A.esc(p.name) + "</h3>" +
+          (f === null ? "" : '<span class="pg">' + A.moon(f, p.depth ? 9 : 11) + (n && !tiny ? "<small>" + n + "</small>" : "") + "</span>") +
+          "</div>" + (p.line && !tiny ? "<p>" + A.esc(p.line) + "</p>" : "") +
+          (hid ? '<span class="more">' + (tiny ? "+" + hid : hid + (hid === 1 ? " part" : " parts") + " inside") + "</span>" : "");
+        if (el._html !== html) { el.innerHTML = html; el._html = html; }
+        keep[id] = el;
+        if (open) walk(p.children);
+      });
+    }
+    requestAnimationFrame(function () {   // new rooms fade in where they belong
+      Object.keys(keep).forEach(function (id) { keep[id].classList.remove("born"); });
+    });
+  }
+
+  // ---------- connections between the rooms you can see from where you are
+  function ns(tag, attrs) {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    Object.keys(attrs).forEach(function (k) { el.setAttribute(k, attrs[k]); });
+    return el;
+  }
+  function center(id) { const r = L[id]; return {x: r.x + r.w / 2, y: r.y + r.h / 2}; }
+  function wire() {
+    lines.innerHTML = "";
+    Object.keys(labels).forEach(function (k) { labels[k].remove(); });
+    labels = {};
+    linkset = A.links(A.shown(cur.at)).map(function (l) {
+      const a = center(l.a), b = center(l.b);
+      const p0 = A.clip(L[l.a], a, b), p1 = A.clip(L[l.b], b, a);
+      const dx = p1.x - p0.x, dy = p1.y - p0.y, len = Math.hypot(dx, dy) || 1;
+      const c = {x: (p0.x + p1.x) / 2 - dy / len * len * .16, y: (p0.y + p1.y) / 2 + dx / len * len * .16};
+      const g = ns("g", {"class": "wire", "data-k": l.a + ">" + l.b});
+      g.appendChild(ns("path", {d: "M" + p0.x + " " + p0.y + "Q" + c.x + " " + c.y + " " + p1.x + " " + p1.y, "class": "w"}));
+      g.appendChild(ns("path", {d: "M" + p0.x + " " + p0.y + "Q" + c.x + " " + c.y + " " + p1.x + " " + p1.y, "class": "hit"}));
+      const head = ns("path", {"class": "arrow"});
+      g.appendChild(head);
+      lines.appendChild(g);
+      const lb = document.createElement("div");
+      lb.className = "wlbl";
+      lb.textContent = l.items.map(function (c) { return c.label; }).join("; ");
+      const m = {x: .25 * p0.x + .5 * c.x + .25 * p1.x, y: .25 * p0.y + .5 * c.y + .25 * p1.y};
+      lb.style.left = m.x + "px"; lb.style.top = m.y + "px";
+      world.appendChild(lb);
+      labels[l.a + ">" + l.b] = lb;
+      g.addEventListener("mouseenter", function () { lb.classList.add("on"); g.classList.add("hot"); });
+      g.addEventListener("mouseleave", function () { if (!g.classList.contains("mine")) { lb.classList.remove("on"); g.classList.remove("hot"); } });
+      return {l: l, g: g, head: head, p1: p1, c: c, lb: lb};
+    });
+    mark();
+    zoomed();
+  }
+  function mark() {                     // the wires of the part you opened stand out, with their labels
+    const part = cur.part;
+    world.classList.toggle("picked", !!part);
+    linkset.forEach(function (w) {
+      const mine = !!part && (w.l.a === part || w.l.b === part ||
+        w.l.items.some(function (c) { return c.a === part || c.b === part; }));
+      w.g.classList.toggle("mine", mine); w.g.classList.toggle("hot", mine); w.lb.classList.toggle("on", mine);
+    });
+  }
+  function zoomed() {                   // arrows and labels keep their size on screen; small rooms say less
+    const k = cam.k;
+    world.style.setProperty("--inv", 1 / k);
+    linkset.forEach(function (w) {
+      const s = 9 / k, dx = w.p1.x - w.c.x, dy = w.p1.y - w.c.y, n = Math.hypot(dx, dy) || 1;
+      const ux = dx / n, uy = dy / n;
+      w.head.setAttribute("d", "M" + w.p1.x + " " + w.p1.y + "L" + (w.p1.x - ux * s - uy * s * .55) + " " + (w.p1.y - uy * s + ux * s * .55) +
+                               "L" + (w.p1.x - ux * s + uy * s * .55) + " " + (w.p1.y - uy * s - ux * s * .55) + "z");
+    });
+    Object.keys(boxes).forEach(function (id) {
+      const w = L[id].w * k;
+      boxes[id].classList.toggle("s", w < 175);
+      boxes[id].classList.toggle("xs", w < 84);
+    });
+  }
+
+  // ---------- where you are
+  function show(s, animate) {
+    const glide = !!bounds && animate && !A.REDUCED;
+    cur = s;
+    if (!glide || !shape) {               // the plan takes the screen's shape, without the sheet, so opening one moves nothing
+      const r = view.getBoundingClientRect();
+      shape = r.width / Math.max(1, r.height - 112);
+    }
+    world.classList.toggle("glide", glide);
+    if (glide) world.classList.add("moving");
+    layout(); draw();
+    clearTimeout(settling);
+    settling = setTimeout(function () { world.classList.remove("glide", "moving"); }, glide ? 640 : 0);
+    Object.keys(boxes).forEach(function (id) {
+      const near = A.inside(id, s.at) || A.inside(s.at, id);
+      boxes[id].classList.toggle("far", !!s.at && !near);
+      boxes[id].classList.toggle("sel", id === s.part);
+      boxes[id].classList.toggle("here", id === s.at);
+    });
+    wire();
+    const box = s.at ? L[s.at] : bounds;
+    cam.fly(cam.fit(box, 26, s.at ? 1.45 : 1.2), animate ? 780 : 0);
+  }
+  function home() { A.go({at: "", part: ""}); if (!cur.at && !cur.part) show(cur, true); }
+
+  function init(api) {
+    A = api;
+    world = A.world;
+    view = A.view;
+    cam = A.Camera(view, world, {min: .18, max: 2.6});
+    cam.onchange = function () { if (lines) zoomed(); };
+    A.camera = cam;
+    world.addEventListener("click", function (e) {
+      const r = e.target.closest(".room");
+      if (!r) return;
+      const id = r.getAttribute("data-id"), p = A.P[id];
+      if (p.children.length) A.go({at: id, part: id === cur.at ? id : ""});   // walk in; click again to read about it
+      else A.go({at: p.parent, part: id});
+    });
+    world.addEventListener("keydown", function (e) {
+      if ((e.key === "Enter" || e.key === " ") && e.target.closest(".room")) { e.preventDefault(); e.target.click(); }
+    });
+    view.addEventListener("click", function (e) {
+      if (!e.target.closest(".room") && cur.part) A.go({at: cur.at, part: ""});
+    });
+    A.style(CSS);
+  }
+
+  const CSS = `
+.look-rooms .view{background:radial-gradient(ellipse at 30% 20%,color-mix(in srgb,var(--card) 60%,var(--side)),var(--side) 70%)}
+.room{position:absolute;border-radius:26px;padding:16px 20px;cursor:pointer;overflow:hidden;
+background:color-mix(in srgb,var(--h) 11%,var(--card));border:1.5px solid color-mix(in srgb,var(--h) 42%,transparent);
+transition:opacity .5s,border-color .2s,background .2s,box-shadow .3s}
+.room.d1{border-radius:20px;padding:13px 16px;background:color-mix(in srgb,var(--h) 18%,var(--card2))}
+.room.d2{border-radius:16px;padding:11px 14px;background:color-mix(in srgb,var(--h) 27%,var(--card2))}
+.room:hover{border-color:var(--h)}
+.room .head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.room h3{font-family:"Sitka Display","Sitka Heading",Georgia,serif;font-weight:600;font-size:29px;line-height:1.05}
+.room.d1 h3{font-size:21px}.room.d2 h3{font-size:18px}
+.room p{font-family:"Sitka Text",Georgia,serif;font-size:14.5px;line-height:1.38;color:var(--mist);margin:6px 0 0;max-width:46ch;
+display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.room.leaf p{-webkit-line-clamp:3}
+.room .pg{display:flex;align-items:center;gap:6px;flex:none;font-size:12.5px;color:var(--mist);font-variant-numeric:tabular-nums}
+.room.s p,.room.s .pg small{display:none}.room.xs .head{visibility:hidden}
+.glide .room{transition:opacity .5s,border-color .2s,background .2s,box-shadow .3s,left .55s cubic-bezier(.3,.7,.2,1),
+top .55s cubic-bezier(.3,.7,.2,1),width .55s cubic-bezier(.3,.7,.2,1),height .55s cubic-bezier(.3,.7,.2,1)}
+.room.born{opacity:0}
+.room.mini{border-radius:14px;padding:10px 13px}
+.room.mini h3{font-size:16.5px;line-height:1.12;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.room .more{display:block;margin-top:6px;font-size:12.5px;color:var(--mist)}
+.room.mini .more{position:absolute;right:11px;bottom:7px;margin:0;font-size:12px}
+.room.xs .more{display:none}
+.lines{z-index:2;transition:opacity .25s}.wlbl{z-index:3}
+.moving .lines,.moving .wlbl{opacity:0!important}
+.room.far{opacity:.3}
+.room.here{border-color:var(--h)}
+.room.sel{border-color:var(--lamp);box-shadow:0 0 0 1px var(--lamp),0 0 28px color-mix(in srgb,var(--lamp) 35%,transparent)}
+.lines{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}
+.wire{pointer-events:auto}
+.wire .w{fill:none;stroke:var(--string);stroke-width:1.5;opacity:.34;vector-effect:non-scaling-stroke;transition:stroke .2s,opacity .2s}
+.wire .hit{fill:none;stroke:transparent;stroke-width:14;vector-effect:non-scaling-stroke;cursor:help}
+.wire .arrow{fill:var(--string);opacity:.45}
+.picked .wire:not(.hot) .w{opacity:.13}.picked .wire:not(.hot) .arrow{opacity:.18}
+.wire.hot .w{stroke:var(--lamp);opacity:1;stroke-width:2.2}.wire.hot .arrow{fill:var(--lamp);opacity:1}
+.wlbl{position:absolute;transform:translate(-50%,-50%) scale(var(--inv,1));white-space:nowrap;max-width:none;pointer-events:none;
+font-size:12.5px;background:var(--card);color:var(--text);border:1px solid color-mix(in srgb,var(--lamp) 60%,transparent);
+border-radius:999px;padding:3px 10px;opacity:0;transition:opacity .2s}
+.wlbl.on{opacity:1}
+`;
+  return {init: init, show: show, home: home, camera: null};
+});
+
+/* Look 2, Board: each level of the map is a board of small covers joined by labelled strings, laid out
+   from left to right in the order things flow. Drag a cover to put it where you like (the board keeps
+   it there), click it to read about it, and "Go inside" to open the board of the parts inside it.
+   Parts outside this board that it works with stand at its edges as dashed outlines. */
+"use strict";
+MapLooks.look("board", function () {
+  const CW = 252, COLW = 384, ROWH = 262, MINK = .62;
+  let A, cam, view, world, svg, cards = {}, pos = {}, wires = [], cur = {at: null, part: ""}, built = false, frame = null;
+  let drag = null, dragged = false, drawn = 0;
+
+  // ---------- one level of the map as a board
+  function level(at) {
+    const nodes = A.kids(at), set = new Set(nodes), up = new Set([""].concat(A.path(at)));
+    const inner = [], outer = [];
+    A.links(A.shown(at)).forEach(function (l) {
+      const ia = set.has(l.a), ib = set.has(l.b);
+      if (ia && ib) inner.push(l);
+      else if ((ia && !up.has(l.b)) || (ib && !up.has(l.a))) outer.push(l);
+    });
+    return {nodes: nodes, inner: inner, outer: outer};
+  }
+  function layered(lv, H) {              // left to right in the order things flow; a loop is cut where it closes
+    const out = {}, layer = {}, seen = {}, order = [], back = new Set();
+    lv.nodes.forEach(function (n) { out[n] = []; });
+    lv.inner.forEach(function (l) { out[l.a].push(l.b); });
+    function dfs(n) {
+      seen[n] = 1;
+      out[n].forEach(function (m) { if (seen[m] === 1) back.add(n + ">" + m); else if (!seen[m]) dfs(m); });
+      seen[n] = 2; order.push(n);
+    }
+    lv.nodes.forEach(function (n) { if (!seen[n]) dfs(n); });
+    order.reverse().forEach(function (n) {
+      layer[n] = layer[n] || 0;
+      out[n].forEach(function (m) { if (!back.has(n + ">" + m)) layer[m] = Math.max(layer[m] || 0, layer[n] + 1); });
+    });
+    // In the order things flow, read like a page: one row for a few covers, a grid for more.
+    const flow = lv.nodes.slice().sort(function (a, b) {
+      return layer[a] - layer[b] || lv.nodes.indexOf(a) - lv.nodes.indexOf(b);
+    });
+    const n = flow.length, C = n <= 4 ? n : Math.ceil(Math.sqrt(n * 1.8));
+    const p = {}, rowTop = [0];           // a row is as tall as its tallest cover, so covers that open deep fit
+    flow.forEach(function (id, i) {
+      const r = Math.floor(i / C);
+      rowTop[r + 1] = Math.max(rowTop[r + 1] || 0, rowTop[r] + Math.max(ROWH - 92, H[id] || 0) + 92);
+    });
+    flow.forEach(function (id, i) { p[id] = {x: (i % C) * COLW, y: rowTop[Math.floor(i / C)]}; });
+    const maxX = (C - 1) * COLW;
+    const ghosts = {};                    // outside parts: those sending in on the left, the rest on the right
+    lv.outer.forEach(function (l) {
+      const g = lv.nodes.indexOf(l.a) < 0 ? l.a : l.b, inward = g === l.a, mate = inward ? l.b : l.a;
+      if (!ghosts[g]) ghosts[g] = {x: inward ? -COLW * .82 : maxX + COLW, ys: []};
+      if (!inward) ghosts[g].x = maxX + COLW;
+      ghosts[g].ys.push(p[mate].y);
+    });
+    const side = {};
+    Object.keys(ghosts).forEach(function (g) {
+      const q = ghosts[g];
+      q.y = q.ys.reduce(function (s, v) { return s + v; }, 0) / q.ys.length;
+      (side[q.x] = side[q.x] || []).push(g);
+    });
+    Object.keys(side).forEach(function (x) {        // keep the outlines on one side from overlapping
+      const list = side[x].sort(function (a, b) { return ghosts[a].y - ghosts[b].y; });
+      for (let i = 1; i < list.length; i++) ghosts[list[i]].y = Math.max(ghosts[list[i]].y, ghosts[list[i - 1]].y + 120);
+    });
+    Object.keys(ghosts).forEach(function (g) { p[g] = {x: ghosts[g].x, y: ghosts[g].y, ghost: true}; });
+    return p;
+  }
+  function saved(at) {
+    try { return JSON.parse(localStorage.getItem("map-look-board:" + A.key + ":" + (at || "_top")) || "{}"); } catch (e) { return {}; }
+  }
+  function save() {
+    const keep = {};
+    Object.keys(pos).forEach(function (id) { if (!pos[id].ghost) keep[id] = {x: pos[id].x, y: pos[id].y}; });
+    try { localStorage.setItem("map-look-board:" + A.key + ":" + (cur.at || "_top"), JSON.stringify(keep)); } catch (e) { /* private window */ }
+  }
+
+  // ---------- drawing a board
+  function inner(id) {                   // the blocks inside a cover, as deep as the slider opens them
+    return '<div class="in">' + A.P[id].children.map(function (c) {
+      const q = A.P[c], hid = A.opens(c) ? 0 : q.children.length;
+      return '<div class="sub"><b>' + A.esc(q.name) + "</b>" + (hid ? "<small>+" + hid + "</small>" : "") +
+             (A.opens(c) ? inner(c) : "") + "</div>";
+    }).join("") + "</div>";
+  }
+  function build(at) {
+    const lv = level(at), ghosts = [];
+    lv.outer.forEach(function (l) {
+      const g = lv.nodes.indexOf(l.a) < 0 ? l.a : l.b;
+      if (ghosts.indexOf(g) < 0) ghosts.push(g);
+    });
+    world.innerHTML = "";
+    cards = {};
+    svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "strings");
+    world.appendChild(svg);
+    const top = at ? A.P[at] : null;
+    frame = document.createElement("div");
+    frame.className = "title";
+    frame.innerHTML = "<h2>" + A.esc(top ? top.name : A.D.title) + "</h2><p>" + A.esc(top ? top.line : A.D.build) + "</p>";
+    world.appendChild(frame);
+    lv.nodes.concat(ghosts).forEach(function (id) {
+      const p = A.P[id], el = document.createElement("div"), ghost = ghosts.indexOf(id) >= 0;
+      el.className = ghost ? "mcard ghost" : "mcard";
+      el.setAttribute("data-id", id);
+      el.setAttribute("data-nopan", "");
+      el.tabIndex = 0;
+      el.setAttribute("role", "button");
+      el.setAttribute("aria-label", p.name);
+      el.style.cssText = "--c:" + p.own + ";--f:" + p.ownInk;
+      if (ghost) {
+        const where = p.parent ? A.P[p.parent].name : A.D.title;
+        el.innerHTML = "<h3>" + A.esc(p.name) + "</h3><p>Outside this board, in " + A.esc(where) + "</p>";
+      } else {
+        const f = A.frac(p), n = A.count(p);
+        el.innerHTML = (f === null ? "" : A.moon(f, 70, "art")) +
+          '<div class="crow">' + (f === null ? '<span class="pg">Not built yet</span>' : '<span class="pg">' + A.moon(f, 8) + (n ? n + " steps" : "In your code") + "</span>") + "</div>" +
+          "<h3>" + A.esc(p.name) + "</h3>" + (p.line ? "<p>" + A.esc(p.line) + "</p>" : "") +
+          (p.children.length ? (A.opens(id) ? inner(id) : '<p class="more">' + p.children.length +
+            (p.children.length === 1 ? " part" : " parts") + " inside</p>") +
+            '<button type="button" class="open" data-open>Go inside</button>' : "");
+      }
+      world.appendChild(el);
+      cards[id] = el;
+    });
+    const H = {};
+    Object.keys(cards).forEach(function (id) { H[id] = cards[id].offsetHeight; });
+    pos = layered(lv, H);
+    const mine = saved(at);
+    Object.keys(mine).forEach(function (id) { if (pos[id] && !pos[id].ghost) { pos[id].x = mine[id].x; pos[id].y = mine[id].y; } });
+    Object.keys(cards).forEach(function (id) { put(id); pos[id].w = cards[id].offsetWidth; pos[id].h = cards[id].offsetHeight; });
+    const b = box();
+    frame.style.left = b.x + "px";
+    frame.style.top = (b.y - 118) + "px";
+    wires = lv.inner.concat(lv.outer).map(function (l) { return {l: l}; });
+    world.classList.add("many");          // a string's label shows when you point at it or at its covers
+    wires.forEach(function (w) {
+      w.g = ns("g", {"class": "string"});
+      w.path = ns("path", {"class": "s"});
+      w.hit = ns("path", {"class": "hit"});
+      w.head = ns("path", {"class": "arrow"});
+      w.g.appendChild(w.path); w.g.appendChild(w.hit); w.g.appendChild(w.head);
+      w.g.addEventListener("mouseenter", function () { w.lb.classList.add("hot"); w.g.classList.add("hover"); });
+      w.g.addEventListener("mouseleave", function () { w.g.classList.remove("hover"); if (!w.g.classList.contains("hot")) w.lb.classList.remove("hot"); });
+      svg.appendChild(w.g);
+      w.lb = document.createElement("div");
+      w.lb.className = "tag";
+      w.lb.textContent = w.l.items[0].label + (w.l.items.length > 1 ? " (+" + (w.l.items.length - 1) + ")" : "");
+      w.lb.title = w.l.items.map(function (c) { return c.label + (c.note ? " (" + c.note + ")" : ""); }).join("\n");
+      world.appendChild(w.lb);
+      w.ghost = !!(pos[w.l.a].ghost || pos[w.l.b].ghost);
+      w.g.classList.toggle("out", w.ghost);
+    });
+    restring();
+    built = true;
+  }
+  function put(id) { cards[id].style.left = pos[id].x + "px"; cards[id].style.top = pos[id].y + "px"; }
+  function box() {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    Object.keys(pos).forEach(function (id) {
+      const p = pos[id];
+      x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x + (p.w || CW)); y1 = Math.max(y1, p.y + (p.h || 170));
+    });
+    return {x: x0, y: y0, w: x1 - x0, h: y1 - y0};
+  }
+  function ns(tag, attrs) {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    Object.keys(attrs).forEach(function (k) { el.setAttribute(k, attrs[k]); });
+    return el;
+  }
+  function restring(only) {             // strings leave a cover from the side facing the other one
+    wires.forEach(function (w) {
+      if (only && w.l.a !== only && w.l.b !== only) return;
+      const a = pos[w.l.a], b = pos[w.l.b];
+      const ac = {x: a.x + a.w / 2, y: a.y + a.h / 2}, bc = {x: b.x + b.w / 2, y: b.y + b.h / 2};
+      const twin = wires.some(function (v) { return v.l.a === w.l.b && v.l.b === w.l.a; }) ? (w.l.a < w.l.b ? -16 : 16) : 0;
+      let p0, p1, n0, n1;
+      if (bc.x - ac.x > (a.w + b.w) / 2 * .8) { p0 = {x: a.x + a.w, y: ac.y + twin}; p1 = {x: b.x, y: bc.y + twin}; n0 = [1, 0]; n1 = [-1, 0]; }
+      else if (ac.x - bc.x > (a.w + b.w) / 2 * .8) { p0 = {x: a.x, y: ac.y + twin}; p1 = {x: b.x + b.w, y: bc.y + twin}; n0 = [-1, 0]; n1 = [1, 0]; }
+      else if (bc.y > ac.y) { p0 = {x: ac.x + twin, y: a.y + a.h}; p1 = {x: bc.x + twin, y: b.y}; n0 = [0, 1]; n1 = [0, -1]; }
+      else { p0 = {x: ac.x + twin, y: a.y}; p1 = {x: bc.x + twin, y: b.y + b.h}; n0 = [0, -1]; n1 = [0, 1]; }
+      const d = Math.max(50, Math.hypot(p1.x - p0.x, p1.y - p0.y) * .42);
+      const c0 = {x: p0.x + n0[0] * d, y: p0.y + n0[1] * d}, c1 = {x: p1.x + n1[0] * d, y: p1.y + n1[1] * d};
+      w.path.setAttribute("d", "M" + p0.x + " " + p0.y + "C" + c0.x + " " + c0.y + " " + c1.x + " " + c1.y + " " + p1.x + " " + p1.y);
+      w.hit.setAttribute("d", w.path.getAttribute("d"));
+      const ux = -n1[0], uy = -n1[1], s = 9;
+      w.head.setAttribute("d", "M" + p1.x + " " + p1.y + "L" + (p1.x - ux * s - uy * s * .55) + " " + (p1.y - uy * s + ux * s * .55) +
+                               "L" + (p1.x - ux * s + uy * s * .55) + " " + (p1.y - uy * s - ux * s * .55) + "z");
+      const m = {x: .125 * p0.x + .375 * c0.x + .375 * c1.x + .125 * p1.x, y: .125 * p0.y + .375 * c0.y + .375 * c1.y + .125 * p1.y};
+      w.lb.style.left = m.x + "px"; w.lb.style.top = m.y + "px";
+    });
+  }
+  function select(id) {
+    Object.keys(cards).forEach(function (k) { cards[k].classList.toggle("sel", k === id); });
+    hot(id);
+  }
+  function hot(id) {
+    wires.forEach(function (w) {
+      const on = !!id && (w.l.a === id || w.l.b === id);
+      w.g.classList.toggle("hot", on); w.lb.classList.toggle("hot", on);
+    });
+  }
+  function fit(animate) {
+    const b = box();
+    b.y -= 120; b.h += 120;              // the board's title
+    let t = cam.fit(b, 34, 1.1);
+    if (t.k < MINK) {                     // too big to read whole: start at its left edge, readable
+      const a = cam.area();
+      t = {k: MINK, x: a.x + 34 - b.x * MINK, y: a.y + Math.max(34, (a.h - b.h * MINK) / 2) - b.y * MINK};
+    }
+    cam.fly(t, animate ? 600 : 0);
+  }
+  function reveal(id) {                  // a cover you opened isn't left under the sheet
+    if (!id || !cards[id]) return;
+    const a = cam.area(), p = pos[id];
+    const sx = p.x * cam.k + cam.x, sy = p.y * cam.k + cam.y, sw = p.w * cam.k, sh = p.h * cam.k;
+    let dx = 0, dy = 0;
+    if (sx + sw > a.x + a.w - 20) dx = a.x + a.w - 20 - (sx + sw);
+    if (sx + dx < a.x + 20) dx = a.x + 20 - sx;
+    if (sy + sh > a.y + a.h) dy = a.y + a.h - (sy + sh);
+    if (sy + dy < a.y) dy = a.y - sy;
+    if (dx || dy) cam.fly({x: cam.x + dx, y: cam.y + dy, k: cam.k}, 420);
+  }
+
+  // ---------- moving between boards
+  function anim(el, frames, opts) {
+    if (A.REDUCED || !el.animate) return Promise.resolve();
+    return el.animate(frames, Object.assign({easing: "cubic-bezier(.3,.7,.2,1)", fill: "backwards"}, opts)).finished.catch(function () {});
+  }
+  function show(s, animate) {
+    const prev = cur, deep = drawn !== A.depth();
+    cur = s;
+    drawn = A.depth();
+    if (built && animate && s.at === prev.at && !deep) { select(s.part); reveal(s.part); return; }
+    if (!built || !animate || A.REDUCED) { build(s.at); fit(false); select(s.part); reveal(s.part); return; }
+    if (s.at === prev.at) {               // the slider moved: the covers open or close where they stand
+      build(s.at); fit(true); select(s.part);
+      Object.keys(cards).forEach(function (id) { anim(cards[id], [{opacity: .4}, {opacity: 1}], {duration: 320}); });
+      return;
+    }
+    const deeper = s.at && A.inside(s.at, prev.at || "") && s.at !== prev.at;
+    const via = deeper ? A.path(s.at)[A.path(prev.at || "").length] : (prev.at ? A.path(prev.at)[A.path(s.at).length] : "");
+    const outs = Object.keys(cards).map(function (id) {
+      const el = cards[id];
+      if (deeper && id === via) return anim(el, [{transform: "scale(1)", opacity: 1}, {transform: "scale(1.9)", opacity: 0}], {duration: 360, fill: "forwards"});
+      return anim(el, [{transform: "scale(1)", opacity: 1}, {transform: "scale(.9)", opacity: 0}], {duration: 220, fill: "forwards"});
+    });
+    outs.push(anim(svg, [{opacity: 1}, {opacity: 0}], {duration: 160, fill: "forwards"}));
+    wires.forEach(function (w) { outs.push(anim(w.lb, [{opacity: 1}, {opacity: 0}], {duration: 160, fill: "forwards"})); });
+    outs.push(anim(frame, [{opacity: 1}, {opacity: 0}], {duration: 160, fill: "forwards"}));
+    Promise.all(outs).then(function () {
+      build(s.at); fit(false); select(s.part); reveal(s.part);
+      const ids = Object.keys(cards);
+      ids.forEach(function (id, n) {
+        if (!deeper && id === via) {
+          anim(cards[id], [{transform: "scale(1.9)", opacity: 0}, {transform: "scale(1)", opacity: 1}], {duration: 420});
+          cards[id].classList.add("back");          // the cover you came out of glows for a moment
+        } else {
+          anim(cards[id], [{transform: "translateY(18px) scale(.92)", opacity: 0}, {transform: "none", opacity: 1}], {duration: 380, delay: 60 + n * 40});
+        }
+      });
+      anim(svg, [{opacity: 0}, {opacity: 1}], {duration: 300, delay: 200 + ids.length * 40});
+      wires.forEach(function (w) { anim(w.lb, [{opacity: 0}, {opacity: 1}], {duration: 300, delay: 200 + ids.length * 40}); });
+      anim(frame, [{opacity: 0, transform: "translateY(-8px)"}, {opacity: 1, transform: "none"}], {duration: 400});
+    });
+  }
+  function home() {
+    if (!cur.at && !cur.part) { fit(true); return; }
+    A.go({at: "", part: ""});
+  }
+
+  function init(api) {
+    A = api;
+    view = A.view;
+    world = A.world;
+    cam = A.Camera(view, world, {min: .3, max: 1.8});
+    cam.onchange = function (c) {
+      const g = 26 * c.k;
+      view.style.backgroundSize = g + "px " + g + "px";
+      view.style.backgroundPosition = c.x + "px " + c.y + "px";
+    };
+    A.camera = cam;
+    world.addEventListener("pointerdown", function (e) {
+      const el = e.target.closest(".mcard");
+      if (!el || e.target.closest("button") || el.classList.contains("ghost")) return;
+      const id = el.getAttribute("data-id");
+      drag = {id: id, sx: e.clientX, sy: e.clientY, ox: pos[id].x, oy: pos[id].y, pid: e.pointerId};
+      dragged = false;
+    });
+    world.addEventListener("pointermove", function (e) {
+      if (!drag || e.pointerId !== drag.pid) return;
+      const dx = (e.clientX - drag.sx) / cam.k, dy = (e.clientY - drag.sy) / cam.k;
+      if (!dragged && Math.hypot(dx, dy) * cam.k < 5) return;
+      if (!dragged) { dragged = true; world.setPointerCapture(e.pointerId); cards[drag.id].classList.add("lift"); A.hint(); }
+      pos[drag.id].x = drag.ox + dx; pos[drag.id].y = drag.oy + dy;
+      put(drag.id); restring(drag.id);
+    });
+    function drop() {
+      if (!drag) return;
+      if (dragged) { cards[drag.id].classList.remove("lift"); save(); }
+      drag = null;
+    }
+    world.addEventListener("pointerup", drop);
+    world.addEventListener("pointercancel", drop);
+    world.addEventListener("click", function (e) {
+      if (dragged) { dragged = false; return; }
+      const el = e.target.closest(".mcard");
+      if (!el) return;
+      const id = el.getAttribute("data-id");
+      if (el.classList.contains("ghost")) { A.go({at: A.P[id].parent, part: id}); return; }
+      if (e.target.closest("[data-open]")) { A.go({at: id, part: ""}); return; }
+      A.go({at: cur.at, part: id});
+    });
+    world.addEventListener("dblclick", function (e) {
+      const el = e.target.closest(".mcard");
+      if (el && !el.classList.contains("ghost") && A.P[el.getAttribute("data-id")].children.length) A.go({at: el.getAttribute("data-id"), part: ""});
+    });
+    world.addEventListener("keydown", function (e) {
+      if ((e.key === "Enter" || e.key === " ") && e.target.classList.contains("mcard")) { e.preventDefault(); e.target.click(); }
+    });
+    world.addEventListener("pointerover", function (e) {     // pointing at a cover shows its strings
+      const el = e.target.closest(".mcard");
+      if (el && !cur.part && !drag) hot(el.getAttribute("data-id"));
+    });
+    world.addEventListener("pointerout", function (e) {
+      const el = e.target.closest(".mcard");
+      if (el && !cur.part && !el.contains(e.relatedTarget)) hot("");
+    });
+    view.addEventListener("click", function (e) {
+      if (!e.target.closest(".mcard") && cur.part) A.go({at: cur.at, part: ""});
+    });
+    A.style(CSS);
+  }
+
+  const CSS = `
+.look-board .view{background-color:var(--side);background-image:radial-gradient(circle,var(--dot) 1.3px,transparent 1.7px)}
+.mcard{position:absolute;width:${CW}px;border-radius:22px;padding:14px 16px 16px;background:var(--c);color:var(--f);cursor:pointer;
+overflow:hidden;filter:var(--cover-filter);box-shadow:0 2px 0 #00000026;transition:box-shadow .25s,transform .25s;touch-action:none;user-select:none}
+.mcard:hover{transform:translateY(-3px) rotate(-.5deg)}
+.mcard.lift{transform:scale(1.04) rotate(-1.2deg);box-shadow:0 18px 40px #00000059;z-index:3;cursor:grabbing}
+.mcard.sel{box-shadow:0 0 0 3px var(--side),0 0 0 6px var(--lamp)}
+.mcard.back{animation:board-back 1.6s .4s ease-out}
+@keyframes board-back{from{box-shadow:0 0 0 3px var(--side),0 0 0 7px var(--lamp)}to{box-shadow:0 0 0 3px transparent,0 0 0 18px transparent}}
+.mcard .art{position:absolute;right:-46px;top:-46px;width:150px;height:150px;opacity:.2}
+.mcard .art .disc{fill:none;stroke:var(--f);stroke-width:1.2}.mcard .art .lit{fill:var(--f);opacity:.5}
+.mcard .crow{display:flex;justify-content:space-between;align-items:center;position:relative}
+.mcard .pg{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:600;opacity:.92}
+.mcard .pg .moon{background:#0000002e;border-radius:50%;padding:3px;box-sizing:content-box}
+.mcard .pg .moon .disc{fill:none;stroke:#FFF6DE;stroke-width:1.4}.mcard .pg .moon .lit{fill:#FFF1C9}
+.mcard h3{position:relative;font-family:"Sitka Display","Sitka Heading",Georgia,serif;font-weight:700;font-size:25px;line-height:1.04;margin-top:10px}
+.mcard p{position:relative;font-size:13.5px;line-height:1.36;margin:6px 0 0;opacity:.92}
+.mcard .in{position:relative;display:flex;flex-wrap:wrap;gap:6px;margin-top:11px}
+.mcard .sub{border-radius:12px;padding:6px 10px;background:color-mix(in srgb,var(--f) 15%,transparent);font-size:12.5px;line-height:1.25}
+.mcard .sub b{font-weight:650}.mcard .sub small{margin-left:5px;font-size:11px;opacity:.75}
+.mcard .sub .in{margin-top:5px;gap:4px}
+.mcard .sub .sub{border-radius:999px;padding:2px 8px;font-size:11.5px;background:color-mix(in srgb,var(--f) 16%,transparent)}
+.mcard .sub .sub b{font-weight:550}
+.mcard .more{font-size:12.5px;font-weight:600;opacity:.8}
+.mcard .open{position:relative;margin-top:12px;border:0;border-radius:999px;padding:6px 14px;font-size:13px;font-weight:600;
+background:var(--f);color:var(--c)}
+.mcard.ghost{width:200px;background:none;color:var(--mist);border:1.5px dashed var(--line);filter:none;box-shadow:none;padding:12px 14px}
+.mcard.ghost h3{font-size:19px;margin:0;color:var(--text)}.mcard.ghost p{font-size:12.5px}
+.mcard.ghost:hover{border-color:var(--c);transform:none}
+.title{position:absolute;pointer-events:none;width:max-content;max-width:640px}
+.title h2{font-family:"Sitka Display","Sitka Heading",Georgia,serif;font-size:48px;line-height:1;font-weight:600;color:var(--text);opacity:.9}
+.title p{font-family:"Sitka Text",Georgia,serif;font-size:16px;color:var(--mist);margin:8px 0 0}
+.strings{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}
+.string .s{fill:none;stroke:var(--string);stroke-width:2;opacity:.75;transition:stroke .2s}
+.string .arrow{fill:var(--string);opacity:.85}
+.string.out .s{stroke-dasharray:5 6;opacity:.55}
+.string .hit{fill:none;stroke:transparent;stroke-width:16;pointer-events:stroke;cursor:help}
+.string.hot .s,.string.hover .s{stroke:var(--lamp);opacity:1;stroke-width:2.6}.string.hot .arrow,.string.hover .arrow{fill:var(--lamp);opacity:1}
+.many .string:not(.hot):not(.hover) .s{opacity:.45}
+.many .tag{opacity:0;pointer-events:none;transition:opacity .2s}.many .tag.hot{opacity:1}
+.tag{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;font-size:12px;background:var(--side);color:var(--mist);
+border:1px solid var(--line);border-radius:999px;padding:2px 9px;pointer-events:auto;cursor:help;max-width:210px;overflow:hidden;text-overflow:ellipsis}
+.tag.hot{color:var(--text);border-color:var(--lamp);z-index:2}
+`;
+  return {init: init, show: show, home: home, camera: null,
+          hint: "Drag a cover to put it somewhere else, or the board to move around. Point at a cover to see its strings."};
+});
+
+/* Look 3, Night sky: where you are is a moon in the middle, and the parts inside it go round it, each a
+   moon lit as far as it's built. A part with parts of its own wears a ring. Click a moon to bring it to
+   the middle, and its own parts come out around it; the parts it works with elsewhere wait at the edge.
+   While you're away from the map, the moons drift slowly round. */
+"use strict";
+MapLooks.look("sky", function () {
+  const RC = 64, TURN = 420;              // the middle moon's radius; seconds for one slow turn
+  let A, cam, view, world, svg, stars, bodies = {}, place = {}, wires = [], cur = {at: null, part: ""}, built = false;
+  let spin = 0, idle = true, busy = false, last = 0, RX = 300, RY = 230, drawn = 0;
+  const GX = 160, GY = 120;               // how far beyond the ring the parts outside wait
+
+  function radius(id) { return 25 + 6 * Math.min(A.size(id) - 1, 4); }
+  function level(at) {
+    const nodes = A.kids(at), set = new Set(nodes), up = new Set([""].concat(A.path(at)));
+    const inner = [], outer = [];
+    A.links(A.shown(at)).forEach(function (l) {
+      const ia = set.has(l.a), ib = set.has(l.b);
+      if (ia && ib) inner.push(l);
+      else if ((ia && !up.has(l.b)) || (ib && !up.has(l.a))) outer.push(l);
+    });
+    return {nodes: nodes, inner: inner, outer: outer};
+  }
+  function orbit(lv) {                   // where each moon is, at the current turn of the sky
+    const p = {}, n = lv.nodes.length;
+    RX = Math.max(300, n * 58); RY = Math.max(230, n * 34);   // a wide oval, like an orbit seen at a slant
+    lv.nodes.forEach(function (id, i) {
+      const a = -Math.PI / 2 + spin + i * 2 * Math.PI / n;
+      p[id] = {x: Math.cos(a) * RX, y: Math.sin(a) * RY, a: a, r: radius(id)};
+    });
+    const ghosts = {};
+    lv.outer.forEach(function (l) {
+      const g = p[l.a] ? l.b : l.a, mate = p[l.a] ? l.a : l.b;
+      (ghosts[g] = ghosts[g] || []).push(p[mate].a);
+    });
+    Object.keys(ghosts).forEach(function (g, i) {
+      const as = ghosts[g], a = Math.atan2(as.reduce(function (s, v) { return s + Math.sin(v); }, 0),
+                                           as.reduce(function (s, v) { return s + Math.cos(v); }, 0)) + (i % 2 ? .16 : -.16);
+      p[g] = {x: Math.cos(a) * (RX + GX), y: Math.sin(a) * (RY + GY), a: a, r: 13, ghost: true};
+    });
+    return p;
+  }
+
+  // ---------- drawing a sky
+  function body(id, at) {
+    const center = id === at, p = id ? A.P[id] : null, el = document.createElement("div");
+    const r = center ? RC : place[id].r, f = A.frac(p);
+    el.className = "body" + (center ? " center" : "") + (place[id] && place[id].ghost ? " ghost" : "") + (p && p.children.length ? " ringed" : "") +
+                   (p && !center && place[id] && !place[id].ghost && A.opens(id) ? " open" : "");
+    el.setAttribute("data-id", id);
+    el.tabIndex = 0;
+    el.setAttribute("role", "button");
+    el.setAttribute("aria-label", p ? p.name : A.D.title);
+    el.style.setProperty("--h", p ? p.own : "var(--lamp)");
+    el.style.setProperty("--r", r + "px");
+    const open = !!p && !center && !place[id].ghost && A.opens(id);   // the slider lets you see inside it
+    const sub = center ? (A.count(p) ? A.count(p) + " steps built" : "") :
+      place[id].ghost ? "in " + (p.parent ? A.P[p.parent].name : A.D.title) :
+      open ? "" :
+      p.children.length ? p.children.length + (p.children.length === 1 ? " part" : " parts") + " inside" :
+      A.count(p) ? A.count(p) + " steps" : "";
+    el.innerHTML = (p && p.children.length && !open && !center && !place[id].ghost ? '<span class="ring"></span>' : "") +
+      (open ? satellites(id, r) : "") +
+      '<span class="orb">' + A.moon(f === null ? null : f, r) + "</span>" +
+      '<span class="lab"><span class="name">' + A.esc(p ? p.name : A.D.title) + "</span>" +
+      (center && (p ? p.line : A.D.build) ? '<span class="say">' + A.esc(p ? p.line : A.D.build) + "</span>" : "") +
+      (open ? '<span class="kids">' + names(id) + "</span>" : "") +
+      (sub ? '<span class="sub">' + A.esc(sub) + "</span>" : "") + "</span>";
+    return el;
+  }
+  function satellites(id, r) {           // its own parts circle it, small moons lit as far as they're built
+    const kids = A.P[id].children, n = kids.length;
+    return kids.map(function (c, i) {
+      const a = (-90 + i * 360 / n + (n === 2 ? 90 : 0)) * Math.PI / 180, q = A.P[c], d = r + 17;
+      return '<span class="sat" style="left:' + (Math.cos(a) * d).toFixed(1) + "px;top:" + (Math.sin(a) * d).toFixed(1) +
+             "px;--h:" + q.own + '" title="' + A.esc(q.name) + '">' + A.moon(A.frac(q), A.opens(c) ? 7.5 : 6) + "</span>";
+    }).join("");
+  }
+  function names(id) {                   // and their names under it; a part that opens too lists its own
+    return A.P[id].children.map(function (c) {
+      return A.esc(A.P[c].name) + (A.opens(c) ? " <i>(" + names(c) + ")</i>" : "");
+    }).join('<i> · </i>');
+  }
+  function build(at) {
+    const lv = level(at);
+    place = orbit(lv);
+    place[at] = {x: 0, y: 0, r: RC};
+    world.innerHTML = "";
+    bodies = {};
+    svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "sky-lines");
+    world.appendChild(svg);
+    const ring = ns("ellipse", {cx: 0, cy: 0, rx: RX, ry: RY, "class": "track"});
+    svg.appendChild(ring);
+    wires = lv.inner.concat(lv.outer).map(function (l) {
+      const w = {l: l, ghost: !!(place[l.a].ghost || place[l.b].ghost)};
+      w.line = ns("path", {"class": "ln" + (w.ghost ? " out" : "")});
+      svg.appendChild(w.line);
+      w.lb = document.createElement("div");
+      w.lb.className = "say-line";
+      w.lb.textContent = l.items.map(function (c) { return c.label; }).join("; ");
+      world.appendChild(w.lb);
+      return w;
+    });
+    [at].concat(Object.keys(place).filter(function (id) { return id !== at; })).forEach(function (id) {
+      const el = body(id, at);
+      world.appendChild(el);
+      bodies[id] = el;
+    });
+    move();
+    built = true;
+  }
+  function ns(tag, attrs) {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    Object.keys(attrs).forEach(function (k) { el.setAttribute(k, attrs[k]); });
+    return el;
+  }
+  function move() {                      // put every moon and line where the sky has turned to
+    Object.keys(bodies).forEach(function (id) {
+      bodies[id].style.left = place[id].x + "px";
+      bodies[id].style.top = place[id].y + "px";
+    });
+    wires.forEach(function (w) {
+      const a = place[w.l.a], b = place[w.l.b], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1;
+      const p0 = {x: a.x + dx / d * (a.r + 7), y: a.y + dy / d * (a.r + 7)};
+      const p1 = {x: b.x - dx / d * (b.r + 9), y: b.y - dy / d * (b.r + 9)};
+      const bend = w.l.a < w.l.b ? .08 : -.08;   // two lines between the same moons bow apart
+      const c = {x: (p0.x + p1.x) / 2 - dy * bend, y: (p0.y + p1.y) / 2 + dx * bend};
+      const ux = (p1.x - c.x), uy = (p1.y - c.y), n = Math.hypot(ux, uy) || 1, s = 8;
+      const hx = ux / n, hy = uy / n;
+      w.line.setAttribute("d", "M" + p0.x + " " + p0.y + "Q" + c.x + " " + c.y + " " + p1.x + " " + p1.y +
+        "M" + (p1.x - hx * s - hy * s * .5) + " " + (p1.y - hy * s + hx * s * .5) + "L" + p1.x + " " + p1.y +
+        "L" + (p1.x - hx * s + hy * s * .5) + " " + (p1.y - hy * s - hx * s * .5));
+      w.lb.style.left = (.25 * p0.x + .5 * c.x + .25 * p1.x) + "px";
+      w.lb.style.top = (.25 * p0.y + .5 * c.y + .25 * p1.y) + "px";
+    });
+  }
+  function select(id) {
+    Object.keys(bodies).forEach(function (k) { bodies[k].classList.toggle("sel", k === id && k !== cur.at); });
+    hot(id);
+  }
+  function hot(id) {
+    wires.forEach(function (w) {
+      const on = !!id && (w.l.a === id || w.l.b === id);
+      w.line.classList.toggle("hot", on); w.lb.classList.toggle("on", on);
+    });
+  }
+  function fit(animate) {
+    const ghosts = Object.keys(place).some(function (id) { return place[id].ghost; });
+    const ox = RX + (ghosts ? GX + 80 : 90), oy = RY + (ghosts ? GY + 30 : 50);
+    cam.fly(cam.fit({x: -ox, y: -oy, w: 2 * ox, h: 2 * oy + 70}, 12, 1.4), animate ? 650 : 0);
+  }
+
+  // ---------- the sky turning, only while nobody is using it
+  function tick() {
+    const now = performance.now();
+    if (idle && !busy && !cur.part && !A.REDUCED && built) {
+      const dt = last ? Math.max(0, Math.min(.1, (now - last) / 1000)) : 0;
+      spin += dt * 2 * Math.PI / TURN;
+      const lv = level(cur.at);
+      const p = orbit(lv);
+      Object.keys(p).forEach(function (id) { place[id] = p[id]; });
+      move();
+    }
+    last = now;
+    if (view.isConnected) requestAnimationFrame(tick);   // stops once another look takes over
+  }
+
+  // ---------- moving between skies
+  function anim(el, frames, opts) {
+    if (A.REDUCED || !el.animate) return Promise.resolve();
+    return el.animate(frames, Object.assign({easing: "cubic-bezier(.3,.7,.2,1)", fill: "backwards"}, opts)).finished.catch(function () {});
+  }
+  function show(s, animate) {
+    const prev = cur, deep = drawn !== A.depth();
+    cur = s;
+    drawn = A.depth();
+    if (built && animate && s.at === prev.at && deep) {   // the slider moved: the moons open where they are
+      build(s.at); select(s.part);
+      Object.keys(bodies).forEach(function (id) { anim(bodies[id], [{opacity: .35}, {opacity: 1}], {duration: 380}); });
+      return;
+    }
+    if (built && animate && s.at === prev.at) { select(s.part); fit(true); return; }
+    if (!built || !animate || A.REDUCED) { build(s.at); fit(false); select(s.part); return; }
+    busy = true;
+    const deeper = s.at && A.inside(s.at, prev.at || "") && A.P[s.at].parent === (prev.at || "");
+    const upward = prev.at && A.P[prev.at].parent === s.at;
+    const outs = [];
+    Object.keys(bodies).forEach(function (id) {
+      const el = bodies[id], q = place[id];
+      if (deeper && id === s.at) {          // the moon you picked glides to the middle and grows
+        const k = RC / q.r;
+        outs.push(anim(el, [{transform: "none"}, {transform: "translate(" + -q.x + "px," + -q.y + "px) scale(" + k + ")"}], {duration: 620, fill: "forwards"}));
+      } else if (upward && id === prev.at) { // the middle moon shrinks away as you step out
+        outs.push(anim(el, [{transform: "none", opacity: 1}, {transform: "scale(.4)", opacity: 0}], {duration: 380, delay: 200, fill: "forwards"}));
+      } else if (upward) {                   // its parts fall back into it
+        outs.push(anim(el, [{transform: "none", opacity: 1}, {transform: "translate(" + -q.x + "px," + -q.y + "px) scale(.2)", opacity: 0}], {duration: 380, fill: "forwards"}));
+      } else {                               // everything else drifts off
+        outs.push(anim(el, [{transform: "none", opacity: 1}, {transform: "translate(" + q.x * .35 + "px," + q.y * .35 + "px) scale(.85)", opacity: 0}], {duration: 380, fill: "forwards"}));
+      }
+    });
+    outs.push(anim(svg, [{opacity: 1}, {opacity: 0}], {duration: 220, fill: "forwards"}));
+    wires.forEach(function (w) { outs.push(anim(w.lb, [{opacity: 1}, {opacity: 0}], {duration: 200, fill: "forwards"})); });
+    Promise.all(outs).then(function () {
+      build(s.at); fit(false); select(s.part);
+      const ids = Object.keys(bodies).filter(function (id) { return id !== s.at; });
+      if (upward && bodies[prev.at]) {       // the moon you were in goes back to its place in the ring
+        const q = place[prev.at], k = RC / q.r;
+        anim(bodies[prev.at], [{transform: "translate(" + -q.x + "px," + -q.y + "px) scale(" + k + ")"}, {transform: "none"}], {duration: 620});
+        anim(bodies[s.at], [{transform: "scale(.5)", opacity: 0}, {transform: "none", opacity: 1}], {duration: 520});
+      }
+      ids.forEach(function (id, n) {
+        if (upward && id === prev.at) return;
+        const q = place[id];
+        if (upward) anim(bodies[id], [{transform: "translate(" + q.x * .4 + "px," + q.y * .4 + "px)", opacity: 0}, {transform: "none", opacity: 1}], {duration: 560, delay: 120 + n * 30});
+        else anim(bodies[id], [{transform: "translate(" + -q.x + "px," + -q.y + "px) scale(.2)", opacity: 0}, {transform: "none", opacity: 1}], {duration: 640, delay: 40 + n * 45});
+      });
+      anim(svg, [{opacity: 0}, {opacity: 1}], {duration: 500, delay: 420});
+      wires.forEach(function (w) { anim(w.lb, [{opacity: 0}, {opacity: 1}], {duration: 400, delay: 420}); });
+      setTimeout(function () { busy = false; }, 700);
+    });
+  }
+  function home() {
+    if (!cur.at && !cur.part) { fit(true); return; }
+    A.go({at: "", part: ""});
+  }
+
+  function starfield() {                 // a still sky behind it all; it shifts a little as you move
+    const r = view.getBoundingClientRect(), w = r.width + 400, h = r.height + 400;
+    let seed = 7, out = "";
+    const rnd = function () { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    for (let i = 0; i < 170; i++) {
+      out += '<circle cx="' + (rnd() * w).toFixed(1) + '" cy="' + (rnd() * h).toFixed(1) + '" r="' + (.5 + rnd() * rnd() * 1.4).toFixed(2) +
+             '" opacity="' + (.25 + rnd() * .6).toFixed(2) + '"/>';
+    }
+    stars.setAttribute("viewBox", "0 0 " + w + " " + h);
+    stars.setAttribute("width", w); stars.setAttribute("height", h);
+    stars.innerHTML = out;
+  }
+
+  function init(api) {
+    A = api;
+    view = A.view;
+    world = A.world;
+    stars = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    stars.setAttribute("class", "stars");
+    stars.setAttribute("aria-hidden", "true");
+    view.insertBefore(stars, world);
+    starfield();
+    cam = A.Camera(view, world, {min: .3, max: 2.2});
+    cam.onchange = function (c) {
+      stars.style.transform = "translate(" + ((c.x * .05) % 200 - 200) + "px," + ((c.y * .05) % 200 - 200) + "px)";
+      world.style.setProperty("--inv", 1 / c.k);       // names stay readable when you zoom out
+    };
+    A.camera = cam;
+    view.addEventListener("pointerenter", function () { idle = false; });
+    view.addEventListener("pointerleave", function () { idle = true; last = 0; });
+    world.addEventListener("click", function (e) {
+      const el = e.target.closest(".body");
+      if (!el) return;
+      const id = el.getAttribute("data-id");
+      if (id === cur.at) { if (id) A.go({at: cur.at, part: id}); return; }
+      const p = A.P[id];
+      if (el.classList.contains("ghost")) A.go({at: p.parent, part: id});
+      else if (p.children.length) A.go({at: id, part: ""});
+      else A.go({at: cur.at, part: id});
+    });
+    world.addEventListener("pointerover", function (e) {
+      const el = e.target.closest(".body");
+      if (el && !cur.part) hot(el.getAttribute("data-id"));
+    });
+    world.addEventListener("pointerout", function (e) {
+      const el = e.target.closest(".body");
+      if (el && !cur.part && !el.contains(e.relatedTarget)) hot("");
+    });
+    world.addEventListener("keydown", function (e) {
+      if ((e.key === "Enter" || e.key === " ") && e.target.classList.contains("body")) { e.preventDefault(); e.target.click(); }
+    });
+    view.addEventListener("click", function (e) {
+      if (!e.target.closest(".body") && cur.part) A.go({at: cur.at, part: ""});
+    });
+    A.style(CSS);
+    requestAnimationFrame(tick);
+  }
+
+  const CSS = `
+.look-sky .view{background:radial-gradient(ellipse at 50% 45%,var(--sky2),var(--sky1) 75%)}
+.stars{position:absolute;left:0;top:0;fill:var(--star);pointer-events:none}
+:root.day .stars{opacity:.35}
+.sky-lines{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}
+.sky-lines .track{fill:none;stroke:var(--line);stroke-width:1.2;stroke-dasharray:2 7}
+.sky-lines .ln{fill:none;stroke:var(--star);stroke-width:1.3;opacity:.4;stroke-linecap:round;stroke-linejoin:round;transition:stroke .2s,opacity .2s}
+.sky-lines .ln.out{stroke-dasharray:3 6;opacity:.3}
+.sky-lines .ln.hot{stroke:var(--lamp);opacity:1;stroke-width:2}
+.body{position:absolute;width:0;height:0;cursor:pointer;transform-origin:0 0}
+.body .orb{position:absolute;left:calc(-1 * var(--r) - 1.5px);top:calc(-1 * var(--r) - 1.5px);border-radius:50%;
+filter:drop-shadow(0 0 14px color-mix(in srgb,var(--h) 55%,transparent));transition:filter .25s,transform .25s}
+.body .orb svg{display:block}
+.body .moon .disc{fill:color-mix(in srgb,var(--h) 16%,var(--side));stroke:var(--h);stroke-width:1.6}
+.body .moon .lit{fill:var(--moon-lit)}
+.body .moon.none .disc{fill:color-mix(in srgb,var(--h) 6%,var(--side));stroke-dasharray:3 4}
+.body:hover .orb{transform:scale(1.08);filter:drop-shadow(0 0 22px color-mix(in srgb,var(--h) 80%,transparent))}
+.body .ring{position:absolute;left:calc(-1 * var(--r) - 15px);top:calc(-.3 * var(--r) - 5px);width:calc(2 * var(--r) + 30px);
+height:calc(.6 * var(--r) + 10px);border:1.6px solid color-mix(in srgb,var(--h) 75%,transparent);border-radius:50%;transform:rotate(-16deg);
+pointer-events:none}
+.body .lab{position:absolute;top:calc(var(--r) + 8px);left:0;transform:translateX(-50%);display:flex;flex-direction:column;
+align-items:center;text-align:center;pointer-events:none}
+.body .name{white-space:nowrap;font-family:"Sitka Heading",Georgia,serif;font-size:max(17px,calc(12.5px * var(--inv,1)));
+font-weight:600;line-height:1.2;color:var(--text);text-shadow:0 1px 8px var(--side)}
+.body .sub{white-space:nowrap;font-size:max(12px,calc(10px * var(--inv,1)));color:var(--mist);margin-top:1px}
+.body.center .name{font-family:"Sitka Display","Sitka Heading",Georgia,serif;font-size:max(31px,calc(19px * var(--inv,1)))}
+.body.center .say{width:max(330px,calc(240px * var(--inv,1)));font-family:"Sitka Text",Georgia,serif;
+font-size:max(14.5px,calc(11.5px * var(--inv,1)));line-height:1.4;color:var(--mist);margin-top:3px}
+.body.center .sub{margin-top:6px}
+.body.center::before{content:"";position:absolute;left:-230px;top:-140px;width:460px;height:400px;pointer-events:none;
+background:radial-gradient(closest-side,var(--sky2) 62%,transparent)}
+.body.center .orb{filter:drop-shadow(0 0 30px color-mix(in srgb,var(--h) 50%,transparent))}
+.body.ghost .orb{filter:none;opacity:.7}.body.ghost .name{font-size:max(14px,calc(11px * var(--inv,1)));color:var(--mist);font-weight:500}
+.body.ghost .sub{color:var(--dim)}
+.body.sel .orb{filter:drop-shadow(0 0 6px var(--lamp)) drop-shadow(0 0 22px color-mix(in srgb,var(--lamp) 70%,transparent))}
+.body.sel .name{color:var(--lamptext)}
+.body .sat{position:absolute;transform:translate(-50%,-50%);pointer-events:none;line-height:0;
+filter:drop-shadow(0 0 5px color-mix(in srgb,var(--h) 70%,transparent))}
+.body .sat .moon .disc{fill:color-mix(in srgb,var(--h) 24%,var(--side));stroke:var(--h);stroke-width:1.3}
+.body.open .lab{top:calc(var(--r) + 29px)}
+.body .kids{width:max-content;max-width:max(240px,calc(200px * var(--inv,1)));white-space:normal;margin-top:3px;
+font-size:max(12px,calc(10px * var(--inv,1)));line-height:1.35;color:var(--mist);text-align:center;text-shadow:0 1px 6px var(--side)}
+.body .kids i{font-style:normal;color:var(--dim)}
+.say-line{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;font-size:max(12.5px,calc(12px * var(--inv,1)));color:var(--text);background:var(--card);
+border:1px solid color-mix(in srgb,var(--lamp) 60%,transparent);border-radius:999px;padding:2px 9px;opacity:0;pointer-events:none;transition:opacity .2s}
+.say-line.on{opacity:1}
+`;
+  return {init: init, show: show, home: home, camera: null,
+          hint: "Click a moon to bring it to the middle; point at one to see what it works with. Esc goes back."};
+});
+
+/* Look 4, Mind palace: the whole map on one dark wall, every part at once. Parts are index cards pinned
    up, the parts inside a part hang around it on pencil lines, and what works with what is red string
    from pin to pin. Click a card: a lamp falls on it, the cards it's tied to pull in close and the rest
    fade into the dark, and its case notes are written out beside it. Grab a card and the web follows. */
 "use strict";
-window.LOOK = (function () {
+MapLooks.look("palace", function () {
   const WIDTH = [248, 200, 176];        // a card's width by how deep it sits
   const REP = 140000, G = .0035, PRE = 900;
   let A, cam, view, world, svg, spot, cards = {}, notes = {}, threads = [], ties = [], cur = {at: "", part: ""};
@@ -537,10 +1608,10 @@ window.LOOK = (function () {
     else foot = '<span class="hand faint">not started</span>';
     const html = '<i class="tape"></i><i class="pin"></i>' +
       "<h3>" + A.esc(p.name) + "</h3>" + (p.line ? "<p>" + A.esc(p.line) + "</p>" : "") +
-      '<div class="foot">' + foot + "</div>" +
+      '<div class="cfoot">' + foot + "</div>" +
       (hid ? '<span class="hand inside">' + hid + (hid === 1 ? " more card" : " more cards") + " under it</span>" : "");
     const keep = ["sel", "near", "far", "lift"].filter(function (c) { return el.classList.contains(c); });
-    el.className = "card d" + Math.min(p.depth, 2) + (hid ? " stack" : "") + (keep.length ? " " + keep.join(" ") : "");
+    el.className = "mcard d" + Math.min(p.depth, 2) + (hid ? " pile" : "") + (keep.length ? " " + keep.join(" ") : "");
     if (el._html !== html) { el.innerHTML = html; el._html = html; }
     notes[id].h = el.offsetHeight;
   }
@@ -819,17 +1890,17 @@ window.LOOK = (function () {
 
   function init(api) {
     A = api;
-    view = document.getElementById("view");
-    world = document.getElementById("world");
+    view = A.view;
+    world = A.world;
     cam = A.Camera(view, world, {min: .2, max: 2});
     cam.onchange = function (c) {
       world.style.setProperty("--inv", 1 / c.k);
       view.style.backgroundPosition = c.x + "px " + c.y + "px";
       view.style.backgroundSize = (220 * c.k) + "px " + (220 * c.k) + "px";
     };
-    LOOK.camera = cam;
+    A.camera = cam;
     world.addEventListener("pointerdown", function (e) {
-      const el = e.target.closest(".card");
+      const el = e.target.closest(".mcard");
       if (!el || e.button !== 0) return;
       const id = el.getAttribute("data-id"), w = cam.toWorld(e.clientX, e.clientY);
       drag = {id: id, pid: e.pointerId, dx: notes[id].x - w.x, dy: notes[id].y - w.y, sx: e.clientX, sy: e.clientY};
@@ -855,36 +1926,34 @@ window.LOOK = (function () {
     world.addEventListener("pointercancel", drop);
     world.addEventListener("click", function (e) {
       if (dragged) { dragged = false; return; }
-      const el = e.target.closest(".card");
+      const el = e.target.closest(".mcard");
       if (!el) return;
       const id = el.getAttribute("data-id"), p = A.P[id];
       A.go({at: p.children.length ? id : p.parent, part: id});
     });
     world.addEventListener("pointerover", function (e) {
-      const el = e.target.closest(".card");
+      const el = e.target.closest(".mcard");
       if (el) { hover = el.getAttribute("data-id"); mark(); }
     });
     world.addEventListener("pointerout", function (e) {
-      const el = e.target.closest(".card");
+      const el = e.target.closest(".mcard");
       if (el && !el.contains(e.relatedTarget)) { hover = ""; mark(); }
     });
     world.addEventListener("keydown", function (e) {
-      if ((e.key === "Enter" || e.key === " ") && e.target.classList.contains("card")) { e.preventDefault(); e.target.click(); }
+      if ((e.key === "Enter" || e.key === " ") && e.target.classList.contains("mcard")) { e.preventDefault(); e.target.click(); }
     });
     view.addEventListener("click", function (e) {
-      if (!e.target.closest(".card") && cur.part) A.go({at: cur.at, part: ""});   // the wall closes the notes
+      if (!e.target.closest(".mcard") && cur.part) A.go({at: cur.at, part: ""});   // the wall closes the notes
     });
-    const css = document.createElement("style");
-    css.textContent = CSS;
-    document.head.appendChild(css);
+    A.style(CSS);
   }
 
   const CSS = `
 :root{--wall:#1B1713;--speck1:#ffffff0d;--speck2:#0000004d;--paper:#F1EADA;--paper2:#E6DCC6;--ink:#29241F;--ink2:#4A4237;
 --rule:#C9D5E4;--yarn:#B8352B;--yarn-hot:#E0483A;--pinc:#D2402F;--pencil:#8D8574;--stampc:#2E56A6}
 :root.day{--wall:#B48F5E;--speck1:#ffffff26;--speck2:#5a3d1a40;--pencil:#5E4E37}
-.look-palace .stage{background:var(--wall)}
-:root.day .look-palace #hint{color:#3B2A17}
+.mp-stage.look-palace{background:var(--wall)}
+:root.day .look-palace .hint{color:#3B2A17}
 .look-palace .view{background-color:var(--wall);
 background-image:radial-gradient(circle at 30% 40%,var(--speck1) 0 1px,transparent 1.6px),radial-gradient(circle at 70% 70%,var(--speck2) 0 1.2px,transparent 1.8px),
 radial-gradient(circle at 50% 20%,var(--speck2) 0 .8px,transparent 1.3px);background-size:220px 220px}
@@ -904,31 +1973,31 @@ background:radial-gradient(closest-side,#F2C46D3d,#F2C46D14 55%,transparent);tra
 .thread .hit{fill:none;stroke:transparent;stroke-width:16;pointer-events:stroke;cursor:help}
 .thread.lit .yarn,.thread.lit .dir{stroke:var(--yarn-hot);stroke-width:3}
 .focused .thread:not(.hot):not(.lit){opacity:.16}.focused .tie:not(.hot){opacity:.25}
-.card{--px:16px;position:absolute;padding:18px var(--px) 12px;background:var(--paper);color:var(--ink);cursor:grab;user-select:none;touch-action:none;
+.mcard{--px:16px;position:absolute;padding:18px var(--px) 12px;background:var(--paper);color:var(--ink);cursor:grab;user-select:none;touch-action:none;
 box-shadow:0 1px 0 #00000026,0 10px 22px #00000073;transform:rotate(var(--tilt));
 transition:transform .3s cubic-bezier(.3,.7,.2,1),box-shadow .3s,opacity .5s,filter .5s}
-.card.d0{--px:18px;padding:20px var(--px) 14px}
-.card.stack{box-shadow:5px 6px 0 -1px var(--paper2),10px 12px 0 -2px #D8CCB2,0 12px 26px #00000080}
-.card:hover{transform:rotate(0) scale(1.03);z-index:2}
-.card.lift{transform:rotate(0) scale(1.07);box-shadow:0 26px 50px #000000a6;z-index:4;cursor:grabbing}
-.card.sel{transform:rotate(0) scale(1.1);z-index:3;box-shadow:0 0 0 3px #F2C46D,0 22px 48px #000000a6}
-.card.far{opacity:.3;filter:saturate(.3) brightness(.75)}
-.card .pin{position:absolute;left:50%;top:-6px;width:14px;height:14px;margin-left:-7px;border-radius:50%;
+.mcard.d0{--px:18px;padding:20px var(--px) 14px}
+.mcard.pile{box-shadow:5px 6px 0 -1px var(--paper2),10px 12px 0 -2px #D8CCB2,0 12px 26px #00000080}
+.mcard:hover{transform:rotate(0) scale(1.03);z-index:2}
+.mcard.lift{transform:rotate(0) scale(1.07);box-shadow:0 26px 50px #000000a6;z-index:4;cursor:grabbing}
+.mcard.sel{transform:rotate(0) scale(1.1);z-index:3;box-shadow:0 0 0 3px #F2C46D,0 22px 48px #000000a6}
+.mcard.far{opacity:.3;filter:saturate(.3) brightness(.75)}
+.mcard .pin{position:absolute;left:50%;top:-6px;width:14px;height:14px;margin-left:-7px;border-radius:50%;
 background:radial-gradient(circle at 35% 35%,#FF9A8A,var(--pinc) 45%,#7E1A12);box-shadow:1px 3px 3px #00000066;z-index:1}
-.card .tape{position:absolute;left:-14px;top:8px;width:58px;height:18px;transform:rotate(-38deg);
+.mcard .tape{position:absolute;left:-14px;top:8px;width:58px;height:18px;transform:rotate(-38deg);
 background:color-mix(in srgb,var(--h) 70%,transparent);opacity:.85;box-shadow:0 1px 2px #00000033}
-.card h3{font-family:"Sitka Display","Sitka Heading",Georgia,serif;font-weight:600;font-size:25px;line-height:1.05;color:var(--ink);
+.mcard h3{font-family:"Sitka Display","Sitka Heading",Georgia,serif;font-weight:600;font-size:25px;line-height:1.05;color:var(--ink);
 margin:0 calc(-1 * var(--px)) 4px;padding:0 var(--px) 8px;border-bottom:1px solid #D98A8A}
-.card.d1 h3{font-size:22px}.card.d2 h3{font-size:20px}
-.card p{font-family:"Courier New",Courier,monospace;font-size:13.5px;line-height:22px;margin:0 calc(-1 * var(--px));padding:0 var(--px);color:var(--ink2);
+.mcard.d1 h3{font-size:22px}.mcard.d2 h3{font-size:20px}
+.mcard p{font-family:"Courier New",Courier,monospace;font-size:13.5px;line-height:22px;margin:0 calc(-1 * var(--px));padding:0 var(--px);color:var(--ink2);
 background:repeating-linear-gradient(transparent 0 21px,var(--rule) 21px 22px);
 display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-.card.d1 p,.card.d2 p{font-size:12.5px}
-.card .foot{display:flex;align-items:center;gap:8px;margin-top:8px;min-height:22px;flex-wrap:wrap}
+.mcard.d1 p,.mcard.d2 p{font-size:12.5px}
+.mcard .cfoot{display:flex;align-items:center;gap:8px;margin-top:8px;min-height:22px;flex-wrap:wrap}
 .tally path{fill:none;stroke-linecap:round;stroke-width:1.8}.tally .on{stroke:var(--ink)}.tally .off{stroke:#9B917F;stroke-dasharray:2 2.5}
 .hand{font-family:"Segoe Print","Ink Free","Comic Sans MS",cursive;font-size:12.5px;color:#5B4F40;line-height:1.2}
 .hand.faint{color:#A0937D}
-.card .inside{display:block;margin-top:4px;color:#8A3A2C}
+.mcard .inside{display:block;margin-top:4px;color:#8A3A2C}
 .stamp{display:inline-block;font:700 11.5px/1 "Segoe UI Variable Text","Segoe UI",sans-serif;color:var(--stampc);border:2px solid var(--stampc);
 border-radius:4px;padding:3px 7px;transform:rotate(-7deg);opacity:.82;letter-spacing:.02em}
 .tag{position:absolute;transform:translate(-50%,-50%) rotate(var(--a,0deg));white-space:nowrap;pointer-events:none;
@@ -936,7 +2005,7 @@ font-family:"Segoe Print","Ink Free",cursive;font-size:max(13px,calc(10.5px * va
 padding:1px 9px 2px;box-shadow:0 3px 8px #00000066;opacity:0;transition:opacity .25s;z-index:5}
 .tag.on{opacity:1}
 /* the case notes: the sheet as a page of the case file, written out line by line */
-.look-palace .panel{background:#F3ECDC;color:var(--ink);border:0;border-radius:3px;box-shadow:0 24px 60px #000000a6;
+.look-palace .panel{--text:#29241F;--mist:#6A5F50;--dim:#8A7E6C;--card2:#E6DCC6;--line:#BFB39C;--code:#E6DCC6;--tide:#2E6F5B;background:#F3ECDC;color:var(--ink);border:0;border-radius:3px;box-shadow:0 24px 60px #000000a6;
 background-image:repeating-linear-gradient(transparent 0 27px,#D3DCE8 27px 28px);background-position:0 14px}
 .look-palace .panel .path,.look-palace .panel .prog{color:#6A5F50}
 .look-palace .panel .path a:hover{color:var(--ink)}
@@ -958,13 +2027,14 @@ font-family:"Courier New",Courier,monospace;font-size:14px;padding:5px 10px}
 .look-palace .panel .close{background:#E6DCC6;color:#5F5446}
 .look-palace .panel .acts button{border-color:#BFB39C;color:var(--ink)}
 .look-palace .panel .acts button.main{background:var(--ink);border-color:var(--ink);color:#F3ECDC}
-.look-palace .panel.open>*{animation:written .5s both}
+.look-palace .panel.open>*{animation:palace-written .5s both}
 ${Array.from({length: 14}, function (_, i) { return ".look-palace .panel.open>:nth-child(" + (i + 1) + "){animation-delay:" + (i * 70) + "ms}"; }).join("\n")}
-@keyframes written{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes palace-written{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 `;
   return {init: init, show: show, home: home, camera: null,
           hint: "Grab a card and the web follows. Click one to see what it's tied to. Esc goes back."};
-})();
+});
+
+MapLooks.boot();
 </script>
-<script>MapLooks.start();</script>
 </body></html>

@@ -66,6 +66,7 @@ import idle_runner                                                     # noqa: E
 import investigate                                                     # noqa: E402
 import lab                                                             # noqa: E402
 import maps                                                            # noqa: E402
+import mapstage                                                        # noqa: E402
 import mapview                                                         # noqa: E402
 import projectwork                                                     # noqa: E402
 import rules                                                           # noqa: E402
@@ -1919,8 +1920,10 @@ main{padding:16px 12px 40px}h1{font-size:38px}
 }
 """
 CSS += mapview.CSS
-CSS += (".mp-tools{margin-top:12px}.mp-tools details{margin-bottom:6px}"
-        ".mp-edit{margin-top:12px}.mp-edit form{margin:6px 0 10px}.stack.options{margin:10px 0}\n")
+CSS += mapstage.css()
+CSS += (".mp-tools details{margin-bottom:6px}.mp-note{margin:0 0 10px}"
+        ".mp-edit{margin-top:14px}.mp-edit form{margin:6px 0 10px}.stack.options{margin:10px 0}\n")
+MAP_JS = mapstage.script()           # served as /static/map.js, on the pages that show a map
 
 
 def render(site: Site, view: View, here: str = "/", notice: str = "", error: str = "") -> str:
@@ -1931,7 +1934,9 @@ def render(site: Site, view: View, here: str = "/", notice: str = "", error: str
     return (f'<!doctype html><html lang="en"{day}><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width,initial-scale=1">{refresh}'
             f"<title>{esc(view.title)} · Idea thinkerer</title><style>{CSS}</style>"
-            '<script src="/static/live.js" defer></script></head><body><div class="app">'
+            '<script src="/static/live.js" defer></script>'
+            + ('<script src="/static/map.js" defer></script>' if 'class="mp-stage' in view.body else "")
+            + '</head><body><div class="app">'
             f'<aside class="side"><div class="sheet">{side_panel(site, here, view.active)}</div></aside>'
             f"<main>{banners}{view.body}</main></div></body></html>")
 
@@ -3041,16 +3046,16 @@ def call_item(site: Site, i, c, done: dict, with_step: bool = False) -> str:
     return f"<li>{text}{tail}</li>"
 
 
-def part_calls(site: Site, i, m: maps.Map, part: str) -> str:
-    """On a part's panel: the calls its steps made on their own."""
-    if i.is_project or not i.progress or not i.item_dir:
+def part_calls(site: Site, i, m: maps.Map, part: str, made: list, done: dict) -> str:
+    """On a part's card: the calls its steps made on their own. made: the work's calls, and done the
+    ones reversed, read once for the whole map."""
+    if i.is_project or not i.progress or not made:
         return ""
     mine = {s.n for s in maps.steps_of(m, part, i.progress.steps)}
-    found = [c for c in calls.of_item(i.item_dir) if c.step in mine]
+    found = [c for c in made if c.step in mine]
     if not found:
         return ""
-    done = calls.reversed_calls(i.item_dir)
-    return ('<h4>Calls made here</h4><ul class="calls">' + "".join(call_item(site, i, c, done, True) for c in found)
+    return ('<h3>Calls made here</h3><ul class="calls">' + "".join(call_item(site, i, c, done, True) for c in found)
             + "</ul>")
 
 
@@ -3589,7 +3594,8 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
     if working:
         out.append('<div class="banner info">A run is working right now; the side panel shows what it is doing '
                    '(<a href="/activity">details</a>). This page refreshes by itself.</div>')
-    out.append(f'<nav class="seg2" aria-label="This idea">{nav}</nav><div class="cols"><div>')
+    wide, rest = map_tab(site, i, at, part, mode, map_text) if tab == "map" else ("", "")
+    out.append(f'<nav class="seg2" aria-label="This idea">{nav}</nav>{wide}<div class="cols"><div>')
     if tab == "conversation":
         reversed_ = calls.reversed_calls(i.item_dir) if i.item_dir else {}
         before = ""                              # the project's page: what came before this idea
@@ -3609,7 +3615,7 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
             out.append(rule_change_card(site, i))
             out.append(chat_card(site, i, chat or reply))
     elif tab == "map":
-        out.append(map_tab(site, i, at, part, mode, map_text))
+        out.append(rest)
     elif tab == "requests":
         out.append(requests_tab(site, st, pref, project, reqs, results))
     elif tab == "audits":
@@ -3657,7 +3663,7 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
     out.append("</div></div></div>")
     # Never reload a page while it may hold something you're typing.
     typing = (i.status == "PROPOSED" or i.change == "asks" or i.design in ("try", "pick", "design", "unapproved")
-              or (tab == "map" and map_editable(i))
+              or tab == "map"
               or (tab == "conversation" and i.status == "APPROVED" and not i.finished)
               or bool(i.progress and i.progress.state == "BLOCKED")
               or (tab == "proposal" and bool(i.proposal)) or tab in ("rules", "audits"))
@@ -4110,12 +4116,12 @@ def home_project(site: Site, home: str) -> str:
                  if os.path.normcase(os.path.normpath(str(p.get("path", "")))) == want), "")
 
 
-def map_tab(site: Site, i, at: str, part: str, mode: str = "", text: str | None = None) -> str:
-    """The Map tab of one idea (SPEC.md 5.8): its parts at one level, the panel of the part you
-    clicked, and progress per part, counted from the plan. Work in development can change its map
-    here (part 3): your edits go into a draft, and Save has Claude answer them."""
-    link = lambda inside, pid: (f"{i.href}?tab=map" + (f"&in={quote(inside)}" if inside else "")    # noqa: E731
-                                + (f"&part={quote(pid)}" if pid else ""))
+def map_tab(site: Site, i, at: str, part: str, mode: str = "", text: str | None = None) -> tuple[str, str]:
+    """The Map tab of one idea or project (SPEC.md 5.8): the map in the look you picked (part 7), with
+    progress per part counted from the plan, and each part's card. Work in development can change its
+    map here (part 3): your edits go into a draft, and Save has Claude answer them. Returns (what spans
+    the page above its columns: the map, and what belongs right above it; what goes in the main column
+    under it). at and part are where the page opens when the script isn't there to read the address."""
     own = i.item_dir / maps.MAP if i.item_dir else None
     project = i.project
     if own is not None and own.exists():
@@ -4127,46 +4133,54 @@ def map_tab(site: Site, i, at: str, part: str, mode: str = "", text: str | None 
         shown = draft[0] if draft else current
         try:
             m = maps.parse(shown)
-        except maps.MapError:
-            m = None
+        except maps.MapError as e:
+            m, problems = None, e.problems
         at = at if m and at in m.index else ""
-        part = part if m and part in m.index else ""
         steps = i.progress.steps if i.progress else None if i.is_project else []     # a project has no plan
-        picture, side = mapview.view(shown, at, part, steps, map_units(work), link,
-                                     part_guide(i, m, part))
-        out = []
-        if i.guide == "unapproved":
-            out.append('<div class="banner info">This map waits for your OK with the guide book: approving the guide '
-                       'book approves the map too. <a href="?tab=guide">Read the guide book</a></div>')
-        if draft:
-            out.append(draft_bar(site, i, current, shown, at, part))
-        if editable and m is not None and mode == "text":
-            out.append(map_text_card(site, i, shown if text is None else text, at, part))
-        out.append(card("", picture + (level_tools(site, i, m, shown, at) if editable and m is not None else "")))
         history = lab.change_history(i.item_dir)
-        if m is not None and part:
-            side += last_changed(m, part, history) + part_calls(site, i, m, part)
-            if editable:
-                side += part_forms(site, i, m, shown, part, at)
-        if side:
-            out.append(card("", side))
-        out.append(changes_card(site, i, history, m))
-        return "".join(out)
+        wide, rest = [], []
+        if i.guide == "unapproved":
+            wide.append('<div class="banner info">This map waits for your OK with the guide book: approving the guide '
+                        'book approves the map too. <a href="?tab=guide">Read the guide book</a></div>')
+        if draft:
+            wide.append(draft_bar(site, i, current, shown, at, part if m and part in m.index else ""))
+        if m is None:
+            items = "".join(f"<li>{esc(p)}</li>" for p in problems[:8])
+            wide.append(card("", f'<p>This map can\'t be read:</p><ul class="small">{items}</ul>'
+                                 + (f'<p class="small"><a href="{i.href}?tab=map&amp;edit=text">Edit the map as text</a>'
+                                    "</p>" if editable else "")))
+            if editable and mode == "text":
+                wide.append(map_text_card(site, i, shown if text is None else text, "", ""))
+        else:
+            if editable and mode == "text":
+                wide.append(map_text_card(site, i, shown if text is None else text, at, part))
+            guide = guide_sections(i, m)
+            made = calls.of_item(i.item_dir) if i.progress and not i.is_project else []
+            reversed_ = calls.reversed_calls(i.item_dir) if made else {}
+
+            def extra(pid: str) -> str:
+                out = (f'<h3>In the guide book</h3><div class="md">{guide[pid]}</div>' if guide.get(pid) else "")
+                out += last_changed(m, pid, history) + part_calls(site, i, m, pid, made, reversed_)
+                return out + (part_forms(site, i, m, shown, pid, m.index[pid].parent) if editable else "")
+            title = m.title or i.name
+            wide.append(map_stage(site, i, m, steps, title, i.name if title != i.name else "",
+                                  map_units(work), "project" if steps is None else "build", extra))
+            rest.append(level_card(site, i, m, shown, at, steps, editable))
+        rest.append(changes_card(site, i, history, m))
+        return "".join(wide), "".join(rest)
     home = home_project(site, i.meta.get("home", "")) if i.finished else ""
     theirs = site.project_data / home / maps.MAP if home else None
     if theirs is not None and theirs.exists():
         path = Path(site.project(home).get("path", ""))                     # the app's copy: its audits
-        picture, side = mapview.view(read_doc(theirs)[0], at, part, None, map_units(path), link)
-        return (card("", f'<p class="small muted" style="margin:0 0 8px">The map of {esc(home)}, drawn from its '
-                         f'audits.</p>{picture}') + (card("", side) if side else ""))
+        return other_map(site, i, read_doc(theirs)[0], home, map_units(path), "project",
+                         f"The map of {esc(home)}, drawn from its audits.")
     rough = rough_map(read_doc(site.proposals / i.proposal.name)[0]) \
         if i.proposal and not i.progress and (site.proposals / i.proposal.name).exists() else ""
     if rough:                                   # a proposal's rough map, until planning draws the full one
-        picture, side = mapview.view(rough, at, part, None, None, link)
         later = "Once you approve it, the planning run" if i.status != "APPROVED" else "The planning run"
-        return (card("", f'<p class="small muted" style="margin:0 0 8px">A rough map from the proposal: its big '
-                         f"parts and how they work together. {later} draws the full map from these parts, and names "
-                         f"the part each step builds.</p>{picture}") + (card("", side) if side else ""))
+        return other_map(site, i, rough, i.name, None, "rough",
+                         "A rough map from the proposal: its big parts and how they work together. "
+                         f"{later} draws the full map from these parts, and names the part each step builds.")
     if i.status != "APPROVED":
         why = ("Once you approve it, the planning run draws its map: its parts, and which step builds "
                "which.")
@@ -4192,21 +4206,53 @@ def map_tab(site: Site, i, at: str, part: str, mode: str = "", text: str | None 
         theirs = site.project_data / project / maps.MAP if i.meta.get("kind") == "repo" and project else None
         if theirs is not None and theirs.exists():           # meanwhile: the project's own map
             path = Path((site.project(project) or {}).get("path", ""))
-            picture, side = mapview.view(read_doc(theirs)[0], at, part, None, map_units(path), link)
-            return (card("", f'<p class="small muted" style="margin:0 0 8px">This work has no map of its own yet. '
-                             f"Below is the map of {esc(project)}. {when}: it names the part each step builds, and "
-                             f"adds parts only for what's new.</p>{picture}") + (card("", side) if side else ""))
+            return other_map(site, i, read_doc(theirs)[0], project, map_units(path), "project",
+                             f"This work has no map of its own yet. This is the map of {esc(project)}. {when}: "
+                             "it names the part each step builds, and adds parts only for what's new.")
         why = f"It was planned before maps. {when} and names the part each step builds."
-    return card("", f'<p class="muted">No map yet. {why}</p>')
+    return "", card("", f'<p class="muted">No map yet. {why}</p>')
 
 
-def part_guide(i, m: maps.Map | None, part: str) -> dict[str, str]:
-    """The guide book's section for the part you clicked, as HTML for its panel (part 4)."""
+def map_stage(site: Site, i, m: maps.Map, steps, title: str, subtitle: str, units: dict | None, kind: str,
+              extra: Callable[[str], str] | None = None) -> str:
+    """The map on the page's stage, in the look you picked, with each part's card: what mapstage writes,
+    and what this page adds to a part (its audits, and `extra`)."""
+    link = lambda inside, pid: (f"{i.href}?tab=map" + (f"&in={quote(inside)}" if inside else "")    # noqa: E731
+                                + (f"&part={quote(pid)}" if pid else ""))
+    d = mapstage.data(m, steps, title, subtitle)
+    sheets = {}
+    for p in maps.walk(m):
+        more = ""
+        if p.code and units is not None:
+            found = maps.code_units(p.code, list(units))
+            more = ('<p class="note">Audits: ' + ", ".join(
+                f"<code>{esc(s)}</code> {'out of date' if units[s].stale else 'current'}" for s in found) + "</p>"
+                    if found else '<p class="note">No audit covers this code yet.</p>')
+        sheets[p.id] = mapstage.sheet(d, p.id, link, kind, more + (extra(p.id) if extra else ""))
+    look = settings(site).get("map_look")
+    look = look if look in mapstage.LOOKS else mapstage.DEFAULT_LOOK
+    return mapstage.stage(d, sheets, look, mapstage.dock(look, hidden(site, key="map_look", back=i.href)),
+                          key=i.href, label=f"The map of {title}")
+
+
+def other_map(site: Site, i, text: str, title: str, units: dict | None, kind: str, note: str) -> tuple[str, str]:
+    """A map that isn't this idea's own (its project's, or the proposal's rough one): to look at, not change."""
+    try:
+        m = maps.parse(text)
+    except maps.MapError as e:
+        items = "".join(f"<li>{esc(p)}</li>" for p in e.problems[:8])
+        return "", card("", f'<p>This map can\'t be read:</p><ul class="small">{items}</ul>')
+    return (f'<p class="small muted mp-note">{note}</p>'
+            + map_stage(site, i, m, None, m.title or title, "", units, kind)), ""
+
+
+def guide_sections(i, m: maps.Map) -> dict[str, str]:
+    """The guide book's section for each part, as HTML for its card (part 4)."""
     path = i.item_dir / lab.GUIDE if i.item_dir else None
-    if not part or m is None or path is None or not path.exists():
+    if path is None or not path.exists():
         return {}
-    body = lab.split_guide(read_doc(path)[0], m).parts.get(part)
-    return {part: md(body, f"lab/{i.slug}")} if body else {}
+    return {pid: md(body, f"lab/{i.slug}") for pid, body in lab.split_guide(read_doc(path)[0], m).parts.items()
+            if body and pid in m.index}
 
 
 def rough_map(ptext: str) -> str:
@@ -4279,18 +4325,27 @@ def part_choices(m: maps.Map, skip: set[str] = frozenset(), selected: str = "", 
     return "".join(out)
 
 
-def level_tools(site: Site, i, m: maps.Map, shown: str, at: str) -> str:
-    """Under the map: + Part at the level shown, and the map as text."""
-    where = f" inside {esc(m.index[at].name)}" if at else ""
-    add = map_form(site, i, shown, at, "",
-                   f'<input type="hidden" name="inside" value="{esc(at)}">'
-                   '<label for="mp-name">Name</label><input type="text" id="mp-name" name="name" maxlength="80" required>'
-                   '<label for="mp-line">One line: what it is</label><input type="text" id="mp-line" name="line" maxlength="200">'
-                   '<div class="buttons"><button class="btn" name="action" value="add">Add it</button></div>')
-    text_link = f'{i.href}?tab=map&edit=text' + (f"&in={quote(at)}" if at else "")
-    return (f'<div class="mp-tools"><details><summary>+ Part{where}</summary>{add}</details>'
-            f'<p class="small muted">Click a part to change it, connect it, move it or remove it. '
-            f'<a href="{esc(text_link)}">Edit the map as text</a></p></div>')
+def level_card(site: Site, i, m: maps.Map, shown: str, at: str, steps, editable: bool) -> str:
+    """Under the map: + Part at the level you're at, the map as text, and the steps for the whole work.
+    The level follows you as you move around the map (map.js fills in [data-mp-level])."""
+    out = []
+    if editable:
+        where = f" inside {esc(m.index[at].name)}" if at else ""
+        add = map_form(site, i, shown, at, "",
+                       f'<input type="hidden" name="inside" value="{esc(at)}">'
+                       '<label for="mp-name">Name</label><input type="text" id="mp-name" name="name" maxlength="80" required>'
+                       '<label for="mp-line">One line: what it is</label><input type="text" id="mp-line" name="line" maxlength="200">'
+                       '<div class="buttons"><button class="btn" name="action" value="add">Add it</button></div>')
+        text_link = f'{i.href}?tab=map' + (f"&in={quote(at)}" if at else "") + "&edit=text"
+        out.append(f'<div class="mp-tools" data-mp-level><details><summary>+ Part<span data-mp-level-name>{where}</span>'
+                   f'</summary>{add}</details>'
+                   f'<p class="small muted">Open a part on the map to change it, connect it, move it or remove it. '
+                   f'<a data-mp-edit href="{esc(text_link)}">Edit the map as text</a></p></div>')
+    whole = [s for s in steps or [] if maps.part_tag(s.text) not in m.index]
+    if whole:
+        done = sum(1 for s in whole if s.done)
+        out.append(f"<h3>For the whole work · {done} of {len(whole)} built</h3>" + mapview.step_list(whole))
+    return card("", "".join(out)) if out else ""
 
 
 def part_forms(site: Site, i, m: maps.Map, shown: str, pid: str, at: str) -> str:
@@ -4617,7 +4672,9 @@ def page_project(site: Site, name: str, tab: str = "", error: str = "", at: str 
         out.append('<div class="banner info">' + ("Claude is answering you right now." if working == "change" else
                                                   "Claude is doing your requests right now.")
                    + ' <a href="/activity">Details</a>. This page refreshes by itself.</div>')
-    out.append(f'<nav class="seg2" aria-label="This project">{nav}</nav><div class="cols"><div>')
+    wide, rest = map_tab(site, p, at, part, mode, map_text) if tab == "map" and (p.item_dir / maps.MAP).exists() \
+        else ("", "")
+    out.append(f'<nav class="seg2" aria-label="This project">{nav}</nav>{wide}<div class="cols"><div>')
     if tab == "conversation":
         bubbles = "".join(build_bubbles(site, st, i) for i in built)    # how it was built, then what you asked
         msgs = conversation.project(p.item_dir, reqs, results) if p.item_dir.is_dir() else []
@@ -4628,7 +4685,7 @@ def page_project(site: Site, name: str, tab: str = "", error: str = "", at: str 
         out.append(project_chat_card(site, p, chat))
     elif tab == "map":
         if (p.item_dir / maps.MAP).exists():
-            out.append(map_tab(site, p, at, part, mode, map_text))
+            out.append(rest)
         else:
             out.append(card("", '<p class="muted">No map yet. It is drawn from the project\'s audits once they are '
                                 "current. You can still write to Claude on the Conversation tab.</p>"))
@@ -4644,7 +4701,7 @@ def page_project(site: Site, name: str, tab: str = "", error: str = "", at: str 
         out.append(card("", "".join(f'<p class="small" style="margin:0">Built here as <a href="{i.href}?tab=progress">'
                                     f"{esc(i.name)}</a>: its report and its steps.</p>" for i in built)))
     out.append("</div></div></div>")
-    typing = tab in ("conversation", "map") and p.git
+    typing = tab == "map" or (tab == "conversation" and p.git)
     return View(name, "".join(out), "projects", status, refresh=0 if typing else 20 if working else 0)
 
 
@@ -5526,6 +5583,8 @@ class Handler(BaseHTTPRequestHandler):
                                                      mode=query.get("edit", "")), path, query)
         if path == "/static/live.js":
             return self.send_bytes(200, LIVE_JS.encode("utf-8"), "text/javascript; charset=utf-8")
+        if path == "/static/map.js":
+            return self.send_bytes(200, MAP_JS.encode("utf-8"), "text/javascript; charset=utf-8")
         m = re.fullmatch(r"/live/([a-z]+)", path)
         if m and m.group(1) in LIVE:
             here = query.get("here", "/")
@@ -5572,6 +5631,13 @@ class Handler(BaseHTTPRequestHandler):
                 with EDIT_LOCK:
                     write_json(site.state_dir / "settings.json", {**settings(site), "projects_view": view})
                 return self.redirect(target)
+            if form.get("key") == "map_look":             # the look of the map, picked on its dock (part 7)
+                look = form.get("value", "")
+                if look not in mapstage.LOOKS:
+                    return self.send_view(site, None, path)
+                with EDIT_LOCK:
+                    write_json(site.state_dir / "settings.json", {**settings(site), "map_look": look})
+                return self.redirect(f"{target}?tab=map")
             if form.get("key") != "start_windows":
                 return self.send_view(site, None, path)
             on = form.get("on") == "1"

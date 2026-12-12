@@ -1,20 +1,23 @@
-"""Three looks for the map (part 7 of the map plan, PRODUCT.md section 10), drawn from a real map:
-the piano build's MAP.md and its steps. Each look is one page you can open in a browser and use:
-drag to move, scroll to zoom, click a part to open it, Back and Esc to go back.
+"""The looks of the map (part 7 of the map plan, PRODUCT.md section 10), drawn from a real map: the
+piano build's MAP.md and its steps. Each page opens in one look and switches to the others in place,
+as the app's Map tab does: drag to move, scroll to zoom, click a part to open it, Back and Esc to go
+back, the Depth slider for how far each block opens.
 
-    python design\\map-looks\\make_map_looks.py            the three pages
+The pages are made with the app's own code (runner\\mapstage.py) and files (runner\\static\\map), so
+what you see here is what the app shows; frame.css is only the page around the map.
+
+    python design\\map-looks\\make_map_looks.py            the pages
     python design\\map-looks\\make_map_looks.py --shots    and pictures of each (Edge, headless)
 
-The pages read nothing and fetch nothing: the map is written into each page.
+The pages read nothing and fetch nothing: the map and the script are written into each page.
 """
 from __future__ import annotations
 
-import json
-import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from urllib.parse import urlencode
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -22,103 +25,41 @@ sys.path.insert(0, str(ROOT / "runner"))
 
 import drawings  # noqa: E402
 import maps  # noqa: E402
+import mapstage  # noqa: E402
 import tasks  # noqa: E402
 import shots  # noqa: E402
 
 BUILD = ROOT / "lab" / "improve-my-piano-practice-software-project-piano-p"
 TITLE = "Piano Practice Studio, next version"
-LOOKS = (("look-1-rooms.html", "Rooms", "rooms.js"),
-         ("look-2-board.html", "Board", "board.js"),
-         ("look-3-sky.html", "Night sky", "sky.js"),
-         ("look-4-palace.html", "Mind palace", "palace.js"))
+LOOKS = (("look-1-rooms.html", "rooms"), ("look-2-board.html", "board"),
+         ("look-3-sky.html", "sky"), ("look-4-palace.html", "palace"))
 TABS = ("Conversation", "Map", "Requests", "Audits", "Proposal", "Guide book", "Progress", "Files", "Rules")
-ORDER = ("cobalt", "pink", "sun", "mint", "grape", "tangerine", "sky", "lime")   # a hue per top part
+# In the app a part's card ends with the forms that change it; here, buttons that say so.
+ACTS = ('<div class="acts"><button type="button" class="main" data-mock="Change this part">Change this part</button>'
+        '<button type="button" data-mock="Add a part inside">Add a part inside</button></div>')
 
 
-def step_title(text: str) -> tuple[str, bool]:
-    """("Scoring engine", False) from a step's line: its name before the details in brackets."""
-    text = maps.strip_tags(text).strip()
-    optional = text.startswith("(Optional")
-    text = re.sub(r"^\([^)]*\)\s*", "", text)
-    name = re.split(r"\s\(|:\s`", text, maxsplit=1)[0]
-    return name.strip().rstrip(":"), optional
+def link(at: str, part: str) -> str:
+    return "#" + urlencode({k: v for k, v in (("in", at), ("part", part)) if v})
 
 
-def data() -> dict:
-    m = maps.parse((BUILD / "MAP.md").read_text(encoding="utf-8"))
-    steps = tasks.parse_progress((BUILD / "PROGRESS.md").read_text(encoding="utf-8")).steps
-    done = maps.progress(m, steps)
-    hue = {}                            # each part's own colour: different from its neighbours on one level
-    for k, p in enumerate(m.parts):
-        hue[p.id] = ORDER[k % len(ORDER)]
-    for p in maps.walk(m):
-        start = ORDER.index(hue[p.id]) + 1
-        for j, c in enumerate(p.parts):
-            hue[c.id] = ORDER[(start + j) % len(ORDER)]
-    parts = []
-    for p in maps.walk(m):
-        top = p
-        while top.parent:
-            top = m.index[top.parent]
-        bg, ink = drawings.HUES[hue[top.id]]          # rooms: a family's colour, from its top part
-        own_bg, own_ink = drawings.HUES[hue[p.id]]
-        own = {s.n for s in steps if maps.part_tag(s.text) == p.id}
-        parts.append({
-            "id": p.id, "name": p.name, "line": p.line, "note": p.note, "code": p.code,
-            "parent": p.parent, "children": [c.id for c in p.parts],
-            "depth": _depth(m, p.id),
-            "hue": bg, "ink": ink, "own": own_bg, "ownInk": own_ink, "done": done[p.id][0], "total": done[p.id][1],
-            "steps": [{"n": s.n, "title": step_title(s.text)[0], "optional": step_title(s.text)[1],
-                       "done": s.done, "own": s.n in own}
-                      for s in maps.steps_of(m, p.id, steps)],
-        })
-    return {"title": "Piano Practice", "build": TITLE, "top": [p.id for p in m.parts], "parts": parts,
-            "connections": [{"a": c.a, "b": c.b, "label": c.label, "note": c.note, "both": c.both}
-                            for c in m.connections],
-            "whole": {"done": sum(s.done for s in steps), "total": len(steps)}}
-
-
-def _depth(m: maps.Map, pid: str) -> int:
-    n, p = 0, m.index[pid]
-    while p.parent:
-        n, p = n + 1, m.index[p.parent]
-    return n
-
-
-def page(file: str, name: str, script: str, d: dict) -> str:
-    css = (HERE / "src" / "map.css").read_text(encoding="utf-8")
-    common = (HERE / "src" / "map.js").read_text(encoding="utf-8")
-    own = (HERE / "src" / script).read_text(encoding="utf-8")
-    look = script[:-3]
+def page(look: str, d: dict, sheets: dict[str, str]) -> str:
+    css = (HERE / "frame.css").read_text(encoding="utf-8") + mapstage.css()
+    script = mapstage.script().replace("</script", "<\\/script")
     tabs = "".join(f'<a{" class=on" if t == "Map" else ""}>{t}</a>' for t in TABS)
-    dock = "".join(f'<a href="{f}"{" class=on aria-current=page" if f == file else ""}>{n}</a>' for f, n, _ in LOOKS)
-    piano = drawings.svg("piano")
-    payload = json.dumps(d, ensure_ascii=False).replace("</", "<\\/")
+    stage = mapstage.stage(d, sheets, look, mapstage.dock(look), key="design", route="hash",
+                           label=f"The map of {d['title']}")
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Map, look: {name}</title><style>{css}</style></head>
-<body class="look-{look}">
+<title>Map, look: {mapstage.LOOKS[look]}</title><style>{css}</style></head>
+<body>
 <header class="top">
-  <div class="who"><span class="tile">{piano}</span><div><div class="crumb">Projects / piano-practice / In development</div>
+  <div class="who"><span class="tile">{drawings.svg("piano")}</span><div><div class="crumb">Projects / piano-practice / In development</div>
   <h1>{TITLE}</h1></div></div>
   <nav class="tabs" aria-label="Tabs">{tabs}</nav>
 </header>
-<main class="stage" id="stage">
-  <div class="view" id="view" tabindex="-1"><div class="world" id="world"></div></div>
-  <div class="bar"><nav class="where" id="where" aria-label="Where you are"></nav>
-    <div class="zoom"><button type="button" data-zoom="out" aria-label="Zoom out">&minus;</button>
-    <button type="button" data-zoom="in" aria-label="Zoom in">+</button>
-    <button type="button" data-zoom="home">Whole map</button></div></div>
-  <aside class="panel" id="panel" aria-live="polite"></aside>
-  <p class="hint" id="hint">Drag to move around, scroll to zoom, click a part to open it. Esc goes back.</p>
-  <div class="dock" aria-label="Looks to compare"><span>Look</span>{dock}
-    <button type="button" id="theme">Day</button></div>
-  <div class="toast" id="toast" role="status"></div>
-</main>
-<script>window.MAP_DATA = {payload};</script>
-<script>{common}</script>
-<script>{own}</script>
-<script>MapLooks.start();</script>
+{stage}
+<script>{script}</script>
 </body></html>
 """
 
@@ -140,12 +81,15 @@ def take(file: Path, out: Path, w: int, h: int, hash_: str = "", day: bool = Fal
 
 
 def main() -> None:
-    d = data()
-    for file, name, script in LOOKS:
-        (HERE / file).write_text(page(file, name, script, d), encoding="utf-8")
+    m = maps.parse((BUILD / "MAP.md").read_text(encoding="utf-8"))
+    steps = tasks.parse_progress((BUILD / "PROGRESS.md").read_text(encoding="utf-8")).steps
+    d = mapstage.data(m, steps, "Piano Practice", TITLE)
+    sheets = {p["id"]: mapstage.sheet(d, p["id"], link, "build", ACTS) for p in d["parts"]}
+    for file, look in LOOKS:
+        (HERE / file).write_text(page(look, d, sheets), encoding="utf-8", newline="\n")
         print("wrote", HERE / file)
     if "--shots" in sys.argv:
-        for file, _, script in LOOKS:
+        for file, _ in LOOKS:
             stem = file[:-5]
             take(HERE / file, HERE / f"{stem}-whole.png", 1440, 900, "shot=1")
             take(HERE / file, HERE / f"{stem}-inside.png", 1440, 900, "in=practice-studio&shot=1")

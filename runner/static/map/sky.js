@@ -3,7 +3,7 @@
    the middle, and its own parts come out around it; the parts it works with elsewhere wait at the edge.
    While you're away from the map, the moons drift slowly round. */
 "use strict";
-window.LOOK = (function () {
+MapLooks.look("sky", function () {
   const RC = 64, TURN = 420;              // the middle moon's radius; seconds for one slow turn
   let A, cam, view, world, svg, stars, bodies = {}, place = {}, wires = [], cur = {at: null, part: ""}, built = false;
   let spin = 0, idle = true, busy = false, last = 0, RX = 300, RY = 230, drawn = 0;
@@ -162,7 +162,7 @@ window.LOOK = (function () {
       move();
     }
     last = now;
-    requestAnimationFrame(tick);
+    if (view.isConnected) requestAnimationFrame(tick);   // stops once another look takes over
   }
 
   // ---------- moving between skies
@@ -239,8 +239,8 @@ window.LOOK = (function () {
 
   function init(api) {
     A = api;
-    view = document.getElementById("view");
-    world = document.getElementById("world");
+    view = A.view;
+    world = A.world;
     stars = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     stars.setAttribute("class", "stars");
     stars.setAttribute("aria-hidden", "true");
@@ -251,7 +251,7 @@ window.LOOK = (function () {
       stars.style.transform = "translate(" + ((c.x * .05) % 200 - 200) + "px," + ((c.y * .05) % 200 - 200) + "px)";
       world.style.setProperty("--inv", 1 / c.k);       // names stay readable when you zoom out
     };
-    LOOK.camera = cam;
+    A.camera = cam;
     view.addEventListener("pointerenter", function () { idle = false; });
     view.addEventListener("pointerleave", function () { idle = true; last = 0; });
     world.addEventListener("click", function (e) {
@@ -278,9 +278,7 @@ window.LOOK = (function () {
     view.addEventListener("click", function (e) {
       if (!e.target.closest(".body") && cur.part) A.go({at: cur.at, part: ""});
     });
-    const css = document.createElement("style");
-    css.textContent = CSS;
-    document.head.appendChild(css);
+    A.style(CSS);
     requestAnimationFrame(tick);
   }
 
@@ -333,4 +331,4 @@ border:1px solid color-mix(in srgb,var(--lamp) 60%,transparent);border-radius:99
 `;
   return {init: init, show: show, home: home, camera: null,
           hint: "Click a moon to bring it to the middle; point at one to see what it works with. Esc goes back."};
-})();
+});

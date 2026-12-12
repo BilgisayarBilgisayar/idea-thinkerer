@@ -505,6 +505,14 @@ class HttpTests(unittest.TestCase):
     def form_hash(self, page):
         return re.search(r'name="h" value="([0-9a-f]+)"', page).group(1)
 
+    def stage_of(self, page):
+        """The map's stage on a page (SPEC.md 5.8, part 7): its data, its parts by id, and each part's card."""
+        found = re.search(r'<script type="application/json" class="mp-data">(.*?)</script>', page, re.S)
+        self.assertIsNotNone(found, "no map on the page")
+        data = json.loads(found.group(1))
+        cards = dict(re.findall(r'<template data-part="([^"]*)">(.*?)</template>', page, re.S))
+        return data, {p["id"]: p for p in data["parts"]}, cards
+
     def test_pages(self):
         status, _, csp, page = self.request("GET", "/")
         self.assertEqual(status, 200)
@@ -773,10 +781,11 @@ class HttpTests(unittest.TestCase):
         self.assertIn("<b>gone</b>", page)                                # a section naming no part: kept
         self.assertIn("Approving it approves", page)
         panel = self.request("GET", "/idea/throwaway-test-idea?tab=map&in=dl&part=engine")[3]
-        self.assertIn("In the guide book", panel)
-        self.assertIn("Pick a film and press Get", panel)
+        cards = self.stage_of(panel)[2]
+        self.assertIn("In the guide book", cards["engine"])                  # each part's card holds its section
+        self.assertIn("Pick a film and press Get", cards["engine"])
+        self.assertNotIn("In the guide book", cards["lib"])
         self.assertIn("This map waits for your OK with the guide book", panel)
-        self.assertNotIn("In the guide book", self.request("GET", "/idea/throwaway-test-idea?tab=map&part=lib")[3])
 
         seen = re.search(r'name="m" value="([0-9a-f]*)"', page).group(1)
         form = {"t": self.site.token, "h": self.form_hash(page), "m": seen, "action": "approve"}
@@ -817,7 +826,10 @@ class HttpTests(unittest.TestCase):
         page = self.request("GET", "/idea/throwaway-test-idea?tab=map&part=dl")[3]
         self.assertIn("A rough map from the proposal", page)
         self.assertIn("Once you approve it, the planning run", page)
-        self.assertIn("<h3>Downloads</h3>", page)                                  # its panel
+        _, parts, cards = self.stage_of(page)
+        self.assertEqual(list(parts), ["lib", "dl"])
+        self.assertIn('<span class="sw"></span>Downloads</h2>', cards["dl"])      # its card
+        self.assertIn("Not planned yet", cards["dl"])
         # a rough map that can't be read shows as written; an old proposal shows whole, as before
         self.proposal.write_text(rough.replace("- dl: Downloads", "- DL: Downloads"), encoding="utf-8")
         page = self.request("GET", "/idea/throwaway-test-idea?tab=proposal")[3]
@@ -1181,8 +1193,8 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.launches, [webui.one_run("propose", "First idea")])
 
     def test_the_map_tab(self):
-        """SPEC.md 5.8, part 2: the parts at one level, the panel of the part you click, progress per
-        part counted from the plan, and travel inside parts."""
+        """SPEC.md 5.8, parts 2 and 7: the map's data for the looks to draw, progress per part counted
+        from the plan, each part's card as the server writes it, and the look you pick, remembered."""
         page = self.request("GET", "/idea/throwaway-test-idea?tab=map")[3]
         self.assertIn("No map yet. Once you approve it", page)               # still a proposal here
         self.set_status("APPROVED")
@@ -1197,23 +1209,50 @@ class HttpTests(unittest.TestCase):
             "\n## Connections\n- lib -> engine: sends what to get | one at a time\n- rules -> engine: allows\n",
             encoding="utf-8")
         page = self.request("GET", "/idea/throwaway-test-idea?tab=map")[3]
-        self.assertIn("<svg", page)
-        self.assertIn("your films &lt;and&gt; series", page)                 # escaped
-        self.assertIn("0 of 1 step", page)                                   # lib: step 02
-        self.assertIn("1 of 1 step · 2 inside ▸", page)                      # dl counts engine's step
-        self.assertIn("sends what to get", page)                             # drawn to the box holding engine
-        self.assertNotIn("allows", page)                                     # both ends inside dl: not at the top
-        page = self.request("GET", "/idea/throwaway-test-idea?tab=map&part=lib")[3]
-        self.assertIn("<h3>Library</h3>", page)
-        self.assertIn("○ 02 b", page)
-        self.assertIn("<code>app/lib/</code>", page)
-        self.assertIn("→ Engine: sends what to get", page)
-        page = self.request("GET", "/idea/throwaway-test-idea?tab=map&in=dl")[3]
-        self.assertIn('href="/idea/throwaway-test-idea?tab=map">Throwaway</a> › Downloads', page)
-        self.assertIn("allows", page)                                        # inside dl now
-        self.assertIn("Library → Engine: sends what to get (one at a time)", page)   # from outside
+        data, parts, cards = self.stage_of(page)
+        self.assertEqual((data["title"], data["top"]), ("Throwaway", ["lib", "dl"]))
+        self.assertEqual(parts["lib"]["line"], "your films <and> series")
+        self.assertNotIn("<and>", page)                                      # escaped, in the data and the card
+        self.assertIn("your films &lt;and&gt; series", cards["lib"])
+        self.assertEqual((parts["lib"]["done"], parts["lib"]["total"]), (0, 1))     # lib: step 02
+        self.assertEqual((parts["dl"]["done"], parts["dl"]["total"]), (1, 1))       # dl counts engine's step
+        self.assertEqual((parts["engine"]["parent"], parts["engine"]["depth"]), ("dl", 1))
+        self.assertEqual(parts["dl"]["children"], ["engine", "rules"])
+        self.assertEqual(data["connections"][0], {"a": "lib", "b": "engine", "label": "sends what to get",
+                                                  "note": "one at a time", "both": False})
+        self.assertEqual(data["whole"], {"done": 1, "total": 2})
+        self.assertIn('<span class="n">02</span><span>b</span>', cards["lib"])
+        self.assertIn("<code>app/lib/</code>", cards["lib"])
+        self.assertIn('<span class="dir">to</span>Engine<small>sends what to get (one at a time)</small>', cards["lib"])
+        self.assertIn('<span class="dir">from</span>Library', cards["engine"])
+        self.assertIn('<b>1 of 1</b> step built, with the parts inside it', cards["dl"])
+        self.assertIn("<span>a <em>(Engine)</em></span>", cards["dl"])      # a step of a part inside it
+        self.assertIn('<a data-go="dl" data-part="engine" href="/idea/throwaway-test-idea?tab=map&amp;in=dl&amp;'
+                      'part=engine">Engine</a>', cards["dl"])
+        # the page: the app's own script draws it, nothing runs in the page (the Content-Security-Policy)
+        self.assertIn('<script src="/static/map.js" defer></script>', page)
+        self.assertEqual(re.findall(r"<script(?![^>]*(?:src=\"/static/|type=\"application/json\"))", page), [])
+        status, _, _, script = self.request("GET", "/static/map.js")
+        self.assertEqual(status, 200)
+        self.assertTrue(script.rstrip().endswith("MapLooks.boot();"))
+        for look in ("rooms", "board", "sky", "palace"):
+            self.assertIn(f'MapLooks.look("{look}"', script)
+        self.assertNotIn("/static/map.js", self.request("GET", "/idea/throwaway-test-idea")[3])   # only with a map
+        # the look: Mind palace until you pick another on the dock
+        self.assertIn('data-look="palace"', page)
+        self.assertIn('<button type="submit" name="value" value="palace" data-look-pick="palace" class="on" '
+                      'aria-pressed="true">Mind palace</button>', page)
+        form = {"t": self.site.token, "key": "map_look", "value": "sky", "back": "/idea/throwaway-test-idea"}
+        self.assertEqual(self.request("POST", "/settings", form)[:2], (303, "/idea/throwaway-test-idea?tab=map"))
+        self.assertIn('data-look="sky"', self.request("GET", "/idea/throwaway-test-idea?tab=map")[3])
+        self.assertEqual(self.request("POST", "/settings", {**form, "value": "huge"})[0], 404)
+        self.assertEqual(self.request("POST", "/settings", {**form, "t": "stale"})[1],
+                         "/idea/throwaway-test-idea?err=stale")
+        self.assertIn('data-look="sky"', self.request("GET", "/idea/throwaway-test-idea?tab=map")[3])
         (self.item / "MAP.md").write_text("# Map: T\n\n## Parts\nprose\n", encoding="utf-8")
-        self.assertIn("This map can't be read", self.request("GET", "/idea/throwaway-test-idea?tab=map")[3])
+        page = self.request("GET", "/idea/throwaway-test-idea?tab=map")[3]
+        self.assertIn("This map can't be read", page)
+        self.assertNotIn('class="mp-stage', page)
 
     def test_changing_the_map(self):
         """SPEC.md 5.8, part 3: edits go into a draft; Save has Claude answer what changed."""
@@ -1309,8 +1348,14 @@ class HttpTests(unittest.TestCase):
         (self.root / "projects" / "p" / "MAP.md").write_text("# Map: P\n\n## Parts\n- core: Core | the heart\n",
                                                              encoding="utf-8")
         page = self.request("GET", "/project/p?tab=map&part=core")[3]
-        self.assertIn("<h3>Core</h3>", page)
-        self.assertNotIn("Steps ·", page)                                    # a project's map has no plan
+        data, _, cards = self.stage_of(page)
+        self.assertEqual(data["title"], "P")
+        self.assertIn('<span class="sw"></span>Core</h2>', cards["core"])
+        self.assertIn("Not in the code yet", cards["core"])                  # a project's map has no plan
+        self.assertNotIn("Built in these steps", cards["core"])
+        self.assertNotIn('http-equiv="refresh"', page)                       # the map never reloads by itself
+        self.assertLess(page.index('class="seg2"'), page.index('class="mp-stage'))   # across the page, under the tabs
+        self.assertLess(page.index('class="mp-stage'), page.index('class="cols"'))
         self.assertEqual(self.request("GET", "/project/nope")[0], 404)
 
     # --- calls runs made on their own, and a stuck run (SPEC.md 5.8, part 6) ---

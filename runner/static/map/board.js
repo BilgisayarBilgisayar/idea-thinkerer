@@ -3,7 +3,7 @@
    it there), click it to read about it, and "Go inside" to open the board of the parts inside it.
    Parts outside this board that it works with stand at its edges as dashed outlines. */
 "use strict";
-window.LOOK = (function () {
+MapLooks.look("board", function () {
   const CW = 252, COLW = 384, ROWH = 262, MINK = .62;
   let A, cam, view, world, svg, cards = {}, pos = {}, wires = [], cur = {at: null, part: ""}, built = false, frame = null;
   let drag = null, dragged = false, drawn = 0;
@@ -66,12 +66,12 @@ window.LOOK = (function () {
     return p;
   }
   function saved(at) {
-    try { return JSON.parse(localStorage.getItem("map-look-board:" + (at || "_top")) || "{}"); } catch (e) { return {}; }
+    try { return JSON.parse(localStorage.getItem("map-look-board:" + A.key + ":" + (at || "_top")) || "{}"); } catch (e) { return {}; }
   }
   function save() {
     const keep = {};
     Object.keys(pos).forEach(function (id) { if (!pos[id].ghost) keep[id] = {x: pos[id].x, y: pos[id].y}; });
-    try { localStorage.setItem("map-look-board:" + (cur.at || "_top"), JSON.stringify(keep)); } catch (e) { /* private window */ }
+    try { localStorage.setItem("map-look-board:" + A.key + ":" + (cur.at || "_top"), JSON.stringify(keep)); } catch (e) { /* private window */ }
   }
 
   // ---------- drawing a board
@@ -100,7 +100,7 @@ window.LOOK = (function () {
     world.appendChild(frame);
     lv.nodes.concat(ghosts).forEach(function (id) {
       const p = A.P[id], el = document.createElement("div"), ghost = ghosts.indexOf(id) >= 0;
-      el.className = ghost ? "card ghost" : "card";
+      el.className = ghost ? "mcard ghost" : "mcard";
       el.setAttribute("data-id", id);
       el.setAttribute("data-nopan", "");
       el.tabIndex = 0;
@@ -113,7 +113,7 @@ window.LOOK = (function () {
       } else {
         const f = A.frac(p), n = A.count(p);
         el.innerHTML = (f === null ? "" : A.moon(f, 70, "art")) +
-          '<div class="row">' + (f === null ? '<span class="pg">Not built yet</span>' : '<span class="pg">' + A.moon(f, 8) + (n ? n + " steps" : "In your code") + "</span>") + "</div>" +
+          '<div class="crow">' + (f === null ? '<span class="pg">Not built yet</span>' : '<span class="pg">' + A.moon(f, 8) + (n ? n + " steps" : "In your code") + "</span>") + "</div>" +
           "<h3>" + A.esc(p.name) + "</h3>" + (p.line ? "<p>" + A.esc(p.line) + "</p>" : "") +
           (p.children.length ? (A.opens(id) ? inner(id) : '<p class="more">' + p.children.length +
             (p.children.length === 1 ? " part" : " parts") + " inside</p>") +
@@ -270,17 +270,17 @@ window.LOOK = (function () {
 
   function init(api) {
     A = api;
-    view = document.getElementById("view");
-    world = document.getElementById("world");
+    view = A.view;
+    world = A.world;
     cam = A.Camera(view, world, {min: .3, max: 1.8});
     cam.onchange = function (c) {
       const g = 26 * c.k;
       view.style.backgroundSize = g + "px " + g + "px";
       view.style.backgroundPosition = c.x + "px " + c.y + "px";
     };
-    LOOK.camera = cam;
+    A.camera = cam;
     world.addEventListener("pointerdown", function (e) {
-      const el = e.target.closest(".card");
+      const el = e.target.closest(".mcard");
       if (!el || e.target.closest("button") || el.classList.contains("ghost")) return;
       const id = el.getAttribute("data-id");
       drag = {id: id, sx: e.clientX, sy: e.clientY, ox: pos[id].x, oy: pos[id].y, pid: e.pointerId};
@@ -303,7 +303,7 @@ window.LOOK = (function () {
     world.addEventListener("pointercancel", drop);
     world.addEventListener("click", function (e) {
       if (dragged) { dragged = false; return; }
-      const el = e.target.closest(".card");
+      const el = e.target.closest(".mcard");
       if (!el) return;
       const id = el.getAttribute("data-id");
       if (el.classList.contains("ghost")) { A.go({at: A.P[id].parent, part: id}); return; }
@@ -311,57 +311,55 @@ window.LOOK = (function () {
       A.go({at: cur.at, part: id});
     });
     world.addEventListener("dblclick", function (e) {
-      const el = e.target.closest(".card");
+      const el = e.target.closest(".mcard");
       if (el && !el.classList.contains("ghost") && A.P[el.getAttribute("data-id")].children.length) A.go({at: el.getAttribute("data-id"), part: ""});
     });
     world.addEventListener("keydown", function (e) {
-      if ((e.key === "Enter" || e.key === " ") && e.target.classList.contains("card")) { e.preventDefault(); e.target.click(); }
+      if ((e.key === "Enter" || e.key === " ") && e.target.classList.contains("mcard")) { e.preventDefault(); e.target.click(); }
     });
     world.addEventListener("pointerover", function (e) {     // pointing at a cover shows its strings
-      const el = e.target.closest(".card");
+      const el = e.target.closest(".mcard");
       if (el && !cur.part && !drag) hot(el.getAttribute("data-id"));
     });
     world.addEventListener("pointerout", function (e) {
-      const el = e.target.closest(".card");
+      const el = e.target.closest(".mcard");
       if (el && !cur.part && !el.contains(e.relatedTarget)) hot("");
     });
     view.addEventListener("click", function (e) {
-      if (!e.target.closest(".card") && cur.part) A.go({at: cur.at, part: ""});
+      if (!e.target.closest(".mcard") && cur.part) A.go({at: cur.at, part: ""});
     });
-    const css = document.createElement("style");
-    css.textContent = CSS;
-    document.head.appendChild(css);
+    A.style(CSS);
   }
 
   const CSS = `
 .look-board .view{background-color:var(--side);background-image:radial-gradient(circle,var(--dot) 1.3px,transparent 1.7px)}
-.card{position:absolute;width:${CW}px;border-radius:22px;padding:14px 16px 16px;background:var(--c);color:var(--f);cursor:pointer;
+.mcard{position:absolute;width:${CW}px;border-radius:22px;padding:14px 16px 16px;background:var(--c);color:var(--f);cursor:pointer;
 overflow:hidden;filter:var(--cover-filter);box-shadow:0 2px 0 #00000026;transition:box-shadow .25s,transform .25s;touch-action:none;user-select:none}
-.card:hover{transform:translateY(-3px) rotate(-.5deg)}
-.card.lift{transform:scale(1.04) rotate(-1.2deg);box-shadow:0 18px 40px #00000059;z-index:3;cursor:grabbing}
-.card.sel{box-shadow:0 0 0 3px var(--side),0 0 0 6px var(--lamp)}
-.card.back{animation:back 1.6s .4s ease-out}
-@keyframes back{from{box-shadow:0 0 0 3px var(--side),0 0 0 7px var(--lamp)}to{box-shadow:0 0 0 3px transparent,0 0 0 18px transparent}}
-.card .art{position:absolute;right:-46px;top:-46px;width:150px;height:150px;opacity:.2}
-.card .art .disc{fill:none;stroke:var(--f);stroke-width:1.2}.card .art .lit{fill:var(--f);opacity:.5}
-.card .row{display:flex;justify-content:space-between;align-items:center;position:relative}
-.card .pg{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:600;opacity:.92}
-.card .pg .moon{background:#0000002e;border-radius:50%;padding:3px;box-sizing:content-box}
-.card .pg .moon .disc{fill:none;stroke:#FFF6DE;stroke-width:1.4}.card .pg .moon .lit{fill:#FFF1C9}
-.card h3{position:relative;font-family:"Sitka Display","Sitka Heading",Georgia,serif;font-weight:700;font-size:25px;line-height:1.04;margin-top:10px}
-.card p{position:relative;font-size:13.5px;line-height:1.36;margin:6px 0 0;opacity:.92}
-.card .in{position:relative;display:flex;flex-wrap:wrap;gap:6px;margin-top:11px}
-.card .sub{border-radius:12px;padding:6px 10px;background:color-mix(in srgb,var(--f) 15%,transparent);font-size:12.5px;line-height:1.25}
-.card .sub b{font-weight:650}.card .sub small{margin-left:5px;font-size:11px;opacity:.75}
-.card .sub .in{margin-top:5px;gap:4px}
-.card .sub .sub{border-radius:999px;padding:2px 8px;font-size:11.5px;background:color-mix(in srgb,var(--f) 16%,transparent)}
-.card .sub .sub b{font-weight:550}
-.card .more{font-size:12.5px;font-weight:600;opacity:.8}
-.card .open{position:relative;margin-top:12px;border:0;border-radius:999px;padding:6px 14px;font-size:13px;font-weight:600;
+.mcard:hover{transform:translateY(-3px) rotate(-.5deg)}
+.mcard.lift{transform:scale(1.04) rotate(-1.2deg);box-shadow:0 18px 40px #00000059;z-index:3;cursor:grabbing}
+.mcard.sel{box-shadow:0 0 0 3px var(--side),0 0 0 6px var(--lamp)}
+.mcard.back{animation:board-back 1.6s .4s ease-out}
+@keyframes board-back{from{box-shadow:0 0 0 3px var(--side),0 0 0 7px var(--lamp)}to{box-shadow:0 0 0 3px transparent,0 0 0 18px transparent}}
+.mcard .art{position:absolute;right:-46px;top:-46px;width:150px;height:150px;opacity:.2}
+.mcard .art .disc{fill:none;stroke:var(--f);stroke-width:1.2}.mcard .art .lit{fill:var(--f);opacity:.5}
+.mcard .crow{display:flex;justify-content:space-between;align-items:center;position:relative}
+.mcard .pg{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:600;opacity:.92}
+.mcard .pg .moon{background:#0000002e;border-radius:50%;padding:3px;box-sizing:content-box}
+.mcard .pg .moon .disc{fill:none;stroke:#FFF6DE;stroke-width:1.4}.mcard .pg .moon .lit{fill:#FFF1C9}
+.mcard h3{position:relative;font-family:"Sitka Display","Sitka Heading",Georgia,serif;font-weight:700;font-size:25px;line-height:1.04;margin-top:10px}
+.mcard p{position:relative;font-size:13.5px;line-height:1.36;margin:6px 0 0;opacity:.92}
+.mcard .in{position:relative;display:flex;flex-wrap:wrap;gap:6px;margin-top:11px}
+.mcard .sub{border-radius:12px;padding:6px 10px;background:color-mix(in srgb,var(--f) 15%,transparent);font-size:12.5px;line-height:1.25}
+.mcard .sub b{font-weight:650}.mcard .sub small{margin-left:5px;font-size:11px;opacity:.75}
+.mcard .sub .in{margin-top:5px;gap:4px}
+.mcard .sub .sub{border-radius:999px;padding:2px 8px;font-size:11.5px;background:color-mix(in srgb,var(--f) 16%,transparent)}
+.mcard .sub .sub b{font-weight:550}
+.mcard .more{font-size:12.5px;font-weight:600;opacity:.8}
+.mcard .open{position:relative;margin-top:12px;border:0;border-radius:999px;padding:6px 14px;font-size:13px;font-weight:600;
 background:var(--f);color:var(--c)}
-.card.ghost{width:200px;background:none;color:var(--mist);border:1.5px dashed var(--line);filter:none;box-shadow:none;padding:12px 14px}
-.card.ghost h3{font-size:19px;margin:0;color:var(--text)}.card.ghost p{font-size:12.5px}
-.card.ghost:hover{border-color:var(--c);transform:none}
+.mcard.ghost{width:200px;background:none;color:var(--mist);border:1.5px dashed var(--line);filter:none;box-shadow:none;padding:12px 14px}
+.mcard.ghost h3{font-size:19px;margin:0;color:var(--text)}.mcard.ghost p{font-size:12.5px}
+.mcard.ghost:hover{border-color:var(--c);transform:none}
 .title{position:absolute;pointer-events:none;width:max-content;max-width:640px}
 .title h2{font-family:"Sitka Display","Sitka Heading",Georgia,serif;font-size:48px;line-height:1;font-weight:600;color:var(--text);opacity:.9}
 .title p{font-family:"Sitka Text",Georgia,serif;font-size:16px;color:var(--mist);margin:8px 0 0}
@@ -379,4 +377,4 @@ border:1px solid var(--line);border-radius:999px;padding:2px 9px;pointer-events:
 `;
   return {init: init, show: show, home: home, camera: null,
           hint: "Drag a cover to put it somewhere else, or the board to move around. Point at a cover to see its strings."};
-})();
+});

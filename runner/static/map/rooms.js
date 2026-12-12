@@ -2,7 +2,7 @@
    and the whole plan is one picture you move over. Clicking a room walks into it: the camera glides
    until it fills the view, and the rooms inside grow readable. */
 "use strict";
-window.LOOK = (function () {
+MapLooks.look("rooms", function () {
   const LEAF_W = 240, LEAF_H = 122, SMALL_W = 182, SMALL_H = 76, HEAD = [100, 86, 78], PAD = 22, GAP = 18;
   let A, cam, view, world, lines, L = {}, boxes = {}, labels = {}, bounds, cur = {at: "", part: ""}, linkset = [];
   let shape = 0, settling = 0;
@@ -86,7 +86,7 @@ window.LOOK = (function () {
           el.classList.add("born");
           world.insertBefore(el, lines);
         }
-        el.className = "room d" + Math.min(p.depth, 2) + (open ? " box" : " leaf") + (tiny ? " small" : "") +
+        el.className = "room d" + Math.min(p.depth, 2) + (open ? " box" : " leaf") + (tiny ? " mini" : "") +
                        (el.classList.contains("born") ? " born" : "");
         el.style.cssText = "left:" + r.x + "px;top:" + r.y + "px;width:" + r.w + "px;height:" + r.h + "px;--h:" + p.hue;
         const html = '<div class="head"><h3>' + A.esc(p.name) + "</h3>" +
@@ -126,7 +126,7 @@ window.LOOK = (function () {
       g.appendChild(head);
       lines.appendChild(g);
       const lb = document.createElement("div");
-      lb.className = "lbl";
+      lb.className = "wlbl";
       lb.textContent = l.items.map(function (c) { return c.label; }).join("; ");
       const m = {x: .25 * p0.x + .5 * c.x + .25 * p1.x, y: .25 * p0.y + .5 * c.y + .25 * p1.y};
       lb.style.left = m.x + "px"; lb.style.top = m.y + "px";
@@ -191,11 +191,11 @@ window.LOOK = (function () {
 
   function init(api) {
     A = api;
-    world = document.getElementById("world");
-    view = document.getElementById("view");
+    world = A.world;
+    view = A.view;
     cam = A.Camera(view, world, {min: .18, max: 2.6});
     cam.onchange = function () { if (lines) zoomed(); };
-    LOOK.camera = cam;
+    A.camera = cam;
     world.addEventListener("click", function (e) {
       const r = e.target.closest(".room");
       if (!r) return;
@@ -209,9 +209,7 @@ window.LOOK = (function () {
     view.addEventListener("click", function (e) {
       if (!e.target.closest(".room") && cur.part) A.go({at: cur.at, part: ""});
     });
-    const css = document.createElement("style");
-    css.textContent = CSS;
-    document.head.appendChild(css);
+    A.style(CSS);
   }
 
   const CSS = `
@@ -233,13 +231,13 @@ display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hi
 .glide .room{transition:opacity .5s,border-color .2s,background .2s,box-shadow .3s,left .55s cubic-bezier(.3,.7,.2,1),
 top .55s cubic-bezier(.3,.7,.2,1),width .55s cubic-bezier(.3,.7,.2,1),height .55s cubic-bezier(.3,.7,.2,1)}
 .room.born{opacity:0}
-.room.small{border-radius:14px;padding:10px 13px}
-.room.small h3{font-size:16.5px;line-height:1.12;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.room.mini{border-radius:14px;padding:10px 13px}
+.room.mini h3{font-size:16.5px;line-height:1.12;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .room .more{display:block;margin-top:6px;font-size:12.5px;color:var(--mist)}
-.room.small .more{position:absolute;right:11px;bottom:7px;margin:0;font-size:12px}
+.room.mini .more{position:absolute;right:11px;bottom:7px;margin:0;font-size:12px}
 .room.xs .more{display:none}
-.lines{z-index:2;transition:opacity .25s}.lbl{z-index:3}
-.moving .lines,.moving .lbl{opacity:0!important}
+.lines{z-index:2;transition:opacity .25s}.wlbl{z-index:3}
+.moving .lines,.moving .wlbl{opacity:0!important}
 .room.far{opacity:.3}
 .room.here{border-color:var(--h)}
 .room.sel{border-color:var(--lamp);box-shadow:0 0 0 1px var(--lamp),0 0 28px color-mix(in srgb,var(--lamp) 35%,transparent)}
@@ -250,10 +248,10 @@ top .55s cubic-bezier(.3,.7,.2,1),width .55s cubic-bezier(.3,.7,.2,1),height .55
 .wire .arrow{fill:var(--string);opacity:.45}
 .picked .wire:not(.hot) .w{opacity:.13}.picked .wire:not(.hot) .arrow{opacity:.18}
 .wire.hot .w{stroke:var(--lamp);opacity:1;stroke-width:2.2}.wire.hot .arrow{fill:var(--lamp);opacity:1}
-.lbl{position:absolute;transform:translate(-50%,-50%) scale(var(--inv,1));white-space:nowrap;max-width:none;pointer-events:none;
+.wlbl{position:absolute;transform:translate(-50%,-50%) scale(var(--inv,1));white-space:nowrap;max-width:none;pointer-events:none;
 font-size:12.5px;background:var(--card);color:var(--text);border:1px solid color-mix(in srgb,var(--lamp) 60%,transparent);
 border-radius:999px;padding:3px 10px;opacity:0;transition:opacity .2s}
-.lbl.on{opacity:1}
+.wlbl.on{opacity:1}
 `;
   return {init: init, show: show, home: home, camera: null};
-})();
+});

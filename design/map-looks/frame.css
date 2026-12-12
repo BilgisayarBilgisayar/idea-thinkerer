@@ -1,0 +1,29 @@
+/* The page around the map in the design pages, as on a project's page: the app's colours (look 4,
+   design\DESIGN.md), its header and its tabs. The map's own styles are runner\static\map\map.css. */
+:root{--bg:#131D33;--side:#0E1629;--card:#192540;--card2:#1F2C4A;--line:#28375A;--text:#E8ECF4;--mist:#9AA6BE;--dim:#6E7B95;
+--lamp:#F2C46D;--lamptext:#F2C46D;--onlamp:#1D1A12;--tide:#7FCFC6;--act-bg:#ffffff14;--act-fg:#E8ECF4;--code:#1F2C4A;
+--moon-disc:#131D33;--moon-ring:#B9C4DC;--moon-lit:#F4E3B8;--star:#C9D4F0;
+--cover-filter:brightness(.94) saturate(.95);color-scheme:dark}
+:root.day{--bg:#ECEEF4;--side:#FFFFFF;--card:#FFFFFF;--card2:#F4F5F9;--line:#DCE0EA;--text:#181B2A;--mist:#596078;--dim:#858CA2;
+--lamp:#FFC21A;--lamptext:#8A5F00;--onlamp:#181B2A;--tide:#0E8F7E;--act-bg:#181B2A;--act-fg:#FFFFFF;--code:#F4F5F9;
+--moon-disc:#FFFFFF;--moon-ring:#8F98AE;--moon-lit:#FFC21A;--star:#9AA8D0;
+--cover-filter:none;color-scheme:light}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--text);font:15px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+display:flex;flex-direction:column;overflow:hidden}
+h1,h2,h3{font-family:"Sitka Heading","Sitka Text",Georgia,serif;font-weight:500;margin:0}
+a{color:var(--tide)}
+.top{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap;padding:16px 24px 12px}
+.who{display:flex;align-items:center;gap:14px}
+.who .tile{display:grid;place-items:center;width:52px;height:52px;border-radius:14px;background:#FFC21A;color:#1A1C29;filter:var(--cover-filter)}
+.who .tile svg{width:34px;height:34px;stroke-width:2}.who .tile .fill{fill:currentColor}
+.crumb{font-size:13px;color:var(--mist)}
+.top h1{font-family:"Sitka Display","Sitka Heading",Georgia,serif;font-size:27px;line-height:1.1;font-weight:600}
+.tabs{display:flex;gap:4px;background:var(--card);border-radius:999px;padding:4px;border:1px solid var(--line);overflow:auto;max-width:100%}
+.tabs a{padding:6px 14px;border-radius:999px;font-size:13.5px;color:var(--mist);white-space:nowrap;text-decoration:none}
+.tabs a.on{background:var(--act-bg);color:var(--act-fg)}
+.mp-stage{flex:1;min-height:0;height:auto;margin:0 12px 12px}
+@media (max-width:760px){
+.top{padding:10px 12px 8px}.top h1{font-size:20px}.who .tile{width:40px;height:40px}.tabs{display:none}
+.mp-stage{margin:0 6px 6px;height:auto}
+}
