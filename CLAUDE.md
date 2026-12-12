@@ -38,10 +38,15 @@ agreed design and wins over everything else. `STATUS.md` (generated) shows the l
   (`Origin: test`) and `--projects <test file>`; never test on the user's real ideas or projects.
 - **Don't read** `ideas\about-me.md` or anything under `state\` or `logs\` unless the task needs it.
   They hold personal and runtime data.
-- **Save `ideas\` and `projects\` at the end of each work session:** `git add ideas projects` and
-  commit, so the proposals, notes and project maps the UI and runs write have a history (the user's
-  choice, 2026-12-10; `projects\` holds each registered project's `MAP.md`, conversation, requests
-  and finished work since 2026-12-11). Attachments stay git-ignored. There's no remote, so this is a local history, not a backup.
+- **Public on GitHub:** this repository is public (https://github.com/BilgisayarBilgisayar/idea-thinkerer,
+  since 2026-12-12). Never commit personal data here: `ideas\`, `projects\` and `projects.toml` are
+  git-ignored, and so are `state\`, `logs\`, `lab\` and `copies\`.
+- **Save `ideas\` and `projects\` at the end of each work session:** each is a local git repository
+  of its own, never pushed. Commit inside each one (`git -C ideas add -A`, then `git -C ideas commit`;
+  the same for `projects`), so the proposals, notes and project maps the UI and runs write have a
+  history (the user's choice, 2026-12-10; `projects\` holds each registered project's `MAP.md`,
+  conversation, requests and finished work since 2026-12-11). Attachments stay ignored there too.
+  Their history up to 2026-12-12 came from this repository's.
 
 ## Codebase audits
 Before reading source to understand structure, check `.claude_audits/AUDIT_INDEX.md` first.

@@ -1,0 +1,21 @@
+# Copy this file to projects.toml (git-ignored) and list your own projects there. Without a
+# projects.toml the app works on new ideas only.
+#
+# Projects the idle scheduler may work on. `path` is your folder: the app only reads it. It works on
+# its own copy, copies\<name>\, refreshed from what you commit in your folder, and its audits live
+# there (PRODUCT.md section 11, SPEC.md 5.9). Finished work goes to a new folder the first time you
+# press Put it in a new folder; then `path` moves to that folder, `from_app = true` says so, and
+# `original` keeps your old folder. Later work goes into it when you press Update my folder.
+# Before every run that touches a project, the runner copies the deny rules from your folder's own
+# .claude\settings.json into the run's settings, because --restricted runs ignore project settings.
+# extra_deny adds rules on top of those.
+
+[projects.my-app]
+path = 'C:\Projects\my-app'
+extra_deny = []
+
+# A project whose data must never be read or shared.
+[projects.sensor-logger]
+path = 'C:\Projects\sensor-logger'
+privacy = "strict"
+extra_deny = ["Read(**/*.csv)"]

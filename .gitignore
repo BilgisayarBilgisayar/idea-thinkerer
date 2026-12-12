@@ -7,9 +7,12 @@ STATUS.md
 PAUSE
 __pycache__/
 
-# Your own files attached to ideas and proposals (runner/attachments.py): never committed here
-ideas/attachments/
-projects/*/attachments/
+# Your own data, kept on this PC only (this repository is public). ideas\ and projects\ are local
+# git repositories of their own, never pushed (CLAUDE.md); projects.toml lists your folders
+# (projects.example.toml shows its format).
+ideas/
+projects/
+projects.toml
 
 # Throwaway test data (the test repos are git repositories of their own)
 phase0/t*/
