@@ -54,3 +54,8 @@ Tests: `python -m unittest discover -s tests`, from `runner\`.
 
 This is a personal project, built with Claude Code and shaped around one person's Windows PC, so
 some paths and defaults (such as `C:\Projects`) will need changing elsewhere.
+
+## License
+
+[PolyForm Noncommercial 1.0.0](LICENSE.md): free for personal, hobby, research and educational
+use; commercial use is not allowed without the author's permission.
