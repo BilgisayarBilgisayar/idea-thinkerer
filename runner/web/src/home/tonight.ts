@@ -1,0 +1,127 @@
+// Tonight: Home as the hours around now. A strip of sky runs from a few hours ago to past the next reset,
+// with your night hours dark on it, the 5-hour window and the part of it when idle runs may start, the
+// runs that ran, and a lamp-lit line at now. Under the strip, three columns follow it: what ran earlier,
+// what needs you now, and what comes next.
+import { count, el, esc, HomeData, hm, Look, plural, when } from "./common.js";
+
+const H = 3600;
+
+function minutesOf(hhmm: string): number {
+  const [h, m] = hhmm.split(":").map(Number);
+  return (h || 0) * 60 + (m || 0);
+}
+
+// Your night hours between a and b, as [from, to] pairs of epoch seconds.
+function nights(a: number, b: number, night: [string, string]): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  const from = minutesOf(night[0]), to = minutesOf(night[1]);
+  const d = new Date(a * 1000);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - 1);
+  for (let i = 0; i < 4; i++) {
+    const midnight = d.getTime() / 1000;
+    const s = midnight + from * 60;
+    const e = to > from ? midnight + to * 60 : midnight + 24 * H + to * 60;
+    if (e > a && s < b) out.push([Math.max(s, a), Math.min(e, b)]);
+    d.setDate(d.getDate() + 1);
+  }
+  return out;
+}
+
+// A few stars in the night bands, always in the same places for the same hour.
+function stars(a: number, b: number, x: (t: number) => number): string {
+  let out = "";
+  for (let t = Math.ceil(a / 1200) * 1200; t < b; t += 1200) {
+    const k = Math.sin(t / 977) * 10000, f = k - Math.floor(k);
+    const top = 8 + f * 52, size = f > 0.8 ? 2.4 : 1.4;
+    out += `<i class="st" style="left:${x(t + f * 900).toFixed(2)}%;top:${top.toFixed(1)}%;width:${size}px;height:${size}px"></i>`;
+  }
+  return out;
+}
+
+function strip(d: HomeData, narrow: boolean): string {
+  const now = d.now;
+  let a = now - (narrow ? 3 : 6) * H;
+  let b = now + (narrow ? 6 : 8) * H;
+  const w = d.window;
+  if (w) b = Math.min(now + 14 * H, Math.max(b, w.reset + H));
+  const x = (t: number) => ((t - a) / (b - a)) * 100;
+  const clampX = (t: number) => Math.max(0, Math.min(100, x(t)));
+  const parts: string[] = [];
+  for (const [s, e] of nights(a, b, d.night)) {
+    parts.push(`<div class="nt" style="left:${x(s).toFixed(2)}%;width:${(x(e) - x(s)).toFixed(2)}%">${stars(s, e, (t) => ((t - s) / (e - s)) * 100)}</div>`);
+  }
+  // the hours: a tick each hour, a number every second (third on a phone), the day's name at midnight
+  const step = narrow ? 3 : 2;
+  for (let t = Math.ceil(a / H) * H; t < b; t += H) {
+    const hour = new Date(t * 1000).getHours();
+    const label = hour === 0 ? new Date(t * 1000).toLocaleDateString("en-GB", { weekday: "short" }) :
+      hour % step === 0 ? String(hour).padStart(2, "0") : "";
+    parts.push(`<span class="hr${hour === 0 ? " mid" : ""}" style="left:${x(t).toFixed(2)}%">${label ? `<b>${label}</b>` : ""}</span>`);
+  }
+  if (w) {
+    const s = clampX(w.start), e = clampX(w.reset);
+    parts.push(`<div class="win" style="left:${s.toFixed(2)}%;width:${(e - s).toFixed(2)}%">` +
+      `<span>Your 5-hour window, ${esc(w.util)}% used</span></div>`);
+    const zs = clampX(w.zoneStart), ze = clampX(w.zoneEnd);
+    if (ze > zs) {
+      parts.push(`<div class="zone" style="left:${zs.toFixed(2)}%;width:${(ze - zs).toFixed(2)}%" ` +
+        `title="Idle runs may start from ${hm(w.zoneStart)} to ${hm(w.zoneEnd)}, up to ${esc(w.stop)}%"></div>`);
+      parts.push(`<span class="zl" style="left:${zs.toFixed(2)}%">idle runs may start ${hm(w.zoneStart)}</span>`);
+    }
+    if (w.reset < b) parts.push(`<span class="rs" style="left:${x(w.reset).toFixed(2)}%"><b>resets ${hm(w.reset)}</b></span>`);
+  }
+  let earlier = 0;
+  for (const r of d.recent) {
+    if (r.end < a) { earlier++; continue; }
+    const s = clampX(r.at), e = Math.max(s + 0.5, clampX(Math.min(r.end, now)));
+    parts.push(`<i class="run${r.ok ? "" : " bad"}" style="left:${s.toFixed(2)}%;width:${(e - s).toFixed(2)}%" ` +
+      `title="${esc(r.when)}: ${esc(r.name)}, ${esc(r.title)}${r.ok ? "" : " (failed)"}"></i>`);
+  }
+  if (earlier) parts.push(`<span class="ear">${count(earlier)} earlier ${plural(earlier, "run")} below</span>`);
+  if (d.running) parts.push(`<i class="run live" style="left:${x(now - 600).toFixed(2)}%;width:${(x(now) - x(now - 600)).toFixed(2)}%"></i>`);
+  parts.push(`<div class="now" style="left:${x(now).toFixed(2)}%"><span>now ${esc(d.time)}</span></div>`);
+  const label = w ? `The hours from ${hm(a)} to ${hm(b)}: your 5-hour window resets at ${hm(w.reset)}, and idle runs may start from ${hm(w.zoneStart)}.`
+    : `The hours from ${hm(a)} to ${hm(b)}. No 5-hour window is running.`;
+  return `<div class="tn-sky" role="img" aria-label="${esc(label)}">${parts.join("")}</div>`;
+}
+
+function earlierCol(d: HomeData): string {
+  const rows = d.recent.slice(0, 3).map((r) =>
+    `<li class="${r.ok ? "" : "bad"}"><time>${esc(when(r.at, d.now))}</time>` +
+    `<span><b>${esc(r.name)}</b> ${esc(r.title)}${r.ok ? "" : ' <span class="badge s-failed">failed</span>'}</span></li>`).join("");
+  return `<section class="tn-col tn-earlier"><h2>Earlier</h2>` +
+    (rows ? `<ol class="tn-runs">${rows}</ol>` : `<p class="muted">No runs yet.</p>`) +
+    `<p class="small"><a href="/activity">All activity ›</a></p></section>`;
+}
+
+function nowCol(d: HomeData): string {
+  const n = d.needs.length;
+  const head = n ? `${count(n)} ${plural(n, "thing needs", "things need")} you` : "Nothing needs you";
+  const items = d.needs.map((x) => `<li class="${esc(x.cls)}">${x.html}</li>`).join("");
+  return `<section class="tn-col tn-now"><h2>${head}</h2>` +
+    (d.paused ? `<p class="tn-paused"><b>Paused.</b> No idle runs start until you press “Paused: resume” in the side panel.</p>` : "") +
+    (d.running ? `<div class="tn-running">${d.running.html}</div>` : "") +
+    (items ? `<ul class="tn-needs">${items}</ul>` : `<p class="muted">Add an idea below, or come back later.</p>`) +
+    `<div class="tn-slot"></div></section>`;
+}
+
+function nextCol(d: HomeData): string {
+  const rows = d.tasks.map((t, i) =>
+    `<li><span class="c" title="About ${esc(t.cost)}% of a 5-hour window">${esc(t.cost)}%</span>` +
+    `<span><b>${esc(t.name)}</b> <span title="${esc(t.full)}">${esc(t.title)}</span></span>` +
+    (i === 0 && d.run ? `<div class="go">${d.run}</div>` : "") + `</li>`).join("");
+  const note = d.working ? "A run is working right now; “Do it now” comes back when it has finished." : d.doNote;
+  return `<section class="tn-col tn-next"><h2>Next</h2><p class="tn-chance">${esc(d.chance)}</p>` +
+    (rows ? `<ol class="tn-queue">${rows}</ol><p class="muted small">${esc(note)}</p>`
+      : `<p class="muted">Nothing waiting. Add an idea, or approve a proposal.</p>`) + `</section>`;
+}
+
+export const tonight: Look = {
+  render(d, view, compose) {
+    const narrow = view.clientWidth < 640;
+    const page = el(`<div class="tn">${strip(d, narrow)}<div class="tn-cols">${earlierCol(d)}${nowCol(d)}${nextCol(d)}</div></div>`);
+    page.querySelector(".tn-slot")!.appendChild(compose);
+    view.appendChild(page);
+  },
+};
