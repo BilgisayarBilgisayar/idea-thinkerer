@@ -1,0 +1,130 @@
+/* Home's looks (homelooks.py; drawn by static/home/*.js, compiled from runner/web/src/home). Cards is Home
+   as it was; the other looks hide the cards and draw from the same data. Without the script the cards show. */
+.hl-head{display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:10px 20px}
+.hl-dock{display:inline-flex;align-items:center;gap:2px;background:var(--card);border-radius:999px;padding:4px;margin:0 0 8px;font-size:13.5px}
+.hl-dock span{color:var(--dim);margin:0 6px 0 10px}
+.hl-dock button{border:0;background:none;padding:5px 13px;border-radius:999px;color:var(--mist);cursor:pointer;white-space:nowrap}
+.hl-dock button:hover{color:var(--text)}
+.hl-dock button.on{background:var(--act-bg);color:var(--act-fg)}
+.hl .hl-view{display:none}
+.hl:not([data-look=cards]) .hl-classic{display:none}
+.hl:not([data-look=cards]) .hl-view{display:block}
+.hl.hl-failed .hl-classic{display:block}.hl.hl-failed .hl-view{display:none}
+.hl-view ul,.hl-view ol{margin:0;padding:0}
+.hl-view .hl-compose .sec{margin:18px 0 10px}.hl-view .hl-compose .sec h2{font-size:19px}
+.hl-view .compose{grid-template-columns:minmax(0,1fr) auto;border-radius:22px}.hl-view .compose select{grid-column:1/-1;grid-row:2}
+.hl-view .go form.do .muted,.lt-go form.do .muted{display:none}
+
+/* ---------- Tonight: the hours around now ---------- */
+:root{--tn-day:#1C2846;--tn-night:#0A1122;--tn-zone:#7FCFC62E}
+:root.day{--tn-day:#F6F8FD;--tn-night:#26335F;--tn-zone:#0E8F7E24}
+.tn-sky{position:relative;height:214px;border-radius:28px;overflow:hidden;background:var(--tn-day);
+font-family:Bahnschrift,"Segoe UI Variable Text","Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+.tn-sky::after{content:"";position:absolute;left:0;right:0;bottom:0;height:34px;border-top:1px solid var(--line);background:var(--card)}
+.tn-sky .nt{position:absolute;top:0;bottom:34px;background:linear-gradient(180deg,var(--tn-night),color-mix(in srgb,var(--tn-night) 78%,var(--tn-day)))}
+.tn-sky .st{position:absolute;border-radius:50%;background:#DCE4F8;opacity:.75}
+.tn-sky .hr{position:absolute;bottom:0;height:34px;z-index:1;border-left:1px solid var(--line);width:0}
+.tn-sky .hr b{position:absolute;left:5px;top:9px;font-weight:400;font-size:12.5px;color:var(--mist);letter-spacing:.02em}
+.tn-sky .hr.mid b{color:var(--lamptext);font-weight:600}
+.tn-sky .win{position:absolute;top:36px;height:10px;border:1.5px dashed var(--mist);border-bottom:0;border-radius:6px 6px 0 0;opacity:.85}
+.tn-sky .win span{position:absolute;left:8px;bottom:14px;white-space:nowrap;font-size:12.5px;color:var(--mist)}
+.tn-sky .zone{position:absolute;top:48px;bottom:34px;background:var(--tn-zone);border-top:2.5px solid var(--tide)}
+.tn-sky .zl{position:absolute;top:56px;z-index:3;background:var(--tn-day);padding:0 5px;border-radius:6px;transform:translateX(calc(-100% - 8px));font-size:12.5px;color:var(--tide);white-space:nowrap}
+.tn-sky .rs{position:absolute;top:48px;bottom:34px;border-left:1.5px solid var(--mist)}
+.tn-sky .rs b{position:absolute;left:7px;bottom:30px;white-space:nowrap;font-weight:400;font-size:12.5px;color:var(--text)}
+.tn-sky .run{position:absolute;bottom:52px;height:8px;border-radius:4px;background:var(--tide);min-width:6px}
+.tn-sky .run.bad{background:var(--bad)}.tn-sky .run.live{background:var(--lamp)}
+.tn-sky .zl.r{transform:none;margin-left:8px}
+.tn-sky .ear{position:absolute;left:14px;bottom:66px;font-size:12px;color:var(--mist)}
+.tn-sky .now{position:absolute;top:0;bottom:34px;width:0;border-left:2px solid var(--lamp);z-index:2;filter:var(--glow)}
+.tn-sky .now span{position:absolute;bottom:-27px;left:0;transform:translateX(-50%);background:var(--lamp);color:var(--onlamp);
+border-radius:999px;padding:1px 10px;font-size:13px;font-weight:600;white-space:nowrap}
+.tn-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,1fr);gap:34px;margin-top:26px}
+.tn-col{border-top:2px solid var(--line);padding-top:12px;min-width:0;overflow-wrap:anywhere}
+.tn-col h2{font-size:24px;margin:0 0 12px}
+.tn-earlier{border-color:var(--dim)}.tn-now{border-color:var(--lamp)}.tn-next{border-color:var(--tide)}
+.tn-runs{list-style:none}.tn-runs li{display:grid;grid-template-columns:76px minmax(0,1fr);gap:8px;margin:0 0 10px;font-size:14.5px}
+.tn-runs time,.tn-queue .c{font-family:Bahnschrift,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;color:var(--mist)}
+.tn-runs li.bad time{color:var(--bad)}
+.tn-needs{list-style:none}.tn-needs li{background:var(--card);border-radius:14px;padding:10px 14px;margin:0 0 8px;border-left:4px solid var(--lamp)}
+.tn-needs li.bad{border-color:var(--bad)}.tn-needs li.ok{border-color:var(--tide)}
+.tn-paused{color:var(--lamptext);margin:0 0 10px}
+.tn-running{background:var(--card);border-radius:14px;padding:10px 14px;margin:0 0 10px}
+.tn-running span,.lt-running span,.lp-running span{display:block}
+.tn-running small,.lt-running small,.lp-running small{display:block;color:var(--mist);font-size:13px}
+.tn-chance{font-family:"Sitka Text",Georgia,serif;font-size:16.5px;margin:0 0 14px}
+.tn-queue{list-style:none}.tn-queue li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:8px;margin:0 0 10px;font-size:14.5px}
+.tn-queue .c{color:var(--tide);font-size:15px}.tn-queue .go{grid-column:1/-1}
+@media (max-width:1100px){.tn-cols{grid-template-columns:minmax(0,1fr)}.tn-now{order:-2}.tn-next{order:-1}}
+@media (max-width:860px){.tn-sky{height:190px;border-radius:22px}}
+
+/* ---------- The loop: a ring of moons ---------- */
+.lp{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,400px) minmax(0,1fr);gap:18px 34px;
+grid-template-areas:". give ." "take center write" "build center decide" ". hub .";align-items:start;margin-top:8px}
+.lp-center{grid-area:center;align-self:center}
+.lp-give{grid-area:give}.lp-write{grid-area:write}.lp-decide{grid-area:decide}.lp-build{grid-area:build}.lp-take{grid-area:take}
+.lp-hub{grid-area:hub;text-align:center}
+.lp-take,.lp-build{justify-self:end;width:min(100%,380px)}.lp-write,.lp-decide{justify-self:start;width:min(100%,380px)}
+.lp-ring{display:block;width:100%;height:auto;overflow:visible}
+.lp-ring .arc{fill:none;stroke:var(--line);stroke-width:2;color:var(--dim)}
+.lp-ring .moon .disc,.lp-st .moon .disc{fill:var(--moon-disc);stroke:var(--moon-ring);stroke-width:1.5}
+.lp-ring .moon .lit,.lp-st .moon .lit{fill:var(--moon-lit)}
+.lp-ring .st.lit .moon .disc,.lp-st.lit .moon .disc{stroke:var(--lamp)}
+.lp-ring .st.lit{filter:var(--glow)}
+.lp-ring .lb{font:14px "Segoe UI Variable Text","Segoe UI",sans-serif;fill:var(--mist)}.lp-ring .lb.lit{fill:var(--lamptext)}
+.lp-ring .n{font:500 19px Bahnschrift,"Segoe UI",sans-serif;fill:var(--mist)}.lp-ring .n.lit{fill:var(--lamptext)}
+.lp-ring .hub-a{font:400 38px "Sitka Display","Sitka Heading",Georgia,serif;fill:var(--text)}
+.lp-ring .hub-b{font:14px "Segoe UI Variable Text","Segoe UI",sans-serif;fill:var(--mist)}
+.lp-ring .spark{fill:var(--lamp)}
+.lp-st{min-width:0;overflow-wrap:anywhere}
+.lp-st header{display:flex;align-items:center;gap:10px;margin:0 0 10px}
+.lp-st header .moon{flex:none}
+.lp-st h2{font-size:24px;margin:0;line-height:1.1}
+.lp-st header small{color:var(--dim);font-size:13px;margin-left:auto;white-space:nowrap}
+.lp-st.lit h2{color:var(--lamptext)}
+.lp-give .compose{margin:0}.lp-give .hl-compose .sec{display:none}
+.lp-needs{list-style:none}.lp-needs li{background:var(--card);border-radius:14px;padding:10px 14px;margin:0 0 8px;border-left:4px solid var(--lamp)}
+.lp-needs li.bad{border-color:var(--bad)}.lp-needs li.ok{border-color:var(--tide)}
+.lp-hub .lp-needs{text-align:left}
+.lp-hub h2{font-size:22px;margin:4px 0 10px;color:var(--bad)}
+.lp-sub{font-size:13px;color:var(--dim);margin:12px 0 6px}
+.lp-queue{padding-left:22px!important}.lp-queue li{margin:0 0 8px;font-size:14.5px}.lp-queue small{display:block;color:var(--mist)}
+.lp-runs{list-style:none}.lp-runs li{font-size:13.5px;color:var(--mist);margin:0 0 4px}
+.lp-runs time{font-family:Bahnschrift,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;margin-right:4px}
+.lp-empty{margin:0;font-size:14.5px}
+.lp-running{background:var(--card);border-radius:14px;padding:10px 14px;margin:0 0 10px;border-left:4px solid var(--lamp)}
+.lp-paused{color:var(--lamptext)}
+.lp-chance{font-family:"Sitka Text",Georgia,serif;font-size:16.5px;max-width:52ch;margin:8px auto}
+@media (max-width:1100px){
+.lp{grid-template-columns:minmax(0,1fr);grid-template-areas:"center" "give" "write" "decide" "build" "take" "hub"}
+.lp-center{width:min(100%,320px);justify-self:center}
+.lp-take,.lp-build,.lp-write,.lp-decide{justify-self:stretch;width:auto}
+.lp-st{border-top:1px solid var(--line);padding-top:14px}
+}
+
+/* ---------- Letter: the app writes to you ---------- */
+.lt{max-width:720px;background:var(--card);border-radius:10px;padding:40px 56px 36px;margin-top:10px;
+background-image:radial-gradient(ellipse 75% 50% at 8% 0%,color-mix(in srgb,var(--lamp) 14%,transparent),transparent 70%);
+font:19px/1.68 "Sitka Text",Georgia,serif;overflow-wrap:anywhere}
+.lt p{margin:0 0 1em}
+.lt-date{text-align:right;font:13.5px "Segoe UI Variable Text","Segoe UI",sans-serif;color:var(--mist);margin-bottom:22px!important}
+.lt-hi{font:italic 400 46px/1.1 "Sitka Display","Sitka Heading",Georgia,serif;margin:0 0 20px}
+.lt-needs{list-style:none;margin:0 0 1.1em!important}
+.lt-needs li{position:relative;padding-left:28px;margin:0 0 .55em}
+.lt-needs li::before{content:"";position:absolute;left:4px;top:.62em;width:10px;height:10px;border-radius:50%;background:var(--lamp);box-shadow:0 0 8px var(--lamp)}
+.lt-needs li.bad::before{background:var(--bad);box-shadow:none}.lt-needs li.ok::before{background:var(--tide);box-shadow:none}
+.lt-queue{padding-left:1.6em!important;margin:0 0 1em!important}.lt-queue li{margin:0 0 .3em}.lt-queue small{color:var(--mist);font-size:15px}
+.lt-cost{color:var(--mist);font-size:15px}
+.lt-go{margin:0 0 1em}.lt-go p{margin:0 0 .4em}.lt-go form.do{margin:0 0 .4em;font:15px "Segoe UI Variable Text","Segoe UI",sans-serif}
+.lt-go .small{font:13px/1.5 "Segoe UI Variable Text","Segoe UI",sans-serif}
+.lt .small.muted{font-family:"Segoe UI Variable Text","Segoe UI",sans-serif;font-size:13px;line-height:1.5}
+.lt-paused{color:var(--lamptext)}
+.lt-running{border-left:3px solid var(--lamp);padding:2px 0 2px 16px;margin:0 0 1em;font:15px/1.5 "Segoe UI Variable Text","Segoe UI",sans-serif}
+.lt-running p{margin:0 0 4px;font-family:"Sitka Text",Georgia,serif;font-size:17px}
+.lt-sign{font-style:italic;font-size:22px;margin:1.4em 0 0!important}
+.lt-ps{border-top:1px dashed var(--line);margin-top:26px;padding-top:16px;font-size:17px}
+.lt-ps .hl-compose .sec{display:none}
+.lt-ps .compose{background:none;border:0;border-bottom:1.5px solid var(--line);border-radius:0;padding:4px 0;margin:0;font-size:15px}
+.lt-ps .compose textarea{font:18px/1.5 "Sitka Text",Georgia,serif}
+.lt-ps .compose:focus-within{border-color:var(--lamp)}
+@media (max-width:860px){.lt{padding:26px 20px 24px;font-size:17.5px}.lt-hi{font-size:36px}}

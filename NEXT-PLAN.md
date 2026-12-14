@@ -50,7 +50,10 @@ files on disk are mostly a build's virtual environment in `lab\`).
    - **Guide book vs plan vs previews:** the manual (4) takes over: one document per app with a
      visual summary on top and the detailed guide behind it, growing from proposal to finished
      app. The plan stays the builders' own document.
-   - **Home is too boring:** three looks for Home, as for the map.
+   - **Home is too boring:** three looks for Home, as for the map. **Built 12-14** (SPEC.md 5.7,
+     `runner\homelooks.py`): Tonight, The loop and Letter beside Cards (Home as it was, still the
+     default), switched on Home's dock; written in TypeScript (`runner\web`), the first pages moved
+     to it (3.3). You try them for a week, then pick.
    - **Changing the map: needs work:** together with 5 (real runs), the user says what bothers them.
    - **Gemini reviews for any step the user picks:** with 6.
    - Learning about you: proposals and suggestions already read `learned.md` (checked).
