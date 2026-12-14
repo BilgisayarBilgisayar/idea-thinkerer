@@ -165,7 +165,11 @@ Hydrogen.
    its folder only with `--mode accept-edits`, `--sandbox`, `proceed-in-sandbox` and a deny rule
    on the temp folder; without `--mode` it read and wrote outside. Ubuntu: agy installed, waits
    for the user's sign-in (`agy login --no-browser`), then one run. The council's own flags
-   (`--mode plan`) are being checked in a separate session.
+   (`--mode plan`): **checked and fixed 2026-12-14** (FINDINGS 14, `t14_agy.py win-council`).
+   Plan mode still let the file tool read the temp folder, where the council kept its
+   workspaces. `ask_gemini.py` now keeps them in `%LOCALAPPDATA%\council-workspaces`, denies the
+   temp folder and the project per run, pins request-review and checks agy's log. Three decoy
+   runs were contained.
 2. **Claude's models inside agy** (Opus 5.5, Sonnet 5.5): they run on agy's own "Claude and GPT"
    quota, apart from Gemini's and from the user's Claude plan. The same job takes about the same
    tokens wherever it runs; what changes is which quota pays, so it is extra capacity, not a
@@ -195,8 +199,9 @@ Hydrogen.
    its log, since agy's start message doesn't say); prompts stay shared, with a short
    player-specific preamble where needed.
 6. Never for strict-privacy projects unless the user says so per project.
-7. Fix on the way: `gemini.call_cost` subtracts cached tokens from input, but agy counts them
-   apart (FINDINGS 14), so review costs may be undercounted.
+7. ~~Fix on the way: `gemini.call_cost` subtracts cached tokens from input~~ **DONE 2026-12-14**
+   (c9cada1): input is priced whole and cache reads are added. Open: thinking tokens may already be
+   inside output (agy's total leaves them out); `call_cost` adds them on top, so it errs high.
 
 ## 7. The idea thinkerer as a project of its own
 
