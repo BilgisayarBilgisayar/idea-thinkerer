@@ -1627,6 +1627,31 @@ Ubuntu is ready.
 4b, 2026-12-14): JDK 17, the Android SDK with an emulator image, Gradle, .NET and Go.
 `checks\FINDINGS.md` section 12 has what such runs need inside the sandbox.
 
+**Android apps and Windows programs** (built 2026-12-14, `buildenv.py`, `emulator.py`). When an
+idea's chosen forms (`lab\<slug>\form.json`, `buildenv.chosen_forms`; missing means a page) include
+"android" or "windows", its build steps in Ubuntu also get:
+- the build sites on their allowlist under the "package downloads" rule: Google's Maven, Maven
+  Central and the Gradle plugin portal for Android; NuGet and Go's module proxy for Windows. "Open"
+  reaches them anyway; "none" stays none, so such builds use only what their caches already hold.
+- the builds' environment in every command. The runner writes `lab\<slug>\.build-env\env.sh` before
+  the run, and a SessionStart hook in the run's settings names it in `$CLAUDE_ENV_FILE`, so Claude
+  Code sources it ahead of each Bash command, inside the sandbox, where the proxy's address exists.
+  It gives Java the sandbox's proxy (with its login), puts Java's, .NET's and Gradle's temporary
+  folders and every cache in `<app>\.build-cache\`, and keeps Gradle and Kotlin from leaving daemons.
+  `.build-cache`, `.gradle` and `.kotlin` are in `lab.PACKAGE_EXCLUDES`, so `lab.tidy` removes them
+  once the build is done. The outputs (`build\`, `bin\`, `obj\`, `out\`, `*.apk`, `*.exe`) stay out of
+  the history for these forms only, and stay in the folder.
+- for Android, the emulator. Before the step's run the runner starts the adb server and the AVD
+  `thinkerer` (made once, Android 15 x86_64) in Ubuntu outside the sandbox, without waiting for the
+  boot, and stops both after the run, also when it fails; `timeout` ends the emulator by itself if the
+  runner never does. The commands' PATH has an `adb` that first starts a forwarder carrying adb
+  through the sandbox's proxy, and `emulator-ready`, which waits for the boot. `localhost` is on the
+  allowlist of these runs only: it reaches any port of Ubuntu's own 127.0.0.1.
+- the commands rule says how to build (`gradle`, not `./gradlew`; `dotnet publish -r win-x64`, `GOOS=windows
+  go build`) and how to try the app (`emulator-ready`, `adb install -r`, `am start -W`, `screencap`).
+Runs can't change `.build-env\` (`lab_protected`). Checked with a real run on 2026-12-14
+(`checks\t13_runner_builds.py`).
+
 Runs can't install system software. They install packages into the project folder, which needs
 the internet rule to allow package downloads.
 
