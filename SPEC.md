@@ -1497,8 +1497,17 @@ commit it was written.
 Content-Security-Policy (`webui.MANUAL_CSP`): no script source at all, images only as `data:`, and
 `sandbox`, so even a page that slipped past the check can run nothing.
 
-**Later:** the manual takes over from the guide book and the preview pages (the survey of
-2026-12-14): one document per app, with the visual summary on top and the detailed guide behind it.
+**One document per app (built 2026-12-14, the survey's "summary with visuals and a guide book with
+detailed explanations"):** an idea's "Guide book" tab is now the **Manual** tab: the visual manual on
+top, in a sandboxed frame (`webui.manual_view`; the page's policy allows frames from the app only,
+the manual's allows only the app to frame it), then the guide book with the detail, part by part,
+and its Approve, then the look. The **guide run** writes the first manual together with `GUIDE.md`
+(`prompts\guide_manual.md`): the product as planned, before any code. A manual it can't keep is put
+back or removed, and the guide book still counts. Only the guide run and the manual run may write
+`MANUAL.html`; `manual.json` and `manual_ask.json` no run writes (`idle_runner.lab_protected`).
+After the build, the card's "Refresh it" brings the manual up to the code. Take it home copies it
+to `docs\idea-thinkerer\` with the map and the guide book. The plan stays the builders' own
+document. `[costs] guide` went from 6 to 10 for the second page (a guess, to measure).
 
 ## 6. Sandbox and permissions
 

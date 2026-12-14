@@ -97,9 +97,11 @@ user needs it most), and the user reacts before it becomes a run.
 said "this looks just as I wanted". Next: make it a run any app can get.
 **Built 12-14 (SPEC 5.10):** "The manual" card on project pages and on ideas with code: Write the
 manual (about 8%), Write it now, Open, Refresh, Cancel; an Opus run writes `MANUAL.html` from the
-map and audits; a page with a script or anything remote is refused; served sandboxed. Still to do:
-the manual takes over the guide book and the previews; the thinkerer's own manual becomes a run
-once it is a project (7).
+map and audits; a page with a script or anything remote is refused; served sandboxed.
+**Also built 12-14:** one document per app: the Guide book tab became the Manual tab (the visual
+manual on top, the guide book's detail below, then the look); the guide run writes the first manual
+with the guide book, before any code. Left: the thinkerer's own manual becomes a run once it is a
+project (7).
 
 ## 4b. What you get: a web page, a Windows program or an Android app (asked 2026-12-14)
 

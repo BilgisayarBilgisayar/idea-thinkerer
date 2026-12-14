@@ -1425,7 +1425,7 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     values.update(map_values(phase, item, drawing, map_file.exists(), work.name, has_audits))
     # A map run also arranges a guide book written before maps around the map it draws (part 4).
     arrange = lab.guide_unarranged(item_dir) if phase == "map" else None
-    allow = {"guide": (lab.GUIDE,), "change": (lab.GUIDE, lab.CHANGE),
+    allow = {"guide": (lab.GUIDE, manual.MANUAL), "change": (lab.GUIDE, lab.CHANGE),
              "map": (lab.GUIDE,) if arrange is not None else ()}.get(phase, ())
     protected = lab_protected(item_dir, work, allow=allow, design=phase in DESIGN_PHASES,
                               map_ok=phase in MAP_WRITERS)
@@ -1464,6 +1464,8 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         label = "groups"
     elif phase == "guide":
         prompt, label = guide_prompt(item_dir, values), "guide"
+        manual_before = (item_dir / manual.MANUAL).read_text(encoding="utf-8") \
+            if (item_dir / manual.MANUAL).is_file() else None
     elif phase == "change":
         # Your change (SPEC.md 5.8, part 3): one run answers it, and applies it or asks you first.
         # The files it may change are kept first, for Undo and in case it fails.
@@ -1530,7 +1532,7 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
                 [str(progress_file), str(map_file)] + ([str(item_dir / lab.GUIDE)] if arrange is not None else [])
                 if phase == "map" else
                 [str(item_dir / "PLAN.md")] if phase == "group" else
-                [str(item_dir / lab.GUIDE)] if phase == "guide" else
+                [str(item_dir / lab.GUIDE), str(item_dir / manual.MANUAL)] if phase == "guide" else
                 [str(progress_file), str(item_dir / "PLAN.md"), str(item_dir / lab.GUIDE),
                  str(item_dir / lab.CHANGE), str(map_file)] + design if phase == "change" else
                 design + looks if phase == "looks" else
@@ -1594,6 +1596,8 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         ok, guide_note = (settle_guide(item_dir, res, stopped_early) if phase == "guide" else
                           settle_change(item_dir, item, res, stopped_early, change_before) if phase == "change" else
                           settle_look(phase, item_dir, res, stopped_early, had_design))
+        if phase == "guide" and ok:                 # the visual manual written with it (SPEC.md 5.10)
+            guide_note = "; ".join(n for n in (guide_note, manual.settle(item_dir, manual_before)) if n)
         progress = parse_progress(progress_file.read_text(encoding="utf-8")) if progress_file.exists() else None
         if ok and phase in DESIGN_PHASES:          # pictures of the looks, shown on the Guide book tab
             guide_note = "; ".join(n for n in (guide_note, shots.design_shots(item_dir)) if n)
@@ -1676,14 +1680,16 @@ def lab_protected(item_dir: Path, work: Path, allow=(), design: bool = False, ma
     The design (DESIGN.md and design\\) is agreed with the user: only the runs that write it
     (design=True) may change it, and no run may touch the runner's pictures of it. The user's
     attachments are never changed by any run, nor are the idea's rules (rules.py), nor the note the
-    runner writes when a run gets stuck and the answer your chat writes to it (investigate.py)."""
+    runner writes when a run gets stuck and the answer your chat writes to it (investigate.py).
+    The manual (manual.py) is written only by the guide run and the manual run, which has its own."""
     return [str(item_dir / "PROPOSAL.md"), str(item_dir / "item.json"), str(item_dir / rules.RULES_FILE),
             str(item_dir / "patches" / "*"), str(work / ".git" / "*"),
             str(item_dir / council.REVIEW), str(item_dir / ".council" / "*"),
             str(item_dir / lab.GUIDE_DIR / "*"), str(item_dir / attachments.ATTACH / "*"),
             str(item_dir / lab.MAP_DIR / "*"), str(item_dir / investigate.NOTE),
             str(item_dir / investigate.ANSWER), str(item_dir / investigate.OLD / "*")] + \
-        [str(item_dir / f) for f in (lab.GUIDE, lab.CHANGE) if f not in allow] + \
+        [str(item_dir / f) for f in (lab.GUIDE, lab.CHANGE, manual.MANUAL) if f not in allow] + \
+        [str(item_dir / manual.META), str(item_dir / manual.ASK)] + \
         ([] if map_ok else [str(item_dir / maps.MAP)]) + \
         ([str(item_dir / shots.DESIGN_DIR / p) for p in sorted(shots.PICTURES)] if design else
          [str(item_dir / shots.DESIGN), str(item_dir / shots.DESIGN_DIR / "*")])
@@ -1813,6 +1819,8 @@ def guide_prompt(item_dir: Path, values: dict) -> str:
         built_note=(f"{built} of the {len(steps)} steps are already built: where the guide describes "
                     "something they built, read their reports in `steps\\` so you describe it as it was "
                     "actually built. " if built else ""),
+        manual_part=render_prompt("guide_manual.md", file=manual.MANUAL, date=time.strftime("%Y-%m-%d"),
+                                  frame=(PROMPTS / "manual_frame.html").read_text(encoding="utf-8").strip()),
         guide_draft=(f"\n**An earlier run started this guide and was cut short.** Its draft is "
                      f"`{lab.GUIDE_DIR}\\draft.md`: read it and finish it as `GUIDE.md` rather than "
                      "starting again.\n" if draft.exists() else ""))

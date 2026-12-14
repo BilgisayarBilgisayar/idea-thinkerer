@@ -13,6 +13,7 @@ from helpers import wipe  # noqa: E402
 sys.path.insert(0, str(HERE.parent / "hooks"))
 
 import lab                                                     # noqa: E402
+import manual                                                  # noqa: E402
 import rules                                                   # noqa: E402
 from config import DEFAULTS                                    # noqa: E402
 from sample_tool import setUpModule, tearDownModule            # noqa: E402,F401
@@ -1131,13 +1132,43 @@ class GuideBookTests(unittest.TestCase):
         self.assertEqual(task("missing", done).data["phase"], "report")  # nothing left to build
         self.assertEqual(lab.load_items(self.lab_dir)["a"].guide, "missing")
 
+    def test_the_guide_run_writes_the_visual_manual_too(self):
+        """The user's choice of 2026-12-14: a summary with pictures above the guide book's detail."""
+        page = "<!DOCTYPE html><html><body><h1>A: a field manual</h1></body></html>"
+
+        def both(spec):
+            self.write("GUIDE.md", GUIDE_TEXT)
+            self.write("MANUAL.html", page)
+        self.do = both
+        record, _ = self.run_phase("guide")
+        self.assertTrue(record["ok"])
+        self.assertNotIn("manual", record["note"])
+        self.assertEqual((self.item_dir / "MANUAL.html").read_text(encoding="utf-8"), page)
+        self.assertIsNotNone(manual.info(self.item_dir))
+        def scripted(spec):
+            self.write("GUIDE.md", GUIDE_TEXT)
+            self.write("MANUAL.html", page.replace("<h1>", "<script></script><h1>"))
+        self.do = scripted
+        record, _ = self.run_phase("guide")
+        self.assertTrue(record["ok"])                                    # the guide book is fine
+        self.assertIn("couldn't be kept (it has a script)", record["note"])
+        self.assertEqual((self.item_dir / "MANUAL.html").read_text(encoding="utf-8"), page)   # put back
+        self.do = lambda spec: None
+        record, _ = self.run_phase("report")                             # other runs may not touch it
+        self.assertIn(str(self.item_dir / "MANUAL.html"), self.specs[-1].protected)
+        self.assertIn(str(self.item_dir / "manual.json"), self.specs[-1].protected)
+
     def test_writing_the_guide_then_your_ok(self):
         self.do = lambda spec: self.write("GUIDE.md", GUIDE_TEXT)
         record, _ = self.run_phase("guide")
         (spec,) = self.specs
         self.assertEqual((spec.model, spec.effort), ("opus", "high"))
-        self.assertEqual(spec.writable, [str(self.item_dir / "GUIDE.md")])   # the look comes after your OK
+        self.assertEqual(spec.writable, [str(self.item_dir / "GUIDE.md"),       # the look comes after your OK
+                                         str(self.item_dir / "MANUAL.html")])    # the visual manual with it
         self.assertNotIn(str(self.item_dir / "GUIDE.md"), spec.protected)
+        self.assertIn("## Then: the visual manual", spec.prompt)
+        self.assertNotIn("{{", spec.prompt)
+        self.assertIn("it wrote no manual", record["note"])                  # the guide still counts
         self.assertIn(str(self.item_dir / "DESIGN.md"), spec.protected)
         self.assertIn(str(self.item_dir / "CHANGE.md"), spec.protected)
         self.assertIn(str(self.item_dir / "MAP.md"), spec.protected)

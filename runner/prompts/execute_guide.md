@@ -62,7 +62,8 @@ in the conversation.
 5. This guide settles what the product does. How it looks comes last: once every function is built
    and the user has tried the app, they pick one of three looks, and the Look steps style it. So
    don't write about colours or styling, and don't design anything.
-6. Write `GUIDE.md` early and improve it, saving as you go. Change no other file.
+6. Write `GUIDE.md` early and improve it, saving as you go. Change no other file but the manual
+   below.
 7. Reply with one sentence.
-
+{{manual_part}}
 {{rules}}

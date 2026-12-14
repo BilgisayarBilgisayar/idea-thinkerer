@@ -37,6 +37,7 @@ from pathlib import Path
 import attachments
 import audits
 import council
+import manual
 import maps
 import rules
 import shots
@@ -1230,6 +1231,9 @@ app, so once it runs, check it:
                       "code that makes it up and how the parts connect. Start here to find your way around.")
     if (dest / HOME_DOCS / GUIDE).is_file():
         record.append(f"- `{HOME_DOCS}\\{GUIDE}` (copied here): the guide book, the app from the user's side.")
+    if (dest / HOME_DOCS / manual.MANUAL).is_file():
+        record.append(f"- `{HOME_DOCS}\\{manual.MANUAL}` (copied here): the app's manual, a page with pictures of "
+                      "how it works and the methods behind it. Open it in a browser.")
     # The audits the steps kept travel with the app (the user's decision of 2026-12-11, SPEC.md 5.8).
     note = ("\n" + audits.CLAUDE_NOTE if (dest / audits.AUDITS).is_dir() else "")
     keep = ', keeping the "Codebase audits" section' if note else ""
@@ -1314,7 +1318,7 @@ def take_home(item_dir: Path, item: dict, home: Path) -> Path:
             shutil.copytree(item_dir / "design", dest / "design", dirs_exist_ok=True)
     # Its map and guide book go with it too, so chats in the new folder have them (the user's request of
     # 2026-12-14). The audits the steps kept are inside app\ already.
-    kept = [f for f in (maps.MAP, GUIDE) if (item_dir / f).is_file()]
+    kept = [f for f in (maps.MAP, GUIDE, manual.MANUAL) if (item_dir / f).is_file()]
     if kept:
         (dest / HOME_DOCS).mkdir(parents=True, exist_ok=True)
         for f in kept:

@@ -77,7 +77,8 @@ brief = 5                          # the brief for one step (measured 3-6%, 8 si
 brief_per_extra_step = 1.5         # ...plus this for each further step in a group (measured 12-10, night runs:
                                    # 8% for 3 steps, 13% for 6, 16% for 5, 14% for 7)
 council_revise = 6                 # revising PLAN.md from Gemini's review (the review itself uses no Claude quota)
-guide = 6                          # the guide book, written after the plan (measured 4% twice; kept with margin)
+guide = 10                         # the guide book and the first visual manual, written after the plan (the guide
+                                   # alone measured 4% twice; the manual adds a long page: a guess, to measure)
 change = 6                         # answering your change, and applying it when it's straightforward (SPEC 5.8;
                                    # one run, about what each of the two guide-change runs cost; to measure)
 step = 4                           # a step without its own "(about N% of a window)" estimate (33 Sonnet

@@ -683,6 +683,11 @@ class HttpTests(unittest.TestCase):
         self.assertIn('href="/manual/idea/throwaway-test-idea"', page)
         self.assertIn("Refresh it", page)
         self.assertEqual(self.request("POST", "/manual/idea/nothing-here", form)[0], 404)
+        page = self.request("GET", "/idea/throwaway-test-idea?tab=guide")[3]    # above the guide book
+        self.assertIn('aria-current="page">Manual', page)
+        self.assertIn('<iframe src="/manual/idea/throwaway-test-idea"', page)
+        self.assertIn('sandbox="allow-popups allow-popups-to-escape-sandbox"', page)
+        self.assertLess(page.index("<iframe"), page.index("<h2>Guide book</h2>"))
 
     def test_change_or_remove_an_idea(self):
         """The user's request of 2026-12-14: ideas not written up yet can be changed or removed in the app,

@@ -97,11 +97,11 @@ IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
 EDIT_LOCK = threading.RLock()   # re-entrant: an error page rendered under it may settle a project (Gemini review 12-14)
 # The only script is the app's own /static/live.js, and it may only fetch from this app.
 CSP = ("default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; script-src 'self'; "
-       "connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+       "connect-src 'self'; form-action 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'")
 # An app's manual (manual.py) is a page Claude wrote: no script at all, nothing from anywhere, in a
 # sandbox of its own, whatever it holds.
 MANUAL_CSP = ("default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; "
-              "frame-ancestors 'none'; base-uri 'none'; sandbox allow-popups allow-popups-to-escape-sandbox")
+              "frame-ancestors 'self'; base-uri 'none'; sandbox allow-popups allow-popups-to-escape-sandbox")
 
 
 # ---------- Markdown ----------
@@ -1166,9 +1166,9 @@ def waiting_reason(site: Site, cfg: dict, st: dict, slug: str) -> str:
         if design == "try":
             return "Waiting for you: the functions are built. Try the app, then say if it has everything you want."
         if design == "pick":
-            return "Waiting for you: pick one of the three looks (Guide book tab)."
+            return "Waiting for you: pick one of the three looks (Manual tab)."
         if design == "unapproved":
-            return "Waiting for you: approve the design written from your pick, or ask for changes (Guide book tab)."
+            return "Waiting for you: approve the design written from your pick, or ask for changes (Manual tab)."
         review = ((lab.load_item(item_dir) or {}).get("council") or {}).get("state") if item_dir else None
         if review in ("warn", "blocked") and slug in council.wanted(site.lab):
             return ("Waiting for you: the privacy check flagged something before sending the plan to Gemini "
@@ -1976,6 +1976,7 @@ table.costs tr.sub td{color:var(--mist);border-bottom-style:dashed}table.costs t
 .dots i.was{background:var(--dot-was)}.dots i.on{background:var(--dot-on)}
 :root:not(.day) .dots i.on{box-shadow:0 0 5px #f2c46d99}
 .reply{margin-top:16px}.reply h2{font-size:21px}
+.manual-view{margin:0 0 16px}.manual-view iframe{width:100%;height:78vh;border:1px solid var(--line);border-radius:16px;background:var(--card);display:block}.manual-view p{margin:8px 2px 0}
 .composer{margin-top:16px;border:1px solid var(--line);border-radius:16px;background:var(--card);padding:6px 8px 6px 14px}
 .composer .crow{display:flex;gap:8px;align-items:flex-end}
 .composer textarea{flex:1;field-sizing:content;min-height:38px;max-height:45vh;resize:none;border:0;background:transparent;padding:8px 0;outline:none}
@@ -2869,7 +2870,7 @@ def page_work(site: Site) -> View:
 
 # ---------- one idea's page ----------
 
-TABS = (("conversation", "Conversation"), ("map", "Map"), ("proposal", "Proposal"), ("guide", "Guide book"),
+TABS = (("conversation", "Conversation"), ("map", "Map"), ("proposal", "Proposal"), ("guide", "Manual"),
         ("progress", "Progress"), ("files", "Files"), ("rules", "Rules"))
 
 
@@ -3734,7 +3735,7 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
         if i.guide == "missing" and running_phase(site, st, i.slug) == "guide":
             out.append(card("", f"<p>{GUIDE_WRITING}</p>"))
         else:
-            out.append(guide_card(site, i.item_dir, i.slug) + design_card(site, i)
+            out.append(manual_view(site, "idea", i.slug) + guide_card(site, i.item_dir, i.slug) + design_card(site, i)
                        if i.item_dir and (i.item_dir / "PLAN.md").exists()
                        else card("", f'<p class="muted">{GUIDE_STATES["missing"]}</p>'))
     elif tab == "progress":
@@ -3914,7 +3915,7 @@ def looks_picker(site: Site, i, chosen: int = 0, note: str = "") -> str:
 
 
 def design_card(site: Site, i) -> str:
-    """The look on an item's Guide book tab, once the guide book is approved: the three looks to pick
+    """The look on an item's Manual tab (below the guide book), once the guide book is approved: the three looks to pick
     from, then the design written from the pick, for your OK (lab.design_state)."""
     item_dir, slug, state = i.item_dir, i.slug, i.design
     d = lab.design_record(item_dir)
@@ -4838,6 +4839,29 @@ def manual_place(site: Site, kind: str, name: str) -> tuple[Path, Path] | None:
     else:
         return None
     return (where, code) if code.is_dir() else None
+
+
+def manual_file(site: Site, kind: str, name: str) -> Path | None:
+    """The manual page to show, if there is one: a registered project's, or one an idea's lab folder holds
+    (the guide run writes one before any code exists)."""
+    if kind == "project":
+        where = site.project_data / name if site.project(name) is not None else None
+    else:
+        where = valid_item(site, name) if kind == "idea" else None
+    page = where / manual.MANUAL if where else None
+    return page if page and page.is_file() else None
+
+
+def manual_view(site: Site, kind: str, name: str) -> str:
+    """The manual in the page, above the guide book (the user's choice of 2026-12-14: a summary with
+    pictures, and the guide book with the detail). It runs in a sandboxed frame under MANUAL_CSP."""
+    if manual_file(site, kind, name) is None:
+        return ""
+    url = f"/manual/{kind}/{quote(name)}"
+    return (f'<div class="manual-view"><iframe src="{url}" title="The manual" loading="lazy" '
+            'sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>'
+            f'<p class="small"><a href="{url}" target="_blank" rel="noopener">Open the manual in its own tab</a> · '
+            "the guide book below has the detail, part by part.</p></div>")
 
 
 def manual_card(site: Site, kind: str, name: str, here: str) -> str:
@@ -5795,9 +5819,8 @@ class Handler(BaseHTTPRequestHandler):
                                                      mode=query.get("edit", "")), path, query)
         m = re.fullmatch(r"/manual/(project|idea)/([^/]+)", path)
         if m:
-            place = manual_place(site, m.group(1), unquote(m.group(2)))
-            page = place[0] / manual.MANUAL if place else None
-            if page is None or not page.is_file():
+            page = manual_file(site, m.group(1), unquote(m.group(2)))
+            if page is None:
                 return self.send_view(site, None, path)
             return self.send_bytes(200, page.read_bytes(), "text/html; charset=utf-8", csp=MANUAL_CSP)
         if path == "/static/live.js":
