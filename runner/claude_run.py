@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import socket
 import subprocess
@@ -56,6 +57,10 @@ class RunSpec:
     ubuntu: bool = False
     shell: bool = False
     network: dict = field(default_factory=dict)
+    # A script (Ubuntu path) every Bash command sources first, inside the sandbox: the builds'
+    # environment (buildenv.py). A SessionStart hook names it in $CLAUDE_ENV_FILE, whose scripts
+    # Claude Code runs ahead of each command (checked 2026-12-14).
+    env_file: str = ""
 
 
 @dataclass
@@ -119,7 +124,16 @@ def run_settings(spec: RunSpec) -> dict:
             "network": spec.network or {"allowedDomains": [], "strictAllowlist": True},
             "filesystem": {"denyWrite": sandbox_deny_write(spec.protected)},
         }
+        if spec.env_file:
+            settings["hooks"]["SessionStart"] = [{"hooks": [env_hook(spec.env_file)]}]
     return settings
+
+
+def env_hook(env_file: str) -> dict:
+    """The SessionStart hook that has every Bash command of the run source env_file first."""
+    return {"type": "command", "command": "sh", "timeout": 10,
+            "args": ["-c", 'if [ -n "$CLAUDE_ENV_FILE" ]; then printf \'%s\\n\' "$1" >> "$CLAUDE_ENV_FILE"; fi', "sh",
+                     ". " + shlex.quote(env_file)]}
 
 
 def read_heartbeat() -> float | None:

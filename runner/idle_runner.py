@@ -26,10 +26,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attachments                                                     # noqa: E402
 import audits                                                          # noqa: E402
 import branches                                                        # noqa: E402
+import buildenv                                                        # noqa: E402
 import claude_run                                                    # noqa: E402
 import copies                                                          # noqa: E402
 import council                                                         # noqa: E402
 import drawings                                                        # noqa: E402
+import emulator                                                        # noqa: E402
 import investigate                                                     # noqa: E402
 import lab                                                             # noqa: E402
 import manual                                                          # noqa: E402
@@ -1191,14 +1193,17 @@ INTERNET_WORDS = {
 }
 
 
-def commands_rule(eff: rules.Effective, workdir: str) -> str:
-    """The rules about commands for a build step that has them, from the idea's rules."""
+def commands_rule(eff: rules.Effective, workdir: str, forms: list[str] | tuple = ()) -> str:
+    """The rules about commands for a build step that has them, from the idea's rules, and for an
+    Android app or a Windows program, how it builds and tries them here (buildenv.rule)."""
     v = eff.values
     sites = f", plus {', '.join(v['sites'])}" if v["sites"] else ""
     internet = INTERNET_WORDS[v["internet"]].replace("{sites}", sites)
     tools = "".join(f"\n- Extra tool: {rules.TOOLS[t]['use']}" for t in v["tools"])
     text = (PROMPTS / "commands.md").read_text(encoding="utf-8").strip()
-    return text.replace("{{workdir}}", workdir).replace("{{internet}}", internet).replace("{{tools}}", tools)
+    text = text.replace("{{workdir}}", workdir).replace("{{internet}}", internet).replace("{{tools}}", tools)
+    build = buildenv.rule(list(forms), v["internet"], workdir)
+    return text + "\n" + build if build else text
 
 
 def exec_rules(commands: str | None = None, name: str = "rules_exec.md") -> str:
@@ -1401,14 +1406,17 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     # from the cache (only the gate differs). The idea's rules (rules.py) set its internet and the
     # files no run reads, on top of the project's deny rules.
     ubuntu = step_ubuntu(cfg, opts) if phase == "step" and eff.values["commands"] else None
-    network = rules.network(eff) if ubuntu else {}
+    # An Android app or a Windows program is built in the sandbox (buildenv.py): its build sites, and
+    # for Android the emulator's localhost, are on the allowlist of the step and of its shared start.
+    forms = buildenv.chosen_forms(item_dir) if ubuntu else []
+    network = buildenv.network(eff, forms) if ubuntu else {}
     deny = rules.deny_rules(eff, commands=bool(ubuntu))
     tools = PROPOSAL_TOOLS + (["Bash"] if ubuntu else [])
     values = {
         "date": time.strftime("%Y-%m-%d"), "slug": slug, "workdir": work.name,
         "workdir_note": (f" (a copy of {item['project']} at commit {item['base_commit'][:10]}, tracked "
                          "files only)" if repo else " (a new app)"),
-        "rules": exec_rules(commands_rule(eff, work.name) if ubuntu else None),
+        "rules": exec_rules(commands_rule(eff, work.name, forms) if ubuntu else None),
         "attachments": attachments.prompt_note(item_dir / attachments.ATTACH, attachments.ATTACH,
                                                ATTACH_USE[phase]) if phase in ATTACH_USE else "",
     }
@@ -1542,6 +1550,7 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     spec = claude_run.RunSpec(
         kind="execute", prompt=prompt, cwd=item_dir, tools=tools, model=model, effort=effort,
         ubuntu=bool(ubuntu), shell=bool(ubuntu), network=network,
+        env_file=buildenv.prepare(item_dir, work, forms) if ubuntu else "",
         writable=writable,
         wrap_up_writable=[str(progress_file), str(item_dir / "PLAN.md"), str(item_dir / council.SYNTHESIS),
                           str(item_dir / "steps" / "*")],
@@ -1554,8 +1563,11 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     # Which audits are current before a step, so the runner can pin the ones the step updates.
     audit_before = audits.snapshot(work) if phase == "step" and has_audits else None
     # A "build the whole project" step doesn't wrap up when you start using Claude: you asked it to go on.
-    res = claude_run.run(spec, cfg, reading, watch_user=watch_user,
-                         test_wrap_after=opts.test_wrap_up_after, test_kill_after=opts.test_kill_after)
+    # An Android app's step gets the emulator, started outside the sandbox and stopped after the run.
+    with emulator.running(cfg, "android" in forms, cfg["runs"]["max_run_minutes"]
+                          + cfg["runs"]["wrap_up_grace_minutes"] + 10) as emu:
+        res = claude_run.run(spec, cfg, reading, watch_user=watch_user,
+                             test_wrap_after=opts.test_wrap_up_after, test_kill_after=opts.test_kill_after)
 
     stopped_early = not res.stop.startswith("finished")
     runaway = claude_run.is_runaway(res.stop)
@@ -1663,7 +1675,8 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
             "exit_code": res.exit_code, "reply": res.reply[:500], "log": res.log, "patches": patches,
             "model": spec.model, "effort": spec.effort, "base": ("copy" if base else "") if phase == "step" else "",
             "before": [base_record] if base_record else [],
-            "state": progress.state if progress else None, "stderr": res.stderr[-500:]}
+            "state": progress.state if progress else None, "stderr": res.stderr[-500:],
+            **({"forms": forms, "emulator": emu} if forms and forms != ["page"] else {})}
 
 
 # The runs that design the look once the guide book is approved (lab.design_state), and every run
@@ -1687,7 +1700,8 @@ def lab_protected(item_dir: Path, work: Path, allow=(), design: bool = False, ma
             str(item_dir / council.REVIEW), str(item_dir / ".council" / "*"),
             str(item_dir / lab.GUIDE_DIR / "*"), str(item_dir / attachments.ATTACH / "*"),
             str(item_dir / lab.MAP_DIR / "*"), str(item_dir / investigate.NOTE),
-            str(item_dir / investigate.ANSWER), str(item_dir / investigate.OLD / "*")] + \
+            str(item_dir / investigate.ANSWER), str(item_dir / investigate.OLD / "*"),
+            buildenv.protected(item_dir)] + \
         [str(item_dir / f) for f in (lab.GUIDE, lab.CHANGE, manual.MANUAL) if f not in allow] + \
         [str(item_dir / manual.META), str(item_dir / manual.ASK)] + \
         ([] if map_ok else [str(item_dir / maps.MAP)]) + \
@@ -2060,7 +2074,8 @@ def keep_bases_warm(cfg: dict, reading, opts, titles: dict, now: float | None = 
             continue
         eff = item_rules(item_dir, item, projects_for(opts))
         ubuntu = bool(base.get("ubuntu")) and eff.values["commands"]
-        if not same_settings(base, ubuntu, rules.network(eff) if ubuntu else {}, rules.deny_rules(eff, ubuntu)):
+        network = buildenv.network(eff, buildenv.chosen_forms(item_dir)) if ubuntu else {}
+        if not same_settings(base, ubuntu, network, rules.deny_rules(eff, ubuntu)):
             claude_run.drop_transcript(base["id"])         # the idea's rules changed: no use keeping it
             item.pop("base_session", None)
             lab.save_item(item_dir, item)
