@@ -1545,6 +1545,26 @@ and Claude agree on the idea, and Claude gives its opinion on every new app firs
   first lines of PLAN.md name it, and the last step puts the `.exe`/`.apk` in the app's `dist\`
   with how to install it. What build runs need in Ubuntu's sandbox: `checks\FINDINGS.md` section 12.
 
+### 5.12 The banana (proposed 2026-12-14; issue #2)
+
+Each second the UI runs, there's a one-in-a-million chance that a large banana appears on every
+page. It stays there until the UI is closed and started again, as issue #2 asks.
+
+- **The chance:** `banana.watch` rolls `random.random() < 1e-6` once a second, in a daemon thread
+  that `serve` starts. The mean wait is 1,000,000 s, about 11.57 days: the chance it has come is
+  0.36% after an hour, 8.3% after a day, 63.2% after 11.57 days (1 − 1/e) and 92.5% after 30 days.
+  Once it's here, the rolling stops.
+- **On the page:** `send_view` passes each page through `banana.wear`, which puts one 🍌 just
+  before `</body>`: over everything (`z-index` 2147483647), 70vmin tall, tilted 4°, with
+  `pointer-events: none` so every button still works under it, and `aria-hidden`. It's markup and
+  an inline style only, so the CSP (`style-src 'unsafe-inline'`, `script-src 'self'`) stays as it
+  is. The manual's sandboxed frame (5.10) gets none of its own; the banana on the page around it
+  covers it.
+- **Until a restart:** the banana lives in memory only (a `threading.Event`). Nothing is written,
+  so the list of what the UI writes (`CLAUDE.md`) doesn't change. Closing the UI, or the watchdog
+  stopping it after 3 hours without a page view, ends it; the next start rolls from zero.
+- **Radiation:** none (D4).
+
 ## 6. Sandbox and permissions
 
 Every idle run is started like this. The flags were checked against the installed CLI, 2.1.333.
@@ -2062,6 +2082,12 @@ your decision that the app never writes in your folders (5.9, `PRODUCT.md` secti
   *Replaced the same day by 5.9:* the runner writes nothing in your folders. Finished work waits in
   the app's copy until you press Put it in a new folder or Update my folder, and only folders the
   app hands over get the note.
+
+- **D4: is the banana radioactive? No** (proposed 2026-12-14, issue #2; awaiting the Owner's
+  signature). A real banana's potassium-40 does about 15 decays a second, about 0.1 µSv per banana
+  eaten. The app's banana is one emoji in the page's markup and holds no potassium, so the
+  radiation poisoning raised in issue #2 can't happen, and no foil (tin, or the aluminium sold as
+  tin) is needed around the PC. The rest is in 5.12.
 
 ## Appendix A: `config.toml` defaults
 

@@ -14,6 +14,11 @@ ideas/
 projects/
 projects.toml
 
+# Secrets, should there ever be any (this repository is public)
+.env
+.env.*
+!.env.example
+
 # Throwaway test data (the test repos are git repositories of their own)
 checks/t*/
 checks/persist.log

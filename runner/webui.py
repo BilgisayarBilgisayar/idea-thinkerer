@@ -54,6 +54,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import activity as live                                                # noqa: E402
 import attachments                                                     # noqa: E402
 import audits                                                        # noqa: E402
+import banana                                                        # noqa: E402
 import calls                                                           # noqa: E402
 import claude_run                                                      # noqa: E402
 import conversation                                                    # noqa: E402
@@ -5891,7 +5892,7 @@ class Handler(BaseHTTPRequestHandler):
             view = View("Not found", "<h1>Not found</h1>" + card("", '<p>Nothing here. <a href="/">Home</a></p>'),
                         status=404)
         error = ERRORS.get(query.get("err", ""), "")
-        page = render(site, view, here, notice=query.get("done", ""), error=error)
+        page = banana.wear(render(site, view, here, notice=query.get("done", ""), error=error))
         self.send_bytes(view.status, page.encode("utf-8"), "text/html; charset=utf-8")
 
     def redirect(self, location: str) -> None:
@@ -6519,6 +6520,7 @@ def serve(site: Site, port: int, open_browser: bool) -> int:
         tell(f"Port {port} is in use by another program. Start the UI with --port and another number.")
         return 1
     threading.Thread(target=watchdog, args=(server,), daemon=True).start()
+    banana.start()                           # SPEC.md 5.12
     if open_browser:
         webbrowser.open(url)
     say(f"Idea thinkerer at {url}. It stops after 3 hours without a page view; Ctrl+C stops it now.")
