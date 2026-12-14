@@ -36,12 +36,14 @@ from pathlib import Path
 
 import attachments
 import audits
+import buildenv
 import council
 import manual
 import maps
 import rules
 import shots
 from common import LAB, NOWIN, PROJECT_DATA, read_json, write_json, write_text
+from copies import remove_tree
 from tasks import STEP_RE, Item, is_look_step, parse_groups, parse_progress
 
 # A neutral identity for the lab copies' own commits; never the user's.
@@ -157,26 +159,37 @@ def data_in_copy(item_dir: Path, item: dict, patterns: list[str]) -> list[str]:
 # Installed packages, environments and caches: build steps that run commands make these (SPEC.md section 6),
 # and they must never reach the copy's history or the patches. Files the project itself tracks stay tracked.
 PACKAGE_EXCLUDES = (".venv/", "venv/", "node_modules/", "__pycache__/", "*.pyc", ".pytest_cache/",
-                    ".mypy_cache/", ".ruff_cache/", ".tox/", ".coverage", "htmlcov/")
+                    ".mypy_cache/", ".ruff_cache/", ".tox/", ".coverage", "htmlcov/",
+                    # the Android and Windows builds' caches (buildenv.py), and Gradle's and Kotlin's own
+                    buildenv.CACHE + "/", ".gradle/", ".kotlin/")
 EXCLUDE_MARK = "# idle runner: installed packages and caches (lab.PACKAGE_EXCLUDES)"
 
 
-def exclude_packages(work: Path) -> None:
-    """Add PACKAGE_EXCLUDES to the copy's own exclude list (.git\\info\\exclude), not to the project's
-    .gitignore, so the patches don't change it."""
+def exclude_packages(work: Path, extra: list[str] | tuple = ()) -> None:
+    """Keep PACKAGE_EXCLUDES, and the build outputs of the idea's forms (extra, buildenv.git_excludes),
+    in the copy's own exclude list (.git\\info\\exclude), not in the project's .gitignore, so the patches
+    don't change it. A block written by an older runner is brought up to date."""
     path = work / ".git" / "info" / "exclude"
     if not (work / ".git").is_dir():
         return
     text = path.read_text(encoding="utf-8") if path.exists() else ""
-    if EXCLUDE_MARK in text:
-        return
-    block = EXCLUDE_MARK + "\n" + "\n".join(PACKAGE_EXCLUDES) + "\n"
-    write_text(path, text + ("" if not text or text.endswith("\n") else "\n") + block)
+    lines = text.splitlines()
+    if EXCLUDE_MARK in lines:                            # the block: the mark and the patterns under it
+        at = lines.index(EXCLUDE_MARK)
+        end = at + 1
+        while end < len(lines) and lines[end].strip() and not lines[end].startswith("#"):
+            end += 1
+        lines[at:end] = []
+    block = [EXCLUDE_MARK, *dict.fromkeys([*PACKAGE_EXCLUDES, *extra])]
+    new = "\n".join(lines + block) + "\n"
+    if new != text:
+        write_text(path, new)
 
 
 def commit(work: Path, message: str) -> bool:
-    """Commit everything in the lab copy, except installed packages and caches. False if nothing changed."""
-    exclude_packages(work)
+    """Commit everything in the lab copy, except installed packages and caches, and the build outputs
+    of the idea's forms. False if nothing changed."""
+    exclude_packages(work, buildenv.git_excludes(buildenv.chosen_forms(work.parent)))
     git(work, "add", "-A")
     if not git(work, "status", "--porcelain").stdout.strip():
         return False
@@ -1389,6 +1402,13 @@ def take_home(item_dir: Path, item: dict, home: Path) -> Path:
 PACKAGE_DIRS = {p.rstrip("/") for p in PACKAGE_EXCLUDES if p.endswith("/")}
 
 
+def long_path(path: Path) -> Path:
+    """A path Windows takes past 260 characters (\\\\?\\C:\\...): Gradle's and NuGet's caches go deeper
+    than that, and Windows then can't find the files to delete (checks\\t13, 2026-12-14)."""
+    p = str(Path(path).resolve())
+    return Path(p if os.name != "nt" or p.startswith("\\\\") else "\\\\?\\" + p)
+
+
 def tidy(item_dir: Path) -> int:
     """Once a finished build is in your folder: delete the installed packages and caches in its lab
     folder (app\\ and repo\\), keeping its records (NEXT-PLAN 3.4, 2026-12-14). They are Linux ones from
@@ -1405,7 +1425,10 @@ def tidy(item_dir: Path) -> int:
             for d in [d for d in dirs if d in PACKAGE_DIRS or d == ".git"]:
                 dirs.remove(d)                           # never into .git, nor into what goes
                 if d != ".git":
-                    shutil.rmtree(Path(folder) / d, ignore_errors=True)
+                    try:                                 # read-only files too (Go's module cache)
+                        remove_tree(long_path(Path(folder) / d))
+                    except OSError:
+                        shutil.rmtree(long_path(Path(folder) / d), ignore_errors=True)
                     removed += 1
     return removed
 
