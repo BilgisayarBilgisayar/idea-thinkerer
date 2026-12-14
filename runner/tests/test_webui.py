@@ -650,6 +650,37 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.request("POST", here, {**form, "action": "remove"})[1], f"{here}?done=attach_removed")
         self.assertFalse(folder.exists())
 
+    def test_you_pick_what_you_get_before_the_plan(self):
+        """NEXT-PLAN 4b: Claude's opinion with its pick ticked; your pick is saved; the plan comes after."""
+        import lab
+        self.proposal.write_text(PROPOSAL.replace("Status: PROPOSED", "Status: APPROVED"), encoding="utf-8")
+        for f in ("PROGRESS.md", "PLAN.md"):                                     # approved, not planned yet
+            (self.item / f).unlink()
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
+        self.assertIn("Before the plan, Claude says what this should become", page)
+        (self.item / lab.FORM).write_text("# What you get: Plant pal\n\nPick: android\n\nOn the phone, because "
+                                          "you water plants away from the desk.\n", encoding="utf-8")
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
+        self.assertIn("you water plants away from the desk", page)
+        self.assertIn('name="form_android" value="1" checked', page)
+        self.assertIn('name="form_page" value="1">', page)                       # not Claude's pick: unticked
+        self.assertNotIn("Pick: android", page)                                    # the line itself isn't shown
+        self.assertIn("Pick what you get", page)
+        form = {"t": self.site.token, "h": self.form_hash(page), "action": "choose"}
+        status, where, _, body = self.request("POST", "/work/throwaway-test-idea/form", {**form, "h": "old"})
+        self.assertEqual(status, 409)
+        self.assertIn("changed after you opened this page", body)
+        status, _, _, body = self.request("POST", "/work/throwaway-test-idea/form", form)
+        self.assertEqual(status, 409)
+        self.assertIn("Tick at least one", body)
+        status, where, _, _ = self.request("POST", "/work/throwaway-test-idea/form",
+                                           {**form, "form_android": "1", "form_page": "1"})
+        self.assertEqual((status, where), (303, "/idea/throwaway-test-idea?done=form_chosen"))
+        self.assertEqual(lab.form_choice(self.item), ["page", "android"])
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
+        self.assertIn("A page on this PC, An Android app (.apk). The plan is written for it next.", page)
+        self.assertEqual(self.request("POST", "/work/throwaway-test-idea/form", {**form, "form_page": "1"})[0], 409)
+
     def test_the_manual_of_work_in_development(self):
         """NEXT-PLAN 4: ask for the manual, start it now, open it under a policy that runs nothing."""
         import manual
@@ -2171,7 +2202,7 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.launches, [webui.one_run("execute", "throwaway-test-idea")])
         self.site.launched = 0
         page = self.request("GET", "/idea/throwaway-test-idea")[3]
-        self.assertIn("Plan only", page)
+        self.assertIn("Say what it should become now", page)              # what you get comes before the plan
         self.assertIn("Build the whole project", page)
         self.set_status("PROPOSED")
         page = self.request("GET", "/idea/throwaway-test-idea")[3]

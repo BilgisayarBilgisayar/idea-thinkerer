@@ -110,7 +110,7 @@ class PromptTests(TempDirs):
         self.assertEqual(net_stop("wrap-up: quota", False, 1, offline, ""), "wrap-up: quota")
 
     def test_templates_use_only_known_placeholders(self):
-        known = {"date", "app", "manual_part", "refresh", "sources", "commit", "frame", "line", "origin", "path", "decisions", "learn_clause", "rules", "template", "slug",
+        known = {"date", "app", "manual_part", "about_me", "form", "refresh", "sources", "commit", "frame", "line", "origin", "path", "decisions", "learn_clause", "rules", "template", "slug",
                  "workdir", "workdir_note", "step", "step_text", "max_alt", "interrupted", "read_workdir",
                  "base_line", "take", "project", "file", "layout", "scopes", "proposal", "config_rule",
                  "project_note", "plan_format", "groups_format", "steps_label", "step_lines", "previous_report",

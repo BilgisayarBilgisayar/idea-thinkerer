@@ -403,6 +403,7 @@ def cost_key(record: dict) -> str:
                 else "group" if title.endswith("group the steps for their briefs")
                 else "council_revise" if title.endswith("revise the plan from Gemini's review")
                 else "guide" if title.endswith("write the guide book")
+                else "form" if title.endswith("say what it should become")
                 else "change" if title.endswith(("answer your change", "answer your guide change",
                                                  "change the plan to match the guide"))   # the two old runs
                 else "looks" if title.endswith("design three looks")
@@ -1144,6 +1145,8 @@ ATTACH_USE = {
               "from it.",
     "brief": "List the attachments these steps use under the brief's “Read first”, each with what to take "
              "from it.",
+    "form": "Where one shows how the user wants to use the app (a phone screenshot, a sketch, an app they "
+            "like), let it shape your pick, and say so.",
 }
 
 
@@ -1338,6 +1341,51 @@ def settle_map_guide(item_dir: Path, before: str | None, ok: bool) -> str:
     return ""
 
 
+def form_note(item_dir: Path, item: dict) -> str:
+    """For the plan run: what the user chose the app becomes (lab.form_choice), and how each is built
+    here. "" for an idea about a project (it keeps the project's form) or an item planned before
+    2026-12-14 (a page, as then)."""
+    chosen = lab.form_choice(item_dir) if item.get("kind") == "app" else []
+    if not chosen:
+        return ""
+    how = {
+        "page": "a page on this PC: a small local server and a page in the browser (http://127.0.0.1:<port>).",
+        "windows": "a Windows program (.exe), built in Ubuntu: .NET (`dotnet publish -r win-x64 --self-contained "
+                   "-p:PublishSingleFile=true`; Avalonia for windows, its logic testable without a screen) or Go "
+                   "(`GOOS=windows`) for a small tool; never Python. The .exe can't run here: unit tests check the "
+                   "logic, and the user tries the program by hand (list that under \"Needs from you\").",
+        "android": "an Android app (.apk) for the user's phone (Android 15 or newer, arm64): Kotlin with Jetpack "
+                   "Compose, or a web app wrapped with Capacitor if it is also a page. Gradle with AGP 8.7 and "
+                   "compileSdk/targetSdk 35. Unit tests run on the JVM; steps can install the debug APK in an "
+                   "Android emulator and take screenshots. The user installs it on the phone by hand.",
+    }
+    lines = "\n".join(f"- {lab.FORMS[f]}: {how[f]}" for f in chosen)
+    return ("\n**What you get** (agreed with the user after the proposal; `FORM.md` has Claude's reasons):\n"
+            f"{lines}\nPlan the build for exactly this. Say it in PLAN.md's first lines, so every brief and "
+            "step builds for it, and end with a step that puts the finished program where the user takes it "
+            "from: the built `.exe`/`.apk` in `dist\\` inside the app, with how to install it in the README.\n")
+
+
+def about_me_text() -> str:
+    """The user's profile (ideas\\about-me.md), for runs that can't read ideas\\ themselves."""
+    path = IDEAS / "about-me.md"
+    return path.read_text(encoding="utf-8").strip() if path.is_file() else "(no profile written yet)"
+
+
+def settle_form(item_dir: Path, before: str | None, started: float, stopped_early: bool) -> bool:
+    """After a form run: FORM.md must be new and name what Claude would make ("Pick:"). A run cut short
+    or a FORM.md without a pick is put back as it was, and the next pass tries again."""
+    path = item_dir / lab.FORM
+    written = path.is_file() and path.stat().st_mtime >= started - 1
+    if written and not stopped_early and lab.form_pick(path.read_text(encoding="utf-8")):
+        return True
+    if before is None:
+        path.unlink(missing_ok=True)
+    else:
+        write_text(path, before)
+    return False
+
+
 def settle_map_run(item_dir: Path, map_before: str | None, progress_before: str) -> str:
     """After a map run: MAP.md must read as a map, every tag must name one of its parts, and
     PROGRESS.md may differ only by its tags. Otherwise both files go back as they were. "" if fine."""
@@ -1390,6 +1438,13 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
                 "note": f"no run started: the copy holds files {item['project']}'s rules mark as data: "
                         + ", ".join(found[:10]) + (f" and {len(found) - 10} more" if len(found) > 10 else ""),
                 "started": now, "ended": time.time(), "usage_before": None, "usage_after": None}
+    if phase == "form" and repo:
+        # An idea about one of your projects keeps the project's form: set up, nothing to ask (NEXT-PLAN 4b).
+        st["attempts"].pop(key, None)
+        return {"id": time.strftime("%Y%m%d-%H%M%S") + "-form", "kind": "execute", "title": task.title,
+                "file": f"lab/{slug}", "ok": True, "stop": "finished: nothing to ask",
+                "note": f"set up; an idea about {item['project']} keeps its form, so the plan comes next",
+                "started": now, "ended": time.time(), "usage_before": None, "usage_after": None}
     if phase == "council":
         return run_council_review(task, item_dir, item, st, key, cfg, eff.values["privacy"])
     if phase in ("audits", "verify"):
@@ -1425,7 +1480,7 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     values.update(map_values(phase, item, drawing, map_file.exists(), work.name, has_audits))
     # A map run also arranges a guide book written before maps around the map it draws (part 4).
     arrange = lab.guide_unarranged(item_dir) if phase == "map" else None
-    allow = {"guide": (lab.GUIDE, manual.MANUAL), "change": (lab.GUIDE, lab.CHANGE),
+    allow = {"guide": (lab.GUIDE, manual.MANUAL), "change": (lab.GUIDE, lab.CHANGE), "form": (lab.FORM,),
              "map": (lab.GUIDE,) if arrange is not None else ()}.get(phase, ())
     protected = lab_protected(item_dir, work, allow=allow, design=phase in DESIGN_PHASES,
                               map_ok=phase in MAP_WRITERS)
@@ -1435,20 +1490,23 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     # ("execute": Sonnet). Planning runs may write only their own files, never the code.
     role = ("plan" if phase in ("plan", "outline", "council_revise") else "brief" if phase in ("brief", "group")
             else "guide" if phase == "guide" or phase in LOOK_PHASES else "map" if phase == "map"
-            else "change" if phase == "change" else "execute")
+            else "change" if phase == "change" else "form" if phase == "form" else "execute")
     tries = st["attempts"].get(key, 0)
     model = opts.model or execute_model(cfg, role, tries)
     effort = opts.effort or cfg["effort"].get(role)
     brief = draft = base = base_record = None
     if phase == "plan":
         prompt = render_prompt(
-            "execute_plan.md", **values, plan_format=plan_format,
+            "execute_plan.md", **values, plan_format=plan_format, form=form_note(item_dir, item),
             read_workdir=(f" and look through `{work.name}\\` to see the existing code" + (
                 f", starting with its audits (`{work.name}\\.claude_audits\\AUDIT_INDEX.md` and the "
                 "`AUDIT.md` files it lists), which say what the code does and where; read code only "
                 "where they don't answer" if has_audits else "")) if repo else "",
             base_line=f"Base: {item['project']} @ {item['base_commit'][:10]}\n" if repo else "")
         label = "plan"
+    elif phase == "form":
+        prompt, label = render_prompt("execute_form.md", **values, about_me=about_me_text()), "form"
+        form_before = (item_dir / lab.FORM).read_text(encoding="utf-8") if (item_dir / lab.FORM).is_file() else None
     elif phase == "outline":
         prompt = render_prompt("execute_outline.md", **values, plan_format=plan_format)
         label = "outline"
@@ -1532,6 +1590,7 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
                 [str(progress_file), str(map_file)] + ([str(item_dir / lab.GUIDE)] if arrange is not None else [])
                 if phase == "map" else
                 [str(item_dir / "PLAN.md")] if phase == "group" else
+                [str(item_dir / lab.FORM)] if phase == "form" else
                 [str(item_dir / lab.GUIDE), str(item_dir / manual.MANUAL)] if phase == "guide" else
                 [str(progress_file), str(item_dir / "PLAN.md"), str(item_dir / lab.GUIDE),
                  str(item_dir / lab.CHANGE), str(map_file)] + design if phase == "change" else
@@ -1570,6 +1629,8 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         ok = bool(progress and progress.steps and progress.state == "ACTIVE")
     elif phase == "outline":
         ok = bool(progress and progress.steps and (item_dir / "PLAN.md").exists())
+    elif phase == "form":
+        ok = settle_form(item_dir, form_before, res.started, stopped_early)
     elif phase == "group":
         plan_file = item_dir / "PLAN.md"
         ok = plan_file.exists() and parse_groups(plan_file.read_text(encoding="utf-8")) is not None
@@ -1688,8 +1749,8 @@ def lab_protected(item_dir: Path, work: Path, allow=(), design: bool = False, ma
             str(item_dir / lab.GUIDE_DIR / "*"), str(item_dir / attachments.ATTACH / "*"),
             str(item_dir / lab.MAP_DIR / "*"), str(item_dir / investigate.NOTE),
             str(item_dir / investigate.ANSWER), str(item_dir / investigate.OLD / "*")] + \
-        [str(item_dir / f) for f in (lab.GUIDE, lab.CHANGE, manual.MANUAL) if f not in allow] + \
-        [str(item_dir / manual.META), str(item_dir / manual.ASK)] + \
+        [str(item_dir / f) for f in (lab.GUIDE, lab.CHANGE, manual.MANUAL, lab.FORM) if f not in allow] + \
+        [str(item_dir / manual.META), str(item_dir / manual.ASK), str(item_dir / lab.FORM_CHOICE)] + \
         ([] if map_ok else [str(item_dir / maps.MAP)]) + \
         ([str(item_dir / shots.DESIGN_DIR / p) for p in sorted(shots.PICTURES)] if design else
          [str(item_dir / shots.DESIGN), str(item_dir / shots.DESIGN_DIR / "*")])
@@ -2396,7 +2457,8 @@ def work_items(proposals: list, lab_dir: Path = LAB) -> list[dict]:
                      "done": sum(s.done for s in steps), "total": len(steps),
                      "question": it.progress.question if it.progress else "",
                      "where": f"copy of {meta['project']}" if meta.get("project") else "new app",
-                     "guide": it.guide, "design": it.design if it.guide == "ok" else "", "change": it.change})
+                     "guide": it.guide, "design": it.design if it.guide == "ok" else "", "change": it.change,
+                     "form": it.form})
     return work
 
 

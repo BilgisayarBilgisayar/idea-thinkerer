@@ -866,6 +866,7 @@ NOTICES = {
     "attach_removed": "Removed.",
     "answer": "Answer saved, and the item is active again. The next idle run continues from it.",
     "answer_now": "Answer saved. The build continues right now from where it stopped.",
+    "form_chosen": "Saved. The plan is written for what you picked, when the limits allow.",
     "guide_approved": "Guide book approved, and the map with it. Building continues when the limits allow; the look "
                       "comes last.",
     "design_tried": "Thanks. Claude designs three looks for it next, for you to pick from.",
@@ -934,13 +935,14 @@ NOTICES = {
     "manual_cancelled": "Cancelled: no manual will be written.",
     "idea_changed": "Saved: the idea is changed. Its attached files stay with it.",
     "idea_removed": "Removed from your ideas. Its attached files, if any, stay in ideas\\attachments.",
-    "APPROVED_plan": "Approved, and planning has started. When the steps are ready (In development), choose to build "
-                     "the whole project or one step at a time.",
+    "APPROVED_plan": "Approved, and the first run has started: for a new app, Claude says what it should become "
+                     "and you pick; then the plan. When the steps are ready (In development), choose to build the "
+                     "whole project or one step at a time.",
     "APPROVED_all": "Approved, and building the whole project has started.",
     "APPROVED_queued": "Approved. Building the whole project starts as soon as the run that's working now "
                        "has finished.",
-    "APPROVED_busy": "Approved. A run is working right now, so planning didn't start; press “Plan only” on "
-                     "this page when it has finished.",
+    "APPROVED_busy": "Approved. A run is working right now, so nothing started; press the button under Build "
+                     "on this page when it has finished.",
 }
 # The budget (the user's request of 2026-12-14: any numbers, and "Right now"); "_now" when the change
 # started a pass at once.
@@ -1158,6 +1160,9 @@ def waiting_reason(site: Site, cfg: dict, st: dict, slug: str) -> str:
         if change == "review":
             return ("Claude couldn't answer your change in two tries. Write to it again on the Conversation tab "
                     "(more detail helps), or drop the change.")
+        if item_dir and not (progress_file and progress_file.exists()) and \
+                lab.form_state(item_dir, lab.load_item(item_dir) or {}) == "unchosen":
+            return "Waiting for you: pick what you get (below). Planning starts after that."
         guide = lab.guide_state(item_dir) if item_dir and (item_dir / "PLAN.md").exists() else ""
         if guide == "unapproved":
             return "Waiting for you: read the guide book (below) and approve it, or ask for a change."
@@ -1413,7 +1418,7 @@ def build_controls(site: Site, st: dict, name: str, here: str) -> str:
         if task:
             first, last = task.data["step"], task.data.get("last") or task.data["step"]
             steps = f"step {first:02d}" if last == first else f"steps {first:02d}–{last:02d}"
-            label = {"plan": "Plan only", "outline": "Outline the plan now", "council": "Ask Gemini now",
+            label = {"form": "Say what it should become now", "plan": "Plan only", "outline": "Outline the plan now", "council": "Ask Gemini now",
                      "council_revise": "Revise the plan now", "report": "Write the final report now",
                      "group": "Group the steps for their briefs now",
                      "guide": "Write the guide book now", "change": "Answer my change now",
@@ -2076,6 +2081,9 @@ def needs_list(site: Site, cfg: dict, st: dict, proposals: list, work: list[dict
         if w.get("change") == "asks":
             needs.append(("warn", f"Claude asks you first about your change to {link}. Building waits for your "
                                   "answer."))
+        elif w.get("form") == "unchosen":
+            needs.append(("warn", f"Claude says what {link} should become (a page, a Windows program, an Android "
+                                  "app). Pick what you get; planning waits for you."))
         elif w.get("guide") == "unapproved":
             needs.append(("warn", f"Read the guide book for {link} and approve it (or ask for a change). Nothing "
                                   "more is built until you do."))
@@ -2540,7 +2548,8 @@ def about_card(site: Site, error: str = "", text: str | None = None) -> str:
 def models_card(cfg: dict) -> str:
     names = {"proposal": "Proposals", "plan": "Planning", "brief": "Step briefs", "guide": "Guide book and look",
              "change": "Answering your changes", "execute": "Coding a step", "execute_retry": "Retrying a failed step",
-             "audit": "Audits", "map": "Drawing maps", "probe": "Usage probe"}
+             "audit": "Audits", "map": "Drawing maps", "form": "What a new app becomes", "manual": "Manuals",
+             "probe": "Usage probe"}
     models, effort = cfg.get("models", {}), cfg.get("effort", {})
     rows = "".join(f"<tr><td>{label}</td><td>{esc(str(models.get(k, '')))}</td>"
                    f"<td>{esc(str(effort.get(k, '')))}</td></tr>" for k, label in names.items() if k in models)
@@ -2614,6 +2623,7 @@ class Idea:
     guide: str = ""                # lab.guide_state, once planned
     design: str = ""               # lab.design_state, once the guide book is approved and while it's built
     change: str = ""               # lab.change_state while it's built: "review", "asks" or ""
+    form: str = ""                 # lab.form_state before the plan: "missing", "unchosen", "ok" or ""
     meta: dict = field(default_factory=dict)        # lab\<slug>\item.json
     queue: str = ""                # not yet written: "next", "waiting" or "failed"
     since: float = 0.0             # when its proposal's status last changed
@@ -2660,7 +2670,8 @@ class Idea:
                     "REJECTED": "rejected"}.get(self.status, self.status.lower())
         p = self.progress
         if not p:
-            return "approved: planning comes next"
+            return {"missing": "approved: Claude says what it should become next",
+                    "unchosen": "pick what you get"}.get(self.form, "approved: planning comes next")
         if p.state == "DONE":
             return "finished"
         if p.state == "BLOCKED":
@@ -2690,6 +2701,7 @@ def idea_of(site: Site, st: dict, p) -> Idea:
         f = item_dir / "PROGRESS.md"
         i.progress = parse_progress(read_doc(f)[0]) if f.exists() else None
         i.guide = lab.guide_state(item_dir) if (item_dir / "PLAN.md").exists() else ""
+        i.form = lab.form_state(item_dir, i.meta) if i.progress is None else ""
         i.change = lab.change_state(item_dir) if i.progress and i.progress.state != "DONE" else ""
         if i.guide == "ok" and i.progress and i.progress.state not in ("DONE", "BLOCKED"):
             i.design = lab.look_gate(item_dir, i.progress)
@@ -2955,7 +2967,7 @@ def decision_form(site: Site, i: Idea, text: str, note: str, priority: str) -> s
                "built first</span></div>" if not audit else "")
             + ('<label for="then">After approving</label><select id="then" name="then">'
                '<option value="wait">Wait for idle time (the last hour before a reset)</option>'
-               '<option value="plan">Plan it now, then let me choose</option>'
+               '<option value="plan">Start now: what it becomes, the plan, then let me choose</option>'
                '<option value="all">Build the whole project now, step after step</option></select>'
                if not audit else "")
             + ('<label class="check"><input type="checkbox" name="council" value="1"'
@@ -3246,8 +3258,15 @@ def status_card(site: Site, cfg: dict, st: dict, i: Idea, here: str) -> str:
                                 '<a class="btn" href="?tab=proposal">Change your decision</a></div>')
     if i.finished:
         return take_card(i)
+    if i.form == "unchosen":
+        return card("Ready for you", '<p>Claude says what it should become. Pick what you get; planning '
+                                     'waits for you.</p><div class="stack"><a class="btn lamp" href="#form">'
+                                     "Pick what you get</a></div>")
     if not i.item_dir or not i.progress:
-        text = "Approved. Planning comes first: the steps, then a guide book for you to agree to."
+        text = ("Approved. First Claude says what it should become (a page, a Windows program, an Android app) "
+                "and you pick; then the plan, then a guide book for you to agree to." if i.form in ("missing", "")
+                and not (i.meta and i.meta.get("kind") == "repo") else
+                "Approved. Planning comes first: the steps, then a guide book for you to agree to.")
         if i.slug not in keep_going(site):
             text += " " + next_chance(cfg, st["reading"], now)
         return card("Approved", f"<p>{esc(text)}</p>")
@@ -3705,6 +3724,8 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
                    '(<a href="/activity">details</a>). This page refreshes by itself.</div>')
     wide, rest = map_tab(site, i, at, part, mode, map_text) if tab == "map" else ("", "")
     out.append(f'<nav class="seg2" aria-label="This idea">{nav}</nav>{wide}<div class="cols"><div>')
+    if i.form == "unchosen" and tab != "map":      # your pick of what you get comes before anything else
+        out.append(form_card(site, i))
     if tab == "conversation":
         reversed_ = calls.reversed_calls(i.item_dir) if i.item_dir else {}
         before = ""                              # the project's page: what came before this idea
@@ -3764,6 +3785,8 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
         if controls:
             out.append(card("Build", controls))
         out.append(council_card(site, st, i.proposal.name, here))
+    if i.form != "unchosen":
+        out.append(form_card(site, i))
     if pref is not None:                               # the project's page while it's being built
         out.append(manual_card(site, "project", home, here))
     elif i.item_dir is not None:
@@ -3778,7 +3801,7 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
                             + (f"{len(attached)} attached" if attached else "Attach files") + "</a></p>"))
     out.append("</div></div></div>")
     # Never reload a page while it may hold something you're typing.
-    typing = (i.status == "PROPOSED" or i.change == "asks" or i.design in ("try", "pick", "design", "unapproved")
+    typing = (i.status == "PROPOSED" or i.change == "asks" or i.form == "unchosen" or i.design in ("try", "pick", "design", "unapproved")
               or tab == "map"
               or (tab == "conversation" and i.status == "APPROVED" and not i.finished)
               or bool(i.progress and i.progress.state == "BLOCKED")
@@ -3803,6 +3826,46 @@ GUIDE_STATES = {
           "change the map. Claude says what it understood, then changes the plan and this guide book, or asks "
           "you first.",
 }
+
+
+def form_card(site: Site, i) -> str:
+    """What you get (NEXT-PLAN 4b): before the plan, Claude's opinion (FORM.md) and your pick, its
+    choice ticked; after, one line saying what was picked. "" for an idea about a project."""
+    if not i.item_dir or i.form == "":
+        chosen = lab.form_choice(i.item_dir) if i.item_dir and i.meta.get("kind") == "app" else []
+        return (card("What you get", f"<p>{esc(lab.forms_text(chosen))}.</p><p class=\"small\">To change it, "
+                     "ask in the Conversation tab's message box.</p>") if chosen and i.progress else "")
+    if i.form == "missing":
+        return card("What you get", "<p>Before the plan, Claude says what this should become: a page on this PC, "
+                                    "a Windows program or an Android app for your phone, and why. You pick.</p>")
+    if i.form == "ok":
+        return card("What you get", f"<p>{esc(lab.forms_text(lab.form_choice(i.item_dir)))}. The plan is "
+                                    "written for it next.</p>")
+    text = read_doc(i.item_dir / lab.FORM)[0]
+    pick = lab.form_pick(text)
+    boxes = "".join(f'<label class="check"><input type="checkbox" name="form_{f}" value="1"'
+                    f'{" checked" if f in pick else ""}> {esc(label)}'
+                    f'{" <span class=\"small\">(Claude\'s pick)</span>" if f in pick else ""}</label>'
+                    for f, label in lab.FORMS.items())
+    body = re.sub(r"^\s*\**\s*Pick\s*\**\s*:.*$", "", text, count=1, flags=re.IGNORECASE | re.MULTILINE)
+    return card("What you get", f'<div id="form" class="doc">{md(body)}</div>'
+                f'<form method="post" action="{i.post}/form">{hidden(site, h=text_hash(text))}'
+                f'<div class="stack">{boxes}</div><div class="buttons"><button class="btn ok" name="action" '
+                'value="choose">Build it as this</button><a class="btn" href="?tab=conversation#chat">Talk it over '
+                "first</a></div></form>")
+
+
+def form_action(item_dir: Path, form: dict) -> str:
+    """Your pick of what you get, under EDIT_LOCK. Returns the notice key, or raises EditError."""
+    if form.get("action") != "choose" or lab.form_state(item_dir, lab.load_item(item_dir) or {}) != "unchosen":
+        raise EditError("There is nothing to pick here now.")
+    if form.get("h") != text_hash(read_doc(item_dir / lab.FORM)[0]):
+        raise EditError("Claude's opinion changed after you opened this page. Read it again before you pick.")
+    chosen = [f for f in lab.FORMS if form.get(f"form_{f}")]
+    if not chosen:
+        raise EditError("Tick at least one: a page, a Windows program or an Android app.")
+    lab.choose_form(item_dir, chosen)
+    return "form_chosen"
 
 
 def guide_card(site: Site, item_dir: Path, slug: str) -> str:
@@ -5665,13 +5728,14 @@ def council_action(site: Site, form: dict, fresh: bool) -> str:
 
 
 def start_plan(site: Site, name: str) -> bool:
-    """"Plan only" right after approving: one manual run of the plan phase, if it's next."""
+    """"Plan it now" right after approving: one manual run of what comes first, if it's next: Claude's
+    opinion of what a new app becomes (NEXT-PLAN 4b), or the plan."""
     with EDIT_LOCK:
         st = site.state()
         if busy(site, st):
             return False
         task = task_for(next_tasks(site, site.config(), st), "execute", proposal=name)
-        if not task or task.data["phase"] != "plan":
+        if not task or task.data["phase"] not in ("form", "plan"):
             return False
         site.launch(one_run("execute", target_of(task)))
         site.launched = time.time()
@@ -5931,6 +5995,9 @@ class Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/work/([^/]+)/guide", path)
         if m:
             return self.post_guide(site, m.group(1), form, fresh, path)
+        m = re.fullmatch(r"/work/([^/]+)/form", path)
+        if m:
+            return self.post_form(site, m.group(1), form, fresh, path)
         m = re.fullmatch(r"/work/([^/]+)/chat", path)
         if m:
             return self.post_chat(site, m.group(1), form, fresh, path)
@@ -6235,6 +6302,24 @@ class Handler(BaseHTTPRequestHandler):
             except rules.RuleError as e:
                 return again(str(e), 400)
         self.redirect(f"/idea/{quote(slug)}?done={notice}#rule-change")
+
+    def post_form(self, site: Site, slug: str, form: dict, fresh: bool, here: str) -> None:
+        item_dir = valid_item(site, slug)
+        if item_dir is None or not (item_dir / lab.FORM).exists():
+            return self.send_view(site, None, here)
+
+        def again(error: str, status: int) -> None:
+            self.send_view(site, page_idea(site, slug, "", error, status=status), here)
+
+        if not fresh:
+            return again(STALE, 403)
+        with EDIT_LOCK:
+            try:
+                notice = form_action(item_dir, form)
+            except EditError as e:
+                return again(str(e), 409)
+        kick(site, slug)
+        self.redirect(f"/idea/{quote(slug)}?done={notice}")
 
     def post_guide(self, site: Site, slug: str, form: dict, fresh: bool, here: str) -> None:
         item_dir = valid_item(site, slug)

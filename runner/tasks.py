@@ -138,6 +138,8 @@ class Item:
     change: str = ""               # your change (lab.change_state): "review" (the change run answers it
                                    # next), "asks" (Claude asked you first) or "" (nothing waits)
     change_key: int = 0            # which change its tries count for (lab.change_key)
+    form: str = ""                 # what you get (lab.form_state), before the plan: "missing" (Claude's
+                                   # opinion to write), "unchosen" (waits for your pick), "ok"; "" otherwise
 
     def group_of(self, n: int) -> tuple[int, int]:
         """The steps that share a brief with step n: its group from PLAN.md, or just n."""
@@ -245,7 +247,15 @@ def plan_execute(proposals: list[Proposal], items: dict[str, Item], seen: dict, 
         item = items.get(slug)
         progress = item.progress if item else None
         step_text, extra = "", {}
-        if progress is None:
+        # What you get (the user's choice of 2026-12-14): once you and Claude agree on the idea, Claude
+        # says what it should become (a page, a Windows program, an Android app) and you pick; the plan
+        # waits for your pick. Not yet set up: the form run sets it up, and skips itself for an idea
+        # about one of your projects, which keeps the project's form.
+        if progress is None and (item is None or item.form == "missing"):
+            phase, cost, step, label = "form", costs["form"], 0, "say what it should become"
+        elif progress is None and item.form == "unchosen":
+            continue                               # waits for you to pick what you get
+        elif progress is None:
             phase, cost, step, label = "plan", costs["plan"], 0, "plan the steps"
         elif progress.state == "BLOCKED":
             continue

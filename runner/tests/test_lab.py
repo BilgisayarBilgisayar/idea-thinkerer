@@ -65,9 +65,18 @@ class ProgressTests(unittest.TestCase):
 class PlanExecuteTests(unittest.TestCase):
     cfg = DEFAULTS
 
-    def test_new_approved_item_gets_a_plan_run(self):
+    def test_new_approved_item_first_says_what_it_becomes_then_plans(self):
+        # What you get (NEXT-PLAN 4b): Claude's opinion first, then your pick, then the plan.
         t = plan_execute([prop("a.md", "APPROVED")], {}, {}, {}, self.cfg)
-        self.assertEqual((t.data["phase"], t.data["slug"], t.cost), ("plan", "a", self.cfg["costs"]["plan"]))
+        self.assertEqual((t.data["phase"], t.data["slug"], t.cost), ("form", "a", self.cfg["costs"]["form"]))
+        self.assertEqual(t.title, "A: say what it should become")
+        missing = plan_execute([prop("a.md", "APPROVED")], {"a": Item("a", None, form="missing")}, {}, {}, self.cfg)
+        self.assertEqual(missing.data["phase"], "form")
+        self.assertIsNone(plan_execute([prop("a.md", "APPROVED")], {"a": Item("a", None, form="unchosen")}, {}, {},
+                                       self.cfg))                                       # waits for your pick
+        for form in ("ok", ""):                     # picked, or an idea about a project (no step)
+            t = plan_execute([prop("a.md", "APPROVED")], {"a": Item("a", None, form=form)}, {}, {}, self.cfg)
+            self.assertEqual((t.data["phase"], t.cost), ("plan", self.cfg["costs"]["plan"]))
 
     def test_next_unticked_step_with_its_own_cost(self):
         items = {"a": Item("a", parse_progress(PROGRESS), briefs={2: "02-brief.md"})}
@@ -307,7 +316,7 @@ class PlanExecuteTests(unittest.TestCase):
         for name in ("execute_plan.md", "execute_outline.md"):
             text = idle_runner.render_prompt(name, date="d", slug="s", workdir="app", workdir_note="",
                                              rules="r", plan_format="FORMAT", read_workdir="", base_line="", attachments="",
-                                             map="", map_also="", map_except="", map_ticked="")
+                                             form="", map="", map_also="", map_except="", map_ticked="")
             self.assertIn("FORMAT", text)
             self.assertIn("PLAN.md", text)
             self.assertNotIn("{{", text)
@@ -334,7 +343,7 @@ class PlanExecuteTests(unittest.TestCase):
         t = plan_execute(proposals, {"a": active}, {}, {}, self.cfg)
         self.assertEqual((t.data["slug"], t.data["keep_going"]), ("a", False))
         t = plan_execute(proposals, {"a": active}, {}, {}, self.cfg, keep_going={"b"})
-        self.assertEqual((t.data["slug"], t.data["phase"], t.data["keep_going"]), ("b", "plan", True))
+        self.assertEqual((t.data["slug"], t.data["phase"], t.data["keep_going"]), ("b", "form", True))
         done = Item("b", parse_progress("State: DONE\n- [x] 01 x\n"))
         t = plan_execute(proposals, {"a": active, "b": done}, {}, {}, self.cfg, keep_going={"b"})
         self.assertEqual(t.data["slug"], "a")                                # finished: back to normal
@@ -382,6 +391,83 @@ class PlanExecuteTests(unittest.TestCase):
 
     def test_only_approved_proposals_run(self):
         self.assertIsNone(plan_execute([prop("a.md", "PROPOSED"), prop("b.md", "REJECTED")], {}, {}, {}, self.cfg))
+
+
+class WhatYouGetTests(unittest.TestCase):
+    """NEXT-PLAN 4b (the user's choice of 2026-12-14): after the proposal is approved, Claude says what a
+    new app should become (FORM.md), the user picks (form.json), and only then is the plan written."""
+
+    FORM_MD = "# What you get: X\n\nPick: android, page\n\nA phone app, with a page for long edits.\n"
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(wipe, self.dir)
+        self.app = {"kind": "app"}
+
+    def test_the_pick_line(self):
+        self.assertEqual(lab.form_pick(self.FORM_MD), ["page", "android"])           # in FORMS order
+        self.assertEqual(lab.form_pick("**Pick:** Windows program (.exe)"), ["windows"])
+        self.assertEqual(lab.form_pick("Pick: an APK"), ["android"])
+        self.assertEqual(lab.form_pick("No pick here"), [])
+        self.assertEqual(lab.form_pick("Pick: a toaster"), [])
+
+    def test_states_from_opinion_to_choice(self):
+        self.assertEqual(lab.form_state(self.dir, {"kind": "repo"}), "")            # an idea about a project
+        self.assertEqual(lab.form_state(self.dir, self.app), "missing")
+        (self.dir / lab.FORM).write_text("# What you get\n\nno pick\n", encoding="utf-8")
+        self.assertEqual(lab.form_state(self.dir, self.app), "missing")             # unreadable: written again
+        (self.dir / lab.FORM).write_text(self.FORM_MD, encoding="utf-8")
+        self.assertEqual(lab.form_state(self.dir, self.app), "unchosen")
+        self.assertEqual(lab.choose_form(self.dir, ["toaster"]), [])                 # nothing known: not saved
+        self.assertEqual(lab.form_state(self.dir, self.app), "unchosen")
+        self.assertEqual(lab.choose_form(self.dir, ["windows", "page"]), ["page", "windows"])
+        self.assertEqual(lab.form_state(self.dir, self.app), "ok")
+        saved = json.loads((self.dir / lab.FORM_CHOICE).read_text(encoding="utf-8"))
+        self.assertEqual((saved["chosen"], saved["claude_picked"]), (["page", "windows"], ["page", "android"]))
+        self.assertEqual(lab.forms_text(["page", "android"]), "A page on this PC, An Android app (.apk)")
+
+    def test_the_run_must_leave_a_pick(self):
+        import idle_runner
+        path = self.dir / lab.FORM
+        self.assertFalse(idle_runner.settle_form(self.dir, None, 0, False))       # wrote nothing
+        path.write_text("# What you get\n\nno pick\n", encoding="utf-8")
+        self.assertFalse(idle_runner.settle_form(self.dir, None, 0, False))
+        self.assertFalse(path.exists())                                             # put back as it was
+        path.write_text(self.FORM_MD, encoding="utf-8")
+        self.assertFalse(idle_runner.settle_form(self.dir, "old", 0, True))         # cut short
+        self.assertEqual(path.read_text(encoding="utf-8"), "old")
+        path.write_text(self.FORM_MD, encoding="utf-8")
+        self.assertTrue(idle_runner.settle_form(self.dir, None, 0, False))
+
+    def test_the_plan_builds_for_your_pick(self):
+        import idle_runner
+        self.assertEqual(idle_runner.form_note(self.dir, self.app), "")             # before 4b: a page, as then
+        (self.dir / lab.FORM).write_text(self.FORM_MD, encoding="utf-8")
+        lab.choose_form(self.dir, ["android"])
+        note = idle_runner.form_note(self.dir, self.app)
+        self.assertIn("An Android app (.apk) for your phone", note)
+        self.assertIn("Jetpack Compose", note)
+        self.assertNotIn("Windows program", note)
+        self.assertIn("dist\\", note)
+        self.assertEqual(idle_runner.form_note(self.dir, {"kind": "repo"}), "")
+        text = idle_runner.render_prompt("execute_plan.md", date="d", slug="s", workdir="app", workdir_note="",
+                                         rules="r", plan_format="F", read_workdir="", base_line="", attachments="",
+                                         form=note, map="", map_also="", map_except="", map_ticked="")
+        self.assertIn("Plan the build for exactly this", text)
+
+    def test_the_opinion_prompt_and_its_files(self):
+        import idle_runner
+        text = idle_runner.render_prompt("execute_form.md", date="d", slug="s", workdir="app", attachments="",
+                                         about_me="PHONE: a test phone")
+        self.assertIn("PHONE: a test phone", text)
+        self.assertIn("Pick: <one or more of: page, windows, android>", text)
+        work = self.dir / "app"
+        mine = idle_runner.lab_protected(self.dir, work, allow=(lab.FORM,))
+        others = idle_runner.lab_protected(self.dir, work)
+        self.assertNotIn(str(self.dir / lab.FORM), mine)
+        self.assertIn(str(self.dir / lab.FORM), others)                              # only the form run writes it
+        self.assertIn(str(self.dir / lab.FORM_CHOICE), mine)                         # your pick: never a run
+        self.assertEqual(idle_runner.cost_key({"kind": "execute", "title": "X: say what it should become"}), "form")
 
 
 class ProtectedTests(unittest.TestCase):

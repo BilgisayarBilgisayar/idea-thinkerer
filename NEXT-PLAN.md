@@ -132,6 +132,10 @@ needs it, so it is a choice per idea.
   **Done 2026-12-14 (`checks\FINDINGS.md` section 12): all four work in the sandbox**: APK, .NET
   .exe, Go .exe, and the APK in the emulator, which the runner starts outside, the run reaching it
   through the sandbox's proxy. Next: the choice per idea and the runner's settings for such runs.
+- **The choice: BUILT 2026-12-14 (SPEC 5.11).** The user's rule: after the proposal is approved
+  (we agree on the idea), Claude writes its opinion (FORM.md) for every new app, the user picks
+  on the idea page, then the plan is written for it. The runner's settings for such runs: in
+  progress (a helper's branch).
 
 ## 4c. Watch Companion's new look (asked 2026-12-14)
 

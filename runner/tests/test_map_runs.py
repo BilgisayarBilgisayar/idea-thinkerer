@@ -150,7 +150,7 @@ class PromptTests(unittest.TestCase):
         self.assertIn("MAP.md", v["map_also"])
         self.assertEqual(v["map_keep"], "")
         text = idle_runner.render_prompt("execute_plan.md", date="d", slug="s", workdir="app", workdir_note="",
-                                         rules="r", plan_format="F", read_workdir="", base_line="", attachments="",
+                                         rules="r", plan_format="F", read_workdir="", base_line="", attachments="", form="",
                                          **v)
         self.assertNotIn("{{", text)
         self.assertIn("write two files, plus `MAP.md`", text)

@@ -277,7 +277,8 @@ def load_items(lab: Path = LAB) -> dict[str, Item]:
                                     audits=audit_todo(item_dir, item) if building else {},
                                     needs_map=needs_map,
                                     change=change_state(item_dir) if progress is not None and progress.state != "DONE"
-                                    else "")
+                                    else "",
+                                    form=form_state(item_dir, item) if progress is None else "")
         if items[item_dir.name].change:
             items[item_dir.name].change_key = change_key(item_dir)
     return items
@@ -461,6 +462,62 @@ def fork_changes(item_dir: Path, work: Path, base: dict) -> str:
                      "or editing it: " + ", ".join(f"`{f}`" for f in shown)
                      + (f", and {len(files) - len(shown)} more (see the reports)." if len(files) > len(shown) else "."))
     return " ".join(parts) or "Nothing has changed since then."
+
+
+# ---------- what you get (the user's request of 2026-12-14; NEXT-PLAN 4b, SPEC.md 5.11) ----------
+#
+# A new app can end as a page on this PC, a Windows program (.exe) or an Android app (.apk) for the
+# user's phone, or more than one. Once the proposal is approved (you and Claude agree on the idea), a
+# form run writes FORM.md: Claude's opinion, with "Pick:" naming what it would make. You pick on the
+# idea's page (form.json, the runner's record; buildenv.chosen_forms reads it) and only then is the
+# plan written, for that choice. Ideas about one of your projects keep the project's form: no step.
+
+FORM, FORM_CHOICE = "FORM.md", "form.json"
+FORMS = {"page": "A page on this PC", "windows": "A Windows program (.exe)",
+         "android": "An Android app (.apk) for your phone"}
+FORM_WORDS = {"page": "page", "web": "page", "windows": "windows", "exe": "windows", "android": "android",
+              "apk": "android"}
+PICK_RE = re.compile(r"^\s*\**\s*Pick\s*\**\s*:\s*\**(.+?)\**\s*$", re.IGNORECASE | re.MULTILINE)
+
+
+def form_pick(text: str) -> list[str]:
+    """The forms FORM.md's "Pick:" line names, in FORMS order ([] if none)."""
+    m = PICK_RE.search(text)
+    words = set(re.findall(r"[a-z]+", m.group(1).lower())) if m else set()
+    found = {FORM_WORDS[w] for w in words if w in FORM_WORDS}
+    return [f for f in FORMS if f in found]
+
+
+def form_choice(item_dir: Path) -> list[str]:
+    """What you chose ([] before you chose)."""
+    data = read_json(item_dir / FORM_CHOICE, {})
+    chosen = data.get("chosen") if isinstance(data, dict) else None
+    return [f for f in FORMS if isinstance(chosen, list) and f in chosen]
+
+
+def form_state(item_dir: Path, item: dict) -> str:
+    """"" (no step: an idea about a project), "missing" (the form run writes Claude's opinion),
+    "unchosen" (waits for you to pick) or "ok"."""
+    if item.get("kind") != "app":
+        return ""
+    if form_choice(item_dir):
+        return "ok"
+    path = item_dir / FORM
+    return "unchosen" if path.is_file() and form_pick(path.read_text(encoding="utf-8")) else "missing"
+
+
+def choose_form(item_dir: Path, chosen: list[str]) -> list[str]:
+    """Record your choice; returns it as kept (only known forms, in FORMS order)."""
+    kept = [f for f in FORMS if f in chosen]
+    if kept:
+        path = item_dir / FORM
+        pick = form_pick(path.read_text(encoding="utf-8")) if path.is_file() else []
+        write_json(item_dir / FORM_CHOICE, {"chosen": kept, "claude_picked": pick, "at": time.time()})
+    return kept
+
+
+def forms_text(chosen: list[str]) -> str:
+    return ", ".join(FORMS[f].replace(" for your phone", "") for f in chosen)
 
 
 # ---------- the guide book (the user's request of 2026-12-06; SPEC.md 5.3) ----------

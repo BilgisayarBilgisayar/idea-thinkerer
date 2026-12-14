@@ -12,7 +12,7 @@ step's details to its brief.
 The user's lines under "Your notes" in `PROPOSAL.md` (often answers to "Needs from you") override
 the rest of the proposal where they differ. Plan accordingly, and copy what later steps must know
 into "Notes for the next run".
-
+{{form}}
 - Turn the proposal's plan into numbered steps. Each step produces files, fits in about 10% of a
   5-hour window, and leaves things in a state another run can pick up from. Keep the proposal's
   order and scope. You may split a big step in two.

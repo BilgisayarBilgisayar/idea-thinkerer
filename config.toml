@@ -51,6 +51,7 @@ brief = "opus"                     # 2. one step's instructions
 guide = "opus"                     # the guide book
 change = "opus"                    # answering your change: a map you saved, a wish, files (SPEC 5.8)
 manual = "opus"                    # an app's manual, when you ask for it (NEXT-PLAN 4)
+form = "opus"                      # what a new app should become (page / Windows / Android), before its plan
 execute = "sonnet"                 # 3. the code
 execute_retry = "opus"             # a step that failed once is retried on this model
 audit = "sonnet"
@@ -63,6 +64,7 @@ brief = "high"                     # one step only, so less thinking is needed
 guide = "high"
 change = "high"
 manual = "high"
+form = "medium"
 execute = "high"
 audit = "medium"
 
@@ -91,6 +93,8 @@ audit_verify = 3                   # checking one audit against its code (SPEC 5
 map = 5                            # drawing a map: a project's from its audits, or an item planned before maps
 manual = 8                         # an app's manual: one long page from its map and audits (a first guess: about
                                    # 30k tokens written on Opus; to measure)
+form = 3                           # Claude's opinion on what a new app should become, before its plan
+                                   # (NEXT-PLAN 4b; a first guess, to measure)
 
 [change]                           # SPEC 5.8: the change run (PRODUCT.md 3C)
 ask_above = 75                     # it asks you first if the change would cost more than this, in % of a

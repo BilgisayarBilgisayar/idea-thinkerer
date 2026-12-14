@@ -1509,6 +1509,27 @@ After the build, the card's "Refresh it" brings the manual up to the code. Take 
 to `docs\idea-thinkerer\` with the map and the guide book. The plan stays the builders' own
 document. `[costs] guide` went from 6 to 10 for the second page (a guess, to measure).
 
+### 5.11 What you get: a page, a Windows program or an Android app (built 2026-12-14; NEXT-PLAN 4b)
+
+A new app can end as a page on this PC, a Windows program (.exe) or an Android app (.apk) for the
+user's phone, or more than one. The user's rule (2026-12-14): the choice comes **after** the user
+and Claude agree on the idea, and Claude gives its opinion on every new app first.
+
+- **When:** an approved proposal for a new app gets a **form run** before its plan (`tasks.plan_execute`,
+  phase `form`, Opus medium, about 3%). An idea about one of the user's projects keeps the project's
+  form: its form task only sets the item up, without a run. Items planned before 2026-12-14 stay pages.
+- **The opinion:** `prompts\execute_form.md` gives the run the proposal and the user's profile
+  (`about-me.md`, with the phone). It writes `FORM.md`: `Pick:` (page, windows, android), why, what
+  each of the three would mean for this app, and what would change Claude's mind. A run that leaves
+  no readable `Pick:` is undone (`settle_form`) and tried again.
+- **Your pick:** the idea's page shows the opinion above the tabs, with Claude's pick ticked
+  ("What you get"). "Build it as this" saves `form.json` (`lab.choose_form`); "Talk it over first"
+  opens the message box. Planning waits for the pick (Home lists it under what needs you). Runs may
+  never write `form.json`; only the form run writes `FORM.md`.
+- **The plan:** the plan run gets the pick and how each form is built here (`form_note`): the
+  first lines of PLAN.md name it, and the last step puts the `.exe`/`.apk` in the app's `dist\`
+  with how to install it. What build runs need in Ubuntu's sandbox: `checks\FINDINGS.md` section 12.
+
 ## 6. Sandbox and permissions
 
 Every idle run is started like this. The flags were checked against the installed CLI, 2.1.333.
