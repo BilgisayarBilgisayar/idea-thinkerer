@@ -50,15 +50,17 @@ class LookTests(unittest.TestCase):
         self.assertEqual(homelooks.task_stage("audit"), "build")
 
     def test_the_pick_and_its_default(self):
-        self.assertEqual(homelooks.look_of({}), "cards")              # Home as it was, until you pick
-        self.assertEqual(homelooks.look_of({"home_look": "loop"}), "loop")
-        self.assertEqual(homelooks.look_of({"home_look": "nonsense"}), "cards")
-        self.assertEqual(len(homelooks.LOOKS), 4)
+        self.assertEqual(homelooks.look_of({}), "loop")               # the user's pick of 12-14
+        self.assertEqual(homelooks.look_of({"home_look": "tonight"}), "tonight")
+        for old in ("cards", "letter", "nonsense"):                    # looks that went: the default
+            self.assertEqual(homelooks.look_of({"home_look": old}), "loop", old)
+        self.assertEqual(list(homelooks.LOOKS), ["loop", "tonight"])
 
     def test_the_dock(self):
-        dock = homelooks.dock("letter", '<input type="hidden" name="key" value="home_look">')
-        self.assertEqual(len(re.findall(r'data-home-look="', dock)), 4)
-        self.assertIn('value="letter" data-home-look="letter" class="on" aria-pressed="true"', dock)
+        dock = homelooks.dock("tonight", '<input type="hidden" name="key" value="home_look">')
+        self.assertEqual(re.findall(r'data-home-look="([a-z]+)"', dock), ["loop", "tonight"])
+        self.assertIn('value="tonight" data-home-look="tonight" class="on" aria-pressed="true"', dock)
+        self.assertNotIn("Cards", dock)
         self.assertIn('action="/settings"', dock)
 
     def test_only_its_own_scripts_are_served(self):
@@ -77,13 +79,27 @@ class LookTests(unittest.TestCase):
                 self.assertIsNotNone(homelooks.script_file(imp), f"{js.name} imports {imp}")
         for js in homelooks.STATIC.glob("*.js"):
             self.assertIn(js.stem, sources, f"{js.name} has no source")
+        self.assertEqual(set(sources), {"common", "home", *homelooks.LOOKS})     # one source per look
+
+    def test_tonight_has_its_day_sky(self):
+        """The day hours get their own sky (the app's night hours turned around, no real sun times), and
+        the clouds stand still for those who ask for less motion."""
+        src = (SRC / "tonight.ts").read_text(encoding="utf-8")
+        for part in ("function days(", 'class="dy"', 'class="dawn"', 'class="dusk"', 'class="cl"', "sun low", "moon("):
+            self.assertIn(part, src)
+        self.assertNotIn("fetch(", src)
+        css = homelooks.css()
+        self.assertIn(":root.day{--tn-day", css)
+        self.assertRegex(css, r"prefers-reduced-motion:reduce\)\{\.tn-sky \.cl\{animation:none")
+        self.assertNotIn(".lt", css)                                     # Letter is gone
 
     def test_the_page_falls_back_to_the_cards(self):
         body = homelooks.page("tonight", "<form></form>", '<div data-live="home">cards</div>', "<form>idea</form>")
         self.assertTrue(body.startswith('<div class="hl" data-look="tonight">'))
         self.assertIn("<noscript><style>", body)          # without the script, the cards show
         self.assertIn('<div class="hl-compose"><form>idea</form></div>', body)
-        self.assertIn('data-look="cards"', homelooks.page("nonsense", "", "", ""))
+        self.assertIn('data-look="loop"', homelooks.page("cards", "", "", ""))
+        self.assertIn(".hl .hl-classic{display:none}", homelooks.css())   # with it, only when a look fails
 
 
 class HomeHttpTests(unittest.TestCase):
@@ -129,7 +145,7 @@ class HomeHttpTests(unittest.TestCase):
 
     def test_home_carries_its_data_and_its_cards(self):
         page = self.request("GET", "/")[4]
-        self.assertIn('<div class="hl" data-look="cards">', page)
+        self.assertIn('<div class="hl" data-look="loop">', page)
         self.assertIn('<script type="module" src="/static/home/home.js"></script>', page)
         for card in ("Needs you", "Next up", "Recently", "A new idea", 'action="/ideas"'):
             self.assertIn(card, page)                       # the cards are all there, whatever the look
@@ -162,18 +178,26 @@ class HomeHttpTests(unittest.TestCase):
         self.assertEqual(self.request("GET", "/static/home/missing.js")[0], 404)
 
     def test_the_pick_is_remembered(self):
-        form = {"t": self.site.token, "key": "home_look", "value": "letter", "back": "/"}
+        form = {"t": self.site.token, "key": "home_look", "value": "tonight", "back": "/"}
         status, location = self.request("POST", "/settings", form)[:2]
         self.assertEqual((status, location), (303, "/"))
         self.assertEqual(json.loads((self.root / "state" / "settings.json").read_text(encoding="utf-8"))["home_look"],
-                         "letter")
+                         "tonight")
         page = self.request("GET", "/")[4]
-        self.assertIn('<div class="hl" data-look="letter">', page)
-        self.assertIn('data-home-look="letter" class="on" aria-pressed="true"', page)
-        self.assertEqual(self.request("POST", "/settings", {**form, "value": "nonsense"})[0], 404)
+        self.assertIn('<div class="hl" data-look="tonight">', page)
+        self.assertIn('data-home-look="tonight" class="on" aria-pressed="true"', page)
+        for gone in ("nonsense", "cards", "letter"):
+            self.assertEqual(self.request("POST", "/settings", {**form, "value": gone})[0], 404, gone)
         self.assertIn("err=stale", self.request("POST", "/settings", {**form, "t": "old"})[1])
         self.assertEqual(json.loads((self.root / "state" / "settings.json").read_text(encoding="utf-8"))["home_look"],
-                         "letter")
+                         "tonight")
+
+    def test_an_old_pick_shows_the_default(self):
+        (self.root / "state" / "settings.json").write_text(json.dumps({"home_look": "letter"}), encoding="utf-8")
+        page = self.request("GET", "/")[4]
+        self.assertIn('<div class="hl" data-look="loop">', page)
+        self.assertIn('data-home-look="loop" class="on" aria-pressed="true"', page)
+        self.assertNotIn('data-home-look="letter"', page)
 
 
 if __name__ == "__main__":

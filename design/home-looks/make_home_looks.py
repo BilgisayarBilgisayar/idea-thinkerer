@@ -4,7 +4,8 @@ headless Edge and stops; without, it serves until Ctrl+C so you can click around
 
     python design\\home-looks\\make_home_looks.py                 serve at http://127.0.0.1:8719/
     python design\\home-looks\\make_home_looks.py --shots         pictures of each look, night and day, and a phone
-    options: --port N, --paused, --running, --empty, --look tonight|loop|letter|cards, --day
+    options: --port N, --paused, --running, --empty, --look loop|tonight, --day, --night 23:00-08:00 (night
+    hours, to see Tonight's sky at another part of the day; the pictures then get a "-night-HHMM" tag)
 """
 from __future__ import annotations
 
@@ -77,7 +78,7 @@ def sample(root: Path, flags: list[str]) -> webui.Site:
         "five_hour": {"util": 46.0, "resets_at": now + 95 * 60},
         "seven_day": {"util": 41.0, "resets_at": now + 3.2 * 86400}, "at": now - 300, "source": "test"}),
         encoding="utf-8")
-    settings = {}
+    settings = night_of(flags)
     if "--look" in flags:
         settings["home_look"] = flags[flags.index("--look") + 1]
     if "--day" in flags:
@@ -90,6 +91,14 @@ def sample(root: Path, flags: list[str]) -> webui.Site:
             "started": now - 420, "pid": os.getpid(), "task": "Tide Clock: tides on e-ink: step 03"}), encoding="utf-8")
     problems = ([] if empty else ["The audit of **piano-practice** failed twice; its log says why."])
     return webui.Site(root, problems=lambda st, runs: problems, activity=lambda: None, launch=lambda args: None)
+
+
+def night_of(flags: list[str]) -> dict:
+    """--night 03:00-15:00 as the settings' night hours, or nothing (the app's own default)."""
+    if "--night" not in flags:
+        return {}
+    start, end = flags[flags.index("--night") + 1].split("-")
+    return {"night_start": start, "night_end": end}
 
 
 def take(url: str, out: Path, w: int, h: int) -> None:
@@ -122,16 +131,18 @@ def main() -> None:
                 server.server_close()
             return
         tag = "".join("-" + f[2:] for f in flags if f in ("--paused", "--running", "--empty"))
+        night = night_of(flags)                      # another night: every picture, tagged with it
+        hours = "-night-" + night["night_start"].replace(":", "") if night else ""
         threads = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
         threads.start()
         try:
             for theme in ("night", "day") if not tag else ("night",):
                 for look in homelooks.LOOKS:
-                    webui.write_json(site.state_dir / "settings.json", {"home_look": look, "appearance": theme})
-                    take(url, HERE / f"{look}-{theme}{tag}.png", 1440, 1000)
+                    webui.write_json(site.state_dir / "settings.json", {**night, "home_look": look, "appearance": theme})
+                    take(url, HERE / f"{look}-{theme}{tag}{hours}.png", 1440, 1000)
             for look in homelooks.LOOKS if not tag else ():
-                webui.write_json(site.state_dir / "settings.json", {"home_look": look, "appearance": "night"})
-                take(url, HERE / f"{look}-phone.png", 500, 1100)
+                webui.write_json(site.state_dir / "settings.json", {**night, "home_look": look, "appearance": "night"})
+                take(url, HERE / f"{look}-phone{hours}.png", 500, 1100)
         finally:
             server.shutdown()
             server.server_close()

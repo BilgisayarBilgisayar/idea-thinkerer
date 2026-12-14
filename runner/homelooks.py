@@ -1,18 +1,20 @@
 """Home's looks (NEXT-PLAN.md 3: "Home is too boring: three looks for Home, as for the map"). Home shows the
-same things in each look, with every button and form working; only the way they are laid out changes:
+same things in each look, with every button and form working; only the way they are laid out changes.
+Four were built on 2026-12-14; the user kept two the same day:
 
-- Cards: Home as it was, cards one under the other. The default until you pick another.
-- Tonight: the hours around now as a strip of sky, the 5-hour window and its reset on it, what ran
-  earlier on its left, what needs you at "now", and what comes next on its right.
 - The loop: the app's loop, idea to proposal to your decision to building to the result, drawn as a
-  ring of moons; everything on Home sits at its stage of the loop, with problems in the middle.
-- Letter: the app writes to you, in sentences: what needs you, what it does next, what it did lately.
+  ring of moons; everything on Home sits at its stage of the loop, with problems in the middle. The
+  default.
+- Tonight: the hours around now as a strip of sky (your night hours dark and starry, the day hours lit,
+  with dawn and dusk at their edges, a few clouds and the sun on its arc), the 5-hour window and its
+  reset on it, what ran earlier on its left, what needs you at "now", and what comes next on its right.
 
-The server writes Home's data as JSON beside the cards (webui.home_data); the browser draws the look from
-it with the app's own script, written in TypeScript (runner\\web\\src\\home, compiled to static\\home\\*.js,
-served as /static/home/<file>.js): nothing in the page runs, as the Content-Security-Policy asks. Without
-the script, Home shows its cards whatever look is picked. The pick is remembered in state\\settings.json
-("home_look"), as the map's look is.
+The server writes Home's data as JSON beside the old cards (webui.home_data); the browser draws the look
+from it with the app's own script, written in TypeScript (runner\\web\\src\\home, compiled to
+static\\home\\*.js, served as /static/home/<file>.js): nothing in the page runs, as the
+Content-Security-Policy asks. The cards are not a look any more: they are only what Home shows when the
+script can't run (no JavaScript, or a look that failed to draw). The pick is remembered in
+state\\settings.json ("home_look"), as the map's look is; an old pick ("cards", "letter") means the default.
 """
 from __future__ import annotations
 
@@ -22,8 +24,8 @@ from pathlib import Path
 
 import mapstage
 
-LOOKS = {"cards": "Cards", "tonight": "Tonight", "loop": "The loop", "letter": "Letter"}
-DEFAULT_LOOK = "cards"
+LOOKS = {"loop": "The loop", "tonight": "Tonight"}
+DEFAULT_LOOK = "loop"
 STATIC = Path(__file__).resolve().parent / "static" / "home"
 SCRIPT = "home.js"                       # the entry; it imports the others from the same folder
 NAME_RE = re.compile(r"[a-z][a-z0-9-]*\.js")
@@ -74,8 +76,8 @@ def data_block(d: dict) -> str:
 
 def dock(look: str, fields: str) -> str:
     """The buttons that switch Home's look, the one in use pressed. Without the script they post the form
-    and the page comes back in that look (its cards, if the script can't run); with it, the look changes
-    in place and the pick is saved in the background."""
+    and the pick is saved (the page still shows the cards, as the script can't run); with it, the look
+    changes in place and the pick is saved in the background."""
     buttons = "".join(f'<button type="submit" name="value" value="{k}" data-home-look="{k}" '
                       f'class="{"on" if k == look else ""}" aria-pressed="{"true" if k == look else "false"}">'
                       f"{esc(name)}</button>" for k, name in LOOKS.items())
@@ -88,8 +90,8 @@ NOSCRIPT = ("<noscript><style>.hl .hl-classic{display:block!important}.hl .hl-vi
 
 
 def page(look: str, dock_html: str, classic: str, compose: str) -> str:
-    """Home's body: the heading and the dock, the cards (Home's live part and the new idea box), and the
-    empty view the script draws the look in. The script moves the new idea box into the look's place for
+    """Home's body: the heading and the dock, the cards (Home's live part and the new idea box, shown only
+    without the script), and the empty view the script draws the look in. The script moves the new idea box into the look's place for
     it, so what you type survives a switch."""
     look = look if look in LOOKS else DEFAULT_LOOK
     return (f'<div class="hl" data-look="{look}"><div class="hl-head"><h1>Home</h1>{dock_html}</div>'

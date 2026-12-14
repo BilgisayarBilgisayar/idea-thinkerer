@@ -1,11 +1,17 @@
 // Home's looks (runner/homelooks.py): draws the look you picked from Home's data, keeps it up to date as the
-// app's live script renews Home's cards, and switches looks in place from the dock.
+// app's live script renews Home's cards, and switches looks in place from the dock. The cards themselves
+// show only when the script can't run, or a look fails to draw.
 import type { HomeData, Look } from "./common.js";
 import { tonight } from "./tonight.js";
 import { loop } from "./loop.js";
-import { letter } from "./letter.js";
 
-const LOOKS: Record<string, Look> = { tonight, loop, letter };
+const LOOKS: Record<string, Look> = { loop, tonight };
+const DEFAULT = "loop";
+
+// A look by its name; anything else (an old pick, "cards" or "letter") is the default.
+function pick(name: string | null): string {
+  return name && Object.prototype.hasOwnProperty.call(LOOKS, name) ? name : DEFAULT;
+}
 
 function boot(): void {
   const root = document.querySelector<HTMLElement>(".hl");
@@ -14,7 +20,7 @@ function boot(): void {
   const compose = root?.querySelector<HTMLElement>(".hl-compose");
   if (!root || !view || !live || !compose) return;
   const home = compose.parentElement!;            // where the new idea box sits in the cards
-  let look = root.getAttribute("data-look") || "cards";
+  let look = pick(root.getAttribute("data-look"));
   let pending = false;
   let width = 0;
 
@@ -40,11 +46,6 @@ function boot(): void {
     width = view!.clientWidth;
     const which = LOOKS[look];
     root!.classList.remove("hl-failed");
-    if (!which) {                                   // the cards: the box goes back under them
-      if (compose!.parentElement !== home) home.appendChild(compose!);
-      view!.replaceChildren();
-      return;
-    }
     const d = data();
     try {
       if (!d) throw new Error("Home's data is missing");
@@ -60,7 +61,7 @@ function boot(): void {
   }
 
   function use(name: string): void {
-    look = name in LOOKS || name === "cards" ? name : "cards";
+    look = pick(name);
     root!.setAttribute("data-look", look);
     root!.querySelectorAll<HTMLButtonElement>("[data-home-look]").forEach((b) => {
       const on = b.getAttribute("data-home-look") === look;
@@ -74,7 +75,7 @@ function boot(): void {
     const b = (e.target as Element).closest<HTMLButtonElement>("[data-home-look]");
     if (!b || !b.form) return;
     e.preventDefault();
-    const name = b.getAttribute("data-home-look") || "cards";
+    const name = pick(b.getAttribute("data-home-look"));
     if (name === look) return;
     use(name);
     const body = new URLSearchParams(new FormData(b.form) as unknown as Record<string, string>);
@@ -89,7 +90,7 @@ function boot(): void {
   let timer = 0;
   window.addEventListener("resize", () => {
     clearTimeout(timer);
-    timer = window.setTimeout(() => { if (LOOKS[look] && Math.abs(view!.clientWidth - width) > 40) draw(); }, 200);
+    timer = window.setTimeout(() => { if (Math.abs(view!.clientWidth - width) > 40) draw(); }, 200);
   });
   root.classList.add("hl-js");
   draw();

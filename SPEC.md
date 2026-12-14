@@ -805,21 +805,27 @@ discussion below:
 - **Home:** how many things need you and the next chance for idle runs, Needs you, Next up (the
   scheduler's queue in its own order, with "Do it now" on the first task), Recently, and the box for
   a new idea.
-  **Four looks** for it (2026-12-14, NEXT-PLAN.md 3: "Home is too boring"; `runner\homelooks.py`),
-  switched in place on the dock beside the heading, the pick kept in `state\settings.json`
-  (`home_look`) as the map's is: Cards (Home as it was, the default), Tonight (the hours around now as
-  a strip of sky, with the 5-hour window, when idle runs may start, the runs that ran and the reset;
-  under it what ran earlier, what needs you now and what comes next), The loop (idea, proposal, your
-  decision, building, result as a ring of moons, everything on Home at its stage, problems in the
-  middle) and Letter (the app writes to you in sentences, with the idea box as its postscript). Each
-  shows the same things and keeps every form; the server writes Home's data as JSON in its live part
-  (`home_data`), and the browser draws the look from it. You try them for about a week, then pick one.
+  **Two looks** for it (`runner\homelooks.py`), switched in place on the dock beside the heading, the
+  pick kept in `state\settings.json` (`home_look`) as the map's is. Four were built on 2026-12-14
+  (NEXT-PLAN.md 3: "Home is too boring"); the user kept two the same day: **The loop** (the default:
+  idea, proposal, your decision, building, result as a ring of moons, everything on Home at its
+  stage, problems in the middle) and **Tonight** (the hours around now as a strip of sky, with the
+  5-hour window, when idle runs may start, the runs that ran and the reset; under it what ran
+  earlier, what needs you now and what comes next). Tonight's sky: your night hours dark with
+  stars; your day hours (the rest, so sunrise is when your night hours end and sunset when they
+  begin: no real sun times, nothing fetched) a sky gradient with dawn and dusk glowing at their
+  edges, a few clouds fixed to their hours (they sway a little unless the system asks for
+  reduced motion), and the sun on its dotted arc at now, low and warm near dusk; by night a moon at now.
+  Labels on the sky sit on small chips so they read in both themes. Cards and Letter went: a saved
+  pick of either shows The loop. Each look shows the same things and keeps every form; the server
+  writes Home's data as JSON in its live part (`home_data`), and the browser draws the look from it.
   These scripts are the app's first in **TypeScript**: sources in `runner\web\src\home\`, compiled
   into `runner\static\home\*.js` (both are committed; the app serves only the compiled files, as
   `/static/home/<file>.js`). **Build:** `npm install` once, then `npm run build` in `runner\web` (Node
-  from Ubuntu works: `wsl -d Ubuntu-24.04` and `cd` to the folder under `/mnt/c`). Without the
-  script, Home shows its cards whatever look is picked. `design\home-looks\make_home_looks.py` serves
-  the looks on made-up data and takes pictures of them.
+  from Ubuntu works: `wsl -d Ubuntu-24.04` and `cd` to the folder under `/mnt/c`). The old cards are
+  not a look: Home shows them only when the script can't run (no JavaScript) or a look fails to
+  draw. `design\home-looks\make_home_looks.py` serves the looks on made-up data and takes pictures
+  of them (`--night 03:00-14:00` moves your night hours to see Tonight's sky at another time of day).
 - **Activity:** what the run in progress is doing, the scheduler's checks, the cost at API prices
   (this week and last: idle runs by kind of work, your chats by folder, and each item so far), and
   the last 20 runs. Costs: idle runs use the `cost_usd` Claude Code reports; your chats are priced

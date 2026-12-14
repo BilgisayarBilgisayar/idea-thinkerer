@@ -1,7 +1,11 @@
 import { tonight } from "./tonight.js";
 import { loop } from "./loop.js";
-import { letter } from "./letter.js";
-const LOOKS = { tonight, loop, letter };
+const LOOKS = { loop, tonight };
+const DEFAULT = "loop";
+// A look by its name; anything else (an old pick, "cards" or "letter") is the default.
+function pick(name) {
+    return name && Object.prototype.hasOwnProperty.call(LOOKS, name) ? name : DEFAULT;
+}
 function boot() {
     const root = document.querySelector(".hl");
     const view = root?.querySelector(".hl-view");
@@ -10,7 +14,7 @@ function boot() {
     if (!root || !view || !live || !compose)
         return;
     const home = compose.parentElement; // where the new idea box sits in the cards
-    let look = root.getAttribute("data-look") || "cards";
+    let look = pick(root.getAttribute("data-look"));
     let pending = false;
     let width = 0;
     function data() {
@@ -37,12 +41,6 @@ function boot() {
         width = view.clientWidth;
         const which = LOOKS[look];
         root.classList.remove("hl-failed");
-        if (!which) { // the cards: the box goes back under them
-            if (compose.parentElement !== home)
-                home.appendChild(compose);
-            view.replaceChildren();
-            return;
-        }
         const d = data();
         try {
             if (!d)
@@ -61,7 +59,7 @@ function boot() {
         }
     }
     function use(name) {
-        look = name in LOOKS || name === "cards" ? name : "cards";
+        look = pick(name);
         root.setAttribute("data-look", look);
         root.querySelectorAll("[data-home-look]").forEach((b) => {
             const on = b.getAttribute("data-home-look") === look;
@@ -75,7 +73,7 @@ function boot() {
         if (!b || !b.form)
             return;
         e.preventDefault();
-        const name = b.getAttribute("data-home-look") || "cards";
+        const name = pick(b.getAttribute("data-home-look"));
         if (name === look)
             return;
         use(name);
@@ -91,7 +89,7 @@ function boot() {
     let timer = 0;
     window.addEventListener("resize", () => {
         clearTimeout(timer);
-        timer = window.setTimeout(() => { if (LOOKS[look] && Math.abs(view.clientWidth - width) > 40)
+        timer = window.setTimeout(() => { if (Math.abs(view.clientWidth - width) > 40)
             draw(); }, 200);
     });
     root.classList.add("hl-js");

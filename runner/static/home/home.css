@@ -1,41 +1,74 @@
-/* Home's looks (homelooks.py; drawn by static/home/*.js, compiled from runner/web/src/home). Cards is Home
-   as it was; the other looks hide the cards and draw from the same data. Without the script the cards show. */
+/* Home's looks (homelooks.py; drawn by static/home/*.js, compiled from runner/web/src/home): The loop and
+   Tonight, drawn from Home's data. The cards show only without the script (noscript) or when a look fails. */
 .hl-head{display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:10px 20px}
 .hl-dock{display:inline-flex;align-items:center;gap:2px;background:var(--card);border-radius:999px;padding:4px;margin:0 0 8px;font-size:13.5px}
 .hl-dock span{color:var(--dim);margin:0 6px 0 10px}
 .hl-dock button{border:0;background:none;padding:5px 13px;border-radius:999px;color:var(--mist);cursor:pointer;white-space:nowrap}
 .hl-dock button:hover{color:var(--text)}
 .hl-dock button.on{background:var(--act-bg);color:var(--act-fg)}
-.hl .hl-view{display:none}
-.hl:not([data-look=cards]) .hl-classic{display:none}
-.hl:not([data-look=cards]) .hl-view{display:block}
+.hl .hl-classic{display:none}
 .hl.hl-failed .hl-classic{display:block}.hl.hl-failed .hl-view{display:none}
 .hl-view ul,.hl-view ol{margin:0;padding:0}
 .hl-view .hl-compose .sec{margin:18px 0 10px}.hl-view .hl-compose .sec h2{font-size:19px}
 .hl-view .compose{grid-template-columns:minmax(0,1fr) auto;border-radius:22px}.hl-view .compose select{grid-column:1/-1;grid-row:2}
-.hl-view .go form.do .muted,.lt-go form.do .muted{display:none}
+.hl-view .go form.do .muted{display:none}
 
 /* ---------- Tonight: the hours around now ---------- */
-:root{--tn-day:#1C2846;--tn-night:#0A1122;--tn-zone:#7FCFC62E}
-:root.day{--tn-day:#F6F8FD;--tn-night:#26335F;--tn-zone:#0E8F7E24}
+/* The sky: night hours dark with stars; day hours lit from the top down to a hazy horizon, warmed at dawn
+   and dusk, with a few clouds and the sun on its arc. In the app's night theme the day stays dusky, so
+   the page around it stays calm; in its day theme it is a light morning blue. */
+:root{--tn-day:#1C2846;--tn-night:#0A1122;--tn-zone:#7FCFC62E;--tn-hi:#203860;--tn-lo:#3A5583;--tn-warm:#D9825F;
+--tn-rose:#8A5C92;--tn-sun:#F6C867;--tn-sun-in:#FFEBB8;--tn-cloud:#A9B8D8;--tn-cloud-o:.2;--tn-arc:#F2C46D55;--tn-chip:#192540D9}
+:root.day{--tn-day:#F6F8FD;--tn-night:#26335F;--tn-zone:#0E8F7E24;--tn-hi:#7EB0E2;--tn-lo:#DCE9F7;--tn-warm:#F6A577;
+--tn-rose:#C08DC4;--tn-sun:#FFB61C;--tn-sun-in:#FFF4CF;--tn-cloud:#FFFFFF;--tn-cloud-o:.9;--tn-arc:#B9780066;--tn-chip:#FFFFFFD9}
 .tn-sky{position:relative;height:214px;border-radius:28px;overflow:hidden;background:var(--tn-day);
 font-family:Bahnschrift,"Segoe UI Variable Text","Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
 .tn-sky::after{content:"";position:absolute;left:0;right:0;bottom:0;height:34px;border-top:1px solid var(--line);background:var(--card)}
-.tn-sky .nt{position:absolute;top:0;bottom:34px;background:linear-gradient(180deg,var(--tn-night),color-mix(in srgb,var(--tn-night) 78%,var(--tn-day)))}
+.tn-air{position:absolute;left:0;right:0;top:0;bottom:34px;overflow:hidden}
+.tn-sky .dy{position:absolute;top:0;bottom:0;background:linear-gradient(180deg,var(--tn-hi),color-mix(in srgb,var(--tn-hi) 45%,var(--tn-lo)) 55%,var(--tn-lo))}
+.tn-sky .nt{position:absolute;top:0;bottom:0;background:linear-gradient(180deg,var(--tn-night),color-mix(in srgb,var(--tn-night) 78%,var(--tn-day)))}
+/* dawn and dusk: 2 hours of the day sky darkening into the night's edge (so it has none), and a warm
+   glow low on the horizon around sunrise and sunset; sunrise sits at 27.3% of .dawn, sunset at 72.7% of .dusk */
+.tn-sky .dawn,.tn-sky .dusk{position:absolute;top:0;bottom:0;pointer-events:none}
+.tn-sky .dusk{background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--tn-night) 45%,transparent) 52%,var(--tn-night) 72.7%,transparent)}
+.tn-sky .dawn{background:linear-gradient(270deg,transparent,color-mix(in srgb,var(--tn-night) 45%,transparent) 52%,var(--tn-night) 72.7%,transparent)}
+.tn-sky .dawn::after,.tn-sky .dusk::after{content:"";position:absolute;inset:0;
+-webkit-mask-image:linear-gradient(180deg,transparent 18%,#000 96%);mask-image:linear-gradient(180deg,transparent 18%,#000 96%)}
+.tn-sky .dusk::after{background:linear-gradient(90deg,transparent 8%,color-mix(in srgb,var(--tn-warm) 45%,transparent) 46%,var(--tn-warm) 66%,color-mix(in srgb,var(--tn-rose) 75%,transparent) 80%,transparent 97%)}
+.tn-sky .dawn::after{background:linear-gradient(270deg,transparent 8%,color-mix(in srgb,var(--tn-warm) 45%,transparent) 46%,var(--tn-warm) 66%,color-mix(in srgb,var(--tn-rose) 75%,transparent) 80%,transparent 97%)}
+.tn-sky .arc{position:absolute;inset:0;width:100%;height:100%}
+.tn-sky .arc polyline{fill:none;stroke:var(--tn-arc);stroke-width:1.5;stroke-dasharray:1 5;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.tn-sky .cl{position:absolute;width:var(--w);height:calc(var(--w) * .26);transform:translateX(-50%);border-radius:999px;
+background:var(--tn-cloud);opacity:var(--tn-cloud-o);filter:blur(.6px);animation:tn-drift 42s ease-in-out infinite alternate}
+.tn-sky .cl::before,.tn-sky .cl::after{content:"";position:absolute;bottom:20%;border-radius:50%;background:inherit}
+.tn-sky .cl::before{left:16%;width:38%;aspect-ratio:1}
+.tn-sky .cl::after{left:42%;width:46%;aspect-ratio:1;bottom:12%}
+@keyframes tn-drift{from{translate:-7px 0}to{translate:7px 0}}
+.tn-orb{position:absolute;left:0;right:0;top:0;bottom:34px;overflow:hidden;z-index:2;pointer-events:none}
+.tn-orb .sun{position:absolute;width:20px;height:20px;border-radius:50%;transform:translate(-50%,-50%);
+background:radial-gradient(circle,var(--tn-sun-in) 0 30%,var(--tn-sun) 70%);
+box-shadow:0 0 0 7px color-mix(in srgb,var(--tn-sun) 22%,transparent),0 0 34px 12px color-mix(in srgb,var(--tn-sun) 38%,transparent)}
+.tn-orb .sun.low{background:radial-gradient(circle,var(--tn-sun-in) 0 22%,var(--tn-sun) 55%,var(--tn-warm));
+box-shadow:0 0 0 7px color-mix(in srgb,var(--tn-warm) 26%,transparent),0 0 40px 16px color-mix(in srgb,var(--tn-warm) 42%,transparent)}
+.tn-orb .mn{position:absolute;transform:translate(-50%,-50%);line-height:0;filter:drop-shadow(0 0 6px #DCE4F866)}
+.tn-orb .mn .disc{fill:var(--tn-night);stroke:#DCE4F855;stroke-width:1}.tn-orb .mn .lit{fill:#E9EEFB}
+.tn-sky .win span,.tn-sky .zl,.tn-sky .rs b,.tn-sky .ear{background:var(--tn-chip);border-radius:6px;padding:1px 6px}
+@media (prefers-reduced-motion:reduce){.tn-sky .cl{animation:none}}
+.tn-sky .win,.tn-sky .zone,.tn-sky .run{z-index:1}            /* over the clouds, which move */
 .tn-sky .st{position:absolute;border-radius:50%;background:#DCE4F8;opacity:.75}
 .tn-sky .hr{position:absolute;bottom:0;height:34px;z-index:1;border-left:1px solid var(--line);width:0}
 .tn-sky .hr b{position:absolute;left:5px;top:9px;font-weight:400;font-size:12.5px;color:var(--mist);letter-spacing:.02em}
 .tn-sky .hr.mid b{color:var(--lamptext);font-weight:600}
 .tn-sky .win{position:absolute;top:36px;height:10px;border:1.5px dashed var(--mist);border-bottom:0;border-radius:6px 6px 0 0;opacity:.85}
-.tn-sky .win span{position:absolute;left:8px;bottom:14px;white-space:nowrap;font-size:12.5px;color:var(--mist)}
+.tn-sky .win span{position:absolute;left:8px;bottom:12px;white-space:nowrap;font-size:12.5px;color:var(--mist)}
 .tn-sky .zone{position:absolute;top:48px;bottom:34px;background:var(--tn-zone);border-top:2.5px solid var(--tide)}
-.tn-sky .zl{position:absolute;top:56px;z-index:3;background:var(--tn-day);padding:0 5px;border-radius:6px;transform:translateX(calc(-100% - 8px));font-size:12.5px;color:var(--tide);white-space:nowrap}
+.tn-sky .zl{position:absolute;top:56px;z-index:3;transform:translateX(calc(-100% - 8px));font-size:12.5px;color:var(--tide);white-space:nowrap}
 .tn-sky .rs{position:absolute;top:48px;bottom:34px;border-left:1.5px solid var(--mist)}
-.tn-sky .rs b{position:absolute;left:7px;bottom:30px;white-space:nowrap;font-weight:400;font-size:12.5px;color:var(--text)}
+.tn-sky .rs{z-index:1}.tn-sky .rs b{position:absolute;left:7px;bottom:30px;white-space:nowrap;font-weight:400;font-size:12.5px;color:var(--text)}
 .tn-sky .run{position:absolute;bottom:52px;height:8px;border-radius:4px;background:var(--tide);min-width:6px}
 .tn-sky .run.bad{background:var(--bad)}.tn-sky .run.live{background:var(--lamp)}
 .tn-sky .zl.r{transform:none;margin-left:8px}
-.tn-sky .ear{position:absolute;left:14px;bottom:66px;font-size:12px;color:var(--mist)}
+.tn-sky .ear{position:absolute;left:14px;bottom:66px;z-index:1;font-size:12px;color:var(--mist)}
 .tn-sky .now{position:absolute;top:0;bottom:34px;width:0;border-left:2px solid var(--lamp);z-index:2;filter:var(--glow)}
 .tn-sky .now span{position:absolute;bottom:-27px;left:0;transform:translateX(-50%);background:var(--lamp);color:var(--onlamp);
 border-radius:999px;padding:1px 10px;font-size:13px;font-weight:600;white-space:nowrap}
@@ -50,8 +83,8 @@ border-radius:999px;padding:1px 10px;font-size:13px;font-weight:600;white-space:
 .tn-needs li.bad{border-color:var(--bad)}.tn-needs li.ok{border-color:var(--tide)}
 .tn-paused{color:var(--lamptext);margin:0 0 10px}
 .tn-running{background:var(--card);border-radius:14px;padding:10px 14px;margin:0 0 10px}
-.tn-running span,.lt-running span,.lp-running span{display:block}
-.tn-running small,.lt-running small,.lp-running small{display:block;color:var(--mist);font-size:13px}
+.tn-running span,.lp-running span{display:block}
+.tn-running small,.lp-running small{display:block;color:var(--mist);font-size:13px}
 .tn-chance{font-family:"Sitka Text",Georgia,serif;font-size:16.5px;margin:0 0 14px}
 .tn-queue{list-style:none}.tn-queue li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:8px;margin:0 0 10px;font-size:14.5px}
 .tn-queue .c{color:var(--tide);font-size:15px}.tn-queue .go{grid-column:1/-1}
@@ -101,30 +134,3 @@ grid-template-areas:". give ." "take center write" "build center decide" ". hub 
 .lp-take,.lp-build,.lp-write,.lp-decide{justify-self:stretch;width:auto}
 .lp-st{border-top:1px solid var(--line);padding-top:14px}
 }
-
-/* ---------- Letter: the app writes to you ---------- */
-.lt{max-width:720px;background:var(--card);border-radius:10px;padding:40px 56px 36px;margin-top:10px;
-background-image:radial-gradient(ellipse 75% 50% at 8% 0%,color-mix(in srgb,var(--lamp) 14%,transparent),transparent 70%);
-font:19px/1.68 "Sitka Text",Georgia,serif;overflow-wrap:anywhere}
-.lt p{margin:0 0 1em}
-.lt-date{text-align:right;font:13.5px "Segoe UI Variable Text","Segoe UI",sans-serif;color:var(--mist);margin-bottom:22px!important}
-.lt-hi{font:italic 400 46px/1.1 "Sitka Display","Sitka Heading",Georgia,serif;margin:0 0 20px}
-.lt-needs{list-style:none;margin:0 0 1.1em!important}
-.lt-needs li{position:relative;padding-left:28px;margin:0 0 .55em}
-.lt-needs li::before{content:"";position:absolute;left:4px;top:.62em;width:10px;height:10px;border-radius:50%;background:var(--lamp);box-shadow:0 0 8px var(--lamp)}
-.lt-needs li.bad::before{background:var(--bad);box-shadow:none}.lt-needs li.ok::before{background:var(--tide);box-shadow:none}
-.lt-queue{padding-left:1.6em!important;margin:0 0 1em!important}.lt-queue li{margin:0 0 .3em}.lt-queue small{color:var(--mist);font-size:15px}
-.lt-cost{color:var(--mist);font-size:15px}
-.lt-go{margin:0 0 1em}.lt-go p{margin:0 0 .4em}.lt-go form.do{margin:0 0 .4em;font:15px "Segoe UI Variable Text","Segoe UI",sans-serif}
-.lt-go .small{font:13px/1.5 "Segoe UI Variable Text","Segoe UI",sans-serif}
-.lt .small.muted{font-family:"Segoe UI Variable Text","Segoe UI",sans-serif;font-size:13px;line-height:1.5}
-.lt-paused{color:var(--lamptext)}
-.lt-running{border-left:3px solid var(--lamp);padding:2px 0 2px 16px;margin:0 0 1em;font:15px/1.5 "Segoe UI Variable Text","Segoe UI",sans-serif}
-.lt-running p{margin:0 0 4px;font-family:"Sitka Text",Georgia,serif;font-size:17px}
-.lt-sign{font-style:italic;font-size:22px;margin:1.4em 0 0!important}
-.lt-ps{border-top:1px dashed var(--line);margin-top:26px;padding-top:16px;font-size:17px}
-.lt-ps .hl-compose .sec{display:none}
-.lt-ps .compose{background:none;border:0;border-bottom:1.5px solid var(--line);border-radius:0;padding:4px 0;margin:0;font-size:15px}
-.lt-ps .compose textarea{font:18px/1.5 "Sitka Text",Georgia,serif}
-.lt-ps .compose:focus-within{border-color:var(--lamp)}
-@media (max-width:860px){.lt{padding:26px 20px 24px;font-size:17.5px}.lt-hi{font-size:36px}}
