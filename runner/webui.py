@@ -3763,7 +3763,9 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
         if controls:
             out.append(card("Build", controls))
         out.append(council_card(site, st, i.proposal.name, here))
-    if i.item_dir is not None and pref is None:
+    if pref is not None:                               # the project's page while it's being built
+        out.append(manual_card(site, "project", home, here))
+    elif i.item_dir is not None:
         out.append(manual_card(site, "idea", i.slug, here))
     out.append(cost_card(st, i))
     if pref is not None:
