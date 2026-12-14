@@ -90,6 +90,8 @@ How: written from the audits and the map (cheap: no full re-read of the code), a
 app's look, kept in `projects\<name>\`. A "Write the manual" / "Refresh" button shows the cost
 first; refreshed only on demand. First, one sample by hand for the idea thinkerer itself (the
 user needs it most), and the user reacts before it becomes a run.
+**Sample done 12-14** (artifact 83386136…, source `state\manual\thinkerer-manual.html`): the user
+said "this looks just as I wanted". Next: make it a run any app can get.
 
 ## 5. Try the map on real work
 
