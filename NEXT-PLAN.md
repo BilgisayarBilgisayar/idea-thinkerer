@@ -4,7 +4,7 @@ The user's list of 2026-12-12, discussed point by point on 2026-12-14. Each item
 PRODUCT.md / SPEC.md once it is built, and this file is deleted when the list is done (as
 SANDBOX-PLAN.md was).
 
-Order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8.
+Order: 1 → 2 → 3 → 4 → 4b → 5 → 6 → 7 → 8.
 
 ## 1. What a project would have cost — DONE 2026-12-14
 
@@ -95,6 +95,33 @@ first; refreshed only on demand. First, one sample by hand for the idea thinkere
 user needs it most), and the user reacts before it becomes a run.
 **Sample done 12-14** (artifact 83386136…, source `state\manual\thinkerer-manual.html`): the user
 said "this looks just as I wanted". Next: make it a run any app can get.
+
+## 4b. What you get: a web page, a Windows program or an Android app (asked 2026-12-14)
+
+Local web pages are fine for the idea thinkerer itself, but other ideas should be able to end as a
+Windows program (.exe) or, above all, an Android app (.apk) for the user's phone. Not every idea
+needs it, so it is a choice per idea.
+
+- **The choice:** on each idea, "What you get": Claude's pick (default), a page on this PC, a
+  Windows program, an Android app; more than one may be ticked. The proposal says what Claude would
+  pick and why ("Runs as:" in the template); the user changes it before approving, or later in the
+  message box. Plans, briefs and steps read it.
+- **Android:** JDK 17, Android SDK command-line tools and Gradle, installed once in Ubuntu. Claude
+  picks native Kotlin (Jetpack Compose) for a phone-first app, or wraps a web app (Capacitor) when
+  it is both. Builds need Google's Maven, Maven Central and Gradle's hosts: added to the "packages"
+  internet rule for these ideas. Unit tests run on the JVM. `/dev/kvm` exists in Ubuntu
+  (2026-12-14), so a headless emulator may let steps install and click through the app; checked
+  first, otherwise the phone test is by hand.
+- **Windows:** built in Ubuntu by tools that make a Windows .exe from Linux: .NET (`dotnet publish -r
+  win-x64`, self-contained, one file; Avalonia for windows, testable headless) or Go for small
+  tools. Python apps can't be cross-built this way, so the plan avoids Python for an .exe. The .exe
+  can't run in Ubuntu: tried by hand.
+- **Delivery:** the .apk/.exe go in the result's `dist\`. The app's page says how to install: the
+  APK (debug-signed) to the phone over USB or a shared folder, with "install unknown apps" allowed.
+- **The phone:** model and Android version in `about-me.md`, so builds target it (Android version,
+  screen, arm64).
+- **Check first (like test 8):** install the tools in Ubuntu; build a hello-world APK and EXE inside
+  the sandbox with the package-only rule; try the emulator under the sandbox.
 
 ## 5. Try the map on real work
 
