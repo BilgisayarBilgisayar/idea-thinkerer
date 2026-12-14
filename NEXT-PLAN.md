@@ -159,19 +159,44 @@ choice among the four map looks comes after the user's week with them.
 The user wants Gemini (`agy`) able to do every job Claude does, with the same permissions and
 work style, switchable per job: Claude / Gemini / Gemini when Claude's quota is low. Thinking
 jobs (plan, outline, brief, change, guide) on Neon; Sonnet jobs (steps, shared starts) on
-Hydrogen. For important work, both together: one writes, the other critiques, the writer
-answers (as the plan review does now; extend to briefs and the check before hand-over).
+Hydrogen.
 
-1. **Check first (Phase 0 style, like test 8):** does `agy` run inside Ubuntu; does its
-   `--sandbox` keep a run to the project folder (decoy files around it); can `--settings` carry
-   the same allow/deny rules; does `--print` with `--output-format json` give what the runner
-   reads (result, usage, cost). Also try `agy`'s Claude models (it lists Opus and Sonnet): Claude
-   on Google's quota would keep the same work style.
-2. **Then the runner:** a player per job in `config.toml` and on Settings / each idea page;
-   `claude_run` gets a Gemini twin with the same contract; prompts stay shared, with a short
-   player-specific preamble where needed; Gemini's quota (`agy usage`) gates its runs like
-   Claude's.
-3. Never for strict-privacy projects unless the user says so per project.
+1. **Check first: DONE on Windows 2026-12-14** (`checks\FINDINGS.md` section 14). agy stays in
+   its folder only with `--mode accept-edits`, `--sandbox`, `proceed-in-sandbox` and a deny rule
+   on the temp folder; without `--mode` it read and wrote outside. Ubuntu: agy installed, waits
+   for the user's sign-in (`agy login --no-browser`), then one run. The council's own flags
+   (`--mode plan`) are being checked in a separate session.
+2. **Claude's models inside agy** (Opus 5.5, Sonnet 5.5): they run on agy's own "Claude and GPT"
+   quota, apart from Gemini's and from the user's Claude plan. The same job takes about the same
+   tokens wherever it runs; what changes is which quota pays, so it is extra capacity, not a
+   dearer path. Use: when the user's Claude week nears its ceiling, Sonnet steps may continue on
+   it (with agy's sandbox settings from 1).
+3. **Working together** (the user, 2026-12-14: "checking the app one final time before approving
+   it as finished", and other areas where two minds help). The second opinion is always Gemini
+   (Neon): a different model family catches different mistakes; Claude-in-agy is capacity, not a
+   second opinion. Where it pays:
+   - **The final check (new, the user's idea):** before the report, Gemini tries the finished app
+     against the guide book (every promise kept? anything broken or confusing?), Claude answers
+     and fixes, then the report. For every app with screens or the user's data.
+   - **The plan review:** as now (optional per idea, the privacy gate first).
+   - **Hard briefs:** only groups the plan marks hard (effort xhigh/high).
+   - **A stuck build:** blocked twice, Gemini investigates on its own before the user is asked.
+   - **Privacy and safety:** apps that touch the user's data, the internet or the phone.
+   Not for small things: an app of under about 6 steps with no data or internet gets only a
+   light final check; steps, maps and manuals stay single. The proposal says which pairings an
+   idea gets and why ("Second opinion:" line); the user can change it there.
+4. **Gemini's limits, like Claude's** (the user, 2026-12-14): its 5-hour window and its week,
+   and agy's Claude group apart, read from `agy usage --json` (already shown on Home, gating
+   nothing yet). Same controls as Claude's: a weekly ceiling, Right now, the pace line; a Gemini
+   job doesn't start over them and stops before the reset as Claude's runs do. Shown next to
+   Claude's on Home and Settings.
+5. **Then the runner:** a player per job in `config.toml` and on Settings / each idea page;
+   `claude_run` gets a Gemini twin with the same contract (result, usage, the sandbox proven in
+   its log, since agy's start message doesn't say); prompts stay shared, with a short
+   player-specific preamble where needed.
+6. Never for strict-privacy projects unless the user says so per project.
+7. Fix on the way: `gemini.call_cost` subtracts cached tokens from input, but agy counts them
+   apart (FINDINGS 14), so review costs may be undercounted.
 
 ## 7. The idea thinkerer as a project of its own
 
