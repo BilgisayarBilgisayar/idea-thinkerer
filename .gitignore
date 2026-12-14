@@ -23,3 +23,4 @@ checks/phase3-auditrepo/
 
 # The pages' TypeScript tools (runner\web: npm install, then npm run build)
 node_modules/
+.claude/worktrees/
