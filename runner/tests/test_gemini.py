@@ -59,6 +59,15 @@ class CostTests(unittest.TestCase):
                  "cache_read_tokens": 0}
         self.assertAlmostEqual(gemini.call_cost(usage, "gemini-4-neon-high"), 3 + 0.2 * 15)
 
+    def test_cache_reads_are_apart_from_input(self):
+        # A real agy result (checks\t14, 2026-12-14): cache reads larger than input, and
+        # total_tokens = input + output. Input must not shrink by the cache reads.
+        usage = {"input_tokens": 47472, "output_tokens": 988, "thinking_tokens": 549,
+                 "cache_read_tokens": 110166, "total_tokens": 48460}
+        self.assertEqual(usage["input_tokens"] + usage["output_tokens"], usage["total_tokens"])
+        expected = (47472 * 3.0 + (988 + 549) * 15.0 + 110166 * 0.15) / 1e6
+        self.assertAlmostEqual(gemini.call_cost(usage, "gemini-4-neon-high"), expected)
+
     def test_review_costs_reads_only_the_lab(self):
         with tempfile.TemporaryDirectory() as tmp:
             lab = Path(tmp) / "lab"

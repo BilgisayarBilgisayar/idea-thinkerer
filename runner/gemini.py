@@ -124,12 +124,15 @@ class Quota:
 
 
 def call_cost(usage: dict, model: str) -> float:
-    """One Gemini call's cost in dollars (an unknown model is priced as Neon, the council's)."""
+    """One Gemini call's cost in dollars (an unknown model is priced as Neon, the council's).
+
+    agy counts cache reads apart from input: in checks\\t14 cache reads were larger than input in
+    most runs, and total_tokens = input + output. So input is priced whole and cache reads are
+    added at the cached price (FINDINGS 14). Thinking is billed as output, as Gemini's API bills it."""
     p = next((v for k, v in PRICES.items() if str(model).startswith(k)), PRICES["gemini-4-neon"])
     n = lambda k: int((usage or {}).get(k) or 0)                                  # noqa: E731
-    cached = n("cache_read_tokens")
-    return (max(n("input_tokens") - cached, 0) * p[0] + (n("output_tokens") + n("thinking_tokens")) * p[1]
-            + cached * p[2]) / 1e6
+    return (n("input_tokens") * p[0] + (n("output_tokens") + n("thinking_tokens")) * p[1]
+            + n("cache_read_tokens") * p[2]) / 1e6
 
 
 def review_costs(lab: Path, since: float, until: float | None = None) -> dict:
