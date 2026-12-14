@@ -104,6 +104,22 @@ def add_unit(where: Path, scope: str) -> None:
         write_json(where / UNITS, {"add": have + [scope]})
 
 
+CHECK_NOW = "audit_check.json"     # you pressed "Check the audits now" (the user's request of 2026-12-14)
+
+
+def ask_check(where: Path) -> None:
+    where.mkdir(parents=True, exist_ok=True)
+    write_json(where / CHECK_NOW, {"asked": time.time()})
+
+
+def check_asked(where: Path) -> bool:
+    return (where / CHECK_NOW).is_file()
+
+
+def check_done(where: Path) -> None:
+    (where / CHECK_NOW).unlink(missing_ok=True)
+
+
 def size(answer: str) -> tuple[str, float | None]:
     """The change run's size line: ("small", 4.0), ("bigger", None), or ("", None) without one."""
     found = SIZE_RE.findall(answer)

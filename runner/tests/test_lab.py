@@ -145,7 +145,9 @@ class PlanExecuteTests(unittest.TestCase):
         import idle_runner
         from config import apply_settings
         self.assertEqual(apply_settings(self.cfg, {})["quota"]["own_window_cap"], 30)
-        self.assertEqual(apply_settings(self.cfg, {"own_window_cap": 55})["quota"]["own_window_cap"], 30)
+        self.assertEqual(apply_settings(self.cfg, {"own_window_cap": 55})["quota"]["own_window_cap"], 55)   # any number
+        for wrong in (5, 101, "lots", True, 55.5):
+            self.assertEqual(apply_settings(self.cfg, {"own_window_cap": wrong})["quota"]["own_window_cap"], 30)
         self.assertEqual(apply_settings(self.cfg, None)["quota"]["own_window_cap"], 30)
         for choice, wrap, hard in ((30, 30, 33), (80, 80, 83), (100, 97, 99)):
             cfg = apply_settings(self.cfg, {"own_window_cap": choice})
@@ -1800,6 +1802,14 @@ class GuideBookTests(unittest.TestCase):
         text = (dest / "CLAUDE.md").read_text(encoding="utf-8")
         self.assertIn("## How it should look", text)
         self.assertIn("--screenshot=", text)
+        # its map and guide book go too (the user's request of 2026-12-14)
+        self.write("MAP.md", "# Map: A\n")
+        self.write("GUIDE.md", "# Guide: A\n")
+        dest = lab.take_home(self.item_dir, {"slug": "a"}, self.tmp / "home")
+        self.assertEqual((dest / "docs" / "idea-thinkerer" / "MAP.md").read_text(encoding="utf-8"), "# Map: A\n")
+        self.assertTrue((dest / "docs" / "idea-thinkerer" / "GUIDE.md").exists())
+        text = (dest / "CLAUDE.md").read_text(encoding="utf-8")
+        self.assertIn("`docs\\idea-thinkerer\\MAP.md` (copied here): the app's map", text)
 
     def test_the_handoff_says_what_the_steps_tested(self):
         """Steps with commands tested their work in Ubuntu; the handoff no longer says nothing ever ran."""

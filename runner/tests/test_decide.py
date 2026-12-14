@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from config import DEFAULTS                     # noqa: E402
+from config import DEFAULTS, apply_settings     # noqa: E402
 from decide import (WEEK, Snapshot, Task, decide, decide_all, line_end, pace_line,  # noqa: E402
                     pace_rate, pace_reaches)
 from usage import Reading, Window               # noqa: E402
@@ -215,6 +215,21 @@ class DecideTests(unittest.TestCase):
         week = apply_settings(self.cfg, {"weekly_ceiling": 90, "whole_week_until": reset}, reset - 3600)
         self.assertEqual(week["quota"]["weekly_ceiling"], 98)
         self.assertEqual(apply_settings(self.cfg, {"weekly_ceiling": 100}, reset)["quota"]["weekly_ceiling"], 98)
+
+    def test_right_now_over_the_defaults(self):
+        """The user's request of 2026-12-14: any numbers, and a "right now" setting over the defaults."""
+        s = {"own_window_cap": 30, "night_own_window_cap": 80, "weekly_ceiling": 70,
+             "right_now": {"own_window_cap": 100, "weekly_ceiling": 98, "weekly_pace": False, "until": NOW + 60}}
+        q = apply_settings(self.cfg, s, NOW)["quota"]
+        self.assertEqual((q["own_window_cap"], q["weekly_ceiling"], q["weekly_pace"], q.get("right_now")),
+                         (97, 98, False, True))
+        q = apply_settings(self.cfg, s, NOW + 61)["quota"]                    # the reset ended it
+        self.assertEqual((q["weekly_ceiling"], q["weekly_pace"], q.get("right_now")), (70, True, None))
+        s["right_now"] = {"own_window_cap": 50, "weekly_ceiling": 60}           # until you go back
+        q = apply_settings(self.cfg, s, NOW + 10 ** 6)["quota"]
+        self.assertEqual((q["own_window_cap"], q["weekly_ceiling"], q["weekly_pace"]), (50, 60, True))
+        s["right_now"] = {"own_window_cap": 50, "weekly_ceiling": 99}           # broken: ignored
+        self.assertIsNone(apply_settings(self.cfg, s, NOW)["quota"].get("right_now"))
 
     def test_the_whole_week_lifts_the_pace_line_but_keeps_a_ceiling(self):
         """The user's request of 2026-12-05: near the weekly reset, use what's left of the week."""

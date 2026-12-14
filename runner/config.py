@@ -52,11 +52,53 @@ DEFAULTS = {
 }
 
 
-CAP_CHOICES = (30, 80, 100)     # the UI's choice for windows idle runs started (state\settings.json)
+CAP_CHOICES = (30, 80, 100)     # suggested sizes for windows idle runs started; any whole number from
+CAP_MIN = 10                     # CAP_MIN to 100 is allowed (the user's request of 2026-12-14)
 CAP_TOP = 97                     # "100%": runs still wrap up here, so they end cleanly before the limit
 WHOLE_WEEK_CEILING = 98          # "the whole week": runs stop here, so they end cleanly before the weekly limit
-WEEK_CHOICES = (90, 98)          # the UI's choice of where the weekly pace line ends (state\settings.json
-                                 # "weekly_ceiling"); 98 by default since 2026-12-07
+WEEK_CHOICES = (90, 98)          # suggested ends of the weekly pace line (state\settings.json "weekly_ceiling");
+WEEK_MIN = 10                    # any whole number from WEEK_MIN to 98 is allowed; 98 by default since 2026-12-07
+
+
+def whole(value, low: int, high: int) -> int | None:
+    """value as a whole number in [low, high], or None (bools and fractions are refused)."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str):
+        value = value.strip().rstrip("%").strip()
+        if not value.isdigit():
+            return None
+        value = int(value)
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    return value if isinstance(value, int) and low <= value <= high else None
+
+
+def cap_value(value) -> int | None:
+    return whole(value, CAP_MIN, 100)
+
+
+def week_value(value) -> int | None:
+    return whole(value, WEEK_MIN, WHOLE_WEEK_CEILING)
+
+
+def right_now(settings: dict | None, now: float | None = None) -> dict | None:
+    """The "Right now" setting (the user's request of 2026-12-14, replacing "Max + the whole week"):
+    {"own_window_cap", "weekly_ceiling", "weekly_pace", "until"} that applies, day and night, over your
+    defaults until you go back to them, or until `until` (a weekly reset) if you ticked that. None if
+    it's off, expired or broken."""
+    r = settings.get("right_now") if isinstance(settings, dict) else None
+    if not isinstance(r, dict):
+        return None
+    until = r.get("until")
+    if isinstance(until, (int, float)) and not isinstance(until, bool) \
+            and (time.time() if now is None else now) >= until:
+        return None
+    cap, week = cap_value(r.get("own_window_cap")), week_value(r.get("weekly_ceiling"))
+    if cap is None or week is None:
+        return None
+    return {"own_window_cap": cap, "weekly_ceiling": week, "weekly_pace": r.get("weekly_pace") is not False,
+            "until": until if isinstance(until, (int, float)) and not isinstance(until, bool) else None}
 
 
 NIGHT_HOURS = ("23:00", "08:00")  # when the night choice applies, unless you set other hours in the UI
@@ -100,8 +142,12 @@ def period_settings(settings: dict | None, period: str) -> dict:
 
 
 def apply_settings(cfg: dict, settings: dict | None, now: float | None = None) -> dict:
-    """The web UI's switches on top of config.toml: own_window_cap is your choice of 30% (normal),
-    80% (turbo) or 100% (as far as the limit allows) of a 5-hour window idle runs started.
+    """The web UI's switches on top of config.toml: own_window_cap is how much of a 5-hour window idle
+    runs started they may use: any whole number from 10 to 100 (100: as far as the limit allows), with
+    30, 80 and 100 offered as suggestions (the user's request of 2026-12-14).
+
+    "Right now" (right_now(), 2026-12-14) applies over all of this, day and night, until you go back
+    to your defaults or, if you ticked it, until the weekly reset.
 
     "Use the whole week" (whole_week_until, the user's request of 2026-12-05, for the days before the
     weekly reset) adds to max: no weekly pace line and a 98% weekly ceiling, until the weekly reset it
@@ -110,7 +156,7 @@ def apply_settings(cfg: dict, settings: dict | None, now: float | None = None) -
     The day and the night have a choice each (the user's request of 2026-12-05: 30 or 80% by day,
     max at night). The one in effect at `now` applies; quota["period"] says which.
 
-    "weekly_ceiling" (90 or 98) is where the weekly pace line ends, and quota["night"] carries the
+    "weekly_ceiling" (any whole number from 10 to 98) is where the weekly pace line ends, and quota["night"] carries the
     night hours, because the line reaches it as the night the weekly reset falls in begins
     (decide.line_end)."""
     settings = settings if isinstance(settings, dict) else {}
@@ -121,14 +167,20 @@ def apply_settings(cfg: dict, settings: dict | None, now: float | None = None) -
     q = out["quota"]
     q["period"] = period
     q["night"] = night_hours(settings)
-    if settings.get("weekly_ceiling") in WEEK_CHOICES:
-        q["weekly_ceiling"] = int(settings["weekly_ceiling"])
-    if choice in CAP_CHOICES:
-        q["own_window_cap"] = min(int(choice), CAP_TOP)
-    if week is not None:
+    if week_value(settings.get("weekly_ceiling")) is not None:
+        q["weekly_ceiling"] = week_value(settings["weekly_ceiling"])
+    if cap_value(choice) is not None:
+        q["own_window_cap"] = min(cap_value(choice), CAP_TOP)
+    if week is not None:                                    # the old "Max + the whole week", until it expires
         q["own_window_cap"] = CAP_TOP
         q["weekly_pace"] = False
         q["weekly_ceiling"] = max(q["weekly_ceiling"], WHOLE_WEEK_CEILING)
+    now_setting = right_now(settings, now)
+    if now_setting is not None:
+        q["own_window_cap"] = min(now_setting["own_window_cap"], CAP_TOP)
+        q["weekly_ceiling"] = now_setting["weekly_ceiling"]
+        q["weekly_pace"] = now_setting["weekly_pace"]
+        q["right_now"] = True
     return out
 
 

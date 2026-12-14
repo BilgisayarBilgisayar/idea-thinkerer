@@ -34,6 +34,28 @@ files on disk are mostly a build's virtual environment in `lab\`).
 
 1. **Feature list first.** Every feature with when and why it was added; the user marks each
    keep / drop / don't care. Dropped features are removed with their tests and SPEC text.
+   **Done 12-14 (survey artifact 38a74da7…): 59 features, none dropped, 9 to change.** Built 12-14:
+   the budget, the message box, ideas editable, take-home with map and guide book (audits already
+   travelled inside `app\`), and "Check the audits now". Still to come: the manual, Home's looks,
+   the map changes, Gemini per step.
+   - **The budget, your numbers:** the weekly limit is any number you set, and the pace line
+     divides the week up to it; the window choices (30/80/100) become suggestions next to a box
+     for any number; "Max + the whole week" becomes "right now": defaults for the week and the
+     window, plus a separate setting that applies now and lasts until you press "Back to my
+     defaults" (or, if you tick it, until the next reset).
+   - **Message box:** much smaller: one line that grows when you write, attach as an icon.
+   - **Ideas editable in the app** (now: edit inbox.md by hand).
+   - **Take the result home with its audits and map**, so chats in the new folder have them.
+   - **Audits:** the automatic check stays; add "Check the audits now" on the Audits tab.
+   - **Guide book vs plan vs previews:** the manual (4) takes over: one document per app with a
+     visual summary on top and the detailed guide behind it, growing from proposal to finished
+     app. The plan stays the builders' own document.
+   - **Home is too boring:** three looks for Home, as for the map.
+   - **Changing the map: needs work:** together with 5 (real runs), the user says what bothers them.
+   - **Gemini reviews for any step the user picks:** with 6.
+   - Learning about you: proposals and suggestions already read `learned.md` (checked).
+   - Logs: `logs\<date>\` folders older than 30 days are deleted (`keep_logs_days`); run records
+     (costs, history) are kept for good.
 2. **Gemini as a second reader**, unit by unit (the `_claude` audit units), for code quality and
    loose ends, after the list.
 3. **Languages, open-minded, for the app and for what it builds.**

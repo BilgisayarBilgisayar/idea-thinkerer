@@ -1223,6 +1223,11 @@ app, so once it runs, check it:
 """ if designed else "")
     if designed:
         record.append("- `DESIGN.md` and `design\\` (copied here): the look the user approved.")
+    if (dest / HOME_DOCS / maps.MAP).is_file():
+        record.append(f"- `{HOME_DOCS}\\{maps.MAP}` (copied here): the app's map: its parts, what each does, the "
+                      "code that makes it up and how the parts connect. Start here to find your way around.")
+    if (dest / HOME_DOCS / GUIDE).is_file():
+        record.append(f"- `{HOME_DOCS}\\{GUIDE}` (copied here): the guide book, the app from the user's side.")
     # The audits the steps kept travel with the app (the user's decision of 2026-12-11, SPEC.md 5.8).
     note = ("\n" + audits.CLAUDE_NOTE if (dest / audits.AUDITS).is_dir() else "")
     keep = ', keeping the "Codebase audits" section' if note else ""
@@ -1289,6 +1294,9 @@ def write_handoff(item_dir: Path, item: dict, dest: Path) -> None:
     write_text(claude_md, text)
 
 
+HOME_DOCS = "docs\\idea-thinkerer"       # where a finished app's map and guide book go in its own folder
+
+
 def take_home(item_dir: Path, item: dict, home: Path) -> Path:
     """Copy a finished new app to home\\<its folder name> (never over an existing folder), with its
     git history and the handoff CLAUDE.md. Records and returns the new folder. Installed packages and
@@ -1302,6 +1310,13 @@ def take_home(item_dir: Path, item: dict, home: Path) -> Path:
         shutil.copy2(item_dir / "DESIGN.md", dest / "DESIGN.md")
         if (item_dir / "design").is_dir():
             shutil.copytree(item_dir / "design", dest / "design", dirs_exist_ok=True)
+    # Its map and guide book go with it too, so chats in the new folder have them (the user's request of
+    # 2026-12-14). The audits the steps kept are inside app\ already.
+    kept = [f for f in (maps.MAP, GUIDE) if (item_dir / f).is_file()]
+    if kept:
+        (dest / HOME_DOCS).mkdir(parents=True, exist_ok=True)
+        for f in kept:
+            shutil.copy2(item_dir / f, dest / HOME_DOCS / f)
     write_handoff(item_dir, item, dest)
     item["home"] = str(dest)
     return dest

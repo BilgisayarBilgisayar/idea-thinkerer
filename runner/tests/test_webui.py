@@ -323,9 +323,9 @@ class WeekMiniTests(unittest.TestCase):
         self.assertNotIn('class="r gap"', page)
         week = apply_settings(DEFAULTS, {"whole_week_until": self.now + 3 * self.day}, self.now)
         page = self.mini(40, week)
-        self.assertIn(self.row("41–98%", "open now, the whole week"), page)
+        self.assertIn(self.row("41–98%", "open now, no pace line"), page)
         self.assertNotIn(self.row("99%"), page)
-        self.assertIn("The whole week is on until the reset.", page)
+        self.assertIn("Right now: no pace line.", page)
         self.assertIn("No weekly reading yet", webui.week_mini(DEFAULTS, None, self.now))
 
 
@@ -645,6 +645,28 @@ class HttpTests(unittest.TestCase):
         self.assertIn("darker", (folder / "NOTES.md").read_text(encoding="utf-8"))
         self.assertEqual(self.request("POST", here, {**form, "action": "remove"})[1], f"{here}?done=attach_removed")
         self.assertFalse(folder.exists())
+
+    def test_change_or_remove_an_idea(self):
+        """The user's request of 2026-12-14: ideas not written up yet can be changed or removed in the app,
+        and their attached files follow the changed line."""
+        from attachments import idea_key
+        key = idea_key("First idea")
+        self.upload(f"/attach/idea/{key}", {"action": "upload", "note": "n"}, [("a.txt", b"a")])
+        page = self.request("GET", f"/idea/{key}")[3]
+        self.assertIn("Change this idea", page)
+        form = {"t": self.site.token, "key": key, "idea": "First idea,  sharper", "action": "save"}
+        new = idea_key("First idea, sharper")
+        self.assertEqual(self.request("POST", "/ideas/edit", form)[1], f"/idea/{new}?done=idea_changed")
+        inbox = parse_inbox((self.root / "ideas" / "inbox.md").read_text(encoding="utf-8"))
+        self.assertIn(("your idea", "First idea, sharper"), inbox)
+        self.assertNotIn(("your idea", "First idea"), inbox)
+        self.assertTrue((self.root / "ideas" / "attachments" / new / "a.txt").exists())
+        self.assertEqual(self.request("POST", "/ideas/edit", {**form, "t": "old"})[1], f"/idea/{key}?err=stale")
+        self.assertEqual(self.request("POST", "/ideas/edit", form)[0], 404)          # the old line is gone
+        self.assertEqual(self.request("POST", "/ideas/edit", {**form, "key": new, "action": "remove"})[1],
+                         "/ideas?done=idea_removed")
+        inbox = parse_inbox((self.root / "ideas" / "inbox.md").read_text(encoding="utf-8"))
+        self.assertNotIn("First idea, sharper", [line for _, line in inbox])
 
     def test_only_attachments_are_served_raw(self):
         from attachments import idea_key
@@ -1680,6 +1702,12 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(projectwork.added_units(folder), ["core/engine"])
         self.assertIn("its audit is written by the next refresh", self.request("GET", "/project/p?tab=audits")[3])
         self.assertEqual(self.request("POST", "/project/p/audits", {**form, "unit": "ui"})[0], 409)
+        # "Check the audits now" (the user's request of 2026-12-14)
+        self.assertIn("Check the audits now", page)
+        self.assertEqual(self.request("POST", "/project/p/audits", {"t": self.site.token, "action": "check"})[1],
+                         "/project/p?tab=audits&done=audits_check")
+        self.assertTrue(projectwork.check_asked(folder))
+        self.assertNotIn("Check the audits now</button>", self.request("GET", "/project/p?tab=audits")[3])
 
     def test_an_audit_setup_is_decided_on_the_projects_audits_tab(self):
         """The user's request of 2026-12-11: a project's audit units wait on its Audits tab, not among
@@ -1869,34 +1897,41 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.request("POST", "/settings", {**form, "t": "old"})[1], "/work?err=stale")
 
     def test_turbo_choice_for_windows_a_build_started(self):
-        """The user's request of 2026-12-04: 30% normal, 80% turbo or all of a window a build started."""
+        """The user's requests of 2026-12-04 and 2026-12-14: any share of a window a build started, with
+        30, 80 and 100% as suggestions."""
         path = self.root / "state" / "settings.json"
         page = self.request("GET", "/settings")[3]
-        self.assertIn("Normal: 30% ✓", page)
-        self.assertIn('<span class="chip">Day: Normal</span><span class="chip">Night: Normal</span>', page)                     # the side panel's summary
+        self.assertIn("30%: leaves 70% for you ✓", page)
+        self.assertIn('<span class="chip">Day: 30%</span><span class="chip">Night: 30%</span>', page)   # the side panel
         form = {"t": self.site.token, "key": "own_window_cap", "value": "80", "back": "/work"}
-        self.assertEqual(self.request("POST", "/settings", form)[1], "/work?done=cap_80")
+        self.assertEqual(self.request("POST", "/settings", form)[1], "/work?done=cap")
         self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"own_window_cap": 80})
         self.assertEqual(self.site.config()["quota"]["own_window_cap"], 80)
-        self.assertIn("Turbo: 80% ✓", self.request("GET", "/settings")[3])
+        self.assertIn("80%: leaves 20% ✓", self.request("GET", "/settings")[3])
         self.request("POST", "/settings", {**form, "value": "100"})
         self.assertEqual(self.site.config()["quota"]["own_window_cap"], 97)     # ends cleanly before the limit
-        self.assertEqual(self.request("POST", "/settings", {**form, "value": "55"})[0], 404)
+        self.request("POST", "/settings", {**form, "value": "55"})              # any number
+        self.assertEqual(self.site.config()["quota"]["own_window_cap"], 55)
+        self.assertIn('<span class="chip">Day: 55%</span>', self.request("GET", "/")[3])
+        for wrong in ("5", "101", "lots", "55.5"):
+            self.assertEqual(self.request("POST", "/settings", {**form, "value": wrong})[1], "/work?err=budget")
+        self.assertEqual(self.site.config()["quota"]["own_window_cap"], 55)
         self.assertEqual(self.launches, [])                                    # no build waiting: no pass
         self.request("POST", "/settings", {**form, "value": "30"})
         (self.root / "state" / "keep_going.json").write_text('{"throwaway-test-idea": {}}', encoding="utf-8")
-        self.assertEqual(self.request("POST", "/settings", form)[1], "/work?done=cap_80_now")
+        self.assertEqual(self.request("POST", "/settings", form)[1], "/work?done=cap_now")
         self.assertEqual(self.launches, [webui.PASS])                          # raised: a waiting build goes on
         self.site.launched = 0
-        self.assertEqual(self.request("POST", "/settings", {**form, "value": "30"})[1], "/work?done=cap_30")
+        self.assertEqual(self.request("POST", "/settings", {**form, "value": "30"})[1], "/work?done=cap")
         self.assertEqual(self.launches, [webui.PASS])                          # lowered: nothing to start
 
-    def test_max_and_the_whole_week(self):
-        """The user's request of 2026-12-05: next to max, an option to use the whole weekly limit, for the
-        days before the weekly reset. It lasts until that reset."""
+    def test_right_now_over_the_defaults(self):
+        """The user's request of 2026-12-14 (in place of "Max + the whole week"): limits that apply now,
+        over the defaults, until you go back to them or, if you tick it, the weekly reset."""
         import time as _time
         path = self.root / "state" / "settings.json"
-        form = {"t": self.site.token, "key": "whole_week", "on": "1", "back": "/work"}
+        form = {"t": self.site.token, "key": "right_now", "cap": "100", "week": "98", "nopace": "1", "reset": "1",
+                "back": "/work"}
         self.assertEqual(self.request("POST", "/settings", form)[1], "/work?err=no_week")   # reset unknown
         self.assertFalse(path.exists())
         resets = _time.time() + 2 * 24 * 3600
@@ -1904,27 +1939,32 @@ class HttpTests(unittest.TestCase):
         (self.root / "state" / "usage.json").write_text(json.dumps({
             "five_hour": None, "seven_day": {"util": 60, "resets_at": resets, "status": "allowed"},
             "at": _time.time(), "source": "test"}), encoding="utf-8")
-        path.write_text(json.dumps({"own_window_cap": 80}), encoding="utf-8")
-        self.assertEqual(self.request("POST", "/settings", form)[1], "/work?done=week_on")
-        self.assertEqual(json.loads(path.read_text(encoding="utf-8")),
-                         {"own_window_cap": 80, "whole_week_until": resets})
+        path.write_text(json.dumps({"own_window_cap": 80, "weekly_ceiling": 90}), encoding="utf-8")
+        self.assertIn("Use the whole week", self.request("GET", "/settings")[3])
+        self.assertEqual(self.request("POST", "/settings", form)[1], "/work?done=right_now_on")
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["right_now"],
+                         {"own_window_cap": 100, "weekly_ceiling": 98, "weekly_pace": False, "until": resets})
         q = self.site.config()["quota"]
         self.assertEqual((q["own_window_cap"], q["weekly_pace"], q["weekly_ceiling"]), (97, False, 98))
         page = self.request("GET", "/settings")[3]
-        self.assertIn("Max + the whole week ✓", page)
-        self.assertIn("goes back to Turbo: 80%", page)
-        self.assertIn("The whole week is on:", page)
+        self.assertIn("Back to my defaults", page)
+        self.assertIn("until the weekly reset", page)
         page = self.request("GET", "/")[3]                                    # the side panel
-        self.assertIn("Day: Max + week", page)
-        self.assertIn("open now, the whole week", page)
-        # picking a window size ends it
-        self.request("POST", "/settings", {**form, "key": "own_window_cap", "value": "100"})
-        self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"own_window_cap": 100})
+        self.assertIn("Right now: Max, week 98%, no pace line", page)
+        self.assertIn("open now, no pace line", page)
+        self.request("POST", "/settings", {"t": self.site.token, "key": "right_now_off", "back": "/work"})
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"own_window_cap": 80, "weekly_ceiling": 90})
         self.assertEqual(self.site.config()["quota"]["weekly_pace"], True)
+        # until you go back, with any numbers
+        self.request("POST", "/settings", {**form, "cap": "45", "week": "70", "nopace": "", "reset": ""})
+        q = self.site.config()["quota"]
+        self.assertEqual((q["own_window_cap"], q["weekly_ceiling"], q["weekly_pace"]), (45, 70, True))
+        self.assertIn("until you go back to your defaults", self.request("GET", "/settings")[3])
+        self.assertEqual(self.request("POST", "/settings", {**form, "week": "99"})[1], "/work?err=budget")
 
     def test_where_the_weekly_line_ends(self):
-        """The user's request of 2026-12-07: the pace line ends at 98% by default, with 90% to choose on
-        the Home page's "This week" card."""
+        """The user's requests of 2026-12-07 and 2026-12-14: the pace line ends at 98% by default, or at any
+        number from 10 to 98."""
         import time as _time
         path = self.root / "state" / "settings.json"
         (self.root / "state").mkdir(exist_ok=True)
@@ -1933,24 +1973,25 @@ class HttpTests(unittest.TestCase):
                                              "status": "allowed"},
             "at": _time.time(), "source": "test"}), encoding="utf-8")
         page = self.request("GET", "/settings")[3]
-        self.assertIn("Up to 98% ✓", page)
+        self.assertIn("98%: nearly all of it ✓", page)
         self.assertIn("99–100%: idle runs never use this", page)
         form = {"t": self.site.token, "key": "weekly_ceiling", "value": "90", "back": "/"}
-        self.assertEqual(self.request("POST", "/settings", form)[1], "/?done=top_90")
+        self.assertEqual(self.request("POST", "/settings", form)[1], "/?done=top")
         self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"weekly_ceiling": 90})
         self.assertEqual(self.site.config()["quota"]["weekly_ceiling"], 90)
-        page = self.request("GET", "/settings?done=top_90")[3]
-        self.assertIn("Up to 90% ✓", page)
-        self.assertIn("the last 10% of the week is kept for you", page)
+        page = self.request("GET", "/settings?done=top")[3]
+        self.assertIn("90%: keeps the last 10% for you ✓", page)
         self.assertIn("91–100%: idle runs never use this", page)
-        self.assertNotEqual(self.request("POST", "/settings", {**form, "value": "95"})[0], 303)  # not a choice
-        self.assertEqual(self.site.config()["quota"]["weekly_ceiling"], 90)
+        self.request("POST", "/settings", {**form, "value": "75"})                 # any number
+        self.assertEqual(self.site.config()["quota"]["weekly_ceiling"], 75)
+        self.assertEqual(self.request("POST", "/settings", {**form, "value": "99"})[1], "/?err=budget")
+        self.assertEqual(self.site.config()["quota"]["weekly_ceiling"], 75)
         (self.root / "state" / "keep_going.json").write_text('{"throwaway-test-idea": {}}', encoding="utf-8")
-        self.assertEqual(self.request("POST", "/settings", {**form, "value": "98"})[1], "/?done=top_98_now")
+        self.assertEqual(self.request("POST", "/settings", {**form, "value": "98"})[1], "/?done=top_now")
         self.assertEqual(self.launches, [webui.PASS])                          # raised: a waiting build goes on
 
     def test_separate_choices_for_the_day_and_the_night(self):
-        """The user's request of 2026-12-05: four choices by day and four at night."""
+        """The user's request of 2026-12-05: a choice by day and one at night."""
         path = self.root / "state" / "settings.json"
         (self.root / "state").mkdir(exist_ok=True)
         path.write_text(json.dumps({"start_windows": True, "own_window_cap": 100}), encoding="utf-8")
@@ -1959,16 +2000,16 @@ class HttpTests(unittest.TestCase):
         self.assertIn("<b>At night (23:00–08:00)", page)
         self.assertIn("the same as by day until you pick one for the night", page)
         form = {"t": self.site.token, "key": "own_window_cap", "value": "30", "back": "/work"}
-        self.assertEqual(self.request("POST", "/settings", form)[1], "/work?done=cap_30")
+        self.assertEqual(self.request("POST", "/settings", form)[1], "/work?done=cap")
         self.assertEqual(self.request("POST", "/settings", {**form, "value": "100", "period": "night"})[1],
-                         "/work?done=night_cap_100")
+                         "/work?done=night_cap")
         self.assertEqual(json.loads(path.read_text(encoding="utf-8")),
                          {"start_windows": True, "own_window_cap": 30, "night_own_window_cap": 100})
-        page = self.request("GET", "/settings?done=night_cap_100")[3]
-        self.assertIn("At night, max: in a window a whole-project build started", page)
+        page = self.request("GET", "/settings?done=night_cap")[3]
+        self.assertIn("Saved: at night, idle runs now use this much", page)
         self.assertNotIn("the same as by day", page)
-        self.assertEqual(page.count("Max: all of it ✓"), 1)
-        self.assertEqual(page.count("Normal: 30% ✓"), 1)
+        self.assertEqual(page.count("All of it ✓"), 1)
+        self.assertEqual(page.count("30%: leaves 70% for you ✓"), 1)
         # the night hours
         hours = {"t": self.site.token, "key": "night_hours", "start": "00:30", "end": "07:00", "back": "/work"}
         self.assertEqual(self.request("POST", "/settings", hours)[1], "/work?done=night_hours")

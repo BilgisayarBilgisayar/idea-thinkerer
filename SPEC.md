@@ -197,15 +197,15 @@ the time from the week's start to the line's end that has passed.
   opened late on the last night, when you were often offline or at your 5-hour limit, so neither you
   nor idle runs used it. Ending at 98% spreads those points over the whole week (about 0.59 points an
   hour instead of 0.54), so catching up never needs more than one 5-hour window. The "This week" card
-  in Settings can switch back to 90% (`state\settings.json` `weekly_ceiling`: 90 or 98).
+  in Settings can set any end from 10 to 98% (`state\settings.json` `weekly_ceiling`; 2026-12-14).
 - **Example:** on day 2 of 7 (`f` ≈ 0.29), idle runs start only while weekly usage is under 28%.
 - **What you keep:** at least 2% of the week, plus a proportional share of whatever time is left
   in it. Idle work never gets ahead of the calendar.
 - **Heavy weeks:** if your own usage is above the line, idle runs pause. That's correct, because
   then the weekly limit is the tighter one, and an unused 5-hour window costs you nothing.
-- **Every mode keeps it,** turbo and max included, except "Max + the whole week" (5.3), which you
-  turn on for the last days before the weekly reset. Until that reset it lifts the pace line and
-  keeps the ceiling at 98% (also if you chose 90%).
+- **Every mode keeps it,** turbo and max included, except "Right now" with "without the pace line"
+  ticked (5.3), for example "Use the whole week" in the last days before the weekly reset: then the
+  week's limit you set there is the only weekly limit.
 
 If a separate model-specific weekly limit shows up in the readings, the same rule applies to it.
 
@@ -524,18 +524,20 @@ idle runs. From the web UI you can instead:
   only affects windows a build started. In your own windows, the wrap-up point (85%) holds, and the
   weekly pace line holds in both. Raising it starts a pass at once, in case a build was waiting at
   the old cap.
-- **Max + the whole week (your request of 2026-12-05),** for the days before the weekly reset: max,
-  and also no weekly pace line, with a weekly ceiling of 98%. It's stored as
-  `whole_week_until`, the 7-day reset time when you turned it on, so it switches itself off at that
-  reset and the cap goes back to your earlier choice. Picking 30, 80 or 100 turns it off sooner. It
-  can't be turned on before a weekly reading exists.
-- **By day and at night (your request of 2026-12-05):** the four choices exist twice, for the day
-  (`own_window_cap`, `whole_week_until`) and for the night (`night_own_window_cap`,
-  `night_whole_week_until`), for example 30 or 80% by day and max at night. The night is 23:00 to
+- **Any numbers, and "Right now" (your request of 2026-12-14; replaces "Max + the whole week" of
+  2026-12-05).** The window share is any whole number from 10 to 100 (`config.cap_value`; 30, 80 and
+  100 are offered as buttons) and the weekly limit any from 10 to 98 (`config.week_value`; 90 and 98
+  offered); the pace line rises evenly to it. These are your defaults. **Right now**
+  (`settings.json` `right_now`: `own_window_cap`, `weekly_ceiling`, `weekly_pace`, `until`) applies
+  over them, day and night, until you press "Back to my defaults", or, if you tick it, until the weekly
+  reset (`until`; needs a weekly reading). "Use the whole week" fills it with 100%, 98%, no pace line,
+  until the reset. An old `whole_week_until` still works until it expires.
+- **By day and at night (your request of 2026-12-05):** the window share exists twice, for the day
+  (`own_window_cap`) and for the night (`night_own_window_cap`), for example 30 or 80% by day and max
+  at night. The night is 23:00 to
   08:00 unless you set other hours in the UI (`night_start`, `night_end`). The choice for the time a
   pass decides applies (`config.apply_settings`, `quota.period`), so a window running from the night
-  into the day gets the day's choice from then on. "Max + the whole week" at night lifts the pace
-  line only at night. Until you pick a night choice, the night follows the day. A change that raises
+  into the day gets the day's choice from then on. Until you pick a night choice, the night follows the day. A change that raises
   the limits in effect now starts a pass at once.
 
 **Seeing what runs are doing (2026-12-04).**

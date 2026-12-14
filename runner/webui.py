@@ -17,7 +17,7 @@ could from a terminal, and only for a revision, proposal or build step the sched
 "Build the whole project" adds the item to state\\keep_going.json (SPEC.md 5.3) and starts an
 ordinary scheduler pass; Stop removes it. The switch "Whole-project builds may start a new 5-hour
 window" is state\\settings.json {"start_windows": ...}, and how much of such a window they may use
-is {"own_window_cap": 30 | 80 | 100}; "Max + the whole week" adds {"whole_week_until": <weekly reset>}
+is {"own_window_cap": 10–100, "weekly_ceiling": 10–98, "right_now": {...}} (config.right_now)
 (no weekly pace line until then). "What it's doing now" reads the live log of the run in
 progress (state\\current_run.json), showing tool names and file paths only.
 It stops by itself after 3 hours without a page view; the shortcut starts it again.
@@ -73,12 +73,13 @@ import rules                                                           # noqa: E
 import shots                                                       # noqa: E402
 from common import (NOWIN, ROOT, RUNNER, local, minutes, python_exe, read_json, write_json,  # noqa: E402
                     write_text)
-from config import (CAP_CHOICES, HHMM, WEEK_CHOICES, WHOLE_WEEK_CEILING,  # noqa: E402
+from config import (CAP_MIN, CAP_TOP, HHMM, WEEK_MIN, WHOLE_WEEK_CEILING, cap_value, right_now,  # noqa: E402
+                    week_value,
                     apply_settings, load_config, load_projects, night_hours, period_at, period_settings,
                     whole_week_until)
 from decide import (Snapshot, decide_all, line_end, pace_line, pace_rate,  # noqa: E402
                     pace_reaches)
-from tasks import (SETUP_KIND, is_look_step, load_inbox, load_proposals, parse_inbox,  # noqa: E402
+from tasks import (SECTIONS, SETUP_KIND, is_look_step, load_inbox, load_proposals, parse_inbox,  # noqa: E402
                    parse_progress, parse_proposal, plan_tasks, slugify)
 from usage import from_dict                                            # noqa: E402
 from attachments import ATTACH, AttachError                            # noqa: E402
@@ -429,6 +430,31 @@ def add_idea(text: str, idea: str, project: str = "", projects=()) -> str:
     if idea in {line for _, line in parse_inbox(text)}:
         raise EditError("That idea is already in the inbox.")
     return append_to_section(text, "Your ideas", f"- {idea}")
+
+
+def change_idea(text: str, old: str, new: str, project: str = "", projects=()) -> str:
+    """Change an idea's line in inbox.md, or remove it when `new` is empty (the user's request of
+    2026-12-14: ideas editable in the app). Only the first "- old" bullet under a known section."""
+    lines = text.split("\n")
+    origin, at = None, None
+    for n, raw in enumerate(lines):
+        line = raw.strip()
+        if line.startswith("## "):
+            origin = line[3:].strip().lower() in SECTIONS
+        elif origin and line.startswith("- ") and line[2:].strip() == old:
+            at = n
+            break
+    if at is None:
+        raise EditError("That idea isn't in the inbox any more.")
+    if not " ".join(new.split()):
+        del lines[at]
+        return "\n".join(lines)
+    add_idea("\n".join(lines[:at] + lines[at + 1:]), new, project, projects)   # the same checks as a new idea
+    idea = " ".join(new.split())
+    if project and f"`{project}`" not in idea:
+        idea += f" (project `{project}`)"
+    lines[at] = lines[at][:len(lines[at]) - len(lines[at].lstrip())] + "- " + idea
+    return "\n".join(lines)
 
 
 def answer_question(text: str, answer: str, day: str) -> str:
@@ -895,10 +921,9 @@ NOTICES = {
     "windows_on": "On: whole-project builds may now start a new 5-hour window when none is active.",
     "windows_off": "Off: whole-project builds now wait for a 5-hour window you started.",
     "night_hours": "Saved: the night choice now applies between the new hours.",
-    "top_90": "Saved: the weekly pace line now ends at 90%, so the last 10% of the week is kept for you.",
-    "top_98": "Saved: the weekly pace line now ends at 98%, so idle runs may use nearly all of the week.",
-    "top_98_now": "Saved: the weekly pace line now ends at 98%, so idle runs may use nearly all of the week. "
-                  "The scheduler is checking right now, so a build that was waiting at the old line goes on.",
+    "audits_check": "Asked: the next idle runs check the audits whose code changed since their last check.",
+    "idea_changed": "Saved: the idea is changed. Its attached files stay with it.",
+    "idea_removed": "Removed from your ideas. Its attached files, if any, stay in ideas\\attachments.",
     "APPROVED_plan": "Approved, and planning has started. When the steps are ready (In development), choose to build "
                      "the whole project or one step at a time.",
     "APPROVED_all": "Approved, and building the whole project has started.",
@@ -907,28 +932,27 @@ NOTICES = {
     "APPROVED_busy": "Approved. A run is working right now, so planning didn't start; press “Plan only” on "
                      "this page when it has finished.",
 }
-# The window-size choices, for the day ("cap_80") and the night ("night_cap_80"); "_now" when the
-# change started a pass at once.
-CAP_NOTICES = {
-    "cap_30": "normal: in a window a whole-project build started, idle runs stop at 30%.",
-    "cap_80": "turbo: in a window a whole-project build started, idle runs now go up to 80%.",
-    "cap_100": "max: in a window a whole-project build started, idle runs now use all of it (they save their "
-               "work at 97%).",
-    "week_on": "max + the whole week: until the weekly reset, idle runs may use all of a window a build "
-               "started and the rest of the week up to 98%, without the pace line. Then it switches itself off.",
+# The budget (the user's request of 2026-12-14: any numbers, and "Right now"); "_now" when the change
+# started a pass at once.
+BUDGET_NOTICES = {
+    "cap": "Saved: by day, idle runs now use this much of a window a whole-project build started.",
+    "night_cap": "Saved: at night, idle runs now use this much of a window a whole-project build started.",
+    "top": "Saved: the weekly pace line now ends at the new limit.",
+    "right_now_on": "Right now is on: it applies day and night over your defaults until you go back to them.",
+    "right_now_off": "Back to your defaults.",
 }
-for _key, _text in CAP_NOTICES.items():
-    for _prefix, _when in (("", "By day"), ("night_", "At night")):
-        NOTICES[_prefix + _key] = f"{_when}, {_text}"
-        NOTICES[_prefix + _key + "_now"] = (f"{_when}, {_text} The scheduler is checking right now, so a build "
-                                            "that was waiting at the old limit goes on.")
+for _key, _text in BUDGET_NOTICES.items():
+    NOTICES[_key] = _text
+    NOTICES[_key + "_now"] = (f"{_text} The scheduler is checking right now, so a build that was waiting at the "
+                              "old limit goes on.")
 
 ERRORS = {
     "night_hours": "Those night hours weren't valid (two different times, like 23:00 and 08:00). Nothing changed.",
     "stale": "That page was opened before the UI restarted, so nothing changed. Try again.",
     "busy": "A run is already working. Nothing new was started; try again when it has finished.",
-    "no_week": "There's no weekly reading yet, so the weekly reset isn't known and “the whole week” wasn't "
-               "turned on. Try again after the next check.",
+    "no_week": "There's no weekly reading yet, so the weekly reset isn't known and “until the weekly reset” "
+               "couldn't be set. Untick it, or try again after the next check.",
+    "budget": "Those numbers weren't valid: a window takes 10 to 100%, the week 10 to 98%. Nothing changed.",
     "gone": "That task isn't next any more (it may have just run, or something else comes first). Nothing "
             "was started.",
     "notapproved": "Only an approved proposal can be built. Nothing was started.",
@@ -1022,7 +1046,7 @@ def whole_note(cfg: dict) -> str:
             f"Claude, until it's finished, it has a question for you, or you press Stop. It stops at "
             f"{q['wrap_up_at']}% of a 5-hour window you started ({q['own_window_cap']}% of one it started itself) "
             + ("and stays under the weekly pace line. " if q.get("weekly_pace", True) else
-               f"and under {q['weekly_ceiling']}% of the week (“the whole week” is on). ")
+               f"and under {q['weekly_ceiling']}% of the week (no pace line right now). ")
             + "Whether it may start a new window when none is active, and how much of it it may use, are in "
             "Settings.")
 
@@ -1248,15 +1272,12 @@ def council_card(site: Site, st: dict, name: str, here: str) -> str:
     return card("Gemini review of the plan", body)
 
 
-CAP_LABELS = {30: ("Normal: 30%", "leaves 70% of that window for you"),
-              80: ("Turbo: 80%", "leaves 20% for you"),
-              100: ("Max: all of it", "runs save their work at 97% and stop by 99%; nothing is left for you "
-                                      "until that window resets")}
+CAP_LABELS = {30: "30%: leaves 70% for you", 80: "80%: leaves 20%", 100: "All of it"}
 
 
 def own_cap_choice(site: Site, period: str = "day") -> int:
-    choice = period_settings(settings(site), period).get("own_window_cap")
-    return choice if choice in CAP_CHOICES else 30
+    choice = cap_value(period_settings(settings(site), period).get("own_window_cap"))
+    return choice if choice is not None else 30
 
 
 def period_hours(s: dict, period: str) -> str:
@@ -1264,30 +1285,68 @@ def period_hours(s: dict, period: str) -> str:
     return f"{start}–{end}" if period == "night" else f"{end}–{start}"
 
 
+def cap_words(n: int) -> str:
+    return ("all of it: runs save their work at 97% and stop by 99%, so nothing is left for you until that window "
+            "resets" if n >= 100 else f"{n}%, which leaves {100 - n}% of that window for you")
+
+
+def number_form(site: Site, here: str, key: str, value: int, low: int, high: int, label: str,
+                suggestions: dict, **fields: str) -> str:
+    """A choice that takes any whole number, with suggestions as buttons (the user's request of 2026-12-14)."""
+    buttons = "".join(f'<form method="post" action="/settings" class="do">'
+                      f'{hidden(site, key=key, value=str(n), back=here, **fields)}'
+                      f'<button class="btn {"main" if n == value else ""}"{" disabled" if n == value else ""}>'
+                      f'{esc(text)}{" ✓" if n == value else ""}</button></form>' for n, text in suggestions.items())
+    other = (f'<form method="post" action="/settings" class="do num">{hidden(site, key=key, back=here, **fields)}'
+             f'<label>{esc(label)} <input type="number" name="value" min="{low}" max="{high}" step="1" '
+             f'value="{value}" required>%</label> <button class="btn">Save</button></form>')
+    return f'<div class="build">{buttons}{other}</div>'
+
+
 def cap_row(site: Site, here: str, period: str, current: str) -> str:
-    """The four choices for the day or the night (the user's request of 2026-12-05: 30 or 80% by day,
-    max at night): normal, turbo, max, max + the whole week."""
+    """The window size for the day or the night: any whole number from 10 to 100, with 30, 80 and 100
+    as suggestions (the user's requests of 2026-12-05 and 2026-12-14)."""
     s = settings(site)
-    chosen = period_settings(s, period)
-    choice, week = own_cap_choice(site, period), whole_week_until(chosen)
-
-    def button(label: str, active: bool, **fields: str) -> str:
-        return (f'<form method="post" action="/settings" class="do">{hidden(site, **fields, period=period, back=here)}'
-                f'<button class="btn {"main" if active else ""}"{" disabled" if active else ""}>'
-                f'{esc(label)}{" ✓" if active else ""}</button></form>')
-
-    buttons = "".join(button(label, n == choice and week is None, key="own_window_cap", value=str(n))
-                      for n, (label, _) in CAP_LABELS.items())
-    buttons += button("Max + the whole week", week is not None, key="whole_week", on="1")
-    now_text = (f"Max + the whole week, until the weekly reset ({local(week, '%a %H:%M')}): all of a window it "
-                f"started, no weekly pace line, and weekly usage up to {WHOLE_WEEK_CEILING}%. Then it switches "
-                f"itself off and goes back to {CAP_LABELS[choice][0]}." if week is not None else
-                f"{CAP_LABELS[choice][0]}, which {CAP_LABELS[choice][1]}.")
+    choice, week = own_cap_choice(site, period), whole_week_until(period_settings(s, period))
+    now_text = (f"Max + the whole week, until the weekly reset ({local(week, '%a %H:%M')}), then {cap_words(choice)}."
+                if week is not None else cap_words(choice)[0].upper() + cap_words(choice)[1:] + ".")
     follows = period == "night" and "night_own_window_cap" not in s and "night_whole_week_until" not in s
     name = "By day" if period == "day" else "At night"
     return (f"<p><b>{name} ({period_hours(s, period)}){' — now' if period == current else ''}:</b> "
             f"{esc(now_text)}{' (the same as by day until you pick one for the night)' if follows else ''}</p>"
-            f'<div class="build">{buttons}</div>')
+            + number_form(site, here, "own_window_cap", choice, CAP_MIN, 100, "Or any:", CAP_LABELS, period=period))
+
+
+def right_now_card(site: Site, here: str) -> str:
+    """"Right now" (the user's request of 2026-12-14, replacing "Max + the whole week"): limits that apply
+    now, day and night, over your defaults, until you go back to them or, if you tick it, the weekly reset."""
+    s = settings(site)
+    r = right_now(s)
+    if r is not None:
+        pace = "with the weekly pace line" if r["weekly_pace"] else "without the weekly pace line"
+        until = (f"until the weekly reset ({local(r['until'], '%a %H:%M')}), then your defaults come back"
+                 if r["until"] else "until you go back to your defaults")
+        return card("Right now", f"<p><b>On:</b> idle runs use {esc(cap_words(r['own_window_cap']))} of a window a "
+                    f"build started, and the week up to {r['weekly_ceiling']}% {pace}, {esc(until)}.</p>"
+                    f'<form method="post" action="/settings" class="do">{hidden(site, key="right_now_off", back=here)}'
+                    '<button class="btn ok">Back to my defaults</button></form>', "rightnow")
+    q = site.config()["quota"]
+    preset = (f'<form method="post" action="/settings" class="do">'
+              f'{hidden(site, key="right_now", cap="100", week=str(WHOLE_WEEK_CEILING), nopace="1", reset="1", back=here)}'
+              '<button class="btn">Use the whole week</button></form>')
+    return card("Right now", "<p class=\"small\">Your defaults above stay as they are. This applies over them, day "
+                "and night, until you press Back to my defaults.</p>"
+                f'<form method="post" action="/settings" class="do num">{hidden(site, key="right_now", back=here)}'
+                f'<label>A window a build started <input type="number" name="cap" min="{CAP_MIN}" max="100" step="1" '
+                f'value="{min(q["own_window_cap"] + 3 if q["own_window_cap"] >= CAP_TOP else q["own_window_cap"], 100)}" '
+                f'required>%</label> <label>The week up to <input type="number" name="week" min="{WEEK_MIN}" '
+                f'max="{WHOLE_WEEK_CEILING}" step="1" value="{q["weekly_ceiling"]}" required>%</label>'
+                '<label class="tick"><input type="checkbox" name="nopace" value="1"> Without the pace line</label>'
+                '<label class="tick"><input type="checkbox" name="reset" value="1"> Back to my defaults at the weekly '
+                'reset</label> <button class="btn ok">Turn on</button></form>'
+                f'<div class="build">{preset}</div>'
+                f'<p class="muted small">“Use the whole week”: all of a window, the week up to {WHOLE_WEEK_CEILING}% '
+                "without the pace line, until the weekly reset. For the days before it.</p>", "rightnow")
 
 
 def windows_switch(site: Site, here: str) -> str:
@@ -1316,12 +1375,9 @@ def windows_switch(site: Site, here: str) -> str:
                 + cap_row(site, here, "night", q.get("period", "day"))
                 + hours
                 + '<p class="muted small">Only for windows a whole-project build started itself; in a window you '
-                f"started, idle runs still stop at {q['wrap_up_at']}%. With the first three, the weekly pace line "
-                "applies too, so a faster window can't spend the week faster than the pace line allows. “Max + the "
-                "whole week” is for the days before the weekly reset: it lifts the pace line until that reset, "
-                f"so idle runs may use what's left of the week (up to {WHOLE_WEEK_CEILING}%). To use it, also turn on "
-                "the switch above and build a project whole. A window that runs from the night into the day "
-                "gets the day's choice from then on.</p>")
+                f"started, idle runs still stop at {q['wrap_up_at']}%. The weekly pace line applies too, so a bigger "
+                "window can't spend the week faster than the line allows. A window that runs from the night into the "
+                "day gets the day's choice from then on.</p>") + right_now_card(site, here)
 
 
 def build_controls(site: Site, st: dict, name: str, here: str) -> str:
@@ -1364,7 +1420,6 @@ def build_controls(site: Site, st: dict, name: str, here: str) -> str:
 
 # ---------- the side panel: on every page, kept up to date by LIVE_JS ----------
 
-CAP_SHORT = {30: "Normal", 80: "Turbo", 100: "Max"}
 WEEK_ROWS = 8          # the side panel's weekly column: this many percents above the open part, each with its time
 MENU = (("/", "Home", "home"), ("/ideas", "Ideas", "ideas"), ("/work", "In development", "work"),
         ("/projects", "Projects", "projects"))
@@ -1427,7 +1482,7 @@ def week_mini(cfg: dict, reading, now: float) -> str:
     if pace > used:
         a, b = int(used) + 1, int(pace)
         rows.append(("open", f"{a}–{b}%" if b > a else f"{a}%" if b == a else f"to {pace:.1f}%",
-                     "open now" + (", the whole week" if whole else "")))
+                     "open now" + (", no pace line" if whole else "")))
     first = int(max(used, pace)) + 1
     last = min(ceiling, first + WEEK_ROWS - 1)
     for p in range(first, last + 1):
@@ -1449,7 +1504,7 @@ def week_mini(cfg: dict, reading, now: float) -> str:
         notes.append(f"Above the pace line: idle runs wait until "
                      f"{when_text(pace_reaches(q, seven.resets_at, used), now)}.")
     elif whole:
-        notes.append("The whole week is on until the reset.")
+        notes.append("Right now: no pace line.")
     notes.append(f'Resets {local(seven.resets_at, "%A")} at {hm(seven.resets_at)}. <a href="/settings#week">The week</a>')
     return (f'<div class="lbl">This week <b>{used:g}%</b></div><div class="wk" title="Each row is one percent of '
             f'the week">{column}</div><p class="foot">{" ".join(notes)}</p>')
@@ -1462,7 +1517,15 @@ def choices_line(site: Site) -> str:
     def one(period: str) -> str:
         if whole_week_until(period_settings(s, period)) is not None:
             return "Max + week"
-        return CAP_SHORT[own_cap_choice(site, period)]
+        n = own_cap_choice(site, period)
+        return "Max" if n >= 100 else f"{n}%"
+
+    if right_now(s) is not None:
+        r = right_now(s)
+        windows = "Builds may start a window" if s.get("start_windows") else "Builds wait for your window"
+        return (f'<a class="choice" href="/settings#rightnow" title="Change it in Settings"><span class="chip">Right now: '
+                f'{"Max" if r["own_window_cap"] >= 100 else str(r["own_window_cap"]) + "%"}, week {r["weekly_ceiling"]}%'
+                f'{"" if r["weekly_pace"] else ", no pace line"}</span><span class="chip">{windows}</span></a>')
 
     windows = "Builds may start a window" if s.get("start_windows") else "Builds wait for your window"
     return (f'<a class="choice" href="/settings" title="Change these in Settings"><span class="chip">Day: {one("day")}'
@@ -1630,6 +1693,16 @@ LIVE_JS = """(function () {
 # A switch between views of one list (the Projects page: covers, rows or tiles): it changes the view in
 # place, without reloading, and saves your choice in the background with the form it belongs to.
 LIVE_JS += """(function () {
+  document.addEventListener("change", function (e) {
+    var f = e.target;
+    if (!f.matches || !f.matches(".clip input[type=file]")) return;
+    var n = f.parentNode.querySelector(".n");
+    if (n) n.textContent = f.files.length ? String(f.files.length) : "";
+    f.parentNode.title = Array.prototype.map.call(f.files, function (x) { return x.name; }).join(", ") || "Attach files";
+  });
+})();
+"""
+LIVE_JS += """(function () {
   document.addEventListener("click", function (e) {
     var b = e.target.closest("form[data-views] button");
     if (!b) return;
@@ -1777,6 +1850,7 @@ color:var(--text);text-decoration:none;font-size:14px;font-weight:600;background
 form.do{margin:8px 0 4px}
 label.check{font-weight:400;display:flex;gap:8px;align-items:center;margin:12px 0 2px}label.check input{width:auto;margin:0;accent-color:var(--lamp)}
 .build{display:flex;gap:4px 12px;flex-wrap:wrap;align-items:center}
+form.num{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}form.num input[type=number]{width:5.5em;margin:0 4px}form.num .tick{display:flex;align-items:center;gap:6px;font-size:14px}
 ul.list>li{margin:0 0 12px}
 ol.queue{margin:0;padding-left:22px} ol.queue>li{margin:0 0 8px} ol.queue form.do{margin:6px 0 2px}
 ul.plain{list-style:none;margin:0;padding:0} ul.plain li{margin:3px 0}
@@ -1895,6 +1969,16 @@ table.costs tr.sub td{color:var(--mist);border-bottom-style:dashed}table.costs t
 .dots i.was{background:var(--dot-was)}.dots i.on{background:var(--dot-on)}
 :root:not(.day) .dots i.on{box-shadow:0 0 5px #f2c46d99}
 .reply{margin-top:16px}.reply h2{font-size:21px}
+.composer{margin-top:16px;border:1px solid var(--line);border-radius:16px;background:var(--card);padding:6px 8px 6px 14px}
+.composer .crow{display:flex;gap:8px;align-items:flex-end}
+.composer textarea{flex:1;field-sizing:content;min-height:38px;max-height:45vh;resize:none;border:0;background:transparent;padding:8px 0;outline:none}
+.composer:focus-within{border-color:var(--lamp)}
+.composer .clip{position:relative;cursor:pointer;font-size:19px;padding:6px 4px;line-height:1}
+.composer .clip input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
+.composer .clip .n{font-size:12px;color:var(--lamptext);margin-left:2px}
+.composer .cbtn{display:flex;gap:6px;flex-wrap:wrap}.composer .cbtn .btn{margin:0}
+.composer .how summary{font-size:12px;color:var(--dim);cursor:pointer;margin:2px 0}
+.composer .cnote{margin:6px 0}.composer .options{margin:6px 0}
 .rail{display:flex;flex-direction:column;gap:14px}.rail .card{margin:0}
 .rail .card p{color:var(--mist);font-size:14px;margin:6px 0 12px}.rail .card .banner{color:var(--text)}
 .stack{display:flex;flex-direction:column;gap:9px;align-items:stretch}.stack form.do{margin:0}.stack .btn{width:100%}
@@ -2019,22 +2103,19 @@ def needs_card(site: Site, cfg: dict, st: dict, proposals: list, work: list[dict
     return card("Needs you", f'<ul class="needs">{items}</ul>')
 
 
-WEEK_LABELS = {90: "Up to 90%", 98: "Up to 98%"}
+WEEK_LABELS = {90: "90%: keeps the last 10% for you", 98: "98%: nearly all of it"}
 
 
 def week_choice(site: Site, here: str) -> str:
-    """Where the pace line ends: 98% (the default since the user's request of 2026-12-07: the 10% kept
-    at the end went unused, since it opens late at night) or 90%, which keeps more for you."""
+    """Where the pace line ends: any whole number from 10 to 98, with 90 and 98 as suggestions (the
+    user's requests of 2026-12-07 and 2026-12-14). The pace line rises evenly up to it."""
     s = settings(site)
-    current = s.get("weekly_ceiling") if s.get("weekly_ceiling") in WEEK_CHOICES else None
-    current = current or site.config()["quota"]["weekly_ceiling"]
-    buttons = "".join(
-        f'<form method="post" action="/settings" class="do">'
-        f'{hidden(site, key="weekly_ceiling", value=str(n), back=here)}'
-        f'<button class="btn {"main" if n == current else ""}"{" disabled" if n == current else ""}>'
-        f'{esc(label)}{" ✓" if n == current else ""}</button></form>' for n, label in WEEK_LABELS.items())
-    return ('<p class="small"><b>Where the pace line ends:</b> 98% uses nearly all of the week; 90% keeps the '
-            f'last 10% for you.</p><div class="build">{buttons}</div>')
+    current = week_value(s.get("weekly_ceiling")) or site.config()["quota"]["weekly_ceiling"]
+    note = (' <span class="muted">Right now is on, so its limit applies for now.</span>'
+            if right_now(s) is not None else "")
+    return ('<p class="small"><b>How much of the week idle runs may use:</b> the pace line rises evenly through '
+            f'the week up to this.{note}</p>'
+            + number_form(site, here, "weekly_ceiling", current, WEEK_MIN, WHOLE_WEEK_CEILING, "Or any:", WEEK_LABELS))
 
 
 def week_card(cfg: dict, reading, now: float, choice: str = "") -> str:
@@ -2248,8 +2329,7 @@ def how_card(cfg: dict) -> str:
             f"<li>They wrap up at {q['wrap_up_at']}% of the window (hard stop at {q['hard_stop_at']}%) and keep "
             + (f"weekly usage under the pace line (up to {q['weekly_ceiling']}% by the end of the week).</li>"
                if q.get("weekly_pace", True) else
-               f"weekly usage under {q['weekly_ceiling']}% (“Max + the whole week” is on until the weekly reset, so "
-               "there's no pace line).</li>")
+               f"weekly usage under {q['weekly_ceiling']}% (Right now is on without the pace line).</li>")
             + "<li>Order: revisions you asked for and proposals for your own ideas first, then building approved "
             "work, then proposals for Gemini's ideas, then audit refreshes, then one idea of Claude's own per "
             "week.</li>"
@@ -2743,7 +2823,7 @@ def page_ideas(site: Site, error: str = "", idea: str = "", project: str = "", s
         out.append(f'<details class="sec-more"><summary>{section_head("Rejected", len(rejected))}</summary>'
                    '<div class="shelfbox"><div class="shelf">' + "".join(tile(i) for i in rejected) + "</div></div></details>")
     out.append(f'<p class="muted small">Your ideas are kept in <a href="/file/ideas/inbox.md">inbox.md</a>. To change '
-               "or remove one, edit that file; a changed line counts as a new idea.</p>")
+               "or remove one not written up yet, open it; once it has a proposal, ask for changes there.</p>")
     return View("Ideas", "".join(out), "ideas", status)
 
 
@@ -2914,6 +2994,23 @@ def proposal_tab(site: Site, i: Idea, ptext: str, note: str, priority: str, open
             + decide)
 
 
+def composer(site: Site, action: str, ctext: str, text: str, top: str, note: str, buttons: str,
+             folded: bool) -> str:
+    """The message box, small (the user's request of 2026-12-14: it took a lot of space): one line that
+    grows as you write, files behind 📎, the buttons beside it. `note` explains what happens; it is
+    folded away (`folded`) when nothing waits, and shown while Claude asks or is about to answer."""
+    how = (f'<details class="how"><summary>How this works</summary><p class="small">{note}</p></details>' if folded
+           else f'<p class="small cnote">{note}</p>')
+    return (f'<section class="composer" id="chat">'
+            f'<form method="post" action="{action}" enctype="multipart/form-data">{hidden(site, h=text_hash(ctext))}'
+            f'{"" if folded else how}{top}<div class="crow">'
+            f'<textarea id="chat-text" name="text" rows="1" placeholder="Write to Claude…" '
+            f'aria-label="Your message">{esc(text)}</textarea>'
+            '<label class="clip" title="Attach files (pictures, documents, code)">📎<span class="n"></span>'
+            '<input type="file" id="chat-files" name="files" multiple aria-label="Attach files"></label>'
+            f'<div class="cbtn">{buttons}</div></div>{how if folded else ""}</form></section>')
+
+
 def chat_card(site: Site, i: Idea, text: str = "") -> str:
     """The message box at the end of the conversation of work in development (PRODUCT.md 3C): a wish in
     plain words, with files. Claude says what it understood, then changes the plan itself or asks you
@@ -2956,13 +3053,7 @@ def chat_card(site: Site, i: Idea, text: str = "") -> str:
                                                               if last.get("understood") else "")
                      + ", until the next step is built.")
             buttons += '<button class="btn warn" name="action" value="undo">Undo the last change</button>'
-    return (f'<section class="card reply" id="chat"><h2>Write to Claude</h2><p class="small">{note}</p>'
-            f'<form method="post" action="{action}" enctype="multipart/form-data">'
-            f'{hidden(site, h=text_hash(ctext))}{top}<label for="chat-text">Your message</label>'
-            f'<textarea id="chat-text" name="text" rows="5">{esc(text)}</textarea>'
-            '<label for="chat-files" class="small">Files (optional: pictures, documents, code)</label>'
-            '<input type="file" id="chat-files" name="files" multiple>'
-            f'<div class="buttons">{buttons}</div></form></section>')
+    return composer(site, action, ctext, text, top, note, buttons, i.change == "")
 
 
 def chat_action(site: Site, item_dir: Path, form: dict, files: list) -> str:
@@ -3108,6 +3199,16 @@ def answer_form(site: Site, i: Idea, answer: str) -> str:
             '<p class="muted small">Your answer goes into PROGRESS.md, and building continues.</p></form>')
 
 
+def idea_edit_card(site: Site, i: Idea) -> str:
+    """Change or remove an idea not written up yet (the user's request of 2026-12-14). Its attached
+    files stay with it."""
+    return card("Change this idea",
+                f'<form method="post" action="/ideas/edit" class="do">{hidden(site, key=i.slug)}'
+                f'<textarea name="idea" rows="3" aria-label="The idea">{esc(i.idea)}</textarea>'
+                '<div class="buttons"><button class="btn ok" name="action" value="save">Save</button>'
+                '<button class="btn warn" name="action" value="remove">Remove it</button></div></form>')
+
+
 def status_card(site: Site, cfg: dict, st: dict, i: Idea, here: str) -> str:
     """The top of the rail: where it is and what you can do now."""
     now = time.time()
@@ -3115,13 +3216,13 @@ def status_card(site: Site, cfg: dict, st: dict, i: Idea, here: str) -> str:
     if not i.proposal:
         if i.queue == "failed":
             return card("Couldn't be written", "<p>Writing its proposal failed twice, so it's skipped until someone "
-                                               "looks at the logs.</p>")
+                                               "looks at the logs.</p>") + idea_edit_card(site, i)
         task = None if working else task_for(next_tasks(site, cfg, st), "propose", line=i.idea)
         if i.queue == "next" or task:
             return card("Next to be written", (run_button(site, task, here) if task else "")
-                        + f"<p>{esc(next_chance(cfg, st['reading'], now))}</p>")
+                        + f"<p>{esc(next_chance(cfg, st['reading'], now))}</p>") + idea_edit_card(site, i)
         return card("Waiting to be written", "<p>Proposals are written one at a time, in the order on the Ideas "
-                                             "page: your ideas first, then Gemini's.</p>")
+                                             "page: your ideas first, then Gemini's.</p>") + idea_edit_card(site, i)
     status = i.status
     if status == "PROPOSED":
         waited = days_since(i.since, now)
@@ -4838,13 +4939,7 @@ def project_chat_card(site: Site, p: ProjectRef, text: str = "") -> str:
                 "a copy of the project and comes back as a branch you merge or discard; a bigger one comes back as a "
                 "short proposal for you to approve; an unclear one gets a question.")
         buttons = '<button class="btn ok" name="action" value="send">Send</button>'
-    return (f'<section class="card reply" id="chat"><h2>Write to Claude</h2><p class="small">{note}</p>'
-            f'<form method="post" action="{p.post}/chat" enctype="multipart/form-data">'
-            f'{hidden(site, h=text_hash(ctext))}{top}<label for="chat-text">Your message</label>'
-            f'<textarea id="chat-text" name="text" rows="5">{esc(text)}</textarea>'
-            '<label for="chat-files" class="small">Files (optional: pictures, documents, code)</label>'
-            '<input type="file" id="chat-files" name="files" multiple>'
-            f'<div class="buttons">{buttons}</div></form></section>')
+    return composer(site, f"{p.post}/chat", ctext, text, top, note, buttons, p.change == "")
 
 
 def project_chat_action(site: Site, p: ProjectRef, form: dict, files: list) -> str:
@@ -5119,8 +5214,13 @@ def project_audits_tab(site: Site, p: ProjectRef, project: dict, note: str = "",
                       '<span class="badge s-ok">current</span>')
                    + (' <span class="muted small">checked against the code</span>' if u.verified else
                       ' <span class="muted small">not checked against the code yet</span>') + "</li>" for u in units)
+    check = (f'<p class="small">Asked: the next idle runs check every audit whose code changed since its last '
+             f'check, one audit per run.</p>' if projectwork.check_asked(p.item_dir) else
+             f'<form method="post" action="{p.post}/audits" class="do">{hidden(site, action="check")}'
+             '<button class="btn">Check the audits now</button> <span class="muted small">without waiting the usual '
+             "30 days; about 3% of a window per audit whose code changed</span></form>")
     out = [card(f"{len(units)} audits", f'<ul class="plain">{rows}</ul><p class="small muted">Idle runs refresh the '
-                                        "ones out of date and check each against its code now and then.</p>")]
+                                        "ones out of date and check each against its code now and then.</p>" + check)]
     grown = growing_folders(p)
     if grown:
         asked = set(projectwork.added_units(p.item_dir))
@@ -5362,49 +5462,53 @@ def kick(site: Site, slug: str | None = None) -> bool:
 
 
 def change_limits(site: Site, form: dict) -> str | None:
-    """The window-size choice for the day or the night (form "period"), "Max + the whole week", or the
-    night hours. Returns the query for the page it goes back to, or None for a choice that doesn't
-    exist. A change that raises the limits in effect now starts a pass, for a build waiting on them."""
+    """The window size for the day or the night (form "period"), where the week ends, "Right now" on or
+    off, or the night hours. Returns the query for the page it goes back to, or None for a key that
+    doesn't exist. A change that raises the limits in effect now starts a pass, for a build waiting on them."""
     key, night = form.get("key"), form.get("period") == "night"
     prefix = "night_" if night else ""
     before = site.config()["quota"]
     with EDIT_LOCK:
         s = settings(site)
         if key == "own_window_cap":
-            try:
-                cap = int(form.get("value", ""))
-            except ValueError:
-                return None
-            if cap not in CAP_CHOICES:
-                return None
-            s.pop(prefix + "whole_week_until", None)               # picking a size ends "the whole week"
+            cap = cap_value(form.get("value", ""))
+            if cap is None:
+                return "err=budget"
+            s.pop(prefix + "whole_week_until", None)               # the old "Max + the whole week" ends too
             s[prefix + "own_window_cap"] = cap
-            done = f"{prefix}cap_{cap}"
-        elif key == "whole_week":
-            # Lasts until the weekly reset it was turned on in, so it can't be forgotten into next week.
-            reading = site.state()["reading"]
-            seven = reading.seven_day if reading else None
-            if not (seven and seven.resets_at > time.time()):
-                return "err=no_week"
-            if night and "night_own_window_cap" not in s and "night_whole_week_until" not in s:
-                s["night_own_window_cap"] = own_cap_choice(site, "night")   # what the night goes back to
-            s[prefix + "whole_week_until"] = seven.resets_at
-            done = f"{prefix}week_on"
+            done = f"{prefix}cap"
         elif key == "weekly_ceiling":                               # one choice for day and night
-            try:
-                top = int(form.get("value", ""))
-            except ValueError:
-                return None
-            if top not in WEEK_CHOICES:
-                return None
+            top = week_value(form.get("value", ""))
+            if top is None:
+                return "err=budget"
             s["weekly_ceiling"] = top
-            done = f"top_{top}"
-        else:
+            done = "top"
+        elif key == "right_now":
+            cap, top = cap_value(form.get("cap", "")), week_value(form.get("week", ""))
+            if cap is None or top is None:
+                return "err=budget"
+            until = None
+            if form.get("reset") == "1":
+                reading = site.state()["reading"]
+                seven = reading.seven_day if reading else None
+                if not (seven and seven.resets_at > time.time()):
+                    return "err=no_week"
+                until = seven.resets_at
+            s["right_now"] = {"own_window_cap": cap, "weekly_ceiling": top,
+                              "weekly_pace": form.get("nopace") != "1", "until": until}
+            done = "right_now_on"
+        elif key == "right_now_off":
+            for k in ("right_now", "whole_week_until", "night_whole_week_until"):
+                s.pop(k, None)
+            done = "right_now_off"
+        elif key == "night_hours":
             start, end = form.get("start", ""), form.get("end", "")
             if not (HHMM.match(start) and HHMM.match(end)) or start == end:
                 return "err=night_hours"
             s["night_start"], s["night_end"] = start, end
             done = "night_hours"
+        else:
+            return None
         write_json(site.state_dir / "settings.json", s)
     after = site.config()["quota"]
     raised = after["own_window_cap"] > before["own_window_cap"] or \
@@ -5639,7 +5743,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.post_about(site, form, fresh)
             if not fresh:
                 return self.redirect(f"{target}?err=stale")
-            if form.get("key") in ("own_window_cap", "whole_week", "night_hours", "weekly_ceiling"):
+            if form.get("key") in ("own_window_cap", "right_now", "right_now_off", "night_hours", "weekly_ceiling"):
                 query = change_limits(site, form)
                 return self.send_view(site, None, path) if query is None else self.redirect(f"{target}?{query}")
             if form.get("key") == "appearance":
@@ -5730,6 +5834,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.post_answer(site, m.group(1), form, fresh, path)
         if path == "/ideas":
             return self.post_idea(site, form, fresh, path)
+        if path == "/ideas/edit":
+            return self.post_idea_edit(site, form, fresh)
         m = re.fullmatch(r"/attach/(idea|proposal|work)/([^/]+)", path)
         if m:
             return self.post_attach(site, m.group(1), m.group(2), form, fresh)
@@ -5933,6 +6039,9 @@ class Handler(BaseHTTPRequestHandler):
                     notice = request_action(site, p, form)
                 elif what == "deliver":
                     notice = deliver(site, p, form)
+                elif form.get("action") == "check":
+                    projectwork.ask_check(p.item_dir)
+                    notice = "audits_check"
                 else:
                     unit = form.get("unit", "")
                     if unit not in growing_folders(p):
@@ -6044,6 +6153,36 @@ class Handler(BaseHTTPRequestHandler):
             except EditError as e:
                 return again(str(e), 400)
         self.redirect("/ideas?done=idea")
+
+
+    def post_idea_edit(self, site: Site, form: dict, fresh: bool) -> None:
+        """Change or remove an idea not written up yet. Its attachments move to the changed line's key."""
+        key, remove = form.get("key", ""), form.get("action") == "remove"
+        here = f"/idea/{quote(key)}"
+        if not fresh:
+            return self.redirect(f"{here}?err=stale")
+        with EDIT_LOCK:
+            st = site.state()
+            line = next((l for _, l in load_inbox(site.inbox) if attachments.idea_key(l) == key), None)
+            if line is None or st["inbox_map"].get(line):
+                return self.send_view(site, page_idea(site, key, error="Only an idea not written up yet can be "
+                                                      "changed here. Ask for changes on its proposal instead.",
+                                                      status=409), here)
+            text, newline = read_doc(site.inbox)
+            try:
+                text = change_idea(text, line, "" if remove else form.get("idea", ""), "",
+                                   list(load_projects(site.projects_file)))
+            except EditError as e:
+                return self.send_view(site, page_idea(site, key, error=str(e), status=400), here)
+            new = None if remove else next((l for _, l in parse_inbox(text)
+                                            if l not in {x for _, x in load_inbox(site.inbox)}), None)
+            write_doc(site.inbox, text, newline)
+            old_files = site.ideas / ATTACH / key
+            if new and old_files.is_dir() and not (site.ideas / ATTACH / attachments.idea_key(new)).exists():
+                old_files.rename(site.ideas / ATTACH / attachments.idea_key(new))
+        if remove:
+            return self.redirect("/ideas?done=idea_removed")
+        self.redirect(f"/idea/{quote(attachments.idea_key(new))}?done=idea_changed" if new else f"{here}?done=idea_changed")
 
 
 class Server(ThreadingHTTPServer):

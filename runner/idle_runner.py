@@ -277,8 +277,12 @@ def check_projects(opts, verify_days: float | None = None, cfg: dict | None = No
     waiting for its answer, and the requests the next run takes (given cfg)."""
     out = []
     for name, p in projects_for(opts).items():
-        pa = audits.check_project(name, p, verify_days)
         folder = PROJECT_DATA / name
+        asked = verify_days is not None and projectwork.check_asked(folder)
+        # "Check the audits now": every audit whose code changed since its last check, without the wait
+        pa = audits.check_project(name, p, 0 if asked else verify_days)
+        if asked and pa.has_audits and not pa.stale and not pa.due:
+            projectwork.check_done(folder)                 # all checked (or nothing changed): request met
         pa.has_map = (folder / maps.MAP).exists()
         pa.change = lab.change_state(folder) if folder.is_dir() else ""
         if pa.change:
