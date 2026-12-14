@@ -13,7 +13,7 @@
 .hl-view ul,.hl-view ol{margin:0;padding:0}
 .hl-view .hl-compose .sec{margin:18px 0 10px}.hl-view .hl-compose .sec h2{font-size:19px}
 .hl-view .compose{grid-template-columns:minmax(0,1fr) auto;border-radius:22px}.hl-view .compose select{grid-column:1/-1;grid-row:2}
-.hl-view .go form.do .muted{display:none}
+.hl-view .go form.do .muted,.lt-go form.do .muted{display:none}
 
 /* ---------- Tonight: the hours around now ---------- */
 :root{--tn-day:#1C2846;--tn-night:#0A1122;--tn-zone:#7FCFC62E}
