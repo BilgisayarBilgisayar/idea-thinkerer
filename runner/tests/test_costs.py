@@ -104,5 +104,36 @@ class RunsTest(unittest.TestCase):
         self.assertEqual((costs.dollars(3.456), costs.dollars(1234.5)), ("$3.46", "$1,234"))
 
 
+class ProjectCostTest(unittest.TestCase):
+    RUNS = [{"kind": "execute", "file": "lab/watch", "cost_usd": 2.0},
+            {"kind": "propose", "file": "watch.md", "cost_usd": 0.5},
+            {"kind": "execute", "file": "lab/other", "cost_usd": 9.0},
+            {"kind": "audit_propose", "file": "proposals/audit-setup-app.md", "cost_usd": 0.25},
+            {"kind": "audit_setup", "file": "C:\\Projects\\_claude\\copies\\app", "cost_usd": 0.125},
+            {"kind": "audit", "file": "C:/Projects/app", "cost_usd": 0.125},
+            {"kind": "audit", "file": "C:/Projects/app-2", "cost_usd": 7.0},
+            {"kind": "map", "file": "projects/app/MAP.md", "cost_usd": 0.5},
+            {"kind": "requests", "file": "projects/app/requests.json", "cost_usd": None}]
+    FOLDERS = ["C:\\Projects\\_claude\\copies\\app", "C:\\Projects\\app"]
+
+    def test_shares(self):
+        share = [costs.project_share(r, "app", self.FOLDERS, {"watch"}) for r in self.RUNS]
+        self.assertEqual(share, ["built", "built", "", "kept", "kept", "kept", "", "kept", "kept"])
+
+    def test_total_with_reviews_and_chats(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for folder, mid in (("C--Projects-app", "a"), ("C--Projects-app-2", "b"), ("C--Users-me", "c")):
+                (root / folder).mkdir()
+                (root / folder / "s.jsonl").write_text(reply(mid, T0, output_tokens=1_000_000), encoding="utf-8")
+            c = costs.project_cost(self.RUNS, "app", self.FOLDERS, {"watch"}, {"watch": 1.0, "other": 5.0},
+                                   costs.Chats(root))
+        self.assertEqual((c["built"], c["kept"], c["reviews"], c["chats"], c["runs"]), (2.5, 1.0, 1.0, 20.0, 6))
+        self.assertAlmostEqual(c["total"], 24.5)
+
+    def test_chat_folder(self):
+        self.assertEqual(costs.chat_folder("C:\\Projects\\_claude"), "c--projects--claude")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,117 @@
+# What comes next (agreed 2026-12-14)
+
+The user's list of 2026-12-12, discussed point by point on 2026-12-14. Each item gets folded into
+PRODUCT.md / SPEC.md once it is built, and this file is deleted when the list is done (as
+SANDBOX-PLAN.md was).
+
+Order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8.
+
+## 1. What a project would have cost — DONE 2026-12-14
+
+For fun: what building and keeping a project would have cost at API prices.
+
+- `costs.project_share` / `costs.project_cost`: the ideas that built or changed the project
+  (their proposal, plan, briefs, steps, report), its upkeep (audit setup, audits, its map, your
+  changes and requests on its page), Gemini's reviews of its plans, and your own Claude Code
+  chats started in its folders (yours, the app's copy, the original).
+- An "If you had paid for it" card on every project page, and on a build's page while it is
+  that project's page. A finished new app counts its whole build.
+
+## 2. Ideas that reach further — DONE 2026-12-14
+
+- `prompts\suggest.md`: each suggestion takes a direction different from the last two (cross two
+  worlds, something physical, for other people, learn by building, play, a different
+  platform), thinks of five candidates, drops anything close to the inbox, the proposals or a
+  project, or generic, and says in "What it is" which direction it took.
+- Gemini's ten first ideas taken out of `about-me.md` (they stay in `inbox.md` as ideas), so
+  runs no longer read them as part of the user's profile.
+- Check: the next few suggestions. If they still feel close, let Gemini brainstorm and Claude pick.
+
+## 3. Review of the whole app (and its languages)
+
+The app is 65 Python files: about 17,400 lines of code and 8,300 of tests (the ~1,400 `.py`
+files on disk are mostly a build's virtual environment in `lab\`).
+
+1. **Feature list first.** Every feature with when and why it was added; the user marks each
+   keep / drop / don't care. Dropped features are removed with their tests and SPEC text.
+2. **Gemini as a second reader**, unit by unit (the `_claude` audit units), for code quality and
+   loose ends, after the list.
+3. **Languages, open-minded, for the app and for what it builds.**
+   - The app: the engine (scheduling, processes, files) stays Python. The pages and drawings
+     (now Python writing HTML/SVG as text) are the candidate to move to the browser, in
+     TypeScript. The map's movement already is JavaScript. Decide area by area; the cost is a
+     build step and a second test suite.
+   - What it builds: the language and platform are already Claude's call (`rules.md`). Make
+     proposals and plans actually weigh it: a phone app, a browser extension, a microcontroller,
+     a game engine, wherever the idea shines, not Python by default. Limit to state plainly:
+     build steps test in Ubuntu, so Python, Node and other Linux tools are tested; Android,
+     Windows-only, Unity and hardware parts are built but handed over to test by hand.
+4. **Tidy `lab\`**: once a finished build is in the user's folder, delete its virtual
+   environment (keep its records).
+
+## 4. The manual of an app (the "publish" page)
+
+Like MATLAB's publish, but about ideas, not code: a visual manual of how an app works. The user's
+picture is still forming; I lead and show samples.
+
+- **One picture of the whole:** the app's map drawn as a flow.
+- **The principles, one card each:** plain words, the formula written out (MathML), and a worked
+  example with real numbers.
+- **The technical background:** the methods the app relies on, explained as a textbook would,
+  then how this app uses them. For an engineering project, for example: what SVD is, and where
+  and why the app uses it.
+- **Logic maps:** small diagrams for the app's decisions.
+- **A walkthrough** of one real session, with screenshots.
+- **Limits and choices:** what it can't do, and why it was built this way.
+
+How: written from the audits and the map (cheap: no full re-read of the code), as one page in the
+app's look, kept in `projects\<name>\`. A "Write the manual" / "Refresh" button shows the cost
+first; refreshed only on demand. First, one sample by hand for the idea thinkerer itself (the
+user needs it most), and the user reacts before it becomes a run.
+
+## 5. Try the map on real work
+
+Map parts 1–6 are built and tested but never ran on real work: the change run, wishes, Undo,
+requests, Put it in a new folder / Update my folder, Calls I made, Investigate. Do a couple of
+real changes on piano-practice, forced by hand with the user's go, and fix what breaks. The
+choice among the four map looks comes after the user's week with them.
+
+## 6. Gemini as a second player
+
+The user wants Gemini (`agy`) able to do every job Claude does, with the same permissions and
+work style, switchable per job: Claude / Gemini / Gemini when Claude's quota is low. Thinking
+jobs (plan, outline, brief, change, guide) on Neon; Sonnet jobs (steps, shared starts) on
+Hydrogen. For important work, both together: one writes, the other critiques, the writer
+answers (as the plan review does now; extend to briefs and the check before hand-over).
+
+1. **Check first (Phase 0 style, like test 8):** does `agy` run inside Ubuntu; does its
+   `--sandbox` keep a run to the project folder (decoy files around it); can `--settings` carry
+   the same allow/deny rules; does `--print` with `--output-format json` give what the runner
+   reads (result, usage, cost). Also try `agy`'s Claude models (it lists Opus and Sonnet): Claude
+   on Google's quota would keep the same work style.
+2. **Then the runner:** a player per job in `config.toml` and on Settings / each idea page;
+   `claude_run` gets a Gemini twin with the same contract; prompts stay shared, with a short
+   player-specific preamble where needed; Gemini's quota (`agy usage`) gates its runs like
+   Claude's.
+3. Never for strict-privacy projects unless the user says so per project.
+
+## 7. The idea thinkerer as a project of its own
+
+On the Projects page like the others, with its map drawn and its audits refreshed right away.
+Its changes go through its copy and "Update my folder", which here means swapping the running
+engine: that needs a restart and a way back (keep the previous commit to return to).
+
+## 8. Take in any folder
+
+Give the app any folder: it works out how the code runs, finds its parts and how they connect,
+writes audits, tests what is already built, and draws a map to improve it. Most pieces exist
+(copies, audit proposals, the map run); new: working out how to run and test unknown code.
+After 5, so it rests on parts seen working.
+
+## Open questions the user asked
+
+- How to read only the relevant parts of a file, and whether runs could save tokens that way.
+  (Answer with 3: audits and the map already point runs at the right files; inside a file,
+  reading by line ranges from the audit's notes is the next step.)
+- Why run all the tests every time: running them costs no Claude quota (plain Python); only
+  reading their output does, so runs should read only failures.

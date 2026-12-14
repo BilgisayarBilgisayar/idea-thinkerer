@@ -3656,6 +3656,9 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
             out.append(card("Build", controls))
         out.append(council_card(site, st, i.proposal.name, here))
     out.append(cost_card(st, i))
+    if pref is not None:
+        out.append(project_cost_card(site, st, home, site.project(home) or {}, pref,
+                                     project_ideas(site, st, home, pref.folder) + [i]))
     out.append(quilt(i))
     if place and tab != "files" and (attached or not place.closed):
         out.append(card("", f'<p class="small" style="margin:0">📎 <a href="?tab=files">'
@@ -4697,12 +4700,34 @@ def page_project(site: Site, name: str, tab: str = "", error: str = "", at: str 
         out.append(project_rules_tab(p, project))
     out.append('</div><div class="rail">')
     out.append(project_status_card(site, p, working, reqs, ready, setup_waits))
+    out.append(project_cost_card(site, st, name, project, p, built))
     if built:
         out.append(card("", "".join(f'<p class="small" style="margin:0">Built here as <a href="{i.href}?tab=progress">'
                                     f"{esc(i.name)}</a>: its report and its steps.</p>" for i in built)))
     out.append("</div></div></div>")
     typing = tab == "map" or (tab == "conversation" and p.git)
     return View(name, "".join(out), "projects", status, refresh=0 if typing else 20 if working else 0)
+
+
+def project_cost_card(site: Site, st: dict, name: str, project: dict, p: ProjectRef, built: list[Idea]) -> str:
+    """What this project would have cost at API prices, for fun (the user's request of 2026-12-12):
+    the ideas that built or changed it, its upkeep, Gemini's reviews and your chats in its folder."""
+    ideas = {i.slug for i in built} | {i.item_dir.name for i in built if i.item_dir}
+    folders = [f for f in (p.path, p.folder, project.get("original")) if f]
+    c = costs.project_cost(st["runs"], name, folders, ideas, gemini.review_costs(site.lab, 0)["by_item"], site.chats)
+    if not c["total"]:
+        return ""
+    lines = [("Building it, and the ideas that changed it", c["built"]),
+             ("Gemini's reviews of its plans", c["reviews"]),
+             ("Looking after it: audits, its map, your requests", c["kept"]),
+             ("Your own chats with Claude Code in its folder", c["chats"])]
+    rows = "".join(f'<tr><td>{label}</td><td class="num">{costs.dollars(d)}</td></tr>'
+                   for label, d in lines if d)
+    return card("If you had paid for it", f'<div class="cost">{costs.dollars(c["total"])}</div>'
+                f'<div class="table"><table class="costs"><tbody>{rows}</tbody></table></div>'
+                + (f'<p class="small">{c["runs"]} run{"s" if c["runs"] != 1 else ""} by the app.</p>' if c["runs"] else "")
+                + '<p class="muted small">At API prices, token by token. Your subscription covers all of it: this is '
+                'what the same work would cost bought one token at a time. <a href="/activity#cost">All costs</a></p>')
 
 
 def settle(site: Site, p: ProjectRef, project: dict) -> None:

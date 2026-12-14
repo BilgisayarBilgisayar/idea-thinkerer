@@ -152,8 +152,9 @@ class Chats:
         known.update(size=st.st_size, mtime=st.st_mtime, offset=known["offset"] + end)
         self.files[str(path)] = known
 
-    def totals(self, since: float, until: float | None = None) -> dict:
-        """{"dollars", "by_place": {place: dollars}, "unpriced": replies with no price, "replies"}."""
+    def totals(self, since: float, until: float | None = None, folders: set[str] | None = None) -> dict:
+        """{"dollars", "by_place": {place: dollars}, "unpriced": replies with no price, "replies"}.
+        folders: only these transcript folders (lower case, as chat_folder gives them)."""
         self.scan()
         until = until or float("inf")
         replies: dict[str, tuple] = {}
@@ -163,7 +164,7 @@ class Chats:
                     replies.setdefault(key, entry)
         out = {"dollars": 0.0, "by_place": {}, "unpriced": 0, "replies": 0}
         for at, dollars, folder in replies.values():
-            if not since <= at < until:
+            if not since <= at < until or (folders is not None and folder.lower() not in folders):
                 continue
             out["replies"] += 1
             if dollars is None:
@@ -209,6 +210,53 @@ def item_cost(runs: list[dict], slug: str) -> tuple[float, int]:
     """(dollars, runs) spent on one item so far."""
     mine = [r for r in runs if item_of(r) == slug and isinstance(r.get("cost_usd"), (int, float))]
     return sum(r["cost_usd"] for r in mine), len(mine)
+
+
+def chat_folder(path) -> str:
+    """The folder under ~/.claude/projects that holds Claude Code chats started in `path`, lower case:
+    every character but a letter or digit becomes "-" (C:\\Projects\\x -> c--projects-x)."""
+    return re.sub(r"[^a-z0-9]", "-", str(path).lower())
+
+
+def same_folder(a, b) -> bool:
+    return bool(a and b) and os.path.normcase(os.path.normpath(str(a))) == os.path.normcase(os.path.normpath(str(b)))
+
+
+AUDIT_KINDS = ("audit_setup", "audit", "audit_verify")
+
+
+def project_share(run: dict, name: str, folders, ideas) -> str:
+    """Which part of a project's cost a run is (the user's request of 2026-12-12, "what would building
+    it have cost"): "built" for the ideas that built or changed it (`ideas`: their lab slugs and
+    proposal file stems), "kept" for the project's own upkeep (audits, its map, your changes and
+    requests on its page), "" for a run on something else. `folders`: the project's folders, yours
+    and the app's copy, as audit runs name them."""
+    item = item_of(run)
+    if item:
+        return "built" if item in ideas else ""
+    f = str(run.get("file") or "").replace("\\", "/")
+    if f.startswith(f"projects/{name}/") or f == f"proposals/audit-setup-{name}.md":
+        return "kept"
+    if run.get("kind") in AUDIT_KINDS and any(same_folder(f, x) for x in folders):
+        return "kept"
+    return ""
+
+
+def project_cost(runs: list[dict], name: str, folders, ideas, reviews: dict, chats: Chats) -> dict:
+    """What one project would have cost at API prices, all time: {"built", "kept", "reviews", "chats",
+    "runs", "total"} in dollars (runs: how many idle runs). `reviews`: gemini.review_costs()["by_item"];
+    chats are those started in any of `folders`."""
+    out = {"built": 0.0, "kept": 0.0, "reviews": 0.0, "chats": 0.0, "runs": 0}
+    for r in runs:
+        cost = r.get("cost_usd")
+        share = project_share(r, name, folders, ideas) if isinstance(cost, (int, float)) else ""
+        if share:
+            out[share] += cost
+            out["runs"] += 1
+    out["reviews"] = sum(d for slug, d in reviews.items() if slug in ideas)
+    out["chats"] = chats.totals(0, folders={chat_folder(f) for f in folders if f})["dollars"]
+    out["total"] = out["built"] + out["kept"] + out["reviews"] + out["chats"]
+    return out
 
 
 def week_bounds(reading, now: float) -> tuple[float, float]:
