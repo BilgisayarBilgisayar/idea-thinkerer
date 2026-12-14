@@ -22,11 +22,9 @@ CHECK_EVERY = 10 * 60          # seconds a "ready" answer is trusted
 RECHECK_NOT_READY = 2 * 60     # and a "not ready" one
 DEFAULT_DISTRO = "Ubuntu-24.04"
 
-# The two internet rules (decided 2026-12-09): open for normal projects, package downloads only for
-# strict-privacy ones. "*" opens every site (test 8; the docs don't mention it).
+# The open internet rule: "*" opens every site (test 8; the docs don't mention it). Each idea's own rule
+# comes from rules.network (its Rules tab, SPEC.md 6).
 NETWORK_OPEN = {"allowedDomains": ["*"]}
-PACKAGE_HOSTS = ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org"]
-NETWORK_PACKAGES = {"allowedDomains": PACKAGE_HOSTS, "strictAllowlist": True}
 
 # What a run says when Claude Code in Ubuntu is logged out or its login expired.
 LOGIN_ERROR = re.compile(r"(?i)please run /login|not logged in|invalid api key|oauth token (?:has )?expired|"
@@ -47,21 +45,11 @@ def distro(cfg: dict | None) -> str:
     return ((cfg or {}).get("ubuntu") or {}).get("distro") or DEFAULT_DISTRO
 
 
-def network_for(privacy: str | None) -> dict:
-    return dict(NETWORK_PACKAGES if privacy == "strict" else NETWORK_OPEN)
-
-
 def to_linux(path: Path | str) -> str:
     """C:\\a\\b -> /mnt/c/a/b: how Ubuntu sees a Windows path. Other paths are returned as they are."""
     p = str(path).replace("\\", "/")
     m = re.match(r"^([A-Za-z]):(/.*)?$", p)
     return f"/mnt/{m.group(1).lower()}{m.group(2) or ''}" if m else p
-
-
-def to_windows(path: str) -> str:
-    """/mnt/c/a/b -> C:\\a\\b. Other paths are returned as they are."""
-    m = re.match(r"^/mnt/([A-Za-z])(/.*)?$", path)
-    return m.group(1).upper() + ":" + (m.group(2) or "/").replace("/", "\\") if m else path
 
 
 def wsl_bash(script: str, cfg: dict | None = None, user: str | None = None,

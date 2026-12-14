@@ -30,15 +30,6 @@ class PathTests(unittest.TestCase):
         self.assertEqual(wsl.to_linux("D:/x"), "/mnt/d/x")
         self.assertEqual(wsl.to_linux("C:"), "/mnt/c")
         self.assertEqual(wsl.to_linux("/home/u"), "/home/u")
-        self.assertEqual(wsl.to_windows("/mnt/c/Projects/x"), r"C:\Projects\x")
-        self.assertEqual(wsl.to_windows("/home/u"), "/home/u")
-
-    def test_the_two_internet_rules(self):
-        self.assertEqual(wsl.network_for(None), {"allowedDomains": ["*"]})
-        strict = wsl.network_for("strict")
-        self.assertTrue(strict["strictAllowlist"])
-        self.assertIn("pypi.org", strict["allowedDomains"])
-        self.assertNotIn("*", strict["allowedDomains"])
 
 
 class ReadinessTests(unittest.TestCase):

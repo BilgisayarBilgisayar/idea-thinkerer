@@ -73,10 +73,9 @@ import rules                                                           # noqa: E
 import shots                                                       # noqa: E402
 from common import (NOWIN, ROOT, RUNNER, local, minutes, python_exe, read_json, write_json,  # noqa: E402
                     write_text)
-from config import (CAP_MIN, CAP_TOP, HHMM, WEEK_MIN, WHOLE_WEEK_CEILING, cap_value, right_now,  # noqa: E402
-                    week_value,
-                    apply_settings, load_config, load_projects, night_hours, period_at, period_settings,
-                    whole_week_until)
+from config import (CAP_MIN, CAP_TOP, HHMM, WEEK_MIN, WHOLE_WEEK_CEILING, apply_settings,  # noqa: E402
+                    cap_value, load_config, load_projects, night_hours, period_at, period_settings, right_now,
+                    week_value)
 from decide import (Snapshot, decide_all, line_end, pace_line, pace_rate,  # noqa: E402
                     pace_reaches)
 from tasks import (SECTIONS, SETUP_KIND, is_look_step, load_inbox, load_proposals, parse_inbox,  # noqa: E402
@@ -1052,8 +1051,8 @@ def whole_note(cfg: dict) -> str:
 
 
 def settings(site: Site) -> dict:
-    """The UI's switches (idle_runner.SETTINGS): {"start_windows": bool, "own_window_cap": 30|80|100,
-    "whole_week_until": epoch}."""
+    """The UI's switches (idle_runner.SETTINGS): {"start_windows": bool, "own_window_cap": 10-100,
+    "right_now": {...}, ...}."""
     data = read_json(site.state_dir / "settings.json", {})
     return data if isinstance(data, dict) else {}
 
@@ -1307,10 +1306,9 @@ def cap_row(site: Site, here: str, period: str, current: str) -> str:
     """The window size for the day or the night: any whole number from 10 to 100, with 30, 80 and 100
     as suggestions (the user's requests of 2026-12-05 and 2026-12-14)."""
     s = settings(site)
-    choice, week = own_cap_choice(site, period), whole_week_until(period_settings(s, period))
-    now_text = (f"Max + the whole week, until the weekly reset ({local(week, '%a %H:%M')}), then {cap_words(choice)}."
-                if week is not None else cap_words(choice)[0].upper() + cap_words(choice)[1:] + ".")
-    follows = period == "night" and "night_own_window_cap" not in s and "night_whole_week_until" not in s
+    choice = own_cap_choice(site, period)
+    now_text = cap_words(choice)[0].upper() + cap_words(choice)[1:] + "."
+    follows = period == "night" and "night_own_window_cap" not in s
     name = "By day" if period == "day" else "At night"
     return (f"<p><b>{name} ({period_hours(s, period)}){' — now' if period == current else ''}:</b> "
             f"{esc(now_text)}{' (the same as by day until you pick one for the night)' if follows else ''}</p>"
@@ -1515,8 +1513,6 @@ def choices_line(site: Site) -> str:
     s = settings(site)
 
     def one(period: str) -> str:
-        if whole_week_until(period_settings(s, period)) is not None:
-            return "Max + week"
         n = own_cap_choice(site, period)
         return "Max" if n >= 100 else f"{n}%"
 
@@ -2168,9 +2164,7 @@ def week_card(cfg: dict, reading, now: float, choice: str = "") -> str:
                     "week has just begun</span></div>")
     if whole:
         summary = (f"<p><b>Right now is on:</b> idle runs may use the week up to {ceiling}% now, with no pace "
-                   "line, until you go back to your defaults in Settings.</p>" if q.get("right_now") else
-                   f"<p><b>The whole week is on:</b> idle runs may use the week up to {ceiling}% now, with no pace "
-                   "line, until the reset.</p>")
+                   "line, until you go back to your defaults in Settings.</p>")
     elif used > pace:
         resume = pace_reaches(q, seven.resets_at, used)
         summary = (f"<p>You're at <b>{used:g}%</b>, above the pace line ({pace:.1f}%). Idle runs wait until the "
@@ -5476,7 +5470,6 @@ def change_limits(site: Site, form: dict) -> str | None:
             cap = cap_value(form.get("value", ""))
             if cap is None:
                 return "err=budget"
-            s.pop(prefix + "whole_week_until", None)               # the old "Max + the whole week" ends too
             s[prefix + "own_window_cap"] = cap
             done = f"{prefix}cap"
         elif key == "weekly_ceiling":                               # one choice for day and night
@@ -5500,8 +5493,7 @@ def change_limits(site: Site, form: dict) -> str | None:
                               "weekly_pace": form.get("nopace") != "1", "until": until}
             done = "right_now_on"
         elif key == "right_now_off":
-            for k in ("right_now", "whole_week_until", "night_whole_week_until"):
-                s.pop(k, None)
+            s.pop("right_now", None)
             done = "right_now_off"
         elif key == "night_hours":
             start, end = form.get("start", ""), form.get("end", "")

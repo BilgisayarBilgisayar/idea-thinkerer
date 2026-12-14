@@ -192,10 +192,6 @@ def batch(where: Path, step_cost: float, per_run: int, max_cost: float) -> list[
     return out
 
 
-def batch_cost(reqs: list[dict], step_cost: float) -> float:
-    return max(step_cost, sum(float(r.get("size") or step_cost) for r in reqs))
-
-
 def discard(where: Path, rid: int, state: str = "discarded") -> str:
     """Discard: the request is dropped, and the map goes back to how it was before its change when
     nothing changed the map since. (One done already: leave_out.) Returns a note."""
@@ -214,12 +210,6 @@ def discard(where: Path, rid: int, state: str = "discarded") -> str:
 
 
 # ---------- a bigger request: Approve or Not now ----------
-
-def save_offer(where: Path, proposal: dict) -> None:
-    rec = lab.change_record(where)
-    rec["offer"] = proposal
-    lab.save_change_record(where, rec)
-
 
 def pending_offer(where: Path) -> dict | None:
     o = lab.change_record(where).get("offer")

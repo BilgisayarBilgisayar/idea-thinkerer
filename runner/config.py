@@ -52,12 +52,11 @@ DEFAULTS = {
 }
 
 
-CAP_CHOICES = (30, 80, 100)     # suggested sizes for windows idle runs started; any whole number from
-CAP_MIN = 10                     # CAP_MIN to 100 is allowed (the user's request of 2026-12-14)
+CAP_MIN = 10                     # windows idle runs start: any whole number from CAP_MIN to 100 (2026-12-14)
 CAP_TOP = 97                     # "100%": runs still wrap up here, so they end cleanly before the limit
-WHOLE_WEEK_CEILING = 98          # "the whole week": runs stop here, so they end cleanly before the weekly limit
-WEEK_CHOICES = (90, 98)          # suggested ends of the weekly pace line (state\settings.json "weekly_ceiling");
-WEEK_MIN = 10                    # any whole number from WEEK_MIN to 98 is allowed; 98 by default since 2026-12-07
+WHOLE_WEEK_CEILING = 98          # the highest weekly ceiling: runs stop here, so they end cleanly before the limit
+WEEK_MIN = 10                    # the weekly pace line ends at any whole number from WEEK_MIN to 98 (state\settings.json
+                                 # "weekly_ceiling"); 98 by default since 2026-12-07
 
 
 def whole(value, low: int, high: int) -> int | None:
@@ -105,15 +104,6 @@ NIGHT_HOURS = ("23:00", "08:00")  # when the night choice applies, unless you se
 HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
-def whole_week_until(settings: dict | None, now: float | None = None) -> float | None:
-    """The weekly reset that "use the whole week" lasts until, or None if it's off or has expired.
-    settings: the whole settings (the day's choice) or period_settings() of the day or the night."""
-    until = settings.get("whole_week_until") if isinstance(settings, dict) else None
-    if not isinstance(until, (int, float)) or isinstance(until, bool):
-        return None
-    return until if (time.time() if now is None else now) < until else None
-
-
 def night_hours(settings: dict | None) -> tuple[str, str]:
     s = settings if isinstance(settings, dict) else {}
     start, end = s.get("night_start"), s.get("night_end")
@@ -132,13 +122,12 @@ def period_at(settings: dict | None, now: float | None = None) -> str:
 
 
 def period_settings(settings: dict | None, period: str) -> dict:
-    """The day's or the night's choice: {"own_window_cap", "whole_week_until"}. The day's is stored as
-    own_window_cap / whole_week_until, the night's with a "night_" prefix. Until you pick something
-    for the night, the night follows the day."""
+    """The day's or the night's choice: {"own_window_cap"}. The day's is stored as own_window_cap, the
+    night's as night_own_window_cap. Until you pick something for the night, the night follows the day."""
     s = settings if isinstance(settings, dict) else {}
-    if period == "night" and ("night_own_window_cap" in s or "night_whole_week_until" in s):
-        return {"own_window_cap": s.get("night_own_window_cap"), "whole_week_until": s.get("night_whole_week_until")}
-    return {"own_window_cap": s.get("own_window_cap"), "whole_week_until": s.get("whole_week_until")}
+    if period == "night" and "night_own_window_cap" in s:
+        return {"own_window_cap": s.get("night_own_window_cap")}
+    return {"own_window_cap": s.get("own_window_cap")}
 
 
 def apply_settings(cfg: dict, settings: dict | None, now: float | None = None) -> dict:
@@ -149,10 +138,6 @@ def apply_settings(cfg: dict, settings: dict | None, now: float | None = None) -
     "Right now" (right_now(), 2026-12-14) applies over all of this, day and night, until you go back
     to your defaults or, if you ticked it, until the weekly reset.
 
-    "Use the whole week" (whole_week_until, the user's request of 2026-12-05, for the days before the
-    weekly reset) adds to max: no weekly pace line and a 98% weekly ceiling, until the weekly reset it
-    was turned on in. Then it switches itself off and the cap goes back to the choice above.
-
     The day and the night have a choice each (the user's request of 2026-12-05: 30 or 80% by day,
     max at night). The one in effect at `now` applies; quota["period"] says which.
 
@@ -162,7 +147,7 @@ def apply_settings(cfg: dict, settings: dict | None, now: float | None = None) -
     settings = settings if isinstance(settings, dict) else {}
     period = period_at(settings, now)
     chosen = period_settings(settings, period)
-    choice, week = chosen["own_window_cap"], whole_week_until(chosen, now)
+    choice = chosen["own_window_cap"]
     out = copy.deepcopy(cfg)
     q = out["quota"]
     q["period"] = period
@@ -171,10 +156,6 @@ def apply_settings(cfg: dict, settings: dict | None, now: float | None = None) -
         q["weekly_ceiling"] = week_value(settings["weekly_ceiling"])
     if cap_value(choice) is not None:
         q["own_window_cap"] = min(cap_value(choice), CAP_TOP)
-    if week is not None:                                    # the old "Max + the whole week", until it expires
-        q["own_window_cap"] = CAP_TOP
-        q["weekly_pace"] = False
-        q["weekly_ceiling"] = max(q["weekly_ceiling"], WHOLE_WEEK_CEILING)
     now_setting = right_now(settings, now)
     if now_setting is not None:
         q["own_window_cap"] = min(now_setting["own_window_cap"], CAP_TOP)

@@ -208,11 +208,11 @@ class DecideTests(unittest.TestCase):
         # night hours within one day, and a very long night: never more than 12 hours early
         self.assertEqual(line_end({**q, "night": ("00:30", "06:00")}, reset), reset - 1800)
         self.assertEqual(line_end({**q, "night": ("12:00", "11:00")}, reset), reset - 12 * 3600)
-        # your choice of 90% on the Home page, and the whole week still raises it to 98%
+        # your choice of 90% on the Home page, and Right now can raise it to 98%
         q90 = apply_settings(self.cfg, {"weekly_ceiling": 90}, reset)["quota"]
         self.assertEqual(q90["weekly_ceiling"], 90)
         self.assertEqual(pace_line(q90, reset, end), 90)
-        week = apply_settings(self.cfg, {"weekly_ceiling": 90, "whole_week_until": reset}, reset - 3600)
+        week = apply_settings(self.cfg, {"weekly_ceiling": 90, "right_now": {"own_window_cap": 100, "weekly_ceiling": 98, "weekly_pace": False, "until": reset}}, reset - 3600)
         self.assertEqual(week["quota"]["weekly_ceiling"], 98)
         self.assertEqual(apply_settings(self.cfg, {"weekly_ceiling": 100}, reset)["quota"]["weekly_ceiling"], 98)
 
@@ -231,14 +231,13 @@ class DecideTests(unittest.TestCase):
         s["right_now"] = {"own_window_cap": 50, "weekly_ceiling": 99}           # broken: ignored
         self.assertIsNone(apply_settings(self.cfg, s, NOW)["quota"].get("right_now"))
 
-    def test_the_whole_week_lifts_the_pace_line_but_keeps_a_ceiling(self):
-        """The user's request of 2026-12-05: near the weekly reset, use what's left of the week."""
-        from config import apply_settings
-        week = apply_settings(self.cfg, {"whole_week_until": NOW + 3 * 24 * 3600}, NOW)
+    def test_no_pace_line_still_keeps_a_ceiling(self):
+        """The user's request of 2026-12-05 (now Right now without the pace line): use what's left of the week."""
+        week = apply_settings(self.cfg, {"right_now": {"own_window_cap": 100, "weekly_ceiling": 98, "weekly_pace": False, "until": NOW + 3 * 24 * 3600}}, NOW)
         self.assertEqual((week["quota"]["weekly_pace"], week["quota"]["weekly_ceiling"]), (False, 98))
         d = decide(snap(r=reading(seven=80)), week)                          # far above the 56% pace line
         self.assertEqual(d.action, "run", d.reasons)
-        self.assertIn("weekly ceiling (the whole week is on) 98%", d.reasons[0])
+        self.assertIn("weekly ceiling (Right now, no pace line) 98%", d.reasons[0])
         d = decide(snap(r=reading(seven=98)), week)
         self.assertEqual(d.action, "skip")
         self.assertIn("ceiling (98%)", d.reasons[0])
@@ -249,8 +248,8 @@ class DecideTests(unittest.TestCase):
         self.assertEqual(decide_all(snap(r=ended, tasks=[step], may_start_window=True), self.cfg).action, "skip")
         ended = reading(five_left=-6 * 3600, seven=98)
         self.assertEqual(decide_all(snap(r=ended, tasks=[step], may_start_window=True), week).action, "skip")
-        # it ends at the weekly reset it was turned on in
-        after = apply_settings(self.cfg, {"whole_week_until": NOW - 1, "own_window_cap": 80}, NOW)
+        # it ends at the weekly reset, if you ticked that
+        after = apply_settings(self.cfg, {"right_now": {"own_window_cap": 100, "weekly_ceiling": 98, "weekly_pace": False, "until": NOW - 1}, "own_window_cap": 80}, NOW)
         self.assertEqual((after["quota"]["weekly_pace"], after["quota"]["weekly_ceiling"],
                           after["quota"]["own_window_cap"]), (True, 98, 80))
         self.assertEqual(week["quota"]["own_window_cap"], 97)                  # and it means max windows too

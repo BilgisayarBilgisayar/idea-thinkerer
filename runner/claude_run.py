@@ -52,7 +52,7 @@ class RunSpec:
     resume: str | None = None
     # Ubuntu (wsl.py, SPEC.md section 6): the run starts inside Ubuntu, in Claude Code's sandbox, which
     # also refuses commands' writes to everything in `protected`. shell: the gate lets Bash commands
-    # through (the sandbox is their guard). network: the sandbox's internet rule (wsl.network_for).
+    # through (the sandbox is their guard). network: the sandbox's internet rule (rules.network).
     ubuntu: bool = False
     shell: bool = False
     network: dict = field(default_factory=dict)

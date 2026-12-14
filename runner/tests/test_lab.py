@@ -174,11 +174,6 @@ class PlanExecuteTests(unittest.TestCase):
         self.assertEqual((night["quota"]["own_window_cap"], night["quota"]["period"]), (97, "night"))
         # until a night choice exists, the night follows the day (the settings from before the split)
         self.assertEqual(apply_settings(self.cfg, {"own_window_cap": 80}, at(2))["quota"]["own_window_cap"], 80)
-        # the whole week at night only: the pace line holds by day
-        s = {"own_window_cap": 30, "night_own_window_cap": 80, "night_whole_week_until": at(12) + 86400}
-        night, day = apply_settings(self.cfg, s, at(2)), apply_settings(self.cfg, s, at(12))
-        self.assertEqual((night["quota"]["weekly_pace"], night["quota"]["own_window_cap"]), (False, 97))
-        self.assertEqual((day["quota"]["weekly_pace"], day["quota"]["own_window_cap"]), (True, 30))
 
     def test_checks_are_recorded_and_only_the_15_minute_ones_count_as_scheduled(self):
         import idle_runner

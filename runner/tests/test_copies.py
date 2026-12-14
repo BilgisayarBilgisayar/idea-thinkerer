@@ -156,30 +156,17 @@ class CopyTests(unittest.TestCase):
         self.assertEqual((new / "notes.db").read_text(encoding="utf-8"), "yours\n")
         self.assertIn("had all of it", copies.deliver_update("p", reg, self.root))
 
-    def test_moving_in_what_the_app_put_in_your_folder(self):
+    def test_audits_in_your_folder_move_into_the_copy(self):
         audit_dir = self.folder / audits.AUDITS / "core"
         audit_dir.mkdir(parents=True)
         head = git(self.folder, "rev-parse", "HEAD")
         (audit_dir / "AUDIT.md").write_text(f"---\nscope: core\nlast_audited_commit: {head}\n---\n# core\n",
                                             encoding="utf-8")
         (self.folder / audits.AUDITS / ".gitignore").write_text("*\n", encoding="utf-8")
-        hooks = self.folder / ".git" / "hooks"
-        (hooks / "post-merge").write_text("#!/bin/sh\npython ~/.audit/scripts/audit_status.py status\n", encoding="utf-8")
-        (hooks / "post-checkout").write_text("#!/bin/sh\necho mine\n", encoding="utf-8")   # not ours: stays
-        (self.folder / "CLAUDE.md").write_text(audits.CLAUDE_NOTE, encoding="utf-8")
         copies.make("p", self.project, self.root)
         self.assertEqual(copies.take_over_audits("p", self.project, self.root), ["core"])
         self.assertEqual(copies.take_over_audits("p", self.project, self.root), [])          # once
-        found = copies.app_made(self.folder)
-        self.assertEqual(sorted(p.name for p in found), sorted([audits.AUDITS, "post-merge", "CLAUDE.md"]))
-        copies.remove(found)
-        self.assertEqual(copies.app_made(self.folder), [])
-        self.assertTrue((hooks / "post-checkout").exists())
-        self.assertFalse((self.folder / audits.AUDITS).exists())
         self.assertEqual([u.scope for u in audits.read_units(self.copy())], ["core"])
-        # a CLAUDE.md you committed, or one with more in it, is yours
-        (self.folder / "CLAUDE.md").write_text("# Mine\n\n" + audits.CLAUDE_NOTE, encoding="utf-8")
-        self.assertEqual(copies.app_made(self.folder), [])
 
     def test_an_audit_setup_writes_on_the_copy_only(self):
         """PRODUCT.md 11.2: no audit folder, no git hooks and no CLAUDE.md note in your folder."""
@@ -232,7 +219,7 @@ class CopyTests(unittest.TestCase):
         self.assertEqual([u.scope for u in audits.read_units(self.copy())], ["core", "ui"])
         self.assertEqual(git(self.folder, "status", "--porcelain", "--untracked-files=all"), mine)
         self.assertFalse((self.folder / "CLAUDE.md").exists())
-        self.assertEqual(copies.app_made(self.folder), [])
+        self.assertFalse((self.folder / audits.AUDITS).exists())
 
 
 if __name__ == "__main__":

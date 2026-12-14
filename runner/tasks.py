@@ -172,7 +172,6 @@ def is_look_step(text: str) -> bool:
     return bool(LOOK_STEP_RE.match(text))
 
 
-GROUPS_HEADING = "## Brief groups"
 GROUP_RE = re.compile(r"^\s*[-*]\s*\**\s*Steps?\s+(\d+)(?:\s*(?:-|–|—|to)\s*(\d+))?", re.IGNORECASE)
 
 

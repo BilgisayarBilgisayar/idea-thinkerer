@@ -244,17 +244,18 @@ class WeekCardTests(unittest.TestCase):
         self.assertIn("91–100%: idle runs never use this", page)
         self.assertIn("90% opens Tue 23:00", page)
 
-    def test_under_the_pace_line_and_the_whole_week(self):
+    def test_under_the_pace_line_and_right_now(self):
         from config import DEFAULTS, apply_settings
         page = self.card(40)
         self.assertIn("41% open now", page)
         self.assertIn("56% open now", page)
         self.assertIn("pace line now (56.0%)", page)
         self.assertNotIn("57% open now", page)
-        week = apply_settings(DEFAULTS, {"whole_week_until": self.now + 3 * self.day}, self.now)
+        week = apply_settings(DEFAULTS, {"right_now": {"own_window_cap": 100, "weekly_ceiling": 98, "weekly_pace": False,
+                                                "until": self.now + 3 * self.day}}, self.now)
         page = self.card(40, week)
         self.assertIn("98% open now", page)
-        self.assertIn("The whole week is on", page)
+        self.assertIn("Right now is on", page)
         self.assertNotIn("pace line now", page)
 
     def test_no_reading(self):
@@ -316,12 +317,13 @@ class WeekMiniTests(unittest.TestCase):
         self.assertIn(self.row("63%", self.opens(63)), page)
         self.assertIn(f"Above the pace line: idle runs wait until {self.opens(62)}", page)
 
-    def test_near_the_top_and_the_whole_week(self):
+    def test_near_the_top_and_right_now(self):
         from config import DEFAULTS, apply_settings
         page = self.mini(97.5)
         self.assertEqual(page.count(self.row("98%")), 1)
         self.assertNotIn('class="r gap"', page)
-        week = apply_settings(DEFAULTS, {"whole_week_until": self.now + 3 * self.day}, self.now)
+        week = apply_settings(DEFAULTS, {"right_now": {"own_window_cap": 100, "weekly_ceiling": 98, "weekly_pace": False,
+                                                "until": self.now + 3 * self.day}}, self.now)
         page = self.mini(40, week)
         self.assertIn(self.row("41–98%", "open now, no pace line"), page)
         self.assertNotIn(self.row("99%"), page)
@@ -460,7 +462,8 @@ class HttpTests(unittest.TestCase):
                                launch=lambda args: self.launches.append(args))
         self.server = webui.Server(self.site, 0)
         self.port = self.server.server_address[1]
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01},   # quick shutdown
+                         daemon=True).start()
 
     def tearDown(self):
         self.server.shutdown()

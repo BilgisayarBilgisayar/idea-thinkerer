@@ -53,7 +53,7 @@ def pace_rate(q: dict, resets_at: float) -> float:
 
 
 def pace_name(q: dict) -> str:
-    return "pace line" if q.get("weekly_pace", True) else "weekly ceiling (the whole week is on)"
+    return "pace line" if q.get("weekly_pace", True) else "weekly ceiling (Right now, no pace line)"
 
 
 @dataclass

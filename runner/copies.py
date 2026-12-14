@@ -307,9 +307,7 @@ def copy_audits(src: Path, dest: Path) -> None:
     shutil.copytree(src / audits.AUDITS, dest / audits.AUDITS, dirs_exist_ok=True)
 
 
-# ---------- moving in what the app put in your folders before (2026-12-11) ----------
-
-HOOKS = ("post-checkout", "post-merge")
+# ---------- audits already in your folder ----------
 
 
 def take_over_audits(name: str, project: dict, root: Path | None = None) -> list[str]:
@@ -321,29 +319,3 @@ def take_over_audits(name: str, project: dict, root: Path | None = None) -> list
         return []
     copy_audits(folder, copy)
     return [u.scope for u in audits.read_units(copy)]
-
-
-def app_made(folder: Path) -> list[Path]:
-    """What the app put in your folder before section 11: the audits folder, the two audit hooks, and
-    a CLAUDE.md that isn't committed and holds only the audits note. For you to see before removal."""
-    out = []
-    if (folder / audits.AUDITS).is_dir():
-        out.append(folder / audits.AUDITS)
-    for h in HOOKS:
-        f = folder / ".git" / "hooks" / h
-        if f.is_file() and "audit_status" in f.read_text(encoding="utf-8", errors="replace"):
-            out.append(f)
-    note = folder / "CLAUDE.md"
-    committed = (folder / ".git").exists() and \
-        _git(folder, "ls-files", "--error-unmatch", "CLAUDE.md", check=False).returncode == 0
-    if note.is_file() and not committed and note.read_text(encoding="utf-8").strip() == audits.CLAUDE_NOTE.strip():
-        out.append(note)
-    return out
-
-
-def remove(paths: list[Path]) -> None:
-    for p in paths:
-        if p.is_dir():
-            remove_tree(p)
-        elif p.exists():
-            p.unlink()

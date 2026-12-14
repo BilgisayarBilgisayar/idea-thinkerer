@@ -49,8 +49,7 @@ from usage import load_reading, merge, save_reading                    # noqa: E
 LOCK = STATE / "lock.json"                 # {"pid", "started"}, plus "task" and "task_started" during a run
 KEEP_GOING = STATE / "keep_going.json"     # {slug: {"since": epoch}}: "build the whole project" items
 SETTINGS = STATE / "settings.json"         # the web UI's switches: {"start_windows": bool,
-                                           # "own_window_cap": 30 | 80 | 100,
-                                           # "whole_week_until": epoch of a weekly reset}
+                                           # "own_window_cap": 10-100, "right_now": {...}, ...}
 CHECKS = STATE / "checks.json"             # {"last": epoch, "scheduled": epoch}: when passes started
 CHECK_MINUTES = 15                         # the scheduled task's interval (schedule.py)
 LEARNED = IDEAS / "learned.md"
