@@ -1345,6 +1345,13 @@ def take_home(item_dir: Path, item: dict, home: Path) -> Path:
 PACKAGE_DIRS = {p.rstrip("/") for p in PACKAGE_EXCLUDES if p.endswith("/")}
 
 
+def long_path(path: Path) -> Path:
+    """A path Windows takes past 260 characters (\\\\?\\C:\\...): Gradle's and NuGet's caches go deeper
+    than that, and Windows then can't find the files to delete (checks\\t13, 2026-12-14)."""
+    p = str(Path(path).resolve())
+    return Path(p if os.name != "nt" or p.startswith("\\\\") else "\\\\?\\" + p)
+
+
 def tidy(item_dir: Path) -> int:
     """Once a finished build is in your folder: delete the installed packages and caches in its lab
     folder (app\\ and repo\\), keeping its records (NEXT-PLAN 3.4, 2026-12-14). They are Linux ones from
@@ -1362,9 +1369,9 @@ def tidy(item_dir: Path) -> int:
                 dirs.remove(d)                           # never into .git, nor into what goes
                 if d != ".git":
                     try:                                 # read-only files too (Go's module cache)
-                        remove_tree(Path(folder) / d)
+                        remove_tree(long_path(Path(folder) / d))
                     except OSError:
-                        shutil.rmtree(Path(folder) / d, ignore_errors=True)
+                        shutil.rmtree(long_path(Path(folder) / d), ignore_errors=True)
                     removed += 1
     return removed
 

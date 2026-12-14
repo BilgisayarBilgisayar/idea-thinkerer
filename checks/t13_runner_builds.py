@@ -173,7 +173,7 @@ def main() -> None:
         lab.commit(work, "after the builds")
         tracked = subprocess.run(["git", "-C", str(work), "ls-files"], capture_output=True).stdout.decode().split()
         summary["tracked"] = tracked
-        bad = [f for f in tracked if f.startswith((".build-cache", "apk/app/build", "exe/out", "exe/bin", "exe/obj"))
+        bad = [f for f in tracked if f.startswith((".build-cache", "apk/app/build/", "exe/out/", "exe/bin/", "exe/obj/"))
                or f.endswith((".apk", ".exe")) or "/.gradle/" in f]
         print("git took in:", len(tracked), "files;", "caches or outputs among them:", bad or "none")
         cache = work / buildenv.CACHE

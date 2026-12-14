@@ -318,6 +318,16 @@ class CopyTests(unittest.TestCase):
         self.assertFalse((self.work / ".gradle").exists())
         self.assertTrue((self.work / "app" / "build" / "outputs" / "a.apk").exists())   # what you get stays
 
+    def test_tidy_removes_caches_deeper_than_windows_paths_go(self):
+        """Gradle's and NuGet's caches hold paths past 260 characters (test 13)."""
+        deep = lab.long_path(self.work / ".build-cache" / "gradle" / "caches") / ("d" * 60) / ("e" * 60) / ("f" * 60)
+        deep.mkdir(parents=True)
+        (deep / ("x" * 80 + ".jar")).write_text("x", encoding="utf-8")
+        self.assertGreater(len(str(deep)), 260)
+        (self.item_dir / "PROGRESS.md").write_text("# P\nState: DONE\n- [x] 01 a\n", encoding="utf-8")
+        self.assertEqual(lab.tidy(self.item_dir), 1)
+        self.assertFalse((self.work / ".build-cache").exists())
+
     def test_the_home_copy_leaves_the_caches_behind(self):
         self.put(".build-cache/nuget/x.nupkg", "app/build/outputs/a.apk", "src/a.kt")
         dest = lab.take_home(self.item_dir, {"slug": "a"}, self.tmp / "home")
