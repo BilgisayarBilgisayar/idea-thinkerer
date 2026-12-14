@@ -81,7 +81,8 @@ class PromptTests(unittest.TestCase):
         """The user's wish of 2026-12-11: every new idea and project gets a picture of its own, picked by
         the run that writes it up, from the drawings the pages have."""
         for name, values in (("propose.md", {"line": "an idea", "origin": "your idea"}), ("revise.md", {}),
-                             ("audit_propose.md", {"file": "f", "layout": "l"})):
+                             ("audit_propose.md", {"file": "f", "layout": "l"}),
+                             ("suggest.md", {})):
             text = idle_runner.render_prompt(name, date="d", path="p", decisions="", learn_clause="",
                                              project_note="", attachments="", project="p", **values)
             self.assertNotIn("{{", text, name)

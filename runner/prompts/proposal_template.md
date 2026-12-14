@@ -44,4 +44,4 @@ user reads these before the rest.>
 <Installs, data, hardware, decisions, and things to run or test. "Nothing" if there are none.>
 
 ## Where it lives
-<New app in lab\<slug>\app\, or a copy of <project> in lab\<slug>\repo\ delivered as a patch.>
+<New app in lab\<slug>\app\, or <project>, worked on in the app's own copy of it and put in your folder when you say so.>

@@ -20,6 +20,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from tasks import slugify
+
 # $ per million tokens: input, output, cache write (5-minute), cache write (1-hour), cache read.
 # From the claude-api skill's price table (cached 2026-11-03), checked on PRICES_CHECKED. Cache
 # writes cost 1.25x input (5 minutes) and 2x input (1 hour); reads are per model.
@@ -105,7 +107,9 @@ class Chats:
                 return
             seen = set()
             try:
-                folders = sorted((e for e in os.scandir(self.root) if e.is_dir() and not NEVER_OPEN.search(e.name)),
+                closed = never_open()
+                folders = sorted((e for e in os.scandir(self.root)
+                                  if e.is_dir() and not NEVER_OPEN.search(e.name) and not shut(e.name, closed)),
                                  key=lambda e: e.name)
             except OSError:
                 folders = []
@@ -215,7 +219,26 @@ def item_cost(runs: list[dict], slug: str) -> tuple[float, int]:
 def chat_folder(path) -> str:
     """The folder under ~/.claude/projects that holds Claude Code chats started in `path`, lower case:
     every character but a letter or digit becomes "-" (C:\\Projects\\x -> c--projects-x)."""
-    return re.sub(r"[^a-z0-9]", "-", str(path).lower())
+    return re.sub(r"[^a-z0-9]", "-", str(path).rstrip("\\/").lower())
+
+
+def never_open() -> list[str]:
+    """Chat folders of every strict-privacy project in projects.toml (your folder and the app's copy of
+    it), on top of NEVER_OPEN: a project marked strict later is skipped too (Gemini review 12-14)."""
+    from common import COPIES
+    from config import load_projects
+    try:
+        projects = load_projects()
+    except Exception:                                     # noqa: BLE001  (a broken file: NEVER_OPEN still holds)
+        return []
+    return [chat_folder(where) for name, p in projects.items() if isinstance(p, dict)
+            and p.get("privacy") == "strict" for where in (p.get("path", ""), COPIES / name) if str(where)]
+
+
+def shut(folder: str, closed: list[str]) -> bool:
+    """Whether a chat folder is one of `closed` or a folder inside one."""
+    folder = folder.lower()
+    return any(folder == c or folder.startswith(c + "-") for c in closed)
 
 
 def same_folder(a, b) -> bool:
@@ -235,7 +258,7 @@ def project_share(run: dict, name: str, folders, ideas) -> str:
     if item:
         return "built" if item in ideas else ""
     f = str(run.get("file") or "").replace("\\", "/")
-    if f.startswith(f"projects/{name}/") or f == f"proposals/audit-setup-{name}.md":
+    if f.startswith(f"projects/{name}/") or f == f"proposals/audit-setup-{slugify(name)}.md":
         return "kept"
     if run.get("kind") in AUDIT_KINDS and any(same_folder(f, x) for x in folders):
         return "kept"

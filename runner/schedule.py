@@ -17,8 +17,8 @@ What the tasks do (SPEC.md 4.1):
   the scheduler checks afresh instead of waiting for the next 15-minute point (the user's request
   of 2026-12-05). If Windows refuses the wake-from-sleep trigger, logon and unlock remain.
 - both run on battery when config.toml [runs] run_on_battery = true (the default), one instance at
-  a time, and stop anything still running after 75 minutes. idle_runner's lock keeps their passes
-  from overlapping.
+  a time, and stop a pass still running past its runs' longest time (time_limit, from config.toml).
+  idle_runner's lock keeps their passes from overlapping.
 """
 from __future__ import annotations
 
@@ -56,14 +56,22 @@ def common_parts(extra_args: str) -> str | None:
     if not pythonw.exists():
         print(f"pythonw.exe not found next to {python_exe()}")
         return None
-    battery = "-AllowStartIfOnBatteries -DontStopIfGoingOnBatteries" if load_config()["runs"]["run_on_battery"] else ""
+    runs = load_config()["runs"]
+    battery = "-AllowStartIfOnBatteries -DontStopIfGoingOnBatteries" if runs["run_on_battery"] else ""
     argument = f'"{RUNNER / "idle_runner.py"}" {extra_args}'.strip()
     return f"""
 $user = "$env:USERDOMAIN\\$env:USERNAME"
 $a = New-ScheduledTaskAction -Execute {q(pythonw)} -Argument {q(argument)} -WorkingDirectory {q(ROOT)}
-$s = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 75) {battery}
+$s = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes {time_limit(runs)}) {battery}
 $p = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
 """
+
+
+def time_limit(runs: dict) -> int:
+    """Minutes Windows lets one pass run: every run it may chain (each up to max_run_minutes plus the
+    wrap-up's grace), plus half an hour for probes and keeping bases warm. A fixed 75 cut off passes
+    of 2-3 long runs (Gemini review 12-14)."""
+    return runs["max_runs_per_trigger"] * (runs["max_run_minutes"] + runs["wrap_up_grace_minutes"]) + 30
 
 
 def register(name: str, triggers: str) -> str:

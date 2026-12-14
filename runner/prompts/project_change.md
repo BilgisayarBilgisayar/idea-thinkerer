@@ -46,6 +46,9 @@ proposal, change only `CHANGE.md`.
 Add this section at the end of `CHANGE.md`, keeping everything above it as it is. Write in the
 language the user wrote in, except under "What the run does", which is in English. Keep it short and
 concrete.
+Headings and field names (`## My answer`, `What I understood:`, `### Options`, `Outcome:` and the
+like) stay exactly as written below, in English, whatever the language: the app reads them. Only the
+text after them is in the user's language.
 
 ```markdown
 ## My answer ({{date}})

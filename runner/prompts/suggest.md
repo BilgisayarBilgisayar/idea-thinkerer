@@ -42,3 +42,10 @@ reach further: an idea they would not have come up with themselves, but would be
 ```markdown
 {{template}}
 ```
+
+## Pictures
+
+The idea's cover on the user's pages shows one of these drawings. Pick the one closest to what it is
+about and write its name on the `Picture:` line, nothing else:
+
+{{pictures}}

@@ -78,6 +78,9 @@ Write no code, and change no other file. When you ask first, change only `CHANGE
 ## 4. Answer in `CHANGE.md`
 Add this section at the end of `CHANGE.md`, keeping everything above it as it is. Write in the
 language the user wrote in. Keep it short and concrete: the user reads it to see what happened.
+Headings and field names (`## My answer`, `What I understood:`, `### Options`, `Outcome:` and the
+like) stay exactly as written below, in English, whatever the language: the app reads them. Only the
+text after them is in the user's language.
 
 ```markdown
 ## My answer ({{date}})

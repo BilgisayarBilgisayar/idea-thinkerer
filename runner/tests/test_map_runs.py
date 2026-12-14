@@ -87,6 +87,12 @@ class LabMapTests(unittest.TestCase):
         (self.item_dir / "MAP.md").write_text(MAP + "- more: More | x\n", encoding="utf-8")
         self.assertEqual(lab.start_map(self.item_dir, repo, self.data), MAP + "- more: More | x\n")  # never overwritten
 
+    def test_a_good_map_stays_before_the_plan(self):
+        """A plan run cut short after writing MAP.md, before PROGRESS.md: the map stays (Gemini 12-14)."""
+        (self.item_dir / "MAP.md").write_text(MAP, encoding="utf-8")
+        self.assertEqual(lab.settle_map(self.item_dir, None), "")
+        self.assertEqual((self.item_dir / "MAP.md").read_text(encoding="utf-8"), MAP)
+
     def test_a_broken_map_is_put_back(self):
         (self.item_dir / "PROGRESS.md").write_text(TAGGED, encoding="utf-8")
         self.assertEqual(lab.settle_map(self.item_dir, None), "")         # no map: nothing to check

@@ -378,7 +378,7 @@ def run(spec: RunSpec, cfg: dict, before: Reading | None, watch_user: bool = Tru
     for t in readers:
         t.start()
 
-    stop, wrap_started = "finished", None
+    stop, wrap_started, window_end = "finished", None, None
     while proc.poll() is None:
         time.sleep(2)
         now = time.time()
@@ -386,14 +386,21 @@ def run(spec: RunSpec, cfg: dict, before: Reading | None, watch_user: bool = Tru
             reading, thinking = shared["reading"], shared["thinking"]
         five = fresh(reading.five_hour if reading else None, now)
         seven = fresh(reading.seven_day if reading else None, now)
+        if five:
+            window_end = five.resets_at
+        # The end of the window this run was working in. A reading that went stale at the start says
+        # nothing (fresh), but once the run watched a window, sleeping past its reset must not let the
+        # run go on into a new one (Gemini review 12-14).
+        left = window_end - now if window_end else None
 
         kill = None
         if shared.get("no_sandbox"):
             kill = NO_SANDBOX
         elif thinking >= r["max_thinking_tokens"]:
             kill = f"{RUNAWAY} thought about {thinking:,} tokens in one go without doing anything"
-        elif five and five.resets_at - now <= q["kill_minutes_before_reset"] * 60:
-            kill = f"the 5-hour window resets in {minutes(max(0, five.resets_at - now))}"
+        elif left is not None and left <= q["kill_minutes_before_reset"] * 60:
+            kill = (f"the 5-hour window resets in {minutes(left)}" if left > 0
+                    else "the 5-hour window reset while the PC slept")
         elif five and five.util >= q["hard_stop_at"]:
             kill = f"5-hour usage reached {five.util:g}%"
         elif seven and seven.util >= q["weekly_ceiling"]:
@@ -413,8 +420,8 @@ def run(spec: RunSpec, cfg: dict, before: Reading | None, watch_user: bool = Tru
             why = None
             if five and five.util >= q["wrap_up_at"]:
                 why = f"5-hour usage reached {five.util:g}%"
-            elif five and five.resets_at - now <= q["wrap_up_minutes_before_reset"] * 60:
-                why = f"the 5-hour window resets in {minutes(five.resets_at - now)}"
+            elif left is not None and left <= q["wrap_up_minutes_before_reset"] * 60:
+                why = f"the 5-hour window resets in {minutes(max(0, left))}"
             elif now - started >= r["max_run_minutes"] * 60:
                 why = f"the run reached {r['max_run_minutes']} minutes"
             elif watch_user and (last_activity() or 0) > started:

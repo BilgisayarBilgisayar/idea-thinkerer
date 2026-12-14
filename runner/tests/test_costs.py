@@ -133,6 +133,16 @@ class ProjectCostTest(unittest.TestCase):
 
     def test_chat_folder(self):
         self.assertEqual(costs.chat_folder("C:\\Projects\\_claude"), "c--projects--claude")
+        self.assertEqual(costs.chat_folder("C:\\Projects\\_claude\\"), "c--projects--claude")
+
+    def test_audit_setup_file_is_slugged(self):
+        run = {"kind": "audit_propose", "file": "proposals/audit-setup-building-acc.md", "cost_usd": 1.0}
+        self.assertEqual(costs.project_share(run, "Building_Acc", [], set()), "kept")
+
+    def test_closed_folders_and_the_ones_inside(self):
+        self.assertTrue(costs.shut("c--projects-x", ["c--projects-x"]))
+        self.assertTrue(costs.shut("C--Projects-x-app", ["c--projects-x"]))
+        self.assertFalse(costs.shut("c--projects-xy", ["c--projects-x"]))
 
 
 if __name__ == "__main__":

@@ -94,7 +94,7 @@ BROWSABLE = {"ideas", "lab"}         # folders the file viewer may show, besides
 MAX_BODY = attachments.MAX_UPLOAD + 2 * 1024 * 1024    # an upload form, files and fields together
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
                ".webp": "image/webp", ".bmp": "image/bmp"}
-EDIT_LOCK = threading.Lock()
+EDIT_LOCK = threading.RLock()   # re-entrant: an error page rendered under it may settle a project (Gemini review 12-14)
 # The only script is the app's own /static/live.js, and it may only fetch from this app.
 CSP = ("default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; script-src 'self'; "
        "connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
@@ -2167,7 +2167,9 @@ def week_card(cfg: dict, reading, now: float, choice: str = "") -> str:
         rows.append(f'<div class="rest"><b></b><span><strong>you are here: {used:g}% used</strong>, the '
                     "week has just begun</span></div>")
     if whole:
-        summary = (f"<p><b>The whole week is on:</b> idle runs may use the week up to {ceiling}% now, with no pace "
+        summary = (f"<p><b>Right now is on:</b> idle runs may use the week up to {ceiling}% now, with no pace "
+                   "line, until you go back to your defaults in Settings.</p>" if q.get("right_now") else
+                   f"<p><b>The whole week is on:</b> idle runs may use the week up to {ceiling}% now, with no pace "
                    "line, until the reset.</p>")
     elif used > pace:
         resume = pace_reaches(q, seven.resets_at, used)
@@ -3959,7 +3961,7 @@ def design_card(site: Site, i) -> str:
         out += [mock_pictures(item_dir, slug), details]
         if lab.looks_offered(item_dir) and pick:
             out.append(f'<p class="small">Built in look {pick}, which you picked from three. To change the look '
-                       "now, edit the guide book.</p>")
+                       "now, ask for it in the Conversation tab's message box.</p>")
     return f'<div id="look">{card("How it looks", "".join(out))}</div>'
 
 
@@ -4936,8 +4938,8 @@ def project_chat_card(site: Site, p: ProjectRef, text: str = "") -> str:
     else:
         note = ("Ask for a change, or tell Claude about a problem, in your own words, in Turkish or English, with "
                 "files such as a screenshot. Claude says what it understood first. A small one is done by itself in "
-                "a copy of the project and comes back as a branch you merge or discard; a bigger one comes back as a "
-                "short proposal for you to approve; an unclear one gets a question.")
+                "the app's copy of the project and waits on the Requests tab, for your folder or to be discarded; "
+                "a bigger one comes back as a short proposal for you to approve; an unclear one gets a question.")
         buttons = '<button class="btn ok" name="action" value="send">Send</button>'
     return composer(site, f"{p.post}/chat", ctext, text, top, note, buttons, p.change == "")
 

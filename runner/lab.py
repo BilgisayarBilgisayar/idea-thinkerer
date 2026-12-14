@@ -326,7 +326,9 @@ def settle_map(item_dir: Path, before: str | None) -> str:
         return ""
     found = maps.problems(target.read_text(encoding="utf-8"))
     progress = item_dir / "PROGRESS.md"
-    if not found and progress.exists():
+    if not found:                        # a good map stays, with or without PROGRESS.md yet (Gemini 12-14)
+        if not progress.exists():
+            return ""
         steps = parse_progress(progress.read_text(encoding="utf-8")).steps
         bad = maps.tag_problems(maps.parse(target.read_text(encoding="utf-8")), steps)
         return f"the map is fine, but {bad[0]}" + (f" (and {len(bad) - 1} more)" if len(bad) > 1 else "") if bad else ""

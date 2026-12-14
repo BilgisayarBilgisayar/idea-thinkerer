@@ -307,6 +307,7 @@ class SuggestionParseTests(unittest.TestCase):
         b = rules.parse_suggestion("### Rule change\n\n-   commands: off\n\n")
         c = rules.parse_suggestion("### Rule change\n- commands: on\n")
         self.assertEqual(a.key, rules.parse_suggestion("### Rule change\n- commands: off").key)
+        self.assertEqual(a.key, b.key)        # blank lines and spaces don't change it (Gemini 12-14)
         self.assertNotEqual(a.key, c.key)
         self.assertEqual(b.lines[0].items, [False])
 

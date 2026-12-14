@@ -142,7 +142,7 @@ def recover_lost_run(now: float | None = None, current: Path | None = None, lab_
               "file": f"lab/{slug}" if slug else "", "ok": False, "note": "stopped unexpectedly", "stop": LOST,
               "started": cur.get("started"), "ended": ended, "usage_before": None, "usage_after": None,
               "log": cur.get("log"), "model": cur.get("model")}
-    write_json(runs_file, (read_json(runs_file, []) + [record])[-100:])
+    write_json(runs_file, read_json(runs_file, []) + [record])          # kept for good: costs and history
     return record
 
 
@@ -2125,8 +2125,8 @@ def project_note(named: list[str], projects: dict) -> str:
     return "".join(
         f"\n**Your code for this idea:** the registered project `{n}` at `{projects[n]['path']}`. Read "
         "it before proposing (you can read it but not change it), so the plan builds on what exists. "
-        "Approved work runs on a copy of it and comes back as a patch, so say that under \"Where it "
-        "lives\".\n" for n in named)
+        "Approved work runs in the app's own copy of it, and the user puts the result in their folder "
+        "from the project's page, so say that under \"Where it lives\".\n" for n in named)
 
 
 def execute_model(cfg: dict, role: str, failures: int) -> str:
@@ -2336,6 +2336,7 @@ def trigger(args) -> int:
         record_check(args.soon or ("manual" if args.force else None))
         if not acquire_lock():
             log_decision(Decision("skip", ["another idle run is in progress"]))
+            args.locked_out = True                # main() then leaves busy_until to the pass that runs
             return 0
         locked = False
         recover_lost_run()
@@ -2363,6 +2364,9 @@ def trigger(args) -> int:
         probed, runs_done = False, 0
         while True:
             paused = (ROOT / "PAUSE").exists()       # re-read: the UI's pause button acts between runs too
+            # Settings too: a limit changed in the UI, "Right now" ending or night starting during a
+            # long pass applies to its next run (Gemini review 12-14).
+            cfg = apply_settings(load_config(), read_json(SETTINGS, {}))
             if not args.dry_run and not paused:
                 ensure_copies(projects_for(args))
                 ensure_lab_audits(projects_for(args))
@@ -2417,10 +2421,11 @@ def trigger(args) -> int:
                     st["attempts"][key] = st["attempts"].get(key, 0) + 1
                 runs = read_json(STATE / "runs.json", [])
                 before = record.pop("before", None) or []          # a base conversation built for a step
-                write_json(STATE / "runs.json", (runs + before + [record])[-100:])
+                write_json(STATE / "runs.json", runs + before + [record])        # kept for good (costs, history)
                 reading = load_reading() or reading
                 proposals, inbox = load_proposals(), load_inbox()
-                st["seen"], _ = detect_decisions(proposals, st["seen"], time.time())
+                st["seen"], new_decisions = detect_decisions(proposals, st["seen"], time.time())
+                st["decisions"] = st["decisions"] + new_decisions   # what you decided while it ran
                 save_state(st)
                 say(f"{'OK' if record['ok'] else 'FAILED'}: {record['file']} ({record['stop']}; "
                     f"5-hour usage {record['usage_before']} -> {record['usage_after']}){' ' + record['note'] if record['note'] else ''}")
@@ -2434,7 +2439,7 @@ def trigger(args) -> int:
             warmed = keep_bases_warm(cfg, load_reading() or reading, args,
                                      {p.name: p.title for p in proposals})
             if warmed:
-                write_json(STATE / "runs.json", (read_json(STATE / "runs.json", []) + warmed)[-100:])
+                write_json(STATE / "runs.json", read_json(STATE / "runs.json", []) + warmed)
                 log_decision(Decision("warm", [f"kept warm: {r['title']}" + ("" if r["ok"] else f" ({r['note']})")
                                                for r in warmed]))
         if not args.dry_run:
@@ -2513,7 +2518,7 @@ def main() -> int:
         return calibrate(load_config())
     try:
         code = trigger(args)
-        if not (args.status or args.dry_run):
+        if not (args.status or args.dry_run or getattr(args, "locked_out", False)):
             record_end(args.soon or ("manual" if args.force else None))
         return code
     except Exception:                                     # noqa: BLE001  (pythonw has no console)
