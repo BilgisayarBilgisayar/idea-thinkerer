@@ -1807,6 +1807,22 @@ class GuideBookTests(unittest.TestCase):
         text = (dest / "CLAUDE.md").read_text(encoding="utf-8")
         self.assertIn("`docs\\idea-thinkerer\\MAP.md` (copied here): the app's map", text)
 
+    def test_a_finished_build_keeps_its_records_only(self):
+        """NEXT-PLAN 3.4: once a finished build is in your folder, its installed packages go."""
+        for f in (".venv/lib/x.py", "src/__pycache__/a.pyc", "web/node_modules/m/i.js", "src/main.py"):
+            (self.item_dir / "app" / f).parent.mkdir(parents=True, exist_ok=True)
+            (self.item_dir / "app" / f).write_text("x", encoding="utf-8")
+        self.write("PROGRESS.md", "# P\nState: ACTIVE\n- [x] 01 a\n- [ ] 02 b\n")
+        self.assertEqual(lab.tidy(self.item_dir), 0)                           # still being built
+        self.assertTrue((self.item_dir / "app" / ".venv").exists())
+        self.write("PROGRESS.md", "# P\nState: DONE\n- [x] 01 a\n- [x] 02 b\n")
+        lab.take_home(self.item_dir, {"slug": "a"}, self.tmp / "home")
+        for gone in (".venv", "src/__pycache__", "web/node_modules"):
+            self.assertFalse((self.item_dir / "app" / gone).exists(), gone)
+        self.assertTrue((self.item_dir / "app" / "src" / "main.py").exists())
+        self.assertTrue((self.item_dir / "app" / ".git").is_dir())
+        self.assertTrue((self.item_dir / "PROGRESS.md").exists())
+
     def test_the_handoff_says_what_the_steps_tested(self):
         """Steps with commands tested their work in Ubuntu; the handoff no longer says nothing ever ran."""
         self.write("PROGRESS.md", "# P\nStatus: DONE\n## Steps\n- [x] 01 a\n- [x] 02 b\n- [x] 03 c\n")

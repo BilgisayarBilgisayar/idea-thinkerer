@@ -69,7 +69,10 @@ files on disk are mostly a build's virtual environment in `lab\`).
      build steps test in Ubuntu, so Python, Node and other Linux tools are tested; Android,
      Windows-only, Unity and hardware parts are built but handed over to test by hand.
 4. **Tidy `lab\`**: once a finished build is in the user's folder, delete its virtual
-   environment (keep its records).
+   environment (keep its records). **Built 12-14** (`lab.tidy`, after Take it home and after the
+   project's hand-over buttons).
+5. **Done 12-14:** Gemini's review checked and fixed (8954186), dead code deleted (63c36df), tests
+   cleaned up (02cd39f: shared `wipe()`, 75 s instead of 316 s). Left: the languages decision (3.3).
 
 ## 4. The manual of an app (the "publish" page)
 

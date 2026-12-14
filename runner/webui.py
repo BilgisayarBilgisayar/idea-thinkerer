@@ -5119,6 +5119,10 @@ def deliver(site: Site, p: ProjectRef, form: dict) -> str:
     except copies.CopyError as e:
         raise EditError(f"Nothing was changed: {e}.") from None
     projectwork.settle_results(p.name, site.project(p.name), p.item_dir)
+    for item_dir in site.lab.glob("*/"):                  # its finished builds keep their records only
+        item = read_json(item_dir / "item.json", {})
+        if isinstance(item, dict) and item.get("project") == p.name:
+            lab.tidy(item_dir)
     return note
 
 

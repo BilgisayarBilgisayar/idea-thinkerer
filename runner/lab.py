@@ -1321,7 +1321,32 @@ def take_home(item_dir: Path, item: dict, home: Path) -> Path:
             shutil.copy2(item_dir / f, dest / HOME_DOCS / f)
     write_handoff(item_dir, item, dest)
     item["home"] = str(dest)
+    tidy(item_dir)
     return dest
+
+
+PACKAGE_DIRS = {p.rstrip("/") for p in PACKAGE_EXCLUDES if p.endswith("/")}
+
+
+def tidy(item_dir: Path) -> int:
+    """Once a finished build is in your folder: delete the installed packages and caches in its lab
+    folder (app\\ and repo\\), keeping its records (NEXT-PLAN 3.4, 2026-12-14). They are Linux ones from
+    the build steps, of no use on Windows, and a build that goes on installs them again. Returns the
+    number of folders removed; an unfinished build is left alone."""
+    progress = item_dir / "PROGRESS.md"
+    if not progress.exists() or parse_progress(progress.read_text(encoding="utf-8")).state != "DONE":
+        return 0
+    removed = 0
+    for top in (item_dir / "app", item_dir / "repo"):
+        if not top.is_dir():
+            continue
+        for folder, dirs, _ in os.walk(top):
+            for d in [d for d in dirs if d in PACKAGE_DIRS or d == ".git"]:
+                dirs.remove(d)                           # never into .git, nor into what goes
+                if d != ".git":
+                    shutil.rmtree(Path(folder) / d, ignore_errors=True)
+                    removed += 1
+    return removed
 
 
 def remove_item(slug: str, lab: Path = LAB) -> None:
