@@ -1,7 +1,7 @@
 # Idle-quota scheduler: spec
 
 Status: **APPROVED on 2026-12-01.** Decisions D1 to D3 are in section 11.
-- **Phase 0, done 2026-12-01:** see `phase0\FINDINGS.md`. Its changes are folded into sections
+- **Phase 0, done 2026-12-01:** see `checks\FINDINGS.md`. Its changes are folded into sections
   4.1, 4.2, 5.4 and 6.
 - **Phase 1, done 2026-12-02:**
   - The runner is in `runner\`, with 36 unit tests.
@@ -9,11 +9,11 @@ Status: **APPROVED on 2026-12-01.** Decisions D1 to D3 are in section 11.
   - A forced manual run wrote `ideas\proposals\fea-teaching-sandbox.md` and used 1% of the
     5-hour window.
   - The scheduled task isn't installed yet (Phase 4), so nothing runs unattended.
-- **Phase 2, done 2026-12-02:** see `phase2\RESULTS.md`. A throwaway item went from plan through 3
+- **Phase 2, done 2026-12-02:** see `checks\phase2-RESULTS.md`. A throwaway item went from plan through 3
   steps and a report. Its patches applied cleanly, including to a CRLF working tree, and both forced
   interruptions resumed. Two bugs were found and fixed. Throwaway items are marked `Origin: test`
   and are never recorded as your decisions.
-- **Phase 3, done 2026-12-02:** see `phase3\RESULTS.md`. Proposing, setting up and refreshing
+- **Phase 3, done 2026-12-02:** see `checks\phase3-RESULTS.md`. Proposing, setting up and refreshing
   audits all worked on a throwaway repo:
   - only `.claude_audits\` changed
   - the private file stayed private
@@ -158,7 +158,7 @@ that is your only use, the runner doesn't know a window is active and skips it. 
 safe way to fail here.
 
 **Former build blocker, now cleared:** Phase 0 confirmed that headless runs report usage. The
-evidence is in `phase0\FINDINGS.md`.
+evidence is in `checks\FINDINGS.md`.
 
 ### 4.3 Gates
 A run starts only if every gate passes:
@@ -1617,11 +1617,15 @@ Ubuntu is ready.
 - Shared starts made in Ubuntu are kept in Ubuntu's `~/.claude/projects`, which the runner reaches
   as `\\wsl.localhost\Ubuntu-24.04\...`.
 
-**What Ubuntu provides.** `phase0\ubuntu_tools.sh` installs it once, as root and outside any run
+**What Ubuntu provides.** `runner\tools\setup_ubuntu.sh` installs it once, as root and outside any run
 (safe to run again):
 - Python's pip and venv
 - the C/C++ build tools, unzip and xz
 - Node.js LTS from nodejs.org, checked against its checksum (26.14 on 2026-12-09)
+
+`runner\tools\setup_builds.sh` adds the tools for Android apps and Windows programs (NEXT-PLAN
+4b, 2026-12-14): JDK 17, the Android SDK with an emulator image, Gradle, .NET and Go.
+`checks\FINDINGS.md` section 12 has what such runs need inside the sandbox.
 
 Runs can't install system software. They install packages into the project folder, which needs
 the internet rule to allow package downloads.
@@ -1841,7 +1845,7 @@ Done when the v1 definition of done below is met.
    on Piano Practice step 01 (FINDINGS section 11), then `[ubuntu] build_steps` was turned on.
 5. **Rule changes from the conversation:** the card with Apply and No.
 6. **The copy check** for strict projects. MATLAB was tried and not kept (FINDINGS section 9).
-7. This spec and `phase0\FINDINGS.md` brought up to date.
+7. This spec and `checks\FINDINGS.md` brought up to date.
 
 The plan itself, `SANDBOX-PLAN.md`, was deleted once all of it was here. It's in git history.
 

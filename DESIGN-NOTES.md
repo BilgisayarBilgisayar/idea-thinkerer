@@ -9,10 +9,10 @@ Status: the design was agreed in chat (2026-11-29 to 2026-12-01). The spec was w
 2026-12-01 in [SPEC.md](SPEC.md). Decided on 2026-12-01: D1 is yes (audit runs may write to
 `.claude_audits\`), and D2 is no for v1 (idle runs never start a 5-hour window; decide again after
 the first week of logs). **The user approved the spec on 2026-12-01, and Phase 0 was done the same
-day** (`phase0\FINDINGS.md`). Its changes are folded into SPEC.md. **Phase 1 was done on
+day** (`checks\FINDINGS.md`). Its changes are folded into SPEC.md. **Phase 1 was done on
 2026-12-02:** the runner is in `runner\`, the real heartbeat hook is in the user settings, and the
-first proposal exists. **Phases 2 and 3 were done on 2026-12-02** (`phase2\RESULTS.md`,
-`phase3\RESULTS.md`). On 2026-12-02 this folder became a git repo and got 4 audit units
+first proposal exists. **Phases 2 and 3 were done on 2026-12-02** (`checks\phase2-RESULTS.md`,
+`checks\phase3-RESULTS.md`). On 2026-12-02 this folder became a git repo and got 4 audit units
 (`.claude_audits\`). **Phase 4 was built on 2026-12-02** (see the status block at the top of
 SPEC.md). **It went live at 2026-12-02 21:12** with the user's OK. The user wants no real use, meaning no scheduled task and no real approvals, until all
 phases are done, so tests use throwaway items.

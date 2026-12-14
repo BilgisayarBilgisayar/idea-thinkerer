@@ -21,7 +21,7 @@ PAUSE = ROOT / "PAUSE"                  # written by the UI's pause button; a ru
 SETTINGS_FILE = STATE / "run-settings.json"
 CURRENT = STATE / "current_run.json"    # the run in progress and its log, for the web UI; removed at the end
 HEARTBEAT = STATE / "heartbeat"
-# Flags confirmed in Phase 0 (phase0\FINDINGS.md): no user/project settings or skills, file tools
+# Flags confirmed in Phase 0 (checks\FINDINGS.md): no user/project settings or skills, file tools
 # confined to the working folder, no connectors, anything not allowed is denied, no /resume clutter.
 BASE_FLAGS = ["--output-format", "stream-json", "--verbose", "--restricted", "--strict-mcp-config",
               "--permission-prompts", "none", "--no-session-persistence"]
@@ -87,7 +87,7 @@ def rule_path(path: Path | str) -> str:
 def sandbox_deny_write(protected: list[str]) -> list[str]:
     """The run's protected paths as the sandbox's write denials, in Ubuntu's form. A trailing wildcard
     stands for its folder. Paths that don't exist yet are listed too: the sandbox then refuses to
-    create them (checked 2026-12-09, phase0\\FINDINGS.md test 8, variant "writes")."""
+    create them (checked 2026-12-09, checks\\FINDINGS.md test 8, variant "writes")."""
     out = []
     for pat in protected:
         p = pat[:-2] if pat.endswith(("\\*", "/*")) else pat

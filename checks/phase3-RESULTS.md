@@ -1,7 +1,7 @@
 # Phase 3 results: audits
 
-Date: 2026-12-02. Everything ran on a throwaway repo (`phase3\auditrepo`), registered only in
-`phase3\projects-test.toml` and passed with `--projects`, so no real project was touched. The runs
+Date: 2026-12-02. Everything ran on a throwaway repo (`phase3\auditrepo`, now `checks\phase3-auditrepo`, on this PC only), registered only in
+`phase3\projects-test.toml` (deleted 2026-12-14, in git history) and passed with `--projects`, so no real project was touched. The runs
 used Sonnet and each took under 1% of the 5-hour window.
 
 ## The test repo

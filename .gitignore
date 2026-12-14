@@ -15,8 +15,8 @@ projects/
 projects.toml
 
 # Throwaway test data (the test repos are git repositories of their own)
-phase0/t*/
-phase0/persist.log
-phase2/testrepo/
-phase2/evidence-lab-item/
-phase3/auditrepo/
+checks/t*/
+checks/persist.log
+checks/phase2-testrepo/
+checks/phase2-evidence-lab-item/
+checks/phase3-auditrepo/

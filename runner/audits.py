@@ -4,7 +4,7 @@
   <last_audited_commit> HEAD -- <scope>`), so a check never writes into a project.
 - The runner itself runs audit_status.py init, layout, install-hooks and status.
 - Claude's audit runs get the audit-update skill through a per-run plugin folder, because
-  --restricted runs don't load your own skills (phase0\\FINDINGS.md).
+  --restricted runs don't load your own skills (checks\\FINDINGS.md).
 - Audits during a build (the user's decisions of 2026-12-11): a lab copy has its own audits, with
   units chosen by rule (units_by_rule); each step updates the audits of the folders it changed and
   the runner pins them to the step's commit (repin_after_step); a second check against the code

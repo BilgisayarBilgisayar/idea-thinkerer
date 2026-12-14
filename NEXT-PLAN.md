@@ -129,6 +129,9 @@ needs it, so it is a choice per idea.
   screen, arm64).
 - **Check first (like test 8):** install the tools in Ubuntu; build a hello-world APK and EXE inside
   the sandbox with the package-only rule; try the emulator under the sandbox.
+  **Done 2026-12-14 (`checks\FINDINGS.md` section 12): all four work in the sandbox**: APK, .NET
+  .exe, Go .exe, and the APK in the emulator, which the runner starts outside, the run reaching it
+  through the sandbox's proxy. Next: the choice per idea and the runner's settings for such runs.
 
 ## 4c. Watch Companion's new look (asked 2026-12-14)
 

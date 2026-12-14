@@ -1,6 +1,6 @@
 #!/bin/bash
 # Part 1 of the sandbox plan (SPEC.md section 8): the tools build steps use inside Ubuntu. Run as root, outside any run:
-#   wsl -d Ubuntu-24.04 -u root -e bash /mnt/c/Projects/_claude/phase0/ubuntu_tools.sh
+#   wsl -d Ubuntu-24.04 -u root -e bash /mnt/c/Projects/_claude/runner/tools/setup_ubuntu.sh
 # Safe to run again: it installs what's missing and upgrades Node to the newest LTS.
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive

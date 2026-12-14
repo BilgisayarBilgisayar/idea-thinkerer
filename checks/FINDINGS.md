@@ -5,6 +5,12 @@ the harness in this folder (`run_claude.py`), which removes `CLAUDECODE` and
 `CLAUDE_CODE_ENTRYPOINT` so the runs look like ones the scheduler would start. Raw stream logs are
 next to each test.
 
+On 2026-12-14 this folder became `checks\`, with the Phase 2 and 3 results. The one-off scripts
+whose answers are below (`run_claude.py`, `persist_test.py`, `t7_gate_check.py`, `t9_matlab.py`,
+`ubuntu_matlab.sh`) were deleted then; they are in git history. The checks worth running again
+stay: `t8_wsl_sandbox.py` and `t10_ubuntu_runs.py` (after a big Claude Code update) and
+`t12_builds.py` (after the build tools change). The tools setups are in `runner\tools\`.
+
 ## Answers
 
 | # | Question | Answer |
@@ -24,6 +30,7 @@ Later tests, for build steps with commands (`SPEC.md` sections 6 and 8):
 | 9 | Can a build step run MATLAB in the sandbox? | **Not without changing how Claude Code builds its sandbox** (2026-12-10). Runs don't get MATLAB. |
 | 10 | Can the runner start its own runs in Ubuntu? | **Yes** (2026-12-09). Shared starts, protected files, wrap-up and stop all held. |
 | 11 | Does a real build step test its own work? | **Yes** (2026-12-10, Piano Practice step 01): a venv, 32 tests passed, a clean patch. |
+| 12 | Can a run build an Android app (.apk) and Windows programs (.exe), and try the app in an emulator? | **Yes** (2026-12-14), with five settings the runner must give such runs, and the emulator started outside the sandbox. |
 
 ## 1. Usage reporting (`t1\`, `t1b\`)
 
@@ -281,6 +288,33 @@ Part 4 of the sandbox plan (`SPEC.md` section 8), through `idle_runner.py --forc
   on another way. `prompts\commands.md` now says to write files with the Write and Edit tools.
 - The sandbox leaves empty `.claude\.cc-writes` folders in the run's folder and in the copy. Git
   doesn't track empty folders, so they never reach a patch.
+
+## 12. Android and Windows builds (`t12_builds.py`, `t12\`), 2026-12-14
+
+NEXT-PLAN 4b. `runner\tools\setup_builds.sh` installed the tools in Ubuntu, as root and outside any run: JDK 17,
+the Android SDK (platforms 35 and 36, build tools, emulator, an x86_64 Android 15 image) in
+`/opt/android-sdk`, Gradle 8.14.3, .NET 10 and Go. The hello projects are in `builds_hello\`
+(Kotlin with AGP 8.7.3; a .NET console app; a Go program). One Haiku run, started the runner's
+way (sandbox on, `strictAllowlist`, the package sites plus Google's Maven, Maven Central, the
+Gradle plugin portal and NuGet), ran four scripts. Verdicts come from markers in the log. 681 s, $0.0014.
+
+| Part | Result |
+|---|---|
+| Outside the sandbox first | APK in 304 s (40 s rebuilt), .NET `Hello.exe` (73.5 MB, self-contained) in 47 s, Go `hello.exe` (2 MB). Both .exe files ran on Windows. The emulator booted in 28 s with KVM and ran the APK. |
+| Go `.exe` | Worked in the sandbox as it was. |
+| .NET `.exe` | Failed at first: .NET makes named locks under `XDG_RUNTIME_DIR` (`/run/user/1000`), which the sandbox keeps read-only. Worked with `XDG_RUNTIME_DIR` inside the work folder. |
+| APK | Failed twice, then worked. Java ignores `HTTPS_PROXY`, so Gradle got no proxy until `JAVA_TOOL_OPTIONS` named it. The sandbox's proxy wants a name and password (in its URL), which Java takes only as `http(s).proxyUser/Password`, and Java refuses Basic login for tunnels unless `jdk.http.auth.tunneling.disabledSchemes` is empty. Then the Kotlin compiler wrote into `/tmp`, read-only in the sandbox: `java.io.tmpdir` and `TMPDIR` in the work folder, and the compiler kept in Gradle's process (`kotlin.compiler.execution.strategy=in-process`). The first build downloads about 9 minutes' worth through the proxy onto C:. |
+| Emulator | Can't start in the sandbox: no `/dev/kvm`. Started outside (by the runner, like the web app for screenshots), it is still out of reach: the sandbox's `127.0.0.1` is its own, and Unix sockets are blocked. Turning that block off (`allowAllUnixSockets`) would open `/run/WSL/*_interop`, the bridge to Windows (section 8), so it stays on. What works: a small forwarder in the run (`adbfwd.py`) listens on the sandbox's own port 5037 and carries adb through the sandbox's proxy (`CONNECT localhost:5037`, `localhost` on the allowlist). The run saw the device, installed the APK, started it (`Status: ok`) and took a screenshot that shows the app. |
+
+- .NET also tried certificate checks at `ocsp.digicert.com` and `crl3.digicert.com`; the sandbox
+  refused them and the build didn't need them.
+- `localhost` on the allowlist lets the run reach any port of Ubuntu's own `127.0.0.1` through the
+  proxy, not only adb's. Nothing else listens there now; the runner should add it only for runs of
+  apps that need the emulator, and only while it is up.
+- What the runner has to give an Android or Windows run: the five settings above, the
+  build hosts on the allowlist, every cache in the work folder (`GRADLE_USER_HOME`, `NUGET_PACKAGES`,
+  `GOCACHE`, `ANDROID_USER_HOME`...), and for the emulator: start it and adb outside before the run,
+  `adbfwd.py` and `localhost` in the run, and stop both after.
 
 ## What changes in the spec
 

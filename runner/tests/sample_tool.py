@@ -1,5 +1,5 @@
 """A sample extra tool for the tests of the tools rule. No tools are installed in Ubuntu now
-(rules.TOOLS is empty; MATLAB was tried, phase0/FINDINGS.md test 9), so a test module that needs one
+(rules.TOOLS is empty; MATLAB was tried, checks/FINDINGS.md test 9), so a test module that needs one
 imports setUpModule and tearDownModule from here, and the sample is there while its tests run."""
 import rules
 

@@ -1,9 +1,9 @@
 # Phase 2 results: executing approved work
 
 Date: 2026-12-02. Test item: a throwaway proposal ("TEST: temperature helpers", `Origin: test`) on a
-throwaway repo (`phase2\testrepo`). All runs used `--force --model sonnet --effort medium` to save
+throwaway repo (`phase2\testrepo`, now `checks\phase2-testrepo`, kept on this PC only). All runs used `--force --model sonnet --effort medium` to save
 quota. Altogether they took the 5-hour window from 18% to 22%. The finished lab item is kept as
-evidence in `phase2\evidence-lab-item\`.
+evidence in `phase2\evidence-lab-item\` (now `checks\phase2-evidence-lab-item\`, on this PC only).
 
 ## Definition of done
 

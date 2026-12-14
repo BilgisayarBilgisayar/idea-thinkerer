@@ -1,4 +1,4 @@
-"""Runs in Ubuntu (WSL2), where Claude Code's sandbox works (SPEC.md section 6; phase0\\FINDINGS.md test 8).
+"""Runs in Ubuntu (WSL2), where Claude Code's sandbox works (SPEC.md section 6; checks\\FINDINGS.md test 8).
 
 On Windows, Claude Code runs commands unsandboxed, so idle runs there get no shell. Inside Ubuntu the
 sandbox shows a run only its own folder, blocks Windows programs and limits the internet to the
