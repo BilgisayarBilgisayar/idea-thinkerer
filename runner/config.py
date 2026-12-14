@@ -31,13 +31,14 @@ DEFAULTS = {
         "apps_home": "C:\\Projects",    # a finished new app is copied to <this>\<its folder name> ("" = don't)
     },
     "models": {"proposal": "opus", "plan": "opus", "brief": "opus", "guide": "opus", "execute": "sonnet",
-               "execute_retry": "opus", "audit": "sonnet", "map": "opus", "change": "opus", "probe": "haiku"},
+               "execute_retry": "opus", "audit": "sonnet", "map": "opus", "change": "opus", "manual": "opus",
+               "probe": "haiku"},
     "effort": {"proposal": "high", "plan": "xhigh", "brief": "high", "guide": "high", "execute": "high",
-               "audit": "medium", "map": "high", "change": "high"},
+               "audit": "medium", "map": "high", "change": "high", "manual": "high"},
     "costs": {"propose": 4, "revise": 3, "suggest": 4, "plan": 8, "outline": 8, "group": 3, "brief": 6,
               "brief_per_extra_step": 1.0, "council_revise": 6, "guide": 6, "change": 6,
               "looks": 6, "design": 4, "step": 5, "report": 3, "audit": 3, "audit_setup": 10,
-              "audit_verify": 3, "map": 5},
+              "audit_verify": 3, "map": 5, "manual": 8},
     # The change run asks you first above this cost, in % of a 5-hour window (about 10% of a week).
     "change": {"ask_above": 75},
     # What you ask for on a project's page (SPEC.md 5.8, part 5): done by itself up to this size; one

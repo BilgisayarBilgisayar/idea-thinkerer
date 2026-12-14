@@ -95,6 +95,11 @@ first; refreshed only on demand. First, one sample by hand for the idea thinkere
 user needs it most), and the user reacts before it becomes a run.
 **Sample done 12-14** (artifact 83386136…, source `state\manual\thinkerer-manual.html`): the user
 said "this looks just as I wanted". Next: make it a run any app can get.
+**Built 12-14 (SPEC 5.10):** "The manual" card on project pages and on ideas with code: Write the
+manual (about 8%), Write it now, Open, Refresh, Cancel; an Opus run writes `MANUAL.html` from the
+map and audits; a page with a script or anything remote is refused; served sandboxed. Still to do:
+the manual takes over the guide book and the previews; the thinkerer's own manual becomes a run
+once it is a project (7).
 
 ## 4b. What you get: a web page, a Windows program or an Android app (asked 2026-12-14)
 
@@ -122,6 +127,13 @@ needs it, so it is a choice per idea.
   screen, arm64).
 - **Check first (like test 8):** install the tools in Ubuntu; build a hello-world APK and EXE inside
   the sandbox with the package-only rule; try the emulator under the sandbox.
+
+## 4c. Watch Companion's new look (asked 2026-12-14)
+
+"Plain old boring." Sent as a message on its project page (12-14), as if typed there: three looks
+to pick from first, everything that works kept. It goes the app's own way: the change run answers,
+a bigger change becomes a proposal, then three looks, you pick, the design steps build it. It runs
+when you resume idle runs; the first real run of step 5.
 
 ## 5. Try the map on real work
 

@@ -67,6 +67,7 @@ import investigate                                                     # noqa: E
 import lab                                                             # noqa: E402
 import maps                                                            # noqa: E402
 import mapstage                                                        # noqa: E402
+import manual                                                          # noqa: E402
 import mapview                                                         # noqa: E402
 import projectwork                                                     # noqa: E402
 import rules                                                           # noqa: E402
@@ -97,6 +98,10 @@ EDIT_LOCK = threading.RLock()   # re-entrant: an error page rendered under it ma
 # The only script is the app's own /static/live.js, and it may only fetch from this app.
 CSP = ("default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; script-src 'self'; "
        "connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+# An app's manual (manual.py) is a page Claude wrote: no script at all, nothing from anywhere, in a
+# sandbox of its own, whatever it holds.
+MANUAL_CSP = ("default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; "
+              "frame-ancestors 'none'; base-uri 'none'; sandbox allow-popups allow-popups-to-escape-sandbox")
 
 
 # ---------- Markdown ----------
@@ -598,9 +603,10 @@ def phase_in(site: Site, folder: Path) -> str:
     return running_phase(site, site.state(), folder.name)
 
 
-RUNNABLE = ("revise", "propose", "execute")       # what "Do it now" may start
-DO_LABELS = {"revise": "Revise it now", "propose": "Write this proposal now", "execute": "Do it now"}
-KIND_NAMES = {"revise": "Revision", "propose": "Next proposal", "execute": "Next build step"}
+RUNNABLE = ("revise", "propose", "execute", "manual")       # what "Do it now" may start
+DO_LABELS = {"revise": "Revise it now", "propose": "Write this proposal now", "execute": "Do it now",
+             "manual": "Write it now"}
+KIND_NAMES = {"revise": "Revision", "propose": "Next proposal", "execute": "Next build step", "manual": "Manual"}
 
 
 def keep_going(site: Site) -> dict:
@@ -623,12 +629,15 @@ def next_tasks(site: Site, cfg: dict, st: dict) -> list:
     kinds "Do it now" offers. Audits are left to idle runs."""
     tasks = plan_tasks(load_inbox(site.inbox), load_proposals(site.proposals), st["inbox_map"], st["attempts"],
                        st["meta"].get("last_suggestion"), cfg, time.time(), items=lab.load_items(site.lab),
-                       seen=st["seen"], projects=[], keep_going=set(keep_going(site)))
+                       seen=st["seen"], projects=[], keep_going=set(keep_going(site)),
+                       manuals=manual.asks(site.project_data, site.lab))
     return [t for t in tasks if t.kind in RUNNABLE]
 
 
 def target_of(task) -> str:
     """The --target that names this task: its lab item, proposal file or inbox line."""
+    if task.kind == "manual":
+        return str(task.data.get("project") or task.data.get("slug") or "")
     key = {"execute": "slug", "revise": "proposal", "propose": "line"}[task.kind]
     return str(task.data.get(key, ""))
 
@@ -921,6 +930,8 @@ NOTICES = {
     "windows_off": "Off: whole-project builds now wait for a 5-hour window you started.",
     "night_hours": "Saved: the night choice now applies between the new hours.",
     "audits_check": "Asked: the next idle runs check the audits whose code changed since their last check.",
+    "manual_asked": "Asked: the next idle run that has room writes the manual. Or press “Write it now”.",
+    "manual_cancelled": "Cancelled: no manual will be written.",
     "idea_changed": "Saved: the idea is changed. Its attached files stay with it.",
     "idea_removed": "Removed from your ideas. Its attached files, if any, stay in ideas\\attachments.",
     "APPROVED_plan": "Approved, and planning has started. When the steps are ready (In development), choose to build "
@@ -2338,7 +2349,7 @@ def how_card(cfg: dict) -> str:
 
 
 RUN_KINDS = {"execute": "Build", "propose": "Proposal", "revise": "Revision", "audit": "Audit",
-             "audit_verify": "Audit check", "map": "Map",
+             "audit_verify": "Audit check", "map": "Map", "manual": "Manual",
              "suggest": "Suggestions", "probe": "Usage probe"}
 
 
@@ -3752,6 +3763,8 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
         if controls:
             out.append(card("Build", controls))
         out.append(council_card(site, st, i.proposal.name, here))
+    if i.item_dir is not None and pref is None:
+        out.append(manual_card(site, "idea", i.slug, here))
     out.append(cost_card(st, i))
     if pref is not None:
         out.append(project_cost_card(site, st, home, site.project(home) or {}, pref,
@@ -4797,6 +4810,7 @@ def page_project(site: Site, name: str, tab: str = "", error: str = "", at: str 
         out.append(project_rules_tab(p, project))
     out.append('</div><div class="rail">')
     out.append(project_status_card(site, p, working, reqs, ready, setup_waits))
+    out.append(manual_card(site, "project", name, f"/project/{quote(name)}"))
     out.append(project_cost_card(site, st, name, project, p, built))
     if built:
         out.append(card("", "".join(f'<p class="small" style="margin:0">Built here as <a href="{i.href}?tab=progress">'
@@ -4804,6 +4818,75 @@ def page_project(site: Site, name: str, tab: str = "", error: str = "", at: str 
     out.append("</div></div></div>")
     typing = tab == "map" or (tab == "conversation" and p.git)
     return View(name, "".join(out), "projects", status, refresh=0 if typing else 20 if working else 0)
+
+
+def manual_place(site: Site, kind: str, name: str) -> tuple[Path, Path] | None:
+    """(where the manual lives, the code it is written from) for a registered project ("project") or
+    an idea's lab folder ("idea"), or None if there's no such thing or no code yet."""
+    if kind == "project":
+        project = site.project(name)
+        if project is None:
+            return None
+        where, code = site.project_data / name, Path(project["path"])
+    elif kind == "idea":
+        where = valid_item(site, name)
+        code = next((where / k for k in ("app", "repo") if (where / k).is_dir()), None) if where else None
+        if where is None or code is None:
+            return None
+    else:
+        return None
+    return (where, code) if code.is_dir() else None
+
+
+def manual_card(site: Site, kind: str, name: str, here: str) -> str:
+    """The app's manual (manual.py, NEXT-PLAN 4): open it, or ask for it to be written or refreshed.
+    Written only when you ask, since a manual costs a run."""
+    place = manual_place(site, kind, name)
+    if place is None:
+        return ""
+    where, code = place
+    url = f"/manual/{kind}/{quote(name)}"
+    cost = site.config()["costs"].get("manual", 8)
+    task = task_for(next_tasks(site, site.config(), site.state()), "manual", **{"project" if kind == "project" else "slug": name})
+    info = manual.info(where)
+    out = []
+    if info:
+        when = time.strftime("%d %b %Y", time.localtime(info["written"])).lstrip("0")
+        since = ""
+        if info["commit"] and (code / ".git").exists():
+            n = lab.git(code, "rev-list", "--count", f"{info['commit']}..HEAD", check=False).stdout.decode().strip()
+            since = (f"; the code has {n} commit{'s' if n != '1' else ''} since" if n.isdigit() and n != "0"
+                     else "; the code hasn't changed since")
+        out.append(f'<p><a class="btn main" href="{url}" target="_blank" rel="noopener">Open the manual</a></p>'
+                   f'<p class="muted small">Written {esc(when)}{esc(since)}.</p>')
+    else:
+        out.append('<p class="small">A visual manual of how it works: a picture of the whole, the principles with '
+                   "their formulas and examples, the science behind them, logic maps and its limits. Written from "
+                   "its map and audits.</p>")
+    if manual.asked(where):
+        out.append('<p class="small"><b>Asked.</b> The next idle run that has room writes it.</p>')
+        if task is not None:
+            out.append(run_button(site, task, here))
+        out.append(f'<form method="post" action="{url}">{hidden(site, back=here)}'
+                   '<button class="btn sm" name="action" value="cancel">Cancel</button></form>')
+    else:
+        label = "Refresh it" if info else "Write the manual"
+        out.append(f'<form method="post" action="{url}" class="do">{hidden(site, back=here)}'
+                   f'<button class="btn" name="action" value="ask">{label}</button> '
+                   f'<span class="muted small">about {cost:g}% of a 5-hour window</span></form>')
+    return card("The manual", "".join(out))
+
+
+def manual_action(site: Site, kind: str, name: str, form: dict) -> str | None:
+    """Ask for a manual, or cancel the ask, under EDIT_LOCK. Returns the query string, None if unknown."""
+    place = manual_place(site, kind, name)
+    if place is None or form.get("action") not in ("ask", "cancel"):
+        return None
+    if form["action"] == "ask":
+        manual.ask(place[0])
+        return "done=manual_asked"
+    manual.drop_ask(place[0])
+    return "done=manual_cancelled"
 
 
 def project_cost_card(site: Site, st: dict, name: str, project: dict, p: ProjectRef, built: list[Idea]) -> str:
@@ -5641,14 +5724,14 @@ class Handler(BaseHTTPRequestHandler):
         self.send_bytes(200, path.read_bytes(), ctype or "application/octet-stream",
                         {"Content-Disposition": f"{how}; filename*=UTF-8''{quote(path.name)}"})
 
-    def send_bytes(self, status: int, data: bytes, ctype: str, extra: dict | None = None) -> None:
+    def send_bytes(self, status: int, data: bytes, ctype: str, extra: dict | None = None, csp: str = CSP) -> None:
         self.send_response(status)
         for k, v in (extra or {}).items():
             self.send_header(k, v)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Security-Policy", CSP)
+        self.send_header("Content-Security-Policy", csp)
         self.send_header("X-Content-Type-Options", "nosniff")
         # Not "no-referrer": with it, browsers send "Origin: null" on form posts, which the origin
         # check below then refuses. "same-origin" keeps the real origin on our own forms only.
@@ -5708,6 +5791,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_view(site, page_project(site, unquote(m.group(1)), query.get("tab", ""),
                                                      at=query.get("in", ""), part=query.get("part", ""),
                                                      mode=query.get("edit", "")), path, query)
+        m = re.fullmatch(r"/manual/(project|idea)/([^/]+)", path)
+        if m:
+            place = manual_place(site, m.group(1), unquote(m.group(2)))
+            page = place[0] / manual.MANUAL if place else None
+            if page is None or not page.is_file():
+                return self.send_view(site, None, path)
+            return self.send_bytes(200, page.read_bytes(), "text/html; charset=utf-8", csp=MANUAL_CSP)
         if path == "/static/live.js":
             return self.send_bytes(200, LIVE_JS.encode("utf-8"), "text/javascript; charset=utf-8")
         if path == "/static/map.js":
@@ -5774,6 +5864,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.redirect(f"{target}?done=windows_{'on_now' if started else 'on' if on else 'off'}")
         if path == "/council":
             return self.redirect(f"{target}?{council_action(site, form, fresh)}")
+        m = re.fullmatch(r"/manual/(project|idea)/([^/]+)", path)
+        if m:
+            if not fresh:
+                return self.redirect(f"{target}?err=stale")
+            with EDIT_LOCK:
+                query = manual_action(site, m.group(1), unquote(m.group(2)), form)
+            return self.send_view(site, None, path) if query is None else self.redirect(f"{target}?{query}")
         if path == "/keep-going":
             if not fresh:
                 return self.redirect(f"{target}?err=stale")

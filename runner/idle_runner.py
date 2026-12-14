@@ -32,6 +32,7 @@ import council                                                         # noqa: E
 import drawings                                                        # noqa: E402
 import investigate                                                     # noqa: E402
 import lab                                                             # noqa: E402
+import manual                                                          # noqa: E402
 import maps                                                            # noqa: E402
 import projectwork                                                     # noqa: E402
 import rules                                                           # noqa: E402
@@ -463,6 +464,8 @@ def execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         return run_audit_task(task, cfg, st, reading, opts)
     if task.kind == "map":
         return run_map_task(task, cfg, st, reading, opts)
+    if task.kind == "manual":
+        return run_manual_task(task, cfg, st, reading, opts)
     if task.kind == "project_change":
         return run_project_change(task, cfg, st, reading, opts)
     if task.kind == "requests":
@@ -507,6 +510,88 @@ def run_map_task(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     elif res.stop.startswith("finished"):
         st["attempts"][key] = st["attempts"].get(key, 0) + 1
     return {"id": res.run_id, "kind": "map", "title": task.title, "file": f"projects/{name}/{maps.MAP}",
+            "ok": ok, "note": note, "stop": res.stop, "started": res.started, "ended": res.ended,
+            "usage_before": res.usage_before, "usage_after": res.usage_after, "cost_usd": res.cost_usd,
+            "sandbox_enabled": res.sandbox_enabled, "denials": len(res.denials),
+            "exit_code": res.exit_code, "reply": res.reply[:500], "log": res.log, "model": spec.model,
+            "outside_changed": outside, "stderr": res.stderr[-500:]}
+
+
+def manual_sources(where: Path, code: Path, docs: tuple[str, ...]) -> str:
+    """The "What to read" list of a manual run: the records that exist, then the audits and the code."""
+    lines = [f"- `{where / f}`" + (": the map, its parts and how they connect" if f == maps.MAP else "")
+             for f in docs if (where / f).is_file()]
+    if (code / audits.AUDITS).is_dir():
+        lines.append(f"- `{code / audits.AUDITS}`: the audits, one AUDIT.md per part of the code, with "
+                     "AUDIT_INDEX.md listing them")
+    lines += [f"- `{f}`" for f in sorted(code.glob("README*"))[:2]]
+    lines.append(f"- the code itself, in `{code}`, only where the map and audits point")
+    return "\n".join(lines)
+
+
+def run_manual_task(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
+    """An app's manual, when you asked for it (manual.py, NEXT-PLAN 4): MANUAL.html in projects\\<name>\\
+    for a registered project (read from the app's copy of it), or in lab\\<slug>\\ for work in
+    development. The run writes only that file; a page that can't be kept leaves the old one."""
+    d = task.data
+    name = d.get("project") or d.get("slug", "")
+    key = f"manual:{name}"
+    if d.get("project"):
+        project = projects_for(opts).get(name)
+        where = PROJECT_DATA / name
+        code = Path(project["path"]) if project else None
+        deny = (lab.project_deny_rules(project) + audits.never_read_rules(code)) if project else []
+        docs: tuple[str, ...] = (maps.MAP,)
+    else:
+        where = LAB / name
+        item = lab.load_item(where) or {}
+        code = next((where / k for k in ("app", "repo") if (where / k).is_dir()), None)
+        deny = (rules.deny_rules(item_rules(where, item, projects_for(opts))) + audits.never_read_rules(code)) \
+            if code else []
+        docs = ("PROPOSAL.md", "GUIDE.md", "PLAN.md", maps.MAP, "REPORT.md")
+    if code is None or not code.is_dir():
+        manual.drop_ask(where)
+        return {"id": "", "kind": "manual", "title": task.title, "file": "", "ok": False,
+                "note": "its code wasn't found, so there's nothing to write the manual from", "stop": "error: no code",
+                "started": time.time(), "ended": time.time(), "usage_before": None, "usage_after": None}
+    target = where / manual.MANUAL
+    before = target.read_text(encoding="utf-8") if target.is_file() else None
+    commit = lab.head(code)[:10] if (code / ".git").exists() else ""
+    snapshot = audits.git_snapshot(code)
+    old = manual.info(where)
+    refresh = ("" if before is None else
+               f"\nA manual is there already, written {time.strftime('%Y-%m-%d', time.localtime(old['written']))}"
+               + (f" from commit {old['commit']}" if old and old["commit"] else "")
+               + ". Bring it up to date: keep what is still right, change what the code changed, and add what "
+                 "is new.\n")
+    spec = claude_run.RunSpec(
+        kind="manual", prompt=render_prompt("manual.md", date=time.strftime("%Y-%m-%d"), app=name, file=str(target),
+                                            refresh=refresh, sources=manual_sources(where, code, docs),
+                                            commit=commit or "(not a git repository)",
+                                            frame=(PROMPTS / "manual_frame.html").read_text(encoding="utf-8").strip()),
+        cwd=where, tools=PROPOSAL_TOOLS, add_dirs=[code] if not code.is_relative_to(where) else [],
+        model=opts.model or cfg["models"].get("manual", "opus"), effort=opts.effort or cfg["effort"].get("manual"),
+        writable=[str(target)], wrap_up_writable=[str(target)],
+        wrap_up_message=f"Quota wrap-up: finish {target.name} as it stands, closing every tag down to </html>, and stop.",
+        deny=deny)
+    res = claude_run.run(spec, cfg, reading, watch_user=not opts.force,
+                         test_wrap_after=opts.test_wrap_up_after, test_kill_after=opts.test_kill_after)
+    outside = audits.git_snapshot(code) != snapshot
+    note = manual.settle(where, before, commit)
+    ok = not note and not outside
+    if outside:
+        note = "FILES IN THE CODE CHANGED during the run; check `git status` there. " + note
+        st["meta"].setdefault("alerts", []).append(f"{local(time.time())}: {task.title}: {note}")
+    if ok:
+        manual.drop_ask(where)
+        st["attempts"].pop(key, None)
+    elif res.stop.startswith("finished"):
+        st["attempts"][key] = st["attempts"].get(key, 0) + 1
+        if st["attempts"][key] >= cfg["runs"]["max_attempts"]:
+            manual.drop_ask(where)                  # the page says it failed; pressing again tries afresh
+            st["attempts"].pop(key, None)
+    folder = "projects" if d.get("project") else "lab"
+    return {"id": res.run_id, "kind": "manual", "title": task.title, "file": f"{folder}/{name}/{manual.MANUAL}",
             "ok": ok, "note": note, "stop": res.stop, "started": res.started, "ended": res.ended,
             "usage_before": res.usage_before, "usage_after": res.usage_after, "cost_usd": res.cost_usd,
             "sandbox_enabled": res.sandbox_enabled, "denials": len(res.denials),
@@ -2378,7 +2463,7 @@ def trigger(args) -> int:
                                st["meta"].get("last_suggestion"), cfg, time.time(),
                                items=items, seen=st["seen"],
                                projects=check_projects(args, cfg.get("audits", {}).get("verify_days", 30), cfg),
-                               keep_going=keep_going)
+                               keep_going=keep_going, manuals=manual.asks(PROJECT_DATA, LAB))
             if args.only:
                 tasks = [t for t in tasks if t.kind == args.only]
             if args.target:

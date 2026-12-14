@@ -373,6 +373,18 @@ def batch_key(reqs: list[dict]) -> str:
     return ",".join(f"{r['id']}.{int(r.get('tries') or 0)}" for r in reqs)
 
 
+def plan_manuals(asks, attempts: dict, cfg: dict) -> list[Task]:
+    """The manuals you asked for (manual.asks: {"project": name} or {"slug": slug}), oldest first.
+    Your own request, so it comes with the others, ahead of new proposals and builds."""
+    tasks = []
+    for d in asks:
+        name = d.get("project") or d.get("slug")
+        if not name or attempts.get(f"manual:{name}", 0) >= cfg["runs"]["max_attempts"]:
+            continue
+        tasks.append(Task("manual", f"{name}: write the manual", cfg["costs"].get("manual", 8), dict(d)))
+    return tasks
+
+
 def plan_requests(projects: list, attempts: dict, cfg: dict) -> list[Task]:
     """One run for the small requests waiting on a project, as many as fit (pa.batch), ahead of
     proposals and builds. Its cost is what the change run sized them at (a build step each, if it
@@ -454,7 +466,7 @@ def plan_verify(projects: list, attempts: dict, cfg: dict) -> list[Task]:
 def plan_tasks(inbox: list[tuple[str, str]], proposals: list[Proposal], inbox_map: dict,
                attempts: dict, last_suggestion: float | None, cfg: dict, now: float,
                items: dict[str, Item] | None = None, seen: dict | None = None,
-               projects: list | None = None, keep_going=()) -> list[Task]:
+               projects: list | None = None, keep_going=(), manuals=()) -> list[Task]:
     """Candidate tasks in priority order (the user's decision of 2026-12-03: their own input first;
     and of 2026-12-11: audit work ahead of builds, SPEC.md 5.8):
 
@@ -462,6 +474,7 @@ def plan_tasks(inbox: list[tuple[str, str]], proposals: list[Proposal], inbox_ma
     2. change: answer a change of yours to work in development (a map you saved, a wish, files), then
        what you asked for on a project's page (project_change)
     2b. requests: the small requests on your projects (part 5: requests don't wait)
+    2c. manual: the manuals you asked for (NEXT-PLAN 4)
     3. propose, when the next inbox line is one of *your* ideas
     4. audits on your projects: approved setups, setup proposals, stale refreshes, then the first
        map of a project whose audits are current
@@ -481,6 +494,7 @@ def plan_tasks(inbox: list[tuple[str, str]], proposals: list[Proposal], inbox_ma
     tasks += plan_changes(proposals, items or {}, attempts, cfg, keep_going)
     tasks += plan_project_changes(projects or [], attempts, cfg)
     tasks += plan_requests(projects or [], attempts, cfg)
+    tasks += plan_manuals(manuals, attempts, cfg)
 
     open_count = sum(1 for p in proposals if p.status == "PROPOSED")
     pending = [(o, line) for o, line in inbox if line not in inbox_map]

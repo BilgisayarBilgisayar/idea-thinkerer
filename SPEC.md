@@ -231,6 +231,7 @@ so a new idea of yours isn't stuck behind a build.
 2. **Answering you:** the change run for a map you saved, a wish or a message, first on ideas in
    development, then on your projects (5.8, parts 3 and 5).
 3. **Small requests on your projects** (5.8, part 5): one run per project for those waiting.
+   Then **the manuals you asked for** (5.10), oldest first.
 4. **Developing your next inbox idea into a proposal** (the "Your ideas" section, top to bottom).
 5. **Audits on your projects:** approved setups, setup proposals, then refreshing stale audits.
    Until 2026-12-11 this came fifth, after builds, and never ran (section 9).
@@ -1458,11 +1459,46 @@ tests in `test_webui.py`.
 - **What the app wrote in your folders before** (one-time, 2026-12-11): `copies.app_made` lists the
   audit folder, the git hooks that run `audit_status.py`, and an uncommitted `CLAUDE.md` that holds
   only the "Codebase audits" note. The copies take the audits first. You see the list, and only then
-  does `copies.remove` remove it. This covers piano-practice, council and order66. Building_Acc's
+  did `copies.remove` remove it (done 2026-12-11; the code was deleted on 2026-12-14). This covered
+  piano-practice, council and order66. Building_Acc's
   own audits, hooks and committed note stay: you set them up before the app existed, and its copy
   starts from a copy of them.
 - **What is written in your folders now:** nothing, except what you press. Put it in a new folder
   writes a new folder; Update my folder adds commits to a folder that came from the app.
+
+### 5.10 The manual of an app (built 2026-12-14; NEXT-PLAN 4)
+
+Like MATLAB's publish, but about ideas rather than code: one self-contained page, `MANUAL.html`,
+that explains how an app works. It is laid out like the hand-made sample for the idea thinkerer
+(`runner\prompts\manual_frame.html` holds its styles and sections):
+- the whole app as one picture (drawn from the map), and how it works;
+- the principles, one card each: the rule, its formula (MathML), what the symbols mean, a worked
+  example with real numbers;
+- the technical background: each method the app relies on, explained as a textbook would, then how
+  and where this app uses it (for an engineering project, for example, what an SVD is);
+- logic maps of its decisions, one real session step by step, and its limits and choices.
+
+**When:** only when you ask. "The manual" card in the side column of a project's page, and of an
+idea's page once it has code: **Write the manual** (with its cost, `[costs] manual`, about 8%), then
+**Open the manual** and **Refresh it**, with how many commits the code has had since. Asking writes
+`manual_ask.json`; the scheduler plans a `manual` task from it right after your requests (5.1), and
+**Write it now** starts it at once. **Cancel** takes the ask back.
+
+**The run** (`idle_runner.run_manual_task`, Opus, high effort): it reads the map and the audits
+first, then code only where they point (a project's from the app's copy, read-only; an idea's from
+its `app\` or `repo\`), and writes only `MANUAL.html`, in `projects\<name>\` or `lab\<slug>\`. A
+refresh is told to keep what is still right. The page is kept only if it passes `manual.problems`:
+whole down to `</html>`, no script or `on...=` handler, nothing loaded from the internet, no
+`<iframe>`, `<form>` or `<base>`. Otherwise the page before it is put back (or the new one removed),
+and the ask stays for another try, up to `max_attempts`. `manual.json` records when and from which
+commit it was written.
+
+**Opening it:** `/manual/project/<name>` or `/manual/idea/<slug>`, in a new tab, under its own
+Content-Security-Policy (`webui.MANUAL_CSP`): no script source at all, images only as `data:`, and
+`sandbox`, so even a page that slipped past the check can run nothing.
+
+**Later:** the manual takes over from the guide book and the preview pages (the survey of
+2026-12-14): one document per app, with the visual summary on top and the detailed guide behind it.
 
 ## 6. Sandbox and permissions
 

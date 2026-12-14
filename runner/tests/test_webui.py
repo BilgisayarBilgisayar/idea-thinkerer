@@ -650,6 +650,40 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.request("POST", here, {**form, "action": "remove"})[1], f"{here}?done=attach_removed")
         self.assertFalse(folder.exists())
 
+    def test_the_manual_of_work_in_development(self):
+        """NEXT-PLAN 4: ask for the manual, start it now, open it under a policy that runs nothing."""
+        import manual
+        self.proposal.write_text(PROPOSAL.replace("Status: PROPOSED", "Status: APPROVED"), encoding="utf-8")
+        self.assertNotIn("The manual", self.request("GET", "/idea/throwaway-test-idea")[3])   # no code yet
+        (self.item / "app").mkdir()
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
+        self.assertIn("Write the manual", page)
+        self.assertIn("about 8% of a 5-hour window", page)
+        form = {"t": self.site.token, "action": "ask", "back": "/idea/throwaway-test-idea"}
+        status, where, _, _ = self.request("POST", "/manual/idea/throwaway-test-idea", form)
+        self.assertEqual((status, where), (303, "/idea/throwaway-test-idea?done=manual_asked"))
+        self.assertTrue(manual.asked(self.item))
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
+        self.assertIn("<b>Asked.</b>", page)
+        self.assertIn("Write it now", page)
+        self.request("POST", "/run", {"t": self.site.token, "kind": "manual", "target": "throwaway-test-idea",
+                                      "back": "/idea/throwaway-test-idea"})
+        self.assertEqual(self.launches, [["--force", "--only", "manual", "--target", "throwaway-test-idea"]])
+        self.request("POST", "/manual/idea/throwaway-test-idea", {**form, "action": "cancel"})
+        self.assertFalse(manual.asked(self.item))
+        self.assertEqual(self.request("GET", "/manual/idea/throwaway-test-idea")[0], 404)
+        (self.item / manual.MANUAL).write_text("<!doctype html><html><body><h1>M</h1></body></html>",
+                                               encoding="utf-8")
+        status, _, csp, body = self.request("GET", "/manual/idea/throwaway-test-idea")
+        self.assertEqual((status, body[-7:]), (200, "</html>"))
+        self.assertEqual(csp, webui.MANUAL_CSP)
+        self.assertIn("sandbox", csp)
+        self.assertNotIn("script-src", csp)
+        page = self.request("GET", "/idea/throwaway-test-idea")[3]
+        self.assertIn('href="/manual/idea/throwaway-test-idea"', page)
+        self.assertIn("Refresh it", page)
+        self.assertEqual(self.request("POST", "/manual/idea/nothing-here", form)[0], 404)
+
     def test_change_or_remove_an_idea(self):
         """The user's request of 2026-12-14: ideas not written up yet can be changed or removed in the app,
         and their attached files follow the changed line."""
