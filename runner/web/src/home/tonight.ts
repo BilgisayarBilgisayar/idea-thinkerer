@@ -67,7 +67,7 @@ function strip(d: HomeData, narrow: boolean): string {
     if (ze > zs) {
       parts.push(`<div class="zone" style="left:${zs.toFixed(2)}%;width:${(ze - zs).toFixed(2)}%" ` +
         `title="Idle runs may start from ${hm(w.zoneStart)} to ${hm(w.zoneEnd)}, up to ${esc(w.stop)}%"></div>`);
-      parts.push(`<span class="zl" style="left:${zs.toFixed(2)}%">idle runs may start ${hm(w.zoneStart)}</span>`);
+      parts.push(`<span class="zl${zs < 22 ? " r" : ""}" style="left:${zs.toFixed(2)}%">idle runs may start ${hm(w.zoneStart)}</span>`);
     }
     if (w.reset < b) parts.push(`<span class="rs" style="left:${x(w.reset).toFixed(2)}%"><b>resets ${hm(w.reset)}</b></span>`);
   }

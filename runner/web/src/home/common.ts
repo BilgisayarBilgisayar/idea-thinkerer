@@ -49,7 +49,7 @@ export interface HomeData {
   working: boolean;
   doNote: string;
   recent: Run[];
-  running: { html: string } | null;
+  running: { html: string; stage: Stage } | null;   // what runs now, as the side panel says it
   window: Window | null;
   week: Week | null;
   night: [string, string];

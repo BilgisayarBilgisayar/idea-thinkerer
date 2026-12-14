@@ -12,6 +12,8 @@
 .hl.hl-failed .hl-classic{display:block}.hl.hl-failed .hl-view{display:none}
 .hl-view ul,.hl-view ol{margin:0;padding:0}
 .hl-view .hl-compose .sec{margin:18px 0 10px}.hl-view .hl-compose .sec h2{font-size:19px}
+.hl-view .compose{grid-template-columns:minmax(0,1fr) auto;border-radius:22px}.hl-view .compose select{grid-column:1/-1;grid-row:2}
+.hl-view .go form.do .muted{display:none}
 
 /* ---------- Tonight: the hours around now ---------- */
 :root{--tn-day:#1C2846;--tn-night:#0A1122;--tn-zone:#7FCFC62E}
@@ -27,12 +29,13 @@ font-family:Bahnschrift,"Segoe UI Variable Text","Segoe UI",sans-serif;font-vari
 .tn-sky .win{position:absolute;top:36px;height:10px;border:1.5px dashed var(--mist);border-bottom:0;border-radius:6px 6px 0 0;opacity:.85}
 .tn-sky .win span{position:absolute;left:8px;bottom:14px;white-space:nowrap;font-size:12.5px;color:var(--mist)}
 .tn-sky .zone{position:absolute;top:48px;bottom:34px;background:var(--tn-zone);border-top:2.5px solid var(--tide)}
-.tn-sky .zl{position:absolute;top:56px;margin-left:8px;font-size:12.5px;color:var(--tide);white-space:nowrap}
+.tn-sky .zl{position:absolute;top:56px;z-index:3;background:var(--tn-day);padding:0 5px;border-radius:6px;transform:translateX(calc(-100% - 8px));font-size:12.5px;color:var(--tide);white-space:nowrap}
 .tn-sky .rs{position:absolute;top:48px;bottom:34px;border-left:1.5px solid var(--mist)}
 .tn-sky .rs b{position:absolute;left:7px;bottom:30px;white-space:nowrap;font-weight:400;font-size:12.5px;color:var(--text)}
 .tn-sky .run{position:absolute;bottom:52px;height:8px;border-radius:4px;background:var(--tide);min-width:6px}
 .tn-sky .run.bad{background:var(--bad)}.tn-sky .run.live{background:var(--lamp)}
-.tn-sky .ear{position:absolute;left:14px;bottom:44px;font-size:12px;color:var(--mist)}
+.tn-sky .zl.r{transform:none;margin-left:8px}
+.tn-sky .ear{position:absolute;left:14px;top:12px;font-size:12px;color:var(--mist)}
 .tn-sky .now{position:absolute;top:0;bottom:34px;width:0;border-left:2px solid var(--lamp);z-index:2;filter:var(--glow)}
 .tn-sky .now span{position:absolute;top:10px;left:0;transform:translateX(-50%);background:var(--lamp);color:var(--onlamp);
 border-radius:999px;padding:1px 10px;font-size:13px;font-weight:600;white-space:nowrap}
@@ -68,7 +71,8 @@ grid-template-areas:". give ." "take center write" "build center decide" ". hub 
 .lp-ring .moon .lit,.lp-st .moon .lit{fill:var(--moon-lit)}
 .lp-ring .st.lit .moon .disc,.lp-st.lit .moon .disc{stroke:var(--lamp)}
 .lp-ring .st.lit{filter:var(--glow)}
-.lp-ring .n{font:500 22px Bahnschrift,"Segoe UI",sans-serif;fill:var(--mist)}.lp-ring .n.lit{fill:var(--lamptext)}
+.lp-ring .lb{font:14px "Segoe UI Variable Text","Segoe UI",sans-serif;fill:var(--mist)}.lp-ring .lb.lit{fill:var(--lamptext)}
+.lp-ring .n{font:500 19px Bahnschrift,"Segoe UI",sans-serif;fill:var(--mist)}.lp-ring .n.lit{fill:var(--lamptext)}
 .lp-ring .hub-a{font:400 38px "Sitka Display","Sitka Heading",Georgia,serif;fill:var(--text)}
 .lp-ring .hub-b{font:14px "Segoe UI Variable Text","Segoe UI",sans-serif;fill:var(--mist)}
 .lp-ring .spark{fill:var(--lamp)}
@@ -110,6 +114,7 @@ font:19px/1.68 "Sitka Text",Georgia,serif;overflow-wrap:anywhere}
 .lt-needs li::before{content:"";position:absolute;left:4px;top:.62em;width:10px;height:10px;border-radius:50%;background:var(--lamp);box-shadow:0 0 8px var(--lamp)}
 .lt-needs li.bad::before{background:var(--bad);box-shadow:none}.lt-needs li.ok::before{background:var(--tide);box-shadow:none}
 .lt-queue{padding-left:1.6em!important;margin:0 0 1em!important}.lt-queue li{margin:0 0 .3em}.lt-queue small{color:var(--mist);font-size:15px}
+.lt-cost{color:var(--mist);font-size:15px}
 .lt-go{margin:0 0 1em}.lt-go p{margin:0 0 .4em}.lt-go form.do{margin:0 0 .4em;font:15px "Segoe UI Variable Text","Segoe UI",sans-serif}
 .lt-go .small{font:13px/1.5 "Segoe UI Variable Text","Segoe UI",sans-serif}
 .lt .small.muted{font-family:"Segoe UI Variable Text","Segoe UI",sans-serif;font-size:13px;line-height:1.5}

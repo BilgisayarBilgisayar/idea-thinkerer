@@ -34,8 +34,14 @@ function next(d: HomeData): string {
   }
   const rows = d.tasks.map((t) => `<li><b>${esc(t.name)}:</b> <span title="${esc(t.full)}">${esc(t.title)}</span> ` +
     `<small>(about ${esc(t.cost)}% of a window)</small></li>`).join("");
-  out.push(`<p>When the time comes, I'll take ${d.tasks.length === 1 ? "this" : "these, in this order"}:</p><ol class="lt-queue">${rows}</ol>`);
-  if (d.run) out.push(`<div class="lt-go"><p>If you'd rather not wait, I can start the first one now.</p>${d.run}<p class="small muted">${esc(d.doNote)}</p></div>`);
+  if (d.tasks.length === 1) {
+    const t = d.tasks[0];
+    out.push(`<p>When the time comes, I'll do the ${esc(t.name.toLowerCase())}: <span title="${esc(t.full)}">${esc(t.title)}</span> ` +
+      `<small class="lt-cost">(about ${esc(t.cost)}% of a window)</small>.</p>`);
+  } else {
+    out.push(`<p>When the time comes, I'll take these, in this order:</p><ol class="lt-queue">${rows}</ol>`);
+  }
+  if (d.run) out.push(`<div class="lt-go"><p>If you'd rather not wait, I can start ${d.tasks.length === 1 ? "it" : "the first one"} now.</p>${d.run}<p class="small muted">${esc(d.doNote)}</p></div>`);
   else if (d.working) out.push(`<p class="small muted">A run is working right now; “Do it now” comes back when it has finished.</p>`);
   return out.join("");
 }

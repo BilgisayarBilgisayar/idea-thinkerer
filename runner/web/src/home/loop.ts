@@ -4,17 +4,17 @@
 // what's running in the middle. The stages where you are needed are lit.
 import { count, el, esc, HomeData, Look, moon, plural, reducedMotion, Run, Stage, when } from "./common.js";
 
-interface Station { key: Stage; name: string; who: string; phase: number; empty: string; }
+interface Station { key: Stage; name: string; short: string; who: string; phase: number; empty: string; }
 
 const STATIONS: Station[] = [
-  { key: "give", name: "Your ideas", who: "you give", phase: 0, empty: "" },
-  { key: "write", name: "Proposals", who: "Claude writes", phase: 0.25, empty: "No proposal to write next." },
-  { key: "decide", name: "Your decision", who: "you decide", phase: 0.5, empty: "Nothing waits for your decision." },
-  { key: "build", name: "Building", who: "Claude builds", phase: 0.75, empty: "Nothing to build next." },
-  { key: "take", name: "Ready for you", who: "you take", phase: 1, empty: "Nothing finished to take yet." },
+  { key: "give", name: "Your ideas", short: "ideas", who: "you give", phase: 0, empty: "" },
+  { key: "write", name: "Proposals", short: "proposals", who: "Claude writes", phase: 0.25, empty: "No proposal to write next." },
+  { key: "decide", name: "Your decision", short: "your decision", who: "you decide", phase: 0.5, empty: "Nothing waits for your decision." },
+  { key: "build", name: "Building", short: "building", who: "Claude builds", phase: 0.75, empty: "Nothing to build next." },
+  { key: "take", name: "Ready for you", short: "ready", who: "you take", phase: 1, empty: "Nothing finished to take yet." },
 ];
 
-const R = 150, C = 200;                      // the ring in a 400 x 400 drawing
+const R = 128, C = 200;                      // the ring in a 400 x 400 drawing
 
 function at(i: number): [number, number] {     // a station's place: the first at the top, then clockwise
   const a = (-90 + i * 72) * Math.PI / 180;
@@ -32,15 +32,20 @@ function ring(d: HomeData, n: Record<string, number>, lit: Record<string, boolea
   STATIONS.forEach((_, i) => parts.push(`<path class="arc" d="${arc(i)}" marker-end="url(#lp-head)"/>`));
   // while a run works, a spark travels the arc into its stage
   if (d.running && !reducedMotion()) {
-    const into = d.tasks[0]?.stage === "write" ? 1 : 3;
+    const into = d.running.stage === "write" ? 1 : 3;
     parts.push(`<circle class="spark" r="4"><animateMotion dur="2.4s" repeatCount="indefinite" path="${arc(into - 1, 26)}"/></circle>`);
   }
   STATIONS.forEach((s, i) => {
     const [x, y] = at(i);
-    const tx = x + (x < C - 5 ? -34 : x > C + 5 ? 34 : 0), ty = i === 0 ? y - 36 : y + 6;
     parts.push(`<g class="st${lit[s.key] ? " lit" : ""}" transform="translate(${(x - 23.5).toFixed(1)} ${(y - 23.5).toFixed(1)})">` +
       moon(s.phase, 22).replace("<svg", '<svg x="0" y="0"') + `</g>`);
-    if (n[s.key]) parts.push(`<text class="n${lit[s.key] ? " lit" : ""}" x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="${x < C - 5 ? "end" : x > C + 5 ? "start" : "middle"}">${n[s.key]}</text>`);
+    // its name beside it, outward from the ring, with how many things sit there
+    const side = i === 0 ? "middle" : x < C ? "end" : "start";
+    const lx = i === 0 ? x : x < C ? x - 32 : x + 32, ly = i === 0 ? y - 34 : y + 5;
+    const num = n[s.key] ? `<tspan class="n${lit[s.key] ? " lit" : ""}">${n[s.key]}</tspan>` : "";
+    const words = `<tspan>${s.short}</tspan>`;
+    parts.push(`<text class="lb${lit[s.key] ? " lit" : ""}" x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${side}">` +
+      (num ? (side === "end" ? `${words} ${num}` : `${num} ${words}`) : words) + `</text>`);
   });
   const need = d.needs.length;
   const middle = d.paused ? ["Paused", "nothing starts"] :

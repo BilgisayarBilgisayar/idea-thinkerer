@@ -121,13 +121,15 @@ def main() -> None:
             finally:
                 server.server_close()
             return
-        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+        tag = "".join("-" + f[2:] for f in flags if f in ("--paused", "--running", "--empty"))
+        threads = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+        threads.start()
         try:
-            for theme in ("night", "day"):
+            for theme in ("night", "day") if not tag else ("night",):
                 for look in homelooks.LOOKS:
                     webui.write_json(site.state_dir / "settings.json", {"home_look": look, "appearance": theme})
-                    take(url, HERE / f"{look}-{theme}.png", 1440, 1000)
-            for look in homelooks.LOOKS:
+                    take(url, HERE / f"{look}-{theme}{tag}.png", 1440, 1000)
+            for look in homelooks.LOOKS if not tag else ():
                 webui.write_json(site.state_dir / "settings.json", {"home_look": look, "appearance": "night"})
                 take(url, HERE / f"{look}-phone.png", 500, 1100)
         finally:

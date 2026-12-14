@@ -2424,6 +2424,8 @@ def home_data(site: Site, cfg: dict, st: dict, needs: list[tuple[str, str]], her
         week = {"used": seven.util, "ceiling": int(q["weekly_ceiling"]), "whole": whole, "reset": seven.resets_at,
                 "pace": float(q["weekly_ceiling"]) if whole else round(pace_line(q, seven.resets_at, now), 1)}
     run = run_in_progress(st)
+    current = read_json(site.state_dir / "current_run.json", None) if run else None
+    current = current if isinstance(current, dict) else {}
     recent = []
     for r in reversed(st["runs"][-6:]):
         kind = str(r.get("kind", ""))
@@ -2439,7 +2441,8 @@ def home_data(site: Site, cfg: dict, st: dict, needs: list[tuple[str, str]], her
                    "cost": t.cost, "stage": homelooks.task_stage(t.kind)} for t in tasks[:6]],
         "run": run_button(site, tasks[0], here) if tasks and not working else "",
         "working": working, "doNote": DO_NOTE, "recent": recent,
-        "running": {"html": now_mini(site, st, now)} if run else None,
+        "running": {"html": now_mini(site, st, now), "stage": homelooks.task_stage(str(current.get("kind", "")))}
+        if run else None,
         "window": window, "week": week, "night": list(night_hours(settings(site))),
     }
 
