@@ -45,10 +45,11 @@ class QuotaTests(unittest.TestCase):
             quota = gemini.Quota(path, read)
             self.assertIsNone(quota.get())                    # nothing yet: the page doesn't wait
             self.assertTrue(done.wait(5))
-            for _ in range(50):
-                if path.exists():
+            for _ in range(100):                              # until the refresh is over, file written
+                if not quota.busy:
                     break
                 time.sleep(0.05)
+            self.assertFalse(quota.busy)
             self.assertEqual(quota.get()["weekly"]["used"], 38.0)
 
 

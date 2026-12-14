@@ -12,6 +12,7 @@ from urllib.parse import urlencode
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+from helpers import wipe  # noqa: E402
 
 import webui                                                   # noqa: E402
 from decide import pace_line                                   # noqa: E402
@@ -705,8 +706,8 @@ class HttpTests(unittest.TestCase):
             self.assertEqual(post("main.py"), f"{here}?err=attach_path")
             self.assertEqual(post(app / "nope"), f"{here}?err=attach_path")
         finally:
-            subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(app)], capture_output=True)
-            subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(project)], capture_output=True)
+            wipe(app)
+            wipe(project)
 
     def test_too_large_an_upload(self):
         from attachments import idea_key
@@ -1444,7 +1445,7 @@ class HttpTests(unittest.TestCase):
         import copies
         from test_projectwork import make_repo
         tmp = Path(tempfile.mkdtemp(prefix="projpage-"))
-        self.addCleanup(subprocess.run, ["cmd", "/c", "rmdir", "/s", "/q", str(tmp)], capture_output=True)
+        self.addCleanup(wipe, tmp)
         make_repo(tmp / name)
         (self.root / "projects.toml").write_text(f"[projects.{name}]\npath = '{tmp / name}'\n", encoding="utf-8")
         if copy:
@@ -1644,7 +1645,7 @@ class HttpTests(unittest.TestCase):
         import lab
         from test_projectwork import make_repo
         tmp = Path(tempfile.mkdtemp(prefix="register-"))
-        self.addCleanup(subprocess.run, ["cmd", "/c", "rmdir", "/s", "/q", str(tmp)], capture_output=True)
+        self.addCleanup(wipe, tmp)
         home = tmp / "plant-pal"
         make_repo(home)
         (self.item / "PROGRESS.md").write_text(PROGRESS.replace("State: BLOCKED", "State: DONE"), encoding="utf-8")
@@ -1822,7 +1823,8 @@ class HttpTests(unittest.TestCase):
         self.assertIn(f"It continues after {reset}, the next time you use Claude (starting new windows is "
                       "switched off)", page)
         self.assertIn("Waiting: 7-day usage", self.request("GET", "/work")[3])
-        self.building(five=83, seven=seven, start_windows=True)
+        now = self.building(five=83, seven=seven, start_windows=True)          # a new clock: a new reset time
+        reset = webui.local(now + 2.5 * 3600, "%H:%M")
         self.assertIn(f"It should continue at about {reset}", self.request("GET", "/idea/throwaway-test-idea")[3])
         self.building(five=10, seven=5)
         self.assertIn("Ready: the scheduler&#x27;s next check", self.request("GET", "/idea/throwaway-test-idea")[3])

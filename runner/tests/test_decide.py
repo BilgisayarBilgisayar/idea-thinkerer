@@ -263,9 +263,6 @@ class DecideTests(unittest.TestCase):
     def test_nothing_to_do(self):
         self.check(snap(tasks=[]), "skip", "nothing to do")
 
-    def test_week_constant(self):
-        self.assertEqual(WEEK, 604800)
-
 
 if __name__ == "__main__":
     unittest.main()

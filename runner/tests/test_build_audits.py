@@ -10,6 +10,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+from helpers import wipe  # noqa: E402
 
 import audits                                                    # noqa: E402
 import lab                                                       # noqa: E402
@@ -50,7 +51,7 @@ class TempRepo(unittest.TestCase):
         self.baseline = commit(self.root, "baseline: new app")       # empty, like a new app's
 
     def tearDown(self):
-        subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(self.tmp)], capture_output=True)
+        wipe(self.tmp)
 
 
 class UnitRuleTests(TempRepo):
@@ -167,7 +168,7 @@ class CopyTests(unittest.TestCase):
         self.projects = {"proj": {"path": str(self.project)}}
 
     def tearDown(self):
-        subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(self.tmp)], capture_output=True)
+        wipe(self.tmp)
 
     def proposal(self, where: str) -> Path:
         path = self.tmp / "ideas" / "proposals" / "x.md"
@@ -216,7 +217,7 @@ class NoteTests(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix="buildaudits-"))
 
     def tearDown(self):
-        subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(self.tmp)], capture_output=True)
+        wipe(self.tmp)
 
     def test_claude_note_is_added_once(self):
         self.assertTrue(audits.add_claude_note(self.tmp))

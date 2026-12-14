@@ -10,6 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from helpers import wipe  # noqa: E402
 
 import calls                                                     # noqa: E402
 import claude_run                                                # noqa: E402
@@ -106,7 +107,7 @@ class InvestigateTests(unittest.TestCase):
         self.eff = rules.effective({"privacy": "strict"}, None, ["Read(//c/Projects/Garden/data/**)"])
 
     def tearDown(self):
-        subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(self.tmp)], capture_output=True)
+        wipe(self.tmp)
 
     def test_the_note_holds_what_the_run_knew(self):
         f = investigate.write(self.item, {"kind": "repo", "project": "Garden", "project_path": "C:\\Garden",
@@ -174,7 +175,7 @@ class StuckRunTests(unittest.TestCase):
 
     def tearDown(self):
         idle_runner.LAB, claude_run.run = self.saved
-        subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(self.tmp)], capture_output=True)
+        wipe(self.tmp)
 
     def fake_run(self, spec, cfg, reading, **kw):
         progress = self.item_dir / "PROGRESS.md"

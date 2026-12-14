@@ -18,6 +18,14 @@ from tasks import Item, Proposal, parse_progress, plan_tasks   # noqa: E402
 PROGRESS = "State: ACTIVE\n- [x] 01 a\n- [ ] 02 b (about 5% of a window)\n"
 
 
+class TempDirs(unittest.TestCase):
+    def tmp_dir(self) -> Path:
+        """A temporary folder removed after the test."""
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        return Path(d.name)
+
+
 class FakeProject:
     def __init__(self, name, has_audits, stale=()):
         self.name, self.git, self.has_audits, self.stale = name, True, has_audits, list(stale)
@@ -27,7 +35,7 @@ def prop(name, status, kind="", project=""):
     return Proposal(name, name, status, "your idea", "", None, kind, project)
 
 
-class TaskKeyTests(unittest.TestCase):
+class TaskKeyTests(TempDirs):
     """A crashed task is recorded under task_key(); the planners must then skip it."""
     cfg = DEFAULTS
 
@@ -57,7 +65,7 @@ class TaskKeyTests(unittest.TestCase):
                                proposals=[prop("s.md", "APPROVED", "audit setup", "p")])      # audit_setup
 
 
-class PromptTests(unittest.TestCase):
+class PromptTests(TempDirs):
     def test_missing_value_is_an_error(self):
         with self.assertRaisesRegex(ValueError, "no value for line, origin"):
             idle_runner.render_prompt("propose.md", date="d", path="p", decisions="", learn_clause="",
@@ -128,9 +136,9 @@ class PromptTests(unittest.TestCase):
             self.assertLessEqual(used, known, f.name)
 
 
-class ActivityTests(unittest.TestCase):
+class ActivityTests(TempDirs):
     def test_newest_transcript_reads_only_session_files(self):
-        root = Path(tempfile.mkdtemp())
+        root = self.tmp_dir()
         (root / "proj").mkdir()
         a, b = root / "proj" / "a.jsonl", root / "proj" / "b.jsonl"
         a.write_text("x")
@@ -141,10 +149,10 @@ class ActivityTests(unittest.TestCase):
         (root / "proj" / "sub").mkdir()
         (root / "proj" / "sub" / "d.jsonl").write_text("x")   # too deep (a subagent's): ignored
         self.assertEqual(claude_run.newest_transcript(root), 2000)
-        self.assertIsNone(claude_run.newest_transcript(Path(tempfile.mkdtemp())))
+        self.assertIsNone(claude_run.newest_transcript(self.tmp_dir()))
 
     def test_base_conversations_are_not_your_activity(self):
-        root = Path(tempfile.mkdtemp())
+        root = self.tmp_dir()
         lab_folder = claude_run.transcript_folder(claude_run.LAB / "movie-app")
         self.assertTrue(lab_folder.endswith("-lab-movie-app"), lab_folder)
         for folder, t in (("C--Users-me", 1000), (lab_folder, 5000)):
@@ -161,7 +169,7 @@ class ActivityTests(unittest.TestCase):
         self.assertTrue((root / "C--Users-me" / "0f3a9c2e-1111.jsonl").exists())   # yours: never touched
 
 
-class CommandTests(unittest.TestCase):
+class CommandTests(TempDirs):
     def spec(self, **kw):
         return claude_run.RunSpec(kind="execute", prompt="p", cwd=Path("."), tools=["Read"], model="sonnet",
                                   effort="high", writable=[], wrap_up_writable=[], wrap_up_message="", **kw)
@@ -178,7 +186,7 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(copy[i:i + 3], ["--resume", "abc-123", "--fork-session"])
 
 
-class CalibrationAndLogsTests(unittest.TestCase):
+class CalibrationAndLogsTests(TempDirs):
     def test_cost_keys(self):
         self.assertEqual(idle_runner.cost_key({"kind": "execute", "title": "X: plan the steps"}), "plan")
         self.assertEqual(idle_runner.cost_key({"kind": "execute", "title": "X: step 02"}), "step")
@@ -192,7 +200,7 @@ class CalibrationAndLogsTests(unittest.TestCase):
             self.assertIn(key, DEFAULTS["costs"])
 
     def test_prune_logs_keeps_recent_days(self):
-        logs = Path(tempfile.mkdtemp())
+        logs = self.tmp_dir()
         old = time.strftime("%Y-%m-%d", time.localtime(time.time() - 40 * 86400))
         new = time.strftime("%Y-%m-%d")
         for d in (old, new, "notes"):

@@ -13,6 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from helpers import wipe  # noqa: E402
 
 import audits                                                    # noqa: E402
 import claude_run                                                # noqa: E402
@@ -129,7 +130,7 @@ class ProjectChangeRunTests(unittest.TestCase):
 
     def tearDown(self):
         idle_runner.PROJECT_DATA, idle_runner.projects_for, claude_run.run = self.saved
-        subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(self.tmp)], capture_output=True)
+        wipe(self.tmp)
 
     def fake_run(self, spec, cfg, reading, **kw):
         self.specs.append(spec)
@@ -230,7 +231,7 @@ class RequestRunTests(unittest.TestCase):
 
     def tearDown(self):
         idle_runner.PROJECT_DATA, idle_runner.projects_for, claude_run.run, idle_runner.LAB = self.saved
-        subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(self.tmp)], capture_output=True)
+        wipe(self.tmp)
 
     def fake_run(self, spec, cfg, reading, **kw):
         self.specs.append(spec)
@@ -323,7 +324,7 @@ class IdeaResultTests(unittest.TestCase):
         lab.start_map(self.item_dir, self.item, self.data)
 
     def tearDown(self):
-        subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(self.tmp)], capture_output=True)
+        wipe(self.tmp)
 
     def test_the_hand_over_goes_into_the_copy_and_the_map_takes_its_parts(self):
         self.assertEqual(self.item["project_path"], str(self.copy))           # built from the app's copy
@@ -374,7 +375,7 @@ class AuditsBackTests(unittest.TestCase):
             self.assertNotIn("last_verified_commit", text)
             self.assertIn("new", text)
         finally:
-            subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(tmp)], capture_output=True)
+            wipe(tmp)
 
 
 class QueueTests(unittest.TestCase):
@@ -409,7 +410,7 @@ class QueueTests(unittest.TestCase):
             self.assertEqual([r["id"] for r in projectwork.batch(tmp, 4, 4, 100)], [2, 3, 4])
             self.assertEqual(json.loads((tmp / "requests.json").read_text(encoding="utf-8"))[0]["state"], "built")
         finally:
-            subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(tmp)], capture_output=True)
+            wipe(tmp)
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+from helpers import wipe  # noqa: E402
 
 import claude_run                                                # noqa: E402
 import idle_runner                                               # noqa: E402
@@ -73,7 +74,7 @@ class LabMapTests(unittest.TestCase):
         self.item_dir.mkdir(parents=True)
 
     def tearDown(self):
-        subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(self.tmp)], capture_output=True)
+        wipe(self.tmp)
 
     def test_a_copy_of_a_project_starts_from_the_projects_map(self):
         repo = {"kind": "repo", "project": "p"}
@@ -114,7 +115,7 @@ class SettleMapRunTests(unittest.TestCase):
         (self.tmp / "PROGRESS.md").write_text(PROGRESS, encoding="utf-8")
 
     def tearDown(self):
-        subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(self.tmp)], capture_output=True)
+        wipe(self.tmp)
 
     def after(self, progress_text: str, map_text: str | None = MAP) -> str:
         (self.tmp / "PROGRESS.md").write_text(progress_text, encoding="utf-8")
@@ -191,7 +192,7 @@ class ProjectMapRunTests(unittest.TestCase):
 
     def tearDown(self):
         idle_runner.PROJECT_DATA, idle_runner.projects_for, claude_run.run = self.saved
-        subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(self.tmp)], capture_output=True)
+        wipe(self.tmp)
 
     def fake_run(self, spec, cfg, reading, **kw):
         self.specs.append(spec)

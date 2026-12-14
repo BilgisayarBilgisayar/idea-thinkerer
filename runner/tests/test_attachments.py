@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+from helpers import wipe  # noqa: E402
 
 import attachments                                             # noqa: E402
 from attachments import AttachError                            # noqa: E402
@@ -23,7 +24,7 @@ class AttachmentTests(unittest.TestCase):
         self.folder = self.tmp / "ideas" / "attachments" / "idea-0123456789"
 
     def tearDown(self):
-        subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(self.tmp)], capture_output=True)
+        wipe(self.tmp)
 
     def refused(self, code, src, refused=()):
         with self.assertRaises(AttachError) as e:
@@ -199,7 +200,7 @@ class ProposalRunTests(unittest.TestCase):
 
     def tearDown(self):
         self.ir.IDEAS, self.ir.PROPOSALS, self.ir.LEARNED, self.cr.run = self.saved
-        subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(self.tmp)], capture_output=True)
+        wipe(self.tmp)
 
     def fake_run(self, spec, cfg, reading, **kw):
         import time

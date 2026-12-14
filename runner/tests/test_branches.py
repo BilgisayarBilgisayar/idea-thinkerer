@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from helpers import wipe  # noqa: E402
 
 import branches                                                # noqa: E402
 
@@ -47,7 +48,7 @@ class CommitTests(unittest.TestCase):
         git(self.repo, "add", "src/c.py")                            # staged, not committed
 
     def tearDown(self):
-        subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(self.tmp)], capture_output=True)
+        wipe(self.tmp)
 
     def test_the_commit_holds_the_work_and_nothing_else_moves(self):
         status, refs = git(self.repo, "status", "--porcelain"), git(self.repo, "for-each-ref")

@@ -62,7 +62,7 @@ class ParseTests(unittest.TestCase):
                      "line 12: the connection names \"nowhere\"", "line 13: a part can't connect to itself",
                      "line 14: not a connection"):
             self.assertIn(want, text)
-        self.assertEqual(maps.problems("# Map: X\n"), [maps.problems("# Map: X\n")[0]])
+        self.assertEqual(len(maps.problems("# Map: X\n")), 1)                 # one problem, said once
         self.assertIn("no parts", maps.problems("# Map: X\n")[0])
         self.assertEqual(maps.problems(SAMPLE), [])
 

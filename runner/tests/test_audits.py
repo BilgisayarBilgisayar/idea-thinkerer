@@ -7,6 +7,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+from helpers import wipe  # noqa: E402
 sys.path.insert(0, str(HERE.parent / "hooks"))
 
 import audits                                                    # noqa: E402
@@ -39,7 +40,7 @@ class ShellValidatorTests(unittest.TestCase):
             'git grep -c "" HEAD',                       # whole repo: still line counts only
             "git status --short",
             "git ls-tree --name-only HEAD",
-            '  git diff --name-only HEAD HEAD -- "src/my dir"'.replace("my dir", "my_dir"),
+            '  git diff --name-only HEAD HEAD -- "src/my dir"',
             f'git diff {SHA} HEAD -- "Piano Edu.py"',            # a unit file with spaces in its name
             'git grep -c "" HEAD -- "Video Analysis Dashboard.py" tests',
         ]:
@@ -161,7 +162,7 @@ class StalenessTests(unittest.TestCase):
         (self.tmp / ".claude_audits" / "config.json").write_text('{"never_read": ["data/**", ""]}', encoding="utf-8")
 
     def tearDown(self):
-        subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(self.tmp)], capture_output=True)
+        wipe(self.tmp)
 
     def test_current_then_stale_only_when_the_scope_changes(self):
         pa = audits.check_project("t", {"path": str(self.tmp)})

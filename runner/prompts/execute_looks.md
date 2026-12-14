@@ -11,7 +11,8 @@ Look steps at the end of `PROGRESS.md` will then style every screen.
    under "Your notes" override the rest) and the Look steps in `PLAN.md`. Then read the screens as
    they are built in `{{workdir}}\` (templates, pages, styles): the looks must fit the real
    screens, their content and every state they have. If the user asked for this look in a
-   discussion (`.guide\change-*.md`, or `GUIDE-CHANGE.md`), read what they said about it.
+   discussion (`CHANGE.md`, `.map\changes\*.md`, or from before 2026-12-11 `.guide\change-*.md` and
+   `GUIDE-CHANGE.md`), read what they said about it.
 {{looks_draft}}
 2. Decide which case this is:
    - **A product with screens** (a new app, or a copy of an existing project whose plan has Look

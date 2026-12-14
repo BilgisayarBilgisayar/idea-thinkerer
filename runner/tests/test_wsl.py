@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+from helpers import wipe  # noqa: E402
 sys.path.insert(0, str(HERE.parent / "hooks"))
 
 import claude_run                                              # noqa: E402
@@ -190,7 +191,7 @@ class PackageExcludeTests(unittest.TestCase):
             self.assertEqual(exclude.count(lab.EXCLUDE_MARK), 1)
             self.assertNotIn("node_modules", (work / ".gitignore").read_text() if (work / ".gitignore").exists() else "")
         finally:
-            subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(tmp)], capture_output=True)
+            wipe(tmp)
 
 
 if __name__ == "__main__":

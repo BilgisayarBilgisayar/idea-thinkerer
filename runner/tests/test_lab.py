@@ -9,6 +9,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+from helpers import wipe  # noqa: E402
 sys.path.insert(0, str(HERE.parent / "hooks"))
 
 import lab                                                     # noqa: E402
@@ -407,7 +408,7 @@ class LabTests(unittest.TestCase):
         self.lab = self.tmp / "lab"
 
     def tearDown(self):
-        subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(self.tmp)], capture_output=True)
+        wipe(self.tmp)
 
     def proposal(self, where):
         p = self.tmp / "t.md"
@@ -720,7 +721,7 @@ class BaseConversationTests(unittest.TestCase):
     def tearDown(self):
         (self.ir.LAB, self.cr.run, self.cr.saved_transcripts, self.cr.drop_transcript,
          self.ir.step_ubuntu) = self.saved_attrs
-        subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(self.tmp)], capture_output=True)
+        wipe(self.tmp)
 
     def in_ubuntu(self):
         """From here on, build steps go to Ubuntu's sandbox (as with --force --ubuntu, Ubuntu ready)."""
@@ -1087,7 +1088,7 @@ class GuideBookTests(unittest.TestCase):
 
     def tearDown(self):
         self.ir.LAB, self.cr.run = self.saved_attrs
-        subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(self.tmp)], capture_output=True)
+        wipe(self.tmp)
 
     def fake_run(self, spec, cfg, reading, **kw):
         import time
