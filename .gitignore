@@ -20,3 +20,6 @@ checks/persist.log
 checks/phase2-testrepo/
 checks/phase2-evidence-lab-item/
 checks/phase3-auditrepo/
+
+# The pages' TypeScript tools (runner\web: npm install, then npm run build)
+node_modules/

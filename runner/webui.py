@@ -67,7 +67,8 @@ import investigate                                                     # noqa: E
 import lab                                                             # noqa: E402
 import maps                                                            # noqa: E402
 import mapstage                                                        # noqa: E402
-import manual                                                          # noqa: E402
+import homelooks                                                       # noqa: E402
+import manual                                                        # noqa: E402
 import mapview                                                         # noqa: E402
 import projectwork                                                     # noqa: E402
 import rules                                                           # noqa: E402
@@ -2013,6 +2014,7 @@ main{padding:16px 12px 40px}h1{font-size:38px}
 """
 CSS += mapview.CSS
 CSS += mapstage.css()
+CSS += homelooks.css()
 CSS += (".mp-tools details{margin-bottom:6px}.mp-note{margin:0 0 10px}"
         ".mp-edit{margin-top:14px}.mp-edit form{margin:6px 0 10px}.stack.options{margin:10px 0}\n")
 MAP_JS = mapstage.script()           # served as /static/map.js, on the pages that show a map
@@ -2028,6 +2030,8 @@ def render(site: Site, view: View, here: str = "/", notice: str = "", error: str
             f"<title>{esc(view.title)} · Idea thinkerer</title><style>{CSS}</style>"
             '<script src="/static/live.js" defer></script>'
             + ('<script src="/static/map.js" defer></script>' if 'class="mp-stage' in view.body else "")
+            + (f'<script type="module" src="/static/home/{homelooks.SCRIPT}"></script>'
+               if view.body.startswith('<div class="hl"') else "")
             + '</head><body><div class="app">'
             f'<aside class="side"><div class="sheet">{side_panel(site, here, view.active)}</div></aside>'
             f"<main>{banners}{view.body}</main></div></body></html>")
@@ -2398,25 +2402,71 @@ def recent_lines(runs: list[dict], n: int = 3) -> str:
     return f'<ul class="plain">{"".join(items)}</ul><p class="small"><a href="/activity">All activity ›</a></p>'
 
 
+def home_data(site: Site, cfg: dict, st: dict, needs: list[tuple[str, str]], here: str, now: float) -> dict:
+    """What Home's looks draw (homelooks.py), the same things its cards show: what needs you, what runs
+    next (with "Do it now" as the cards have it), what ran lately, and when idle runs can next start, with
+    the times behind that sentence: the 5-hour window, the week and your night hours."""
+    tasks = next_tasks(site, cfg, st)
+    working = busy(site, st)
+    q, reading = cfg["quota"], st["reading"]
+    five = reading.five_hour if reading else None
+    seven = reading.seven_day if reading else None
+    own = idle_runner.is_own_window(reading, st["meta"].get("own_windows", []), now)
+    window = None
+    if five and five.resets_at > now:
+        window = {"util": five.util, "start": five.resets_at - 5 * 3600, "reset": five.resets_at,
+                  "zoneStart": five.resets_at - q["spend_zone_minutes"] * 60,
+                  "zoneEnd": five.resets_at - q["min_minutes_left"] * 60,
+                  "stop": q["own_window_cap"] if own else q["wrap_up_at"], "own": own}
+    week = None
+    if seven and seven.resets_at > now:
+        whole = not q.get("weekly_pace", True)
+        week = {"used": seven.util, "ceiling": int(q["weekly_ceiling"]), "whole": whole, "reset": seven.resets_at,
+                "pace": float(q["weekly_ceiling"]) if whole else round(pace_line(q, seven.resets_at, now), 1)}
+    run = run_in_progress(st)
+    recent = []
+    for r in reversed(st["runs"][-6:]):
+        kind = str(r.get("kind", ""))
+        started = float(r.get("started") or 0)
+        recent.append({"at": started, "end": float(r.get("ended") or started), "when": local(started, "%a %H:%M"),
+                       "kind": kind, "name": RUN_KINDS.get(kind, kind), "ok": bool(r.get("ok")),
+                       "title": short_task(r.get("title", ""), kind), "stage": homelooks.task_stage(kind)})
+    return {
+        "now": now, "date": local(now, "%A %d %B"), "time": local(now, "%H:%M"), "hour": int(local(now, "%H")),
+        "paused": site.pause.exists(), "chance": next_chance(cfg, reading, now),
+        "needs": [{"cls": c, "html": h, "stage": homelooks.need_stage(c)} for c, h in needs],
+        "tasks": [{"kind": t.kind, "name": KIND_NAMES[t.kind], "title": short_task(t.title, t.kind), "full": t.title,
+                   "cost": t.cost, "stage": homelooks.task_stage(t.kind)} for t in tasks[:6]],
+        "run": run_button(site, tasks[0], here) if tasks and not working else "",
+        "working": working, "doNote": DO_NOTE, "recent": recent,
+        "running": {"html": now_mini(site, st, now)} if run else None,
+        "window": window, "week": week, "night": list(night_hours(settings(site))),
+    }
+
+
 def home_live(site: Site, here: str) -> str:
-    """Home's changing part: Paused, Needs you, Next up, Recently."""
-    cfg, st = site.config(), site.state()
+    """Home's changing part: Paused, Needs you, Next up, Recently, and the same as data for Home's looks."""
+    cfg, st, now = site.config(), site.state(), time.time()
     proposals = load_proposals(site.proposals)
     work = idle_runner.work_items(proposals, site.lab)
     paused = ('<div class="banner warn"><b>Paused.</b> No idle runs start until you press “Paused: resume” in the '
               "side panel.</div>" if site.pause.exists() else "")
-    n = len(needs_list(site, cfg, st, proposals, work))
+    needs = needs_list(site, cfg, st, proposals, work)
+    n = len(needs)
     lede = ("Nothing needs you right now." if not n else "One thing needs you." if n == 1
             else f"{n} things need you.")
-    return (f'<p class="lede">{lede} {esc(next_chance(cfg, st["reading"], time.time()))}</p>' + paused
+    return (f'<p class="lede">{lede} {esc(next_chance(cfg, st["reading"], now))}</p>' + paused
             + needs_card(site, cfg, st, proposals, work) + next_up_card(site, cfg, st, here)
-            + card("Recently", recent_lines(st["runs"])))
+            + card("Recently", recent_lines(st["runs"]))
+            + homelooks.data_block(home_data(site, cfg, st, needs, here, now)))
 
 
 def page_home(site: Site) -> View:
-    return View("Home", f'<h1>Home</h1><div data-live="home">{home_live(site, "/")}</div>'
-                + section_head("A new idea", note="tie it to a project or attach files from its page")
-                + compose_form(site, projects=list(load_projects(site.projects_file))), "home")
+    look = homelooks.look_of(settings(site))
+    compose = (section_head("A new idea", note="tie it to a project or attach files from its page")
+               + compose_form(site, projects=list(load_projects(site.projects_file))))
+    return View("Home", homelooks.page(look, homelooks.dock(look, hidden(site, key="home_look", back="/")),
+                                       f'<div data-live="home">{home_live(site, "/")}</div>', compose), "home")
 
 
 def activity_live(site: Site, here: str) -> str:
@@ -5827,6 +5877,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_bytes(200, LIVE_JS.encode("utf-8"), "text/javascript; charset=utf-8")
         if path == "/static/map.js":
             return self.send_bytes(200, MAP_JS.encode("utf-8"), "text/javascript; charset=utf-8")
+        if path.startswith("/static/home/"):                  # Home's looks, compiled from runner\web
+            js = homelooks.script_file(path[len("/static/home/"):])
+            if js is None:
+                return self.send_view(site, None, path)
+            return self.send_bytes(200, js.read_bytes(), "text/javascript; charset=utf-8")
         m = re.fullmatch(r"/live/([a-z]+)", path)
         if m and m.group(1) in LIVE:
             here = query.get("here", "/")
@@ -5880,6 +5935,13 @@ class Handler(BaseHTTPRequestHandler):
                 with EDIT_LOCK:
                     write_json(site.state_dir / "settings.json", {**settings(site), "map_look": look})
                 return self.redirect(f"{target}?tab=map")
+            if form.get("key") == "home_look":            # Home's look, picked on its dock (homelooks.py)
+                look = form.get("value", "")
+                if look not in homelooks.LOOKS:
+                    return self.send_view(site, None, path)
+                with EDIT_LOCK:
+                    write_json(site.state_dir / "settings.json", {**settings(site), "home_look": look})
+                return self.redirect(target)
             if form.get("key") != "start_windows":
                 return self.send_view(site, None, path)
             on = form.get("on") == "1"

@@ -1,0 +1,12 @@
+{
+  "name": "idea-thinkerer-web",
+  "private": true,
+  "description": "The pages' own scripts, written in TypeScript. `npm run build` writes the .js files the app serves (runner/static/home).",
+  "scripts": {
+    "build": "tsc -p .",
+    "check": "tsc -p . --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  }
+}
