@@ -80,7 +80,7 @@ function strip(d, narrow) {
             `title="${esc(r.when)}: ${esc(r.name)}, ${esc(r.title)}${r.ok ? "" : " (failed)"}"></i>`);
     }
     if (earlier)
-        parts.push(`<span class="ear">${count(earlier)} earlier ${plural(earlier, "run")} below</span>`);
+        parts.push(`<span class="ear">${count(earlier)} ${plural(earlier, "run")} before ${hm(a)}</span>`);
     if (d.running)
         parts.push(`<i class="run live" style="left:${x(now - 600).toFixed(2)}%;width:${(x(now) - x(now - 600)).toFixed(2)}%"></i>`);
     parts.push(`<div class="now" style="left:${x(now).toFixed(2)}%"><span>now ${esc(d.time)}</span></div>`);

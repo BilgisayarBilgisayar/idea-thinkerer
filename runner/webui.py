@@ -2434,7 +2434,7 @@ def home_data(site: Site, cfg: dict, st: dict, needs: list[tuple[str, str]], her
                        "kind": kind, "name": RUN_KINDS.get(kind, kind), "ok": bool(r.get("ok")),
                        "title": short_task(r.get("title", ""), kind), "stage": homelooks.task_stage(kind)})
     return {
-        "now": now, "date": local(now, "%A %d %B"), "time": local(now, "%H:%M"), "hour": int(local(now, "%H")),
+        "now": now // 60 * 60, "date": local(now, "%A %d %B"), "time": local(now, "%H:%M"), "hour": int(local(now, "%H")),
         "paused": site.pause.exists(), "chance": next_chance(cfg, reading, now),
         "needs": [{"cls": c, "html": h, "stage": homelooks.need_stage(c)} for c, h in needs],
         "tasks": [{"kind": t.kind, "name": KIND_NAMES[t.kind], "title": short_task(t.title, t.kind), "full": t.title,

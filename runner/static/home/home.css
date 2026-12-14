@@ -35,9 +35,9 @@ font-family:Bahnschrift,"Segoe UI Variable Text","Segoe UI",sans-serif;font-vari
 .tn-sky .run{position:absolute;bottom:52px;height:8px;border-radius:4px;background:var(--tide);min-width:6px}
 .tn-sky .run.bad{background:var(--bad)}.tn-sky .run.live{background:var(--lamp)}
 .tn-sky .zl.r{transform:none;margin-left:8px}
-.tn-sky .ear{position:absolute;left:14px;top:12px;font-size:12px;color:var(--mist)}
+.tn-sky .ear{position:absolute;left:14px;bottom:66px;font-size:12px;color:var(--mist)}
 .tn-sky .now{position:absolute;top:0;bottom:34px;width:0;border-left:2px solid var(--lamp);z-index:2;filter:var(--glow)}
-.tn-sky .now span{position:absolute;top:10px;left:0;transform:translateX(-50%);background:var(--lamp);color:var(--onlamp);
+.tn-sky .now span{position:absolute;bottom:-27px;left:0;transform:translateX(-50%);background:var(--lamp);color:var(--onlamp);
 border-radius:999px;padding:1px 10px;font-size:13px;font-weight:600;white-space:nowrap}
 .tn-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,1fr);gap:34px;margin-top:26px}
 .tn-col{border-top:2px solid var(--line);padding-top:12px;min-width:0;overflow-wrap:anywhere}

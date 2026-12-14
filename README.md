@@ -46,6 +46,10 @@ To let it work on your own projects, copy `projects.example.toml` to `projects.t
 
 Tests: `python -m unittest discover -s tests`, from `runner\`.
 
+Home's looks are written in TypeScript (`runner\web\src\home`); after changing them, run
+`npm install` once and then `npm run build` in `runner\web` (any Node, Ubuntu's included). The compiled
+`.js` in `runner\static\home` is committed, so running the app needs no Node.
+
 ## Documents
 
 - [PRODUCT.md](PRODUCT.md): what the app is and how its interface works
