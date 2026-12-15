@@ -171,11 +171,12 @@ Hydrogen.
    workspaces. `ask_gemini.py` now keeps them in `%LOCALAPPDATA%\council-workspaces`, denies the
    temp folder and the project per run, pins request-review and checks agy's log. Three decoy
    runs were contained.
-2. **Claude's models inside agy** (Opus 5.5, Sonnet 5.5): they run on agy's own "Claude and GPT"
-   quota, apart from Gemini's and from the user's Claude plan. The same job takes about the same
-   tokens wherever it runs; what changes is which quota pays, so it is extra capacity, not a
-   dearer path. Use: when the user's Claude week nears its ceiling, Sonnet steps may continue on
-   it (with agy's sandbox settings from 1).
+2. **Claude's models inside agy — DONE 2026-12-15** (`claude-opus-5-5-*`, `claude-sonnet-5-5-*` in
+   `players.py` / `gemini.py` / `idle_runner.py`): they run on agy's own "Claude and GPT" quota,
+   apart from Gemini's and from the user's Claude plan (`agy_claude` and `agy_claude_low` choices on
+   Settings and each idea's Rules tab; priced with Claude API rates in `gemini.PRICES`). When the
+   user's Claude week nears its ceiling, steps or thinking jobs can continue on it with agy's
+   sandbox settings from 1.
 3. **Working together** (the user, 2026-12-14: "checking the app one final time before approving
    it as finished", and other areas where two minds help). The second opinion is always Gemini
    (Neon): a different model family catches different mistakes; Claude-in-agy is capacity, not a
@@ -211,12 +212,17 @@ Hydrogen.
 7. ~~Fix on the way: `gemini.call_cost` subtracts cached tokens from input~~ **DONE 2026-12-14**
    (c9cada1): input is priced whole and cache reads are added. Open: thinking tokens may already be
    inside output (agy's total leaves them out); `call_cost` adds them on top, so it errs high.
+8. **Gemini quota bars and visuals like Claude's** (the user, 2026-12-15): integrate Gemini's (and
+   Claude-in-Antigravity's) 5-hour and weekly quota bars, pace line, and visual dials in the side
+   panel / Home / Settings just like Claude's, instead of only plain text lines.
 
-## 7. The idea thinkerer as a project of its own
+## 7. The idea thinkerer as a project of its own — DONE 2026-12-15
 
-On the Projects page like the others, with its map drawn and its audits refreshed right away.
-Its changes go through its copy and "Update my folder", which here means swapping the running
-engine: that needs a restart and a way back (keep the previous commit to return to).
+On the Projects page like the others, with its own copy (`copies\_claude\`, `runner\copies.py`).
+Its changes go through its copy and "Update my folder (and restart)", which saves the previous
+commit in `state\self_rollback.json`, fast-forwards `C:\Projects\_claude`, copies audits, and
+restarts the web UI cleanly. A "Return to previous version" button on its Requests tab resets back
+to the saved commit and restarts again if anything breaks.
 
 ## 8. Take in any folder
 

@@ -27,16 +27,18 @@ import os
 import shutil
 import stat
 import subprocess
+import time
 from pathlib import Path
 
 import audits
 import rules
-from common import COPIES, NOWIN, ROOT, read_json, write_json
+from common import COPIES, NOWIN, ROOT, STATE as STATE_DIR, read_json, write_json
 
 # The app's merges and commits in a copy: a name of its own, no signing, no hooks (as in branches.py).
 CFG = ["-c", "user.name=idea thinkerer", "-c", "user.email=idle-runner@localhost", "-c", "commit.gpgsign=false",
        "-c", "core.hooksPath=NUL", "-c", "core.safecrlf=false"]
 STATE = "copy.json"                    # projects\<name>\copy.json: {"problem": why the copy is stuck, "at"}
+ROLLBACK_FILE = STATE_DIR / "self_rollback.json"   # previous commit before Update my folder on _claude (NEXT-PLAN 7)
 
 
 class CopyError(RuntimeError):
@@ -61,14 +63,13 @@ def _same(a: str | Path, b: str | Path) -> bool:
 # ---------- where things are ----------
 
 def is_app(project: dict) -> bool:
-    """The app's own folder (_claude) is the one project used in place."""
+    """Whether this project is the idea thinkerer itself (_claude, NEXT-PLAN 7)."""
     return _same(project.get("folder") or project.get("path", ""), ROOT)
 
 
 def where(name: str, project: dict, root: Path | None = None) -> Path:
-    """The folder the app works in for this project: its copy, or for the app itself its own folder."""
-    if is_app(project):
-        return Path(project.get("folder") or project["path"])
+    """The folder the app works in for this project: its copy under copies\\<name>\\ (NEXT-PLAN 7:
+    _claude uses a copy too, so changes only reach the running engine on Update my folder)."""
     return (root or COPIES) / name
 
 
@@ -113,8 +114,6 @@ def make(name: str, project: dict, root: Path | None = None) -> str:
     """Clone your folder into the copy, once. A strict project's data files are left out, and checked
     for after: a copy that holds any is removed again (CopyError). Returns a note ("" if there was
     nothing to do)."""
-    if is_app(project):
-        return ""
     dest, folder = where(name, project, root), folder_of(project)
     if (dest / ".git").is_dir():
         return ""
@@ -147,7 +146,7 @@ def refresh(name: str, project: dict, root: Path | None = None) -> str:
     copy holds work that waits for your folder. Returns a note ("" if nothing was new). CopyError
     when the two can't be merged; the copy is left as it was."""
     dest, folder = where(name, project, root), folder_of(project)
-    if is_app(project) or not (dest / ".git").is_dir() or not (folder / ".git").exists():
+    if not (dest / ".git").is_dir() or not (folder / ".git").exists():
         return ""
     url = _out(_git(dest, "remote", "get-url", "origin", check=False))
     if not _same(url, folder):                       # the project's folder moved (a hand-over)
@@ -181,8 +180,6 @@ def ensure_all(projects: dict, data: Path, root: Path | None = None) -> list[str
     projects\\<name>\\copy.json, for its page. Returns notes."""
     notes = []
     for name, p in projects.items():
-        if is_app(p):
-            continue
         problem = ""
         try:
             made = make(name, p, root)
@@ -213,7 +210,7 @@ def problem(data: Path, name: str) -> str:
 def pending(name: str, project: dict, root: Path | None = None) -> int:
     """How many of the copy's commits your folder doesn't have yet (0 if it has them all)."""
     dest, folder = where(name, project, root), folder_of(project)
-    if is_app(project) or not (dest / ".git").is_dir():
+    if not (dest / ".git").is_dir():
         return 0
     head = _out(_git(dest, "rev-parse", "HEAD"))
     if (folder / ".git").exists() and contains(folder, head):
@@ -276,13 +273,16 @@ def _registered_path(projects_file: Path, name: str) -> str:
         return ""
 
 
-def deliver_update(name: str, project: dict, root: Path | None = None) -> str:
-    """Update my folder, for a folder that came from the app: a fast-forward to the copy's commit,
-    then the copy's audits. Returns a note; CopyError when it can't (nothing is changed then)."""
+def deliver_update(name: str, project: dict, root: Path | None = None,
+                   rollback_file: Path = ROLLBACK_FILE) -> str:
+    """Update my folder, for a folder that came from the app (or the app itself, NEXT-PLAN 7): a
+    fast-forward to the copy's commit, then the copy's audits. For the app itself, records the
+    previous commit in rollback_file so you can return to it. Returns a note; CopyError when it can't."""
     copy, folder = where(name, project, root), folder_of(project)
-    if is_app(project) or not (copy / ".git").is_dir():
+    if not (copy / ".git").is_dir():
         raise CopyError("the app has no copy of this project yet")
-    if not project.get("from_app") or _same(folder, project.get("original") or "?"):
+    self_app = is_app(project)
+    if not self_app and (not project.get("from_app") or _same(folder, project.get("original") or "?")):
         raise CopyError("your original folder is never changed: put the work in a new folder instead")
     if not (folder / ".git").exists():
         raise CopyError(f"{folder} isn't a git repository any more")
@@ -292,12 +292,40 @@ def deliver_update(name: str, project: dict, root: Path | None = None) -> str:
     head = _out(_git(copy, "rev-parse", "HEAD"))
     if contains(folder, head):
         return "your folder had all of it already"
+    prev = _out(_git(folder, "rev-parse", "HEAD"))
     _git(folder, "fetch", "-q", "--no-tags", str(copy), "HEAD")
     p = _git(folder, "merge", "-q", "--ff-only", "FETCH_HEAD", check=False)
     if p.returncode != 0:
         raise CopyError("your folder has moved on since the app last looked; press again in a minute")
     copy_audits(copy, folder)
+    if self_app:
+        write_json(rollback_file, {"commit": prev, "to": head, "at": time.time(), "project": name})
     return str(folder)
+
+
+def rollback_info(rollback_file: Path = ROLLBACK_FILE) -> dict | None:
+    """The saved commit before the last self-update of _claude, or None."""
+    data = read_json(rollback_file, None)
+    if isinstance(data, dict) and isinstance(data.get("commit"), str) and len(data["commit"]) >= 7:
+        return data
+    return None
+
+
+def rollback_app(folder: Path = ROOT, rollback_file: Path = ROLLBACK_FILE) -> str:
+    """Return the app's own folder to the commit saved before the last self-update (NEXT-PLAN 7)."""
+    info = rollback_info(rollback_file)
+    if not info:
+        raise CopyError("no previous version is saved to return to")
+    if not (folder / ".git").exists():
+        raise CopyError(f"{folder} isn't a git repository")
+    if _out(_git(folder, "status", "--porcelain", "--untracked-files=no")):
+        raise CopyError(f"{folder} has uncommitted changes: commit or revert them first")
+    commit = info["commit"]
+    if _git(folder, "rev-parse", "--verify", f"{commit}^{{commit}}", check=False).returncode != 0:
+        raise CopyError(f"saved commit {commit[:10]} is no longer in git")
+    _git(folder, "reset", "-q", "--hard", commit)
+    rollback_file.unlink(missing_ok=True)
+    return commit[:10]
 
 
 def copy_audits(src: Path, dest: Path) -> None:
@@ -313,7 +341,7 @@ def copy_audits(src: Path, dest: Path) -> None:
 def take_over_audits(name: str, project: dict, root: Path | None = None) -> list[str]:
     """Give the copy the audits in your folder, if it has none yet. Returns the scopes copied."""
     copy, folder = where(name, project, root), folder_of(project)
-    if is_app(project) or not (copy / ".git").is_dir() or not (folder / audits.AUDITS).is_dir():
+    if not (copy / ".git").is_dir() or not (folder / audits.AUDITS).is_dir():
         return []
     if audits.read_units(copy):
         return []

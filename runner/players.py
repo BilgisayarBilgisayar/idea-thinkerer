@@ -25,7 +25,13 @@ from pathlib import Path
 from common import read_json, write_json
 from decide import pace_line
 
-CHOICES = {"claude": "Claude", "gemini": "Gemini", "low": "Gemini when Claude's quota is low"}
+CHOICES = {
+    "claude": "Claude",
+    "gemini": "Gemini",
+    "low": "Gemini when Claude's quota is low",
+    "agy_claude": "Claude in Antigravity",
+    "agy_claude_low": "Claude in Antigravity when Claude's quota is low",
+}
 # job -> (what the user sees, the lab phases it covers, "thinking" (Neon) or "steps" (Hydrogen))
 JOBS = {
     "plan": ("Planning (plan, outline, Gemini's review revised, brief groups)",
@@ -40,8 +46,11 @@ JOBS = {
 }
 PHASE_JOB = {phase: job for job, (_, phases, _) in JOBS.items() for phase in phases}
 GEMINI_MODELS = {"thinking": "gemini-4-neon", "steps": "gemini-4-hydrogen", "check": "gemini-4-neon"}
+# agy's Claude models (NEXT-PLAN 6.2): same model family, paid from agy's "Claude and GPT models" quota.
+AGY_CLAUDE_MODELS = {"thinking": "claude-opus-5-5", "steps": "claude-sonnet-5-5"}
 # agy's models come in these levels; Claude's "max" has no twin, so it gets the highest
 LEVELS = {"low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "xhigh"}
+AGY_CLAUDE_LEVELS = {"low": "low", "medium": "medium", "high": "high", "xhigh": "high", "max": "high"}
 FILE = "players.json"          # an idea's own choices, written by its page
 
 
@@ -117,7 +126,7 @@ def gemini_allowed(privacy: str, project: dict | None) -> bool:
 
 def pick(job: str | None, cfg: dict, settings: dict | None, item_dir: Path | None, reading,
          privacy: str = "normal", project: dict | None = None, now: float | None = None) -> tuple[str, str]:
-    """("claude" or "gemini", why) for one job."""
+    """("claude", "gemini", or "agy_claude", why) for one job."""
     if job is None:
         return "claude", ""
     c, where = choice(job, cfg, settings, item_dir)
@@ -127,12 +136,27 @@ def pick(job: str | None, cfg: dict, settings: dict | None, item_dir: Path | Non
         return "claude", "strict privacy keeps it on Claude"
     if c == "gemini":
         return "gemini", f"Gemini does {job} ({where}'s choice)"
+    if c == "agy_claude":
+        return "agy_claude", f"Claude in Antigravity does {job} ({where}'s choice)"
     low = claude_low(reading, cfg, now)
-    return ("gemini", f"Gemini does {job}: {low}") if low else ("claude", "")
+    if not low:
+        return "claude", ""
+    if c == "agy_claude_low":
+        return "agy_claude", f"Claude in Antigravity does {job}: {low}"
+    return "gemini", f"Gemini does {job}: {low}"
 
 
 def gemini_model(cfg: dict, job: str | None, effort: str | None, kind: str | None = None) -> str:
-    """agy's model for a job: Neon for thinking jobs, Hydrogen for steps, at the effort's level."""
+    """agy's Gemini model for a job: Neon for thinking jobs, Hydrogen for steps, at the effort's level."""
     models = {**GEMINI_MODELS, **(cfg.get("gemini_models") or {})}
     kind = kind or (JOBS[job][2] if job in JOBS else "thinking")
     return f"{models.get(kind, GEMINI_MODELS['thinking'])}-{LEVELS.get(effort or 'high', 'high')}"
+
+
+def agy_model(cfg: dict, player: str, job: str | None, effort: str | None, kind: str | None = None) -> str:
+    """The agy model for either Gemini or Claude-in-Antigravity (NEXT-PLAN 6.2/6.5)."""
+    if player == "agy_claude":
+        kind = kind or (JOBS[job][2] if job in JOBS else "thinking")
+        base = AGY_CLAUDE_MODELS.get(kind, AGY_CLAUDE_MODELS["thinking"])
+        return f"{base}-{AGY_CLAUDE_LEVELS.get(effort or 'high', 'high')}"
+    return gemini_model(cfg, job, effort, kind=kind)

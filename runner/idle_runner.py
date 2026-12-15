@@ -1520,9 +1520,9 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
                   job, cfg, settings_now, item_dir, reading, privacy=eff.values["privacy"],
                   project=project, now=now)[0])
     effort = opts.effort or cfg["effort"].get(role)
-    model = opts.model or (players.gemini_model(cfg, job, effort,
-                                                kind="check" if phase == "final_check" else None)
-                           if player == "gemini" else execute_model(cfg, role, tries))
+    model = opts.model or (players.agy_model(cfg, player, job, effort,
+                                             kind="check" if phase == "final_check" else None)
+                           if player != "claude" else execute_model(cfg, role, tries))
     brief = draft = base = base_record = None
     if phase == "plan":
         prompt = render_prompt(
@@ -1571,8 +1571,8 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         plan_file = item_dir / "PLAN.md"
         chosen = group_effort(plan_file.read_text(encoding="utf-8"), step) if plan_file.exists() else None
         effort = opts.effort or chosen or effort
-        if player == "gemini" and not opts.model:
-            model = players.gemini_model(cfg, job, effort)
+        if player != "claude" and not opts.model:
+            model = players.agy_model(cfg, player, job, effort)
     elif phase == "step":
         if str(step) not in item["step_bases"]:
             item["step_bases"][str(step)] = lab.head(work)
@@ -1581,7 +1581,7 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
                        f"({d['interrupted']}).** Check the files and the notes in PROGRESS.md, then "
                        "finish or redo the step.\n" if d.get("interrupted") else "")
         brief_name = d.get("brief") or lab.brief_path(item_dir, step).name
-        if tries == 0 and player != "gemini":   # a retry starts fresh; Gemini steps also start fresh (no Claude cache)
+        if tries == 0 and player == "claude":   # a retry starts fresh; agy steps also start fresh (no Claude cache)
             base, base_record = step_base(task, item_dir, item, work, brief_name, model, effort, values,
                                           cfg, reading, opts, protected, deny, watch_user,
                                           ubuntu=bool(ubuntu), network=network)
@@ -1665,11 +1665,11 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     # An Android app's step gets the emulator, started outside the sandbox and stopped after the run.
     with emulator.running(cfg, "android" in forms, cfg["runs"]["max_run_minutes"]
                           + cfg["runs"]["wrap_up_grace_minutes"] + 10) as emu:
-        if player == "gemini":
+        if player != "claude":
             g_before = gemini.fresh_quota(STATE / "gemini_usage.json")
             res = gemini_run.run(spec, cfg, before=g_before, watch_user=False,
                                  test_wrap_after=opts.test_wrap_up_after,
-                                 test_kill_after=opts.test_kill_after, player="gemini",
+                                 test_kill_after=opts.test_kill_after, player=player,
                                  read_quota=gemini.read_quota)
         else:
             res = claude_run.run(spec, cfg, reading, watch_user=watch_user,

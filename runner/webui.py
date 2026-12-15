@@ -519,6 +519,7 @@ class Site:
     problems: Callable | None = None      # (st, runs) -> list of Markdown lines for "Needs you"
     activity: Callable | None = None      # () -> your last Claude Code activity (epoch) or None
     launch: Callable | None = None        # (idle_runner arguments) -> None: starts a run
+    restart: Callable | None = None       # () -> None: restart the web UI after updating _claude (NEXT-PLAN 7)
     chats: costs.Chats | None = None      # your Claude Code transcripts, priced (costs.py)
     gemini: gemini.Quota | None = None    # your Gemini quota from `agy usage` (gemini.py)
     token: str = field(default_factory=lambda: secrets.token_urlsafe(24))
@@ -902,6 +903,10 @@ NOTICES = {
     "delivered_new": "Done: the work is in its new folder, which is this project's folder from now on. Your old "
                      "folder is as it was. Open the new one in VS Code from the top of this page.",
     "delivered_update": "Done: your folder has the new version. The old one is still in its git history.",
+    "delivered_self": "Updated the idea thinkerer and restarting the web UI. Reload in a few seconds; "
+                      "you can return to the previous version on this page if anything breaks.",
+    "rolled_back_self": "Returned the idea thinkerer to its previous version and restarting the web UI. "
+                        "Reload in a few seconds.",
     "request_again": "It waits again: the next idle run tries it afresh.",
     "unit_added": "Added: the next refresh of the project's audits writes its audit.",
     "registered": "Registered: it's one of your projects now, with this page. Write to Claude here to change it.",
@@ -3949,6 +3954,12 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
         report = i.item_dir / "REPORT.md" if i.item_dir else None
         if report and report.exists():
             out.append(card("Final report", f'<div class="md">{md(read_doc(report)[0], base)}</div>'))
+        if i.item_dir:
+            for fname, heading in ((lab.FINAL_CHECK, "Gemini's final check"),
+                                   (lab.FINAL_FIX, "Claude's fixes from the final check")):
+                fpath = i.item_dir / fname
+                if fpath.is_file():
+                    out.append(card(heading, f'<div class="md">{md(read_doc(fpath)[0], base)}</div>'))
         progress = i.item_dir / "PROGRESS.md" if i.item_dir else None
         out.append(commands_card(runs))
         if progress and progress.exists():
@@ -5395,6 +5406,10 @@ def requests_tab(site: Site, st: dict, p: ProjectRef, project: dict, reqs: list[
                         + "</div>"))
     if ready:
         out.append(handover_card(site, p, project))
+    if copies.is_app(project):
+        rb = rollback_card(site, p)
+        if rb:
+            out.append(rb)
     todo = [r for r in reqs if r.get("state") in projectwork.OPEN]
     if todo:
         key = f"requests:{p.name}:{projectwork.batch_key(todo[:1])}"
@@ -5434,10 +5449,31 @@ def requests_tab(site: Site, st: dict, p: ProjectRef, project: dict, reqs: list[
     return "".join(out)
 
 
+def rollback_card(site: Site, p: ProjectRef) -> str:
+    """Return _claude to the commit saved before its last self-update (NEXT-PLAN 7)."""
+    info = copies.rollback_info(site.state_dir / "self_rollback.json")
+    if not info:
+        return ""
+    when = local(info.get("at"), "%d %b %H:%M")
+    short = str(info.get("commit", ""))[:10]
+    return card("Previous version",
+                f'<p class="small">Before the update on {esc(when)}, the idea thinkerer was at commit '
+                f'<code>{esc(short)}</code>. If anything broke, return to it and restart.</p>'
+                f'<form method="post" action="{p.post}/deliver">{hidden(site, action="rollback")}'
+                '<div class="buttons"><button class="btn warn">Return to previous version</button></div></form>')
+
+
 def handover_card(site: Site, p: ProjectRef, project: dict) -> str:
     """Put it in a new folder, the first time, or Update my folder, for a folder that came from the app
     (PRODUCT.md 11.2; copies.deliver_new, deliver_update)."""
     action = f'<form method="post" action="{p.post}/deliver">'
+    if copies.is_app(project):
+        return card("Update the idea thinkerer",
+                    f"<p class=\"small\">Updates <code>{esc(str(p.folder))}</code> to this version and restarts the "
+                    "web UI. The previous commit is saved so you can return to it here if anything breaks. "
+                    "If you have uncommitted changes, commit them first.</p>"
+                    + action + hidden(site, action="update")
+                    + '<div class="buttons"><button class="btn ok">Update my folder (and restart)</button></div></form>')
     if project.get("from_app"):
         return card("Put it in your folder",
                     f"<p class=\"small\">Updates <code>{esc(str(p.folder))}</code> to this version. It's a git commit "
@@ -5462,6 +5498,17 @@ def deliver(site: Site, p: ProjectRef, form: dict) -> str:
     project = site.project(p.name)
     if project_phase(site, site.state(), p.name):
         raise EditError("Claude is working on this project right now. Press again once it has finished.")
+    rb_file = site.state_dir / "self_rollback.json"
+    if form.get("action") == "rollback":
+        if not copies.is_app(project):
+            raise EditError("Rollback is only for the idea thinkerer itself.")
+        try:
+            copies.rollback_app(p.folder, rb_file)
+        except copies.CopyError as e:
+            raise EditError(f"Nothing was changed: {e}.") from None
+        if site.restart:
+            site.restart()
+        return "rolled_back_self"
     if not projectwork.ready(p.item_dir):
         raise EditError("Nothing waits for your folder.")
     try:
@@ -5470,8 +5517,8 @@ def deliver(site: Site, p: ProjectRef, form: dict) -> str:
                                site.copies)
             note = "delivered_new"
         elif form.get("action") == "update":
-            copies.deliver_update(p.name, project, site.copies)
-            note = "delivered_update"
+            copies.deliver_update(p.name, project, site.copies, rollback_file=rb_file)
+            note = "delivered_self" if copies.is_app(project) else "delivered_update"
         else:
             raise EditError("Unknown action.")
     except copies.CopyError as e:
@@ -5481,6 +5528,8 @@ def deliver(site: Site, p: ProjectRef, form: dict) -> str:
         item = read_json(item_dir / "item.json", {})
         if isinstance(item, dict) and item.get("project") == p.name:
             lab.tidy(item_dir)
+    if note == "delivered_self" and site.restart:
+        site.restart()
     return note
 
 
@@ -6699,6 +6748,19 @@ def serve(site: Site, port: int, open_browser: bool) -> int:
             return 0
         tell(f"Port {port} is in use by another program. Start the UI with --port and another number.")
         return 1
+    if site.restart is None:
+        def _restart_self() -> None:
+            def _go() -> None:
+                time.sleep(1.2)
+                exe = Path(python_exe()).with_name("pythonw.exe")
+                exe = exe if exe.exists() else Path(python_exe())
+                flags = 0x00000008 | 0x00000200 | NOWIN
+                subprocess.Popen([str(exe), str(RUNNER / "webui.py"), "--port", str(port), "--no-browser"],
+                                 cwd=str(site.root), close_fds=True, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+                server.shutdown()
+            threading.Thread(target=_go, daemon=True).start()
+        site.restart = _restart_self
     threading.Thread(target=watchdog, args=(server,), daemon=True).start()
     if open_browser:
         webbrowser.open(url)

@@ -51,7 +51,8 @@ class CopyTests(unittest.TestCase):
         self.assertEqual(Path(v["folder"]), self.folder)
         self.assertIs(copies.view("p", v, self.root), v)                       # a view stays as it is
         app = copies.view("_claude", {"path": str(ROOT)}, self.root)
-        self.assertEqual(Path(app["path"]), ROOT)                               # the app itself: in place
+        self.assertEqual(Path(app["path"]), self.root / "_claude")              # NEXT-PLAN 7: _claude gets a copy too
+        self.assertTrue(copies.is_app(app))
 
     def test_make_and_refresh(self):
         before = git(self.folder, "status", "--porcelain", "--untracked-files=all")
@@ -220,6 +221,37 @@ class CopyTests(unittest.TestCase):
         self.assertEqual(git(self.folder, "status", "--porcelain", "--untracked-files=all"), mine)
         self.assertFalse((self.folder / "CLAUDE.md").exists())
         self.assertFalse((self.folder / audits.AUDITS).exists())
+
+    def test_self_update_and_rollback(self):
+        """NEXT-PLAN 7: updating the app itself saves the previous commit and rollback returns to it."""
+        from unittest import mock
+
+        rb = self.tmp / "self_rollback.json"
+        before = git(self.folder, "rev-parse", "HEAD")
+        with mock.patch.object(copies, "ROOT", self.folder):
+            self.assertTrue(copies.is_app(self.project))
+            copies.make("p", self.project, self.root)
+            after = self.commit_in(self.copy(), "core/x.py", "x = 2\n")
+            self.assertEqual(copies.pending("p", self.project, self.root), 1)
+            copies.deliver_update("p", self.project, self.root, rollback_file=rb)
+            self.assertEqual(git(self.folder, "rev-parse", "HEAD"), after)
+            self.assertEqual((self.folder / "core" / "x.py").read_text(encoding="utf-8"), "x = 2\n")
+            info = copies.rollback_info(rb)
+            self.assertEqual(info["commit"], before)
+            self.assertEqual(info["to"], after)
+
+            # Dirty working tree refuses rollback
+            (self.folder / "core" / "x.py").write_text("x = 99\n", encoding="utf-8")
+            with self.assertRaises(copies.CopyError):
+                copies.rollback_app(self.folder, rb)
+            (self.folder / "core" / "x.py").write_text("x = 2\n", encoding="utf-8")
+
+            # Clean rollback restores the previous commit and clears rollback_file
+            restored = copies.rollback_app(self.folder, rb)
+            self.assertEqual(restored, before[:10])
+            self.assertEqual(git(self.folder, "rev-parse", "HEAD"), before)
+            self.assertEqual((self.folder / "core" / "x.py").read_text(encoding="utf-8"), "x = 1\n")
+            self.assertIsNone(copies.rollback_info(rb))
 
 
 if __name__ == "__main__":

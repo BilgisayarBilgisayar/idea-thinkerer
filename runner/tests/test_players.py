@@ -82,6 +82,16 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(players.gemini_model(DEFAULTS, "step", "high"), "gemini-4-hydrogen-high")
         self.assertEqual(players.gemini_model(DEFAULTS, "brief", "max"), "gemini-4-neon-xhigh")
         self.assertEqual(players.gemini_model(DEFAULTS, None, None, kind="check"), "gemini-4-neon-high")
+        self.assertEqual(players.agy_model(DEFAULTS, "agy_claude", "step", "high"), "claude-sonnet-5-5-high")
+        self.assertEqual(players.agy_model(DEFAULTS, "agy_claude", "plan", "xhigh"), "claude-opus-5-5-high")
+
+    def test_agy_claude_fallback(self):
+        cfg = {**DEFAULTS, "players": {**DEFAULTS["players"], "step": "agy_claude_low", "brief": "agy_claude"}}
+        self.assertEqual(players.pick("brief", cfg, {}, None, None)[0], "agy_claude")
+        self.assertEqual(players.pick("brief", cfg, {}, None, None, privacy="strict")[0], "claude")
+        self.assertEqual(players.pick("step", cfg, {}, None, reading(50, week_left=6.9 * 86400), now=NOW)[0],
+                         "agy_claude")
+        self.assertEqual(players.pick("step", cfg, {}, None, reading(50), now=NOW)[0], "claude")
 
 
 class GateAndRoutingTests(unittest.TestCase):

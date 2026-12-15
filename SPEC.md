@@ -874,14 +874,16 @@ discussion below:
     its reset, over the ceiling or the pace line (a run by hand skips only the pace line), or no
     reading. Unlike Claude's runs, a Gemini job may start a 5-hour window: the user rarely uses that
     quota themselves.
-  - **A player per job and `gemini_run`** (NEXT-PLAN 6.5 and 6.6; built 2026-12-15). Each build job
+  - **A player per job and `gemini_run`** (NEXT-PLAN 6.2, 6.5 and 6.6; built 2026-12-15). Each build job
     (`plan`, `brief`, `guide`, `change`, `map`, `form`, `step`, `report`) can run on Claude, Gemini,
-    or "Gemini when Claude's quota is low" (`low`), set in `config.toml` (`[players]`), on Settings
-    ("Who does each job", `settings.json` `job_players`), or per idea on its Rules tab
-    (`lab\<slug>\players.json`, first match wins). Thinking jobs map to Gemini 4 Neon and step/report
-    jobs to Gemini 4 Hydrogen, at the job's effort level (`[gemini_models]`, `runner\players.py`).
+    "Gemini when Claude's quota is low" (`low`), Claude in Antigravity (`agy_claude`), or "Claude in
+    Antigravity when Claude's quota is low" (`agy_claude_low`), set in `config.toml` (`[players]`),
+    on Settings ("Who does each job", `settings.json` `job_players`), or per idea on its Rules tab
+    (`lab\<slug>\players.json`, first match wins). Thinking jobs map to Gemini 4 Neon (or Claude Opus
+    5.5 in agy) and step/report jobs to Gemini 4 Hydrogen (or Claude Sonnet 5.5 in agy), at the job's
+    effort level (`[gemini_models]`, `runner\players.py`).
     Strict-privacy ideas and projects stay on Claude unless `allow_gemini = true` is set for that
-    project in `projects.toml`. Gemini jobs run through `runner\gemini_run.py` (same `RunSpec` /
+    project in `projects.toml`. Non-Claude jobs run through `runner\gemini_run.py` (same `RunSpec` /
     `RunResult` contract as `claude_run.py`, priced with `gemini.call_cost`, pinned to FINDINGS 14's
     `--mode accept-edits`, `--sandbox`, `proceed-in-sandbox`, temp-folder deny rule, and `--log-file`
     verification that the sandbox and rules started), and bypass Claude's gates via
@@ -890,8 +892,15 @@ discussion below:
     `GUIDE.md`, once all steps are done and before `REPORT.md`, Gemini runs read-only against the
     finished app and its guide book (`final_check` -> `FINAL-CHECK.md`, bypassing Claude's gates),
     then Claude verifies and fixes any real bugs (`final_fix` -> `FINAL-FIX.md`), then `report`.
-    Apps under 6 steps with no internet and no `never_read` data get a light check; strict-privacy
-    projects skip unless `allow_gemini = true`; proposals can opt out with `Second opinion: none`.
+    Both documents appear on the idea's Progress tab. Apps under 6 steps with no internet and no
+    `never_read` data get a light check; strict-privacy projects skip unless `allow_gemini = true`;
+    proposals can opt out with `Second opinion: none`.
+  - **The idea thinkerer as a project of its own** (NEXT-PLAN 7; built 2026-12-15). `_claude` now
+    uses its own copy under `copies\_claude\` like every other registered project (`copies.py`).
+    "Update my folder (and restart)" fast-forwards `C:\Projects\_claude`, saves the previous commit
+    in `state\self_rollback.json`, copies audits, and restarts `webui.py`. "Return to previous
+    version" (`copies.rollback_app`) resets back to the saved commit (refusing if uncommitted changes
+    exist) and restarts the web UI.
 
 ### 5.8 The map, audits that keep up, and every project (agreed 2026-12-11; all seven parts built)
 

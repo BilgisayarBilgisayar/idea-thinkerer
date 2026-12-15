@@ -28,7 +28,11 @@ from common import NOWIN, read_json, write_json
 
 # $ per million tokens: input, output (thinking is billed as output), cached input. Gemini API
 # standard tier, from price lists that cite Google's page (ai.google.dev/pricing), checked below.
-PRICES = {"gemini-4-neon": (3.0, 15.0, 0.15)}
+PRICES = {
+    "gemini-4-neon": (3.0, 15.0, 0.15),
+    "claude-opus-5-5": (4.0, 20.0, 0.20),
+    "claude-sonnet-5-5": (2.0, 10.0, 0.10),
+}
 PRICES_CHECKED = "2026-12-07"
 QUOTA_EVERY = 600          # seconds between quota readings
 WINDOWS = {"5h": "five_hour", "weekly": "weekly"}
