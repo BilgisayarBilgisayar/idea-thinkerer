@@ -4,7 +4,8 @@ The user's list of 2026-12-12, discussed point by point on 2026-12-14. Each item
 PRODUCT.md / SPEC.md once it is built, and this file is deleted when the list is done (as
 SANDBOX-PLAN.md was).
 
-Order: 1 → 2 → 3 → 4 → 4b → 5 → 6 → 7 → 8.
+Order: 1 → 2 → 3 → 4 → 4b → 6 → 7 → 8 → 5. (The user, 2026-12-15: the real test runs of 5 come
+last, once everything is built; runs stay paused until then.)
 
 ## 1. What a project would have cost — DONE 2026-12-14
 
