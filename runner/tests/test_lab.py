@@ -107,7 +107,12 @@ class PlanExecuteTests(unittest.TestCase):
         items = {"a": Item("a", parse_progress(PROGRESS), interrupted="killed: test", briefs={2: "02-brief.md"})}
         t = plan_execute([prop("a.md", "APPROVED")], items, {}, {}, self.cfg)
         self.assertEqual(t.data["interrupted"], "killed: test")
-        self.assertIsNone(plan_execute([prop("a.md", "APPROVED")], items, {}, {"execute:a:step:2": 2}, self.cfg))
+        # After 2 failures on step 2, the other model gives a second opinion once (NEXT-PLAN 6.3);
+        # once that has been tried, the step stops and waits in "Needs you".
+        u = plan_execute([prop("a.md", "APPROVED")], items, {}, {"execute:a:step:2": 2}, self.cfg)
+        self.assertEqual((u.data["phase"], u.data["step"]), ("unstuck", 2))
+        self.assertIsNone(plan_execute([prop("a.md", "APPROVED")], items, {},
+                                       {"execute:a:step:2": 2, "execute:a:unstuck:2": 1}, self.cfg))
 
     def test_items_planned_without_an_outline_get_one_first(self):
         progress = parse_progress("State: ACTIVE\n- [x] 01 a\n- [ ] 02 b\n")

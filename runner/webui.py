@@ -63,6 +63,7 @@ import council                                                         # noqa: E
 import drawings                                                        # noqa: E402
 import gemini                                                          # noqa: E402
 import idle_runner                                                     # noqa: E402
+import intake                                                          # noqa: E402
 import investigate                                                     # noqa: E402
 import lab                                                             # noqa: E402
 import maps                                                            # noqa: E402
@@ -962,6 +963,8 @@ BUDGET_NOTICES = {
     "player_limit": "Saved: jobs on that quota now keep to the new limit.",
     "players_saved": "Saved: each job will use the player you picked.",
     "idea_players_saved": "Saved: this idea's jobs will use the player you picked.",
+    "taken_in": "Taken in! The app made its own copy (your original folder was not changed), detected how it runs "
+                "and tests, and queued its audits, map, and manual.",
     "player_right_now_on": "On: jobs on this quota may use all of it until its weekly reset.",
     "player_right_now_off": "Back to your defaults for this quota.",
 }
@@ -4408,7 +4411,32 @@ def take_card(i: Idea) -> str:
                 f'{esc(Path(where).name)} in VS Code</a><a class="btn" href="?tab=progress">Read the report</a></div>')
 
 
-def page_projects(site: Site) -> View:
+def take_in_card(site: Site, error: str = "", form: dict | None = None) -> str:
+    """Take in any existing folder on the Projects page (NEXT-PLAN 8)."""
+    f = form or {}
+    priv = f.get("privacy", "normal")
+    return card("Take in any folder",
+                '<details' + (' open' if error else '') + '><summary>Add an existing folder from this PC</summary>'
+                + error_box(error)
+                + '<p class="muted small">Give the app any code folder (git or plain). Your original folder is never '
+                'changed: the app makes its own copy, detects how it runs and tests, and queues its audits, map, '
+                'and manual so it gets the full project page.</p>'
+                f'<form method="post" action="/projects/take-in">{hidden(site)}'
+                '<label for="intake-path">Folder path</label>'
+                f'<input id="intake-path" name="path" placeholder="C:\\Projects\\my-app" value="{esc(f.get("path", ""))}">'
+                '<label for="intake-name">Project name <span class="muted small">(optional; defaults to folder name)</span></label>'
+                f'<input id="intake-name" name="name" placeholder="my-app" value="{esc(f.get("name", ""))}">'
+                '<label for="intake-desc">One-line description <span class="muted small">(optional; picks its cover icon)</span></label>'
+                f'<input id="intake-desc" name="description" placeholder="e.g. music player, data tool, note app" value="{esc(f.get("description", ""))}">'
+                '<label for="intake-priv">Privacy</label>'
+                f'<select id="intake-priv" name="privacy">'
+                f'<option value="normal"{" selected" if priv != "strict" else ""}>Normal</option>'
+                f'<option value="strict"{" selected" if priv == "strict" else ""}>Strict (no open internet, no Gemini, skips data files)</option>'
+                '</select>'
+                '<div class="buttons"><button class="btn ok">Take in folder</button></div></form></details>')
+
+
+def page_projects(site: Site, error: str = "", form: dict | None = None, status: int = 200) -> View:
     st = site.state()
     ideas = load_ideas(site, st)
     projects = load_projects(site.projects_file)
@@ -4467,10 +4495,11 @@ def page_projects(site: Site) -> View:
                f'<div class="pv pv-covers covers">{"".join(covers)}</div>'
                f'<div class="pv pv-rows devs">{"".join(rows)}</div>'
                f'<div class="pv pv-tiles shelfbox"><div class="shelf">{"".join(tiles)}</div></div></div>')
+    out.append(take_in_card(site, error, form))
     out.append('<p class="muted small" style="margin-top:22px">The app never changes your folders. It works on its own '
                "copy of each, refreshed from what you commit there, and finished work goes into a folder only when you "
                "press the button on the project's page: a new folder the first time, and later that same folder.</p>")
-    return View("Projects", "".join(out), "projects")
+    return View("Projects", "".join(out), "projects", status)
 
 
 PROJECT_VIEWS = {"covers": "Covers", "rows": "Rows", "tiles": "Tiles"}
@@ -5689,12 +5718,15 @@ def project_audits_tab(site: Site, p: ProjectRef, project: dict, note: str = "",
     code; folders that have grown into units of their own, which you can add (part 5); and, before
     there are any, the audit units Claude proposes, with your decision."""
     units = audits.read_units(p.path) if (p.path / audits.AUDITS).is_dir() else []
+    intake_file = p.item_dir / "INTAKE.md"
+    intake_card = (card("How it runs and tests", f'<div class="md">{md(read_doc(intake_file)[0], "")}</div>')
+                   if intake_file.is_file() else "")
     setup = setup_of(site, p.name)
     if not units:
         if setup is not None:
-            return setup_card(site, setup, note, priority)
-        return card("", '<p class="muted">No audits yet. Idle runs propose audit units first, here; once you approve '
-                        "them, the first audits are written.</p>")
+            return intake_card + setup_card(site, setup, note, priority)
+        return intake_card + card("", '<p class="muted">No audits yet. Idle runs propose audit units first, here; once you approve '
+                                  "them, the first audits are written.</p>")
     rows = "".join(f"<li><code>{esc(u.scope)}</code> "
                    + ('<span class="badge s-blocked">out of date</span>' if u.stale else
                       '<span class="badge s-ok">current</span>')
@@ -6381,6 +6413,8 @@ class Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/work/([^/]+)", path)
         if m:
             return self.post_answer(site, m.group(1), form, fresh, path)
+        if path == "/projects/take-in":
+            return self.post_take_in(site, form, fresh)
         if path == "/ideas":
             return self.post_idea(site, form, fresh, path)
         if path == "/ideas/edit":
@@ -6712,6 +6746,21 @@ class Handler(BaseHTTPRequestHandler):
                 return again(str(e), 409)
         kick(site, slug)
         self.redirect(f"/idea/{quote(slug)}?tab=guide&done={notice}")
+
+    def post_take_in(self, site: Site, form: dict, fresh: bool) -> None:
+        if not fresh:
+            return self.send_view(site, page_projects(site, STALE, form, 403), "/projects")
+        raw_path = form.get("path", "").strip().strip('"')
+        with EDIT_LOCK:
+            try:
+                res = intake.take_in_folder(
+                    Path(raw_path), form.get("name", ""), site.projects_file, site.copies,
+                    site.project_data, privacy=form.get("privacy", "normal"),
+                    description=form.get("description", ""),
+                )
+            except intake.IntakeError as e:
+                return self.send_view(site, page_projects(site, str(e), form, 400), "/projects")
+        self.redirect(f"/project/{quote(res['name'])}?done=taken_in")
 
     def post_idea(self, site: Site, form: dict, fresh: bool, here: str) -> None:
         idea, project = form.get("idea", ""), form.get("project", "")

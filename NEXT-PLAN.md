@@ -225,12 +225,14 @@ commit in `state\self_rollback.json`, fast-forwards `C:\Projects\_claude`, copie
 restarts the web UI cleanly. A "Return to previous version" button on its Requests tab resets back
 to the saved commit and restarts again if anything breaks.
 
-## 8. Take in any folder
+## 8. Take in any folder — DONE 2026-12-15
 
-Give the app any folder: it works out how the code runs, finds its parts and how they connect,
-writes audits, tests what is already built, and draws a map to improve it. Most pieces exist
-(copies, audit proposals, the map run); new: working out how to run and test unknown code.
-After 5, so it rests on parts seen working.
+Give the app any folder (git or plain) from the Projects page ("Take in any folder",
+`runner\intake.py` + `POST /projects/take-in`): it detects its languages, entry files, and likely
+run/test commands (`projects\<name>\INTAKE.md`), registers it in `projects.toml` (with optional
+description for its cover icon and privacy choice), makes its own git copy under `copies\<name>\`
+without touching your original folder, and queues its manual alongside audits and its map so it
+gets the full project page in one go.
 
 ## Open questions the user asked
 
