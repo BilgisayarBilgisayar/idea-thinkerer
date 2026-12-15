@@ -142,6 +142,8 @@ class Item:
                                    # opinion to write), "unchosen" (waits for your pick), "ok"; "" otherwise
     final_check: str = ""          # Gemini's final check before the report (lab.final_check_state):
                                    # "check", "fix", or "" (NEXT-PLAN 6.3)
+    unstuck_steps: tuple = ()      # step numbers that already got a cross-model second opinion (NEXT-PLAN 6.3)
+    last_player: str = "claude"    # who ran the last attempt ("claude", "gemini", or "agy_claude")
 
     def group_of(self, n: int) -> tuple[int, int]:
         """The steps that share a brief with step n: its group from PLAN.md, or just n."""
@@ -322,9 +324,24 @@ def plan_execute(proposals: list[Proposal], items: dict[str, Item], seen: dict, 
                 label = f"brief for step {first:02d}" if last == first else f"brief for steps {first:02d}-{last:02d}"
                 extra["last"] = last
             elif nxt:
-                phase, cost, step, step_text = "step", nxt.cost or costs["step"], nxt.n, nxt.text
-                extra["brief"] = item.briefs[nxt.n]
-                label = f"step {nxt.n:02d}"
+                step_key = f"execute:{slug}:step:{nxt.n}"
+                if (attempts.get(step_key, 0) >= runs["max_attempts"]
+                        and nxt.n not in item.unstuck_steps
+                        and attempts.get(f"execute:{slug}:unstuck:{nxt.n}", 0) < 1):
+                    # Two-way stuck-step review (NEXT-PLAN 6.3, 2026-12-15): the other model inspects
+                    # why the step failed twice and writes steps\NN-unstuck.md before one fresh retry.
+                    helper = "claude" if item.last_player != "claude" else "gemini"
+                    phase, step, step_text = "unstuck", nxt.n, nxt.text
+                    cost = 0 if helper == "gemini" else costs.get("unstuck", 4)
+                    extra["brief"] = item.briefs[nxt.n]
+                    extra["player"] = helper
+                    extra["player_why"] = (f"{'Gemini' if helper == 'gemini' else 'Claude'} reviews stuck "
+                                           f"step {nxt.n:02d}")
+                    label = f"second opinion on stuck step {nxt.n:02d}"
+                else:
+                    phase, cost, step, step_text = "step", nxt.cost or costs["step"], nxt.n, nxt.text
+                    extra["brief"] = item.briefs[nxt.n]
+                    label = f"step {nxt.n:02d}"
             elif verify:
                 scopes = list(todo["unverified"])[:per_run]
                 phase, step, label = "verify", 0, "check the audits against the code"

@@ -1464,6 +1464,14 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
                 "file": f"lab/{slug}", "ok": True, "stop": "finished: skipped",
                 "note": "strict-privacy project: final check skipped",
                 "started": now, "ended": time.time(), "usage_before": None, "usage_after": None}
+    if phase == "unstuck" and d.get("player") == "gemini" and not players.gemini_allowed(eff.values["privacy"], project):
+        item["unstuck_steps"] = sorted(set(item.get("unstuck_steps") or []) | {step})
+        lab.save_item(item_dir, item)
+        st["attempts"].pop(key, None)
+        return {"id": time.strftime("%Y%m%d-%H%M%S") + "-unstuck", "kind": "execute", "title": task.title,
+                "file": f"lab/{slug}", "ok": True, "stop": "finished: skipped",
+                "note": "strict-privacy project: stuck-step review skipped",
+                "started": now, "ended": time.time(), "usage_before": None, "usage_after": None}
     if phase in ("audits", "verify"):
         return run_lab_audits(task, item_dir, item, work, key, eff, cfg, st, reading, opts)
     progress_file = item_dir / "PROGRESS.md"
@@ -1511,7 +1519,7 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     role = ("plan" if phase in ("plan", "outline", "council_revise") else "brief" if phase in ("brief", "group")
             else "guide" if phase == "guide" or phase in LOOK_PHASES else "map" if phase == "map"
             else "change" if phase == "change" else "form" if phase == "form"
-            else "plan" if phase == "final_check" else "execute")
+            else "plan" if phase in ("final_check", "unstuck") else "execute")
     tries = st["attempts"].get(key, 0)
     settings_now = read_json(SETTINGS, {})
     job = players.job_of(phase)
@@ -1519,9 +1527,11 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
               else d.get("player") or players.pick(
                   job, cfg, settings_now, item_dir, reading, privacy=eff.values["privacy"],
                   project=project, now=now)[0])
-    effort = opts.effort or cfg["effort"].get(role)
+    effort = opts.effort or (players.gemini_effort(cfg, job, cfg["effort"].get(role),
+                                                   key="unstuck" if phase == "unstuck" else None)
+                             if player == "gemini" else ("medium" if phase == "unstuck" else cfg["effort"].get(role)))
     model = opts.model or (players.agy_model(cfg, player, job, effort,
-                                             kind="check" if phase == "final_check" else None)
+                                             kind="check" if phase in ("final_check", "unstuck") else None)
                            if player != "claude" else execute_model(cfg, role, tries))
     brief = draft = base = base_record = None
     if phase == "plan":
@@ -1580,6 +1590,10 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         interrupted = (f"\n**The previous run on this item was stopped before it finished "
                        f"({d['interrupted']}).** Check the files and the notes in PROGRESS.md, then "
                        "finish or redo the step.\n" if d.get("interrupted") else "")
+        unstuck_file = item_dir / "steps" / f"{step:02d}-unstuck.md"
+        if unstuck_file.is_file():
+            interrupted += (f"\n**Second opinion:** The other model reviewed why step {step:02d} got stuck and "
+                            f"wrote `steps\\{step:02d}-unstuck.md`. Read it first before trying again.\n")
         brief_name = d.get("brief") or lab.brief_path(item_dir, step).name
         if tries == 0 and player == "claude":   # a retry starts fresh; agy steps also start fresh (no Claude cache)
             base, base_record = step_base(task, item_dir, item, work, brief_name, model, effort, values,
@@ -1601,9 +1615,20 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
                                    PROMPTS / "audit_format.md").read_text(encoding="utf-8").strip())
                                if has_audits else "")
         label = f"step {step:02d}"
+    elif phase == "unstuck":
+        brief_name = d.get("brief") or lab.brief_path(item_dir, step).name
+        unstuck_path = item_dir / "steps" / f"{step:02d}-unstuck.md"
+        prompt = render_prompt("execute_unstuck.md", **values, step=f"{step:02d}", brief=brief_name,
+                               step_text=d.get("step_text", ""))
+        label = f"unstuck step {step:02d}"
+        protected = protected + [str(work / "*")]
     elif phase == "final_check":
         prog_now = parse_progress(progress_file.read_text(encoding="utf-8")) if progress_file.exists() else None
         fc_depth = lab.final_check_depth(prog_now, eff)
+        if not opts.effort:
+            effort = players.gemini_effort(cfg, None, key=f"final_check_{fc_depth}")
+            if not opts.model:
+                model = players.agy_model(cfg, player, job, effort, kind="check")
         depth_note = (
             "**Light check** (small app with no internet or user data): do a quick pass against `GUIDE.md` "
             "for obvious crashes, missing promises, or broken wiring." if fc_depth == "light" else
@@ -1644,6 +1669,7 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
                 design + looks if phase == "looks" else
                 design if phase == "design" else
                 [str(item_dir / lab.FINAL_CHECK)] if phase == "final_check" else
+                [str(item_dir / "steps" / f"{step:02d}-unstuck.md")] if phase == "unstuck" else
                 [str(brief), str(progress_file)] + ([str(map_file)] if map_before is not None else [])
                 if brief else [str(item_dir / "*")])
     spec = claude_run.RunSpec(
@@ -1721,6 +1747,12 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         progress = parse_progress(progress_file.read_text(encoding="utf-8")) if progress_file.exists() else None
         if ok and phase in DESIGN_PHASES:          # pictures of the looks, shown on the Guide book tab
             guide_note = "; ".join(n for n in (guide_note, shots.design_shots(item_dir)) if n)
+    elif phase == "unstuck":
+        ok = (not stopped_early and unstuck_path.is_file() and unstuck_path.stat().st_size > 0
+              and unstuck_path.stat().st_mtime >= res.started - 1)
+        if ok:
+            item["unstuck_steps"] = sorted(set(item.get("unstuck_steps") or []) | {step})
+            st["attempts"][f"execute:{slug}:step:{step}"] = max(0, cfg["runs"]["max_attempts"] - 1)
     elif phase == "final_check":
         fc_file = item_dir / lab.FINAL_CHECK
         ok = (not stopped_early and fc_file.is_file() and fc_file.stat().st_size > 0

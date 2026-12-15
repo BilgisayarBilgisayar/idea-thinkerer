@@ -328,7 +328,10 @@ def load_items(lab: Path = LAB) -> dict[str, Item]:
                                     change=change_state(item_dir) if progress is not None and progress.state != "DONE"
                                     else "",
                                     form=form_state(item_dir, item) if progress is None else "",
-                                    final_check=final_check_state(item_dir, item, progress))
+                                    final_check=final_check_state(item_dir, item, progress),
+                                    unstuck_steps=tuple(int(n) for n in (item.get("unstuck_steps") or [])
+                                                        if str(n).isdigit()),
+                                    last_player=str((item.get("last_run") or {}).get("player") or "claude"))
         if items[item_dir.name].change:
             items[item_dir.name].change_key = change_key(item_dir)
     return items

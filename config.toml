@@ -87,6 +87,7 @@ step = 4                           # a step without its own "(about N% of a wind
                                    # steps by 12-10: mean 3.4%, most 8%)
 report = 3                         # last run on approved work: REPORT.md
 final_fix = 5                      # Claude answering Gemini's final check and fixing findings (NEXT-PLAN 6.3)
+unstuck = 4                        # second opinion on a stuck step (NEXT-PLAN 6.3)
 audit = 3                          # refreshing a project's stale audits (also a build's catch-up run, plus
                                    # audit_verify for each audit it writes new)
 audit_setup = 10                   # writing a project's first audits after you approve the units
@@ -130,7 +131,20 @@ form = "claude"                    # (Neon)
 step = "claude"                    # build steps (Hydrogen; on Gemini a step starts fresh, with no shared start)
 report = "claude"                  # (Hydrogen)
 
-[gemini_models]                    # agy's models; the job's [effort] picks the level (gemini-4-neon-high)
+[gemini_models]                    # agy's models; [gemini_effort] picks the level (gemini-4-neon-medium)
 thinking = "gemini-4-neon"         # Claude's Opus jobs
 steps = "gemini-4-hydrogen"        # Claude's Sonnet jobs
-check = "gemini-4-neon"            # the final check before the report (NEXT-PLAN 6.3)
+check = "gemini-4-neon"            # the final check and stuck-step second opinion (NEXT-PLAN 6.3)
+
+[gemini_effort]                    # lighter than Claude's xhigh so Gemini's weekly quota lasts for building
+plan = "high"
+brief = "medium"
+guide = "medium"
+change = "medium"
+map = "medium"
+form = "medium"
+step = "medium"
+report = "low"
+final_check_full = "high"
+final_check_light = "medium"
+unstuck = "medium"

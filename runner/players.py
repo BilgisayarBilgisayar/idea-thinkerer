@@ -146,6 +146,23 @@ def pick(job: str | None, cfg: dict, settings: dict | None, item_dir: Path | Non
     return "gemini", f"Gemini does {job}: {low}"
 
 
+DEFAULT_GEMINI_EFFORT = {
+    "plan": "high", "brief": "medium", "guide": "medium", "change": "medium",
+    "map": "medium", "form": "medium", "step": "medium", "report": "low",
+    "final_check_full": "high", "final_check_light": "medium", "unstuck": "medium",
+}
+
+
+def gemini_effort(cfg: dict, job: str | None, fallback: str | None = None, key: str | None = None) -> str:
+    """Default effort level for a Gemini job (2026-12-15: avoid xhigh so Gemini's week lasts)."""
+    table = {**DEFAULT_GEMINI_EFFORT, **(cfg.get("gemini_effort") or {})}
+    if key and key in table:
+        return table[key]
+    if job and job in table:
+        return table[job]
+    return "medium" if (fallback or "") in ("", "xhigh", "max") else str(fallback)
+
+
 def gemini_model(cfg: dict, job: str | None, effort: str | None, kind: str | None = None) -> str:
     """agy's Gemini model for a job: Neon for thinking jobs, Hydrogen for steps, at the effort's level."""
     models = {**GEMINI_MODELS, **(cfg.get("gemini_models") or {})}

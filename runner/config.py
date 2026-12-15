@@ -38,7 +38,7 @@ DEFAULTS = {
                "form": "medium"},
     "costs": {"propose": 4, "revise": 3, "suggest": 4, "plan": 8, "outline": 8, "group": 3, "brief": 6,
               "brief_per_extra_step": 1.0, "council_revise": 6, "guide": 10, "change": 6,
-              "looks": 6, "design": 4, "step": 5, "report": 3, "final_fix": 5, "audit": 3, "audit_setup": 10,
+              "looks": 6, "design": 4, "step": 5, "report": 3, "final_fix": 5, "unstuck": 4, "audit": 3, "audit_setup": 10,
               "audit_verify": 3, "map": 5, "manual": 8, "form": 3},
     # The change run asks you first above this cost, in % of a 5-hour window (about 10% of a week).
     "change": {"ask_above": 75},
@@ -56,8 +56,12 @@ DEFAULTS = {
     "players": {"plan": "claude", "brief": "claude", "guide": "claude", "change": "claude", "map": "claude",
                 "form": "claude", "step": "claude", "report": "claude"},
     # agy's models: Claude's thinking jobs on Neon, its Sonnet jobs on Hydrogen, the final check on Neon.
-    # The job's effort picks the level (gemini-4-neon-high).
     "gemini_models": {"thinking": "gemini-4-neon", "steps": "gemini-4-hydrogen", "check": "gemini-4-neon"},
+    # Gemini's default effort levels (2026-12-15): keep reviews and steps lighter (medium/high) so
+    # Gemini's weekly quota lasts for taking over builds when Claude's week runs low.
+    "gemini_effort": {"plan": "high", "brief": "medium", "guide": "medium", "change": "medium",
+                      "map": "medium", "form": "medium", "step": "medium", "report": "low",
+                      "final_check_full": "high", "final_check_light": "medium", "unstuck": "medium"},
 }
 
 

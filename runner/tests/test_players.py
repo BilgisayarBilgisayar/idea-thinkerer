@@ -182,6 +182,40 @@ class FinalCheckTests(unittest.TestCase):
         t3 = tasks.plan_execute([prop], {"demo": item_check}, {}, {"execute:demo:final_check:0": 2}, DEFAULTS)
         self.assertEqual(t3.data["phase"], "report")
 
+    def test_gemini_effort_defaults_avoid_xhigh(self):
+        self.assertEqual(players.gemini_effort(DEFAULTS, "plan"), "high")
+        self.assertEqual(players.gemini_effort(DEFAULTS, "step"), "medium")
+        self.assertEqual(players.gemini_effort(DEFAULTS, "report"), "low")
+        self.assertEqual(players.gemini_effort(DEFAULTS, None, key="final_check_light"), "medium")
+        self.assertEqual(players.gemini_effort(DEFAULTS, None, key="final_check_full"), "high")
+        self.assertEqual(players.gemini_effort(DEFAULTS, None, key="unstuck"), "medium")
+
+    def test_two_way_stuck_step_review(self):
+        import tasks
+
+        prop = tasks.Proposal(name="demo.md", title="Demo", status="APPROVED", origin="test",
+                              inbox_line="demo", priority=1)
+        prog = tasks.Progress("ACTIVE", [tasks.Step(1, False, "Build core", None)])
+        # Stuck on Claude -> Gemini reviews (cost 0)
+        item_c = tasks.Item("demo", prog, guide="ok", briefs={1: "01-brief.md"}, last_player="claude")
+        t1 = tasks.plan_execute([prop], {"demo": item_c}, {}, {"execute:demo:step:1": 2}, DEFAULTS)
+        self.assertEqual(t1.data["phase"], "unstuck")
+        self.assertEqual(t1.data["player"], "gemini")
+        self.assertEqual(t1.cost, 0)
+
+        # Stuck on Gemini -> Claude reviews (costs Claude quota)
+        item_g = tasks.Item("demo", prog, guide="ok", briefs={1: "01-brief.md"}, last_player="gemini")
+        t2 = tasks.plan_execute([prop], {"demo": item_g}, {}, {"execute:demo:step:1": 2}, DEFAULTS)
+        self.assertEqual(t2.data["phase"], "unstuck")
+        self.assertEqual(t2.data["player"], "claude")
+        self.assertGreater(t2.cost, 0)
+
+        # Already unstuck once -> stops (None) so it waits in "Needs you"
+        item_done = tasks.Item("demo", prog, guide="ok", briefs={1: "01-brief.md"},
+                               unstuck_steps=(1,), last_player="claude")
+        t3 = tasks.plan_execute([prop], {"demo": item_done}, {}, {"execute:demo:step:1": 2}, DEFAULTS)
+        self.assertIsNone(t3)
+
 
 if __name__ == "__main__":
     unittest.main()
