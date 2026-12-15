@@ -864,6 +864,16 @@ discussion below:
   - The side panel and Activity show the Antigravity quota (`agy usage --json`, free, read at
     most every 10 minutes) and the runner's Gemini reviews priced at API rates (`gemini.py`). The
     Gemini app's own usage can't be read.
+  - **Gemini's limits, like Claude's** (NEXT-PLAN 6.4, the user's wish of 2026-12-14; built
+    2026-12-15). The reading also keeps agy's "Claude and GPT models" group apart (`claude_group`),
+    a quota of its own. Settings, "Gemini and Antigravity": for each of the two quotas, a 5-hour
+    limit, a weekly ceiling with the pace line, and "Use its whole week" until its reset (settings.json
+    `players`, `config.player_limits`; Claude's wrap-up point and ceiling until set). Before a pass
+    picks a task, `idle_runner.hold_player_tasks` asks agy (at most every 10 minutes) and holds every
+    Gemini job (`PLAYER_PHASES`, today the plan review) that `decide.quota_gate` stops: over the
+    5-hour limit, within `min_minutes_left` of its reset, over the ceiling or the pace line (a run by
+    hand skips only the pace line), or no reading. Unlike Claude's runs, a Gemini job may start a
+    5-hour window: the user rarely uses that quota themselves.
 
 ### 5.8 The map, audits that keep up, and every project (agreed 2026-12-11; all seven parts built)
 

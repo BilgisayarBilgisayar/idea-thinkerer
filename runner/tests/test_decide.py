@@ -5,9 +5,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from config import DEFAULTS, apply_settings     # noqa: E402
+from config import DEFAULTS, apply_settings, player_limits     # noqa: E402
 from decide import (WEEK, Snapshot, Task, decide, decide_all, line_end, pace_line,  # noqa: E402
-                    pace_rate, pace_reaches)
+                    pace_rate, pace_reaches, quota_gate)
 from usage import Reading, Window               # noqa: E402
 
 NOW = 1_800_000_000.0
@@ -230,6 +230,40 @@ class DecideTests(unittest.TestCase):
         self.assertEqual((q["own_window_cap"], q["weekly_ceiling"], q["weekly_pace"]), (50, 60, True))
         s["right_now"] = {"own_window_cap": 50, "weekly_ceiling": 99}           # broken: ignored
         self.assertIsNone(apply_settings(self.cfg, s, NOW)["quota"].get("right_now"))
+
+    def test_gemini_limits_like_claudes(self):
+        """NEXT-PLAN 6.4 (the user's wish of 2026-12-14): Gemini's quota gets the same controls."""
+        lim = player_limits(self.cfg, {}, "gemini", NOW)
+        q = self.cfg["quota"]
+        self.assertEqual((lim["five_hour_cap"], lim["weekly_ceiling"], lim["weekly_pace"]),
+                         (q["wrap_up_at"], q["weekly_ceiling"], True))       # Claude's until you set them
+        mid = NOW + WEEK / 2                                                  # half way: pace line near half
+        group = lambda five=0.0, five_left=3 * 3600, week=10.0, started=True: {   # noqa: E731
+            "five_hour": {"used": five, "resets_at": NOW + five_left, "started": five > 0},
+            "weekly": {"used": week, "resets_at": mid, "started": started}}
+        self.assertIsNone(quota_gate(group(), lim, NOW, "Gemini"))
+        self.assertIn("no Gemini quota reading", quota_gate(None, lim, NOW, "Gemini"))
+        self.assertIn("5-hour usage is 90%", quota_gate(group(five=90), lim, NOW, "Gemini"))
+        self.assertIn("too close", quota_gate(group(five=5, five_left=60), lim, NOW, "Gemini"))
+        self.assertIsNone(quota_gate(group(five_left=60), lim, NOW, "Gemini"))   # not started: may start one
+        self.assertIn("pace line", quota_gate(group(week=60), lim, NOW, "Gemini"))
+        self.assertIsNone(quota_gate(group(week=60), lim, NOW, "Gemini", force=True))  # by hand: no pace line
+        self.assertIn("ceiling", quota_gate(group(week=lim["weekly_ceiling"]), lim, NOW, "Gemini", force=True))
+        self.assertIsNone(quota_gate(group(week=0, started=False), lim, NOW, "Gemini"))
+        # your numbers, and Right now until its reset; agy's Claude group has its own
+        s = {"players": {"gemini": {"five_hour_cap": 100, "weekly_ceiling": 50,
+                                    "right_now": {"five_hour_cap": 100, "weekly_ceiling": 98,
+                                                  "weekly_pace": False, "until": NOW + 60}}}}
+        lim = player_limits(self.cfg, s, "gemini", NOW)
+        self.assertEqual((lim["five_hour_cap"], lim["weekly_ceiling"], lim["weekly_pace"], lim["right_now"]),
+                         (97, 98, False, True))
+        self.assertIsNone(quota_gate(group(week=80), lim, NOW, "Gemini"))
+        lim = player_limits(self.cfg, s, "gemini", NOW + 61)
+        self.assertEqual((lim["five_hour_cap"], lim["weekly_ceiling"], lim["right_now"]), (97, 50, False))
+        self.assertEqual(player_limits(self.cfg, s, "agy_claude", NOW)["weekly_ceiling"], q["weekly_ceiling"])
+        s = {"players": {"gemini": {"five_hour_cap": 5, "weekly_ceiling": "x", "right_now": "on"}}}
+        lim = player_limits(self.cfg, s, "gemini", NOW)                       # broken: the defaults
+        self.assertEqual((lim["five_hour_cap"], lim["weekly_ceiling"]), (q["wrap_up_at"], q["weekly_ceiling"]))
 
     def test_no_pace_line_still_keeps_a_ceiling(self):
         """The user's request of 2026-12-05 (now Right now without the pace line): use what's left of the week."""

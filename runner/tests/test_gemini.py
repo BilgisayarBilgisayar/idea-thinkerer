@@ -33,6 +33,30 @@ class QuotaTests(unittest.TestCase):
         for bad in ("", "not json", json.dumps({"command": {"data": {"groups": []}}})):
             self.assertIsNone(gemini.parse_quota(bad, 1.0))
 
+    def test_agy_claude_group_apart(self):
+        """agy's "Claude and GPT models" group is a quota of its own (NEXT-PLAN 6.2)."""
+        q = gemini.parse_quota(OUT, 100.0)
+        self.assertEqual(q["claude_group"]["weekly"], {"used": 0.0, "resets_at": 0.0, "started": False})
+        self.assertIs(gemini.group_of(q, "gemini"), q)
+        self.assertIs(gemini.group_of(q, "agy_claude"), q["claude_group"])
+        self.assertIsNone(gemini.group_of(None, "gemini"))
+
+    def test_fresh_quota_reads_only_when_old(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path, calls = Path(tmp) / "state" / "gemini_usage.json", []
+
+            def read():
+                calls.append(1)
+                return gemini.parse_quota(OUT, now)
+
+            now = 1_000_000.0
+            self.assertEqual(gemini.fresh_quota(path, now, read)["weekly"]["used"], 38.0)
+            gemini.fresh_quota(path, now + 60, read)                       # saved and young: not asked again
+            self.assertEqual(len(calls), 1)
+            gemini.fresh_quota(path, now + gemini.QUOTA_EVERY + 1, read)
+            self.assertEqual(len(calls), 2)
+            self.assertIsNone(gemini.fresh_quota(Path(tmp) / "none.json", now, lambda: None))
+
     def test_read_in_the_background(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "gemini_usage.json"
@@ -51,6 +75,42 @@ class QuotaTests(unittest.TestCase):
                 time.sleep(0.05)
             self.assertFalse(quota.busy)
             self.assertEqual(quota.get()["weekly"]["used"], 38.0)
+
+
+class HoldTests(unittest.TestCase):
+    def test_gemini_jobs_wait_over_geminis_limits(self):
+        """NEXT-PLAN 6.4: a Gemini job waits while Gemini's quota is over its limits; Claude's jobs
+        never ask agy."""
+        from unittest import mock
+
+        import idle_runner
+        from config import DEFAULTS
+        from decide import Task
+        now = 2_000_000_000.0
+        claude = Task("execute", "X: step 03", 4, {"phase": "execute"})
+        review = Task("execute", "X: Gemini reviews the plan", 0, {"phase": "council"})
+        asked = []
+
+        def reading(week):
+            def read():
+                asked.append(1)
+                return {"at": now, "weekly": {"used": week, "resets_at": now + 3600, "started": True}}
+            return read
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(idle_runner, "STATE", Path(tmp)):
+            self.assertEqual(idle_runner.hold_player_tasks([claude], DEFAULTS, {}, now, read=reading(99)),
+                             ([claude], []))
+            self.assertEqual(asked, [])
+            keep, held = idle_runner.hold_player_tasks([claude, review], DEFAULTS, {}, now, read=reading(99))
+            self.assertEqual(keep, [claude])
+            self.assertIn("Gemini's weekly usage is 99%", held[0])
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(idle_runner, "STATE", Path(tmp)):
+            keep, held = idle_runner.hold_player_tasks([claude, review], DEFAULTS, {}, now, read=reading(10))
+            self.assertEqual((keep, held), ([claude, review], []))
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(idle_runner, "STATE", Path(tmp)):
+            keep, held = idle_runner.hold_player_tasks([review], DEFAULTS, {}, now, read=lambda: None)
+            self.assertEqual(keep, [])
+            self.assertIn("no Gemini quota reading", held[0])
 
 
 class CostTests(unittest.TestCase):

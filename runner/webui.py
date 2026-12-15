@@ -75,11 +75,11 @@ import rules                                                           # noqa: E
 import shots                                                       # noqa: E402
 from common import (NOWIN, ROOT, RUNNER, local, minutes, python_exe, read_json, write_json,  # noqa: E402
                     write_text)
-from config import (CAP_MIN, CAP_TOP, HHMM, WEEK_MIN, WHOLE_WEEK_CEILING, apply_settings,  # noqa: E402
-                    cap_value, load_config, load_projects, night_hours, period_at, period_settings, right_now,
-                    week_value)
+from config import (CAP_MIN, CAP_TOP, HHMM, PLAYERS, WEEK_MIN, WHOLE_WEEK_CEILING, apply_settings,  # noqa: E402
+                    cap_value, load_config, load_projects, night_hours, period_at, period_settings,
+                    player_limits, right_now, week_value)
 from decide import (Snapshot, decide_all, line_end, pace_line, pace_rate,  # noqa: E402
-                    pace_reaches)
+                    pace_reaches, quota_gate)
 from tasks import (SECTIONS, SETUP_KIND, is_look_step, load_inbox, load_proposals, parse_inbox,  # noqa: E402
                    parse_progress, parse_proposal, plan_tasks, slugify)
 from usage import from_dict                                            # noqa: E402
@@ -953,6 +953,9 @@ BUDGET_NOTICES = {
     "top": "Saved: the weekly pace line now ends at the new limit.",
     "right_now_on": "Right now is on: it applies day and night over your defaults until you go back to them.",
     "right_now_off": "Back to your defaults.",
+    "player_limit": "Saved: jobs on that quota now keep to the new limit.",
+    "player_right_now_on": "On: jobs on this quota may use all of it until its weekly reset.",
+    "player_right_now_off": "Back to your defaults for this quota.",
 }
 for _key, _text in BUDGET_NOTICES.items():
     NOTICES[_key] = _text
@@ -966,6 +969,8 @@ ERRORS = {
     "no_week": "There's no weekly reading yet, so the weekly reset isn't known and “until the weekly reset” "
                "couldn't be set. Untick it, or try again after the next check.",
     "budget": "Those numbers weren't valid: a window takes 10 to 100%, the week 10 to 98%. Nothing changed.",
+    "no_player_week": "That quota's week hasn't started (nothing used yet), so its reset isn't known. Nothing "
+                      "changed; until something is used, its jobs aren't held back by the week anyway.",
     "gone": "That task isn't next any more (it may have just run, or something else comes first). Nothing "
             "was started.",
     "notapproved": "Only an approved proposal can be built. Nothing was started.",
@@ -1556,10 +1561,16 @@ def gemini_mini(site: Site, now: float) -> str:
              if five.get("started") and float(five.get("resets_at") or 0) > now else "No 5-hour window running."]
     parts.append(f"The week resets {local(week['resets_at'], '%A %H:%M')}."
                  if week.get("started") and float(week.get("resets_at") or 0) > now else "Nothing used this week.")
+    lim = player_limits(site.config(), settings(site), "gemini", now)
+    if week.get("started") and float(week.get("resets_at") or 0) > now and lim["weekly_pace"]:
+        parts.append(f"Its pace line: {pace_line(lim, float(week['resets_at']), now):.0f}%.")
+    claude = (q.get("claude_group") or {}).get("weekly") or {}
+    if claude.get("started"):
+        parts.append(f"Claude in Antigravity: {float(claude.get('used', 0)):g}% of its week.")
     if now - float(q.get("at") or 0) > 2 * gemini.QUOTA_EVERY:
         parts.append(f"Read {when_text(float(q['at']), now)}.")
     return (f'<div class="lbl">Gemini this week <b>{float(week.get("used", 0)):g}%</b></div>'
-            f'<p class="cap">{" ".join(parts)} <a href="/activity#gemini">About it</a></p>')
+            f'<p class="cap">{" ".join(parts)} <a href="/settings#gemini-limits">Its limits</a></p>')
 
 
 def cost_mini(site: Site, st: dict, now: float) -> str:
@@ -2561,8 +2572,13 @@ def gemini_card(site: Site, now: float) -> str:
     q = site.gemini.get(now)
     if q:
         rows = []
-        for key, label in (("five_hour", "5-hour window"), ("weekly", "This week")):
-            w = q.get(key) or {}
+        claude = q.get("claude_group") or {}
+        for group, key, label in ((q, "five_hour", "Gemini: 5-hour window"), (q, "weekly", "Gemini: this week"),
+                                  (claude, "five_hour", "Claude in Antigravity: 5-hour window"),
+                                  (claude, "weekly", "Claude in Antigravity: this week")):
+            if not group:
+                continue
+            w = group.get(key) or {}
             started = w.get("started") and float(w.get("resets_at") or 0) > now
             rows.append(f"<tr><td>{label}</td><td class=\"num\">{float(w.get('used', 0)):g}% used</td><td>"
                         + (f"resets {local(w['resets_at'], '%a %d %b %H:%M')}" if started else "not started")
@@ -2579,6 +2595,66 @@ def gemini_card(site: Site, now: float) -> str:
             "(gemini.google.com and the phone app) has its own daily limits, which Google doesn't let programs "
             "read, so they can't be shown here; whether its use also counts in these numbers, Google doesn't "
             "say.</p></section>")
+
+
+PLAYER_CAP_LABELS = {85: "85%: like Claude's", 100: "All of it"}
+
+
+def player_card(site: Site, player: str, here: str, now: float) -> str:
+    """The limits of a quota other than your Claude plan's (NEXT-PLAN 6.4): where it stands, its 5-hour
+    limit, its weekly ceiling with the pace line, and "Use its whole week" until its reset. Jobs on it
+    wait while it's over them (idle_runner.hold_player_tasks)."""
+    s = settings(site)
+    lim = player_limits(site.config(), s, player, now)
+    name = PLAYERS[player]
+    group = gemini.group_of(site.gemini.get(now), player)
+    if group:
+        five, week = group.get("five_hour") or {}, group.get("weekly") or {}
+        five_on = five.get("started") and float(five.get("resets_at") or 0) > now
+        week_on = week.get("started") and float(week.get("resets_at") or 0) > now
+        line = (f" The pace line is at {pace_line(lim, float(week['resets_at']), now):.0f}% now."
+                if week_on and lim["weekly_pace"] else "")
+        five_text = (f"{float(five.get('used', 0)):g}% used, resets {local(five['resets_at'], '%a %H:%M')}"
+                     if five_on else "not started")
+        week_text = (f", resets {local(week['resets_at'], '%a %d %b %H:%M')}" if week_on
+                     else " (its week starts with the first use)")
+        status = (f"<p>5-hour window: {five_text}. This week: {float(week.get('used', 0)):g}% used{week_text}."
+                  f"{line}</p>")
+        why = quota_gate(group, lim, now, name)
+        status += (f'<p class="small"><b>Jobs on it now:</b> {"wait: " + esc(why) if why else "may start"}.</p>')
+    else:
+        status = '<p class="muted">No reading yet (it comes from <code>agy usage</code>).</p>'
+    r = (s.get("players") or {}).get(player, {}) if isinstance(s.get("players"), dict) else {}
+    if lim["right_now"]:
+        rn = (f'<p><b>Right now:</b> all of it, the week up to {lim["weekly_ceiling"]}% without the pace line, until '
+              f'{local(lim["until"], "%a %H:%M") if lim.get("until") else "you go back"}.</p>'
+              f'<form method="post" action="/settings" class="do">{hidden(site, key="player_right_now_off", player=player, back=here)}'
+              '<button class="btn ok">Back to my defaults</button></form>')
+    else:
+        rn = (f'<form method="post" action="/settings" class="do">{hidden(site, key="player_right_now", player=player, back=here)}'
+              f'<button class="btn">Use its whole week</button></form>'
+              f'<p class="muted small">All of a window and the week up to {WHOLE_WEEK_CEILING}% without the pace line, '
+              "until its weekly reset. For the days before it.</p>")
+    q = site.config()["quota"]                      # your defaults: what applies when Right now is off
+    r = r if isinstance(r, dict) else {}
+    cap_now = cap_value(r.get("five_hour_cap"))
+    week_now = week_value(r.get("weekly_ceiling"))
+    cap_now = cap_now if cap_now is not None else q["wrap_up_at"]
+    week_now = week_now if week_now is not None else q["weekly_ceiling"]
+    return card(f"{name}: its limits",
+                status
+                + "<p class=\"small\"><b>How much of a 5-hour window its jobs may use:</b></p>"
+                + number_form(site, here, "player_limit", cap_now, CAP_MIN, 100, "Or any:", PLAYER_CAP_LABELS,
+                              player=player, field="five_hour_cap")
+                + "<p class=\"small\"><b>How much of its week:</b> the pace line rises evenly through its week up to "
+                "this.</p>"
+                + number_form(site, here, "player_limit", week_now, WEEK_MIN, WHOLE_WEEK_CEILING, "Or any:",
+                              WEEK_LABELS, player=player, field="weekly_ceiling")
+                + rn
+                + '<p class="muted small">The same rules as Claude\'s runs: a job doesn\'t start over these, nor '
+                f'within {lim["min_minutes_left"]} minutes of the 5-hour reset. Unlike Claude\'s, a job may start a '
+                "5-hour window of this quota (at night, say), since you rarely use it yourself.</p>",
+                f"player-{player}")
 
 
 def page_activity(site: Site) -> View:
@@ -2633,6 +2709,8 @@ def page_settings(site: Site, error: str = "", about: str | None = None, status:
     cfg, st, now = site.config(), site.state(), time.time()
     out = ["<h1>Settings</h1>", '<h2 class="part">Budget</h2>', windows_switch(site, "/settings"),
            f'<div id="week">{week_card(cfg, st["reading"], now, week_choice(site, "/settings"))}</div>',
+           '<h2 class="part" id="gemini-limits">Gemini and Antigravity</h2>',
+           *(player_card(site, p, "/settings", now) for p in PLAYERS),
            '<h2 class="part" id="you">You</h2>', appearance_card(site), about_card(site, error, about)]
     learned = site.ideas / "learned.md"
     if learned.exists():
@@ -5724,6 +5802,32 @@ def change_limits(site: Site, form: dict) -> str | None:
         elif key == "right_now_off":
             s.pop("right_now", None)
             done = "right_now_off"
+        elif key in ("player_limit", "player_right_now", "player_right_now_off"):
+            player = form.get("player", "")
+            if player not in PLAYERS:
+                return "err=budget"
+            players = s["players"] if isinstance(s.get("players"), dict) else {}
+            own = players[player] if isinstance(players.get(player), dict) else {}
+            if key == "player_limit":
+                field = form.get("field", "")
+                value = (cap_value if field == "five_hour_cap" else week_value if field == "weekly_ceiling"
+                         else lambda _: None)(form.get("value", ""))
+                if value is None:
+                    return "err=budget"
+                own[field] = value
+                done = "player_limit"
+            elif key == "player_right_now":                # "Use its whole week", until its weekly reset
+                week = (gemini.group_of(site.gemini.get(), player) or {}).get("weekly") or {}
+                if not (week.get("started") and float(week.get("resets_at") or 0) > time.time()):
+                    return "err=no_player_week"
+                own["right_now"] = {"five_hour_cap": 100, "weekly_ceiling": WHOLE_WEEK_CEILING,
+                                    "weekly_pace": False, "until": float(week["resets_at"])}
+                done = "player_right_now_on"
+            else:
+                own.pop("right_now", None)
+                done = "player_right_now_off"
+            players[player] = own
+            s["players"] = players
         elif key == "night_hours":
             start, end = form.get("start", ""), form.get("end", "")
             if not (HHMM.match(start) and HHMM.match(end)) or start == end:
@@ -5978,7 +6082,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.post_about(site, form, fresh)
             if not fresh:
                 return self.redirect(f"{target}?err=stale")
-            if form.get("key") in ("own_window_cap", "right_now", "right_now_off", "night_hours", "weekly_ceiling"):
+            if form.get("key") in ("own_window_cap", "right_now", "right_now_off", "night_hours", "weekly_ceiling",
+                                   "player_limit", "player_right_now", "player_right_now_off"):
                 query = change_limits(site, form)
                 return self.send_view(site, None, path) if query is None else self.redirect(f"{target}?{query}")
             if form.get("key") == "appearance":

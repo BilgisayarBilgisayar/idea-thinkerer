@@ -32,7 +32,8 @@ import copies                                                          # noqa: E
 import council                                                         # noqa: E402
 import drawings                                                        # noqa: E402
 import emulator                                                        # noqa: E402
-import investigate                                                     # noqa: E402
+import gemini                                                          # noqa: E402
+import investigate                                                    # noqa: E402
 import lab                                                             # noqa: E402
 import manual                                                          # noqa: E402
 import maps                                                            # noqa: E402
@@ -43,8 +44,8 @@ import status                                                          # noqa: E
 import wsl                                                             # noqa: E402
 from common import (COPIES, IDEAS, LAB, LOGS, NOWIN, PROJECT_DATA, PROPOSALS, ROOT, RUNNER, STATE,  # noqa: E402
                     find_claude, local, python_exe, read_json, write_json, write_text)
-from config import apply_settings, load_config, load_projects          # noqa: E402
-from decide import WEEK, Decision, Snapshot, Task, decide_all          # noqa: E402
+from config import PLAYERS, apply_settings, load_config, load_projects, player_limits  # noqa: E402
+from decide import WEEK, Decision, Snapshot, Task, decide_all, quota_gate  # noqa: E402
 from tasks import (detect_decisions, group_effort, is_look_step, load_inbox, load_proposals,  # noqa: E402
                    load_state, parse_groups, parse_progress, parse_proposal, plan_tasks, slugify, unique_slug)
 from usage import load_reading, merge, save_reading                    # noqa: E402
@@ -2553,10 +2554,15 @@ def trigger(args) -> int:
                 tasks = [t for t in tasks if t.kind == args.only]
             if args.target:
                 tasks = [t for t in tasks if args.target in task_targets(t)]
+            held: list[str] = []
+            if not paused:
+                tasks, held = hold_player_tasks(tasks, cfg, read_json(SETTINGS, {}), time.time(), args.force)
             own = is_own_window(reading, st["meta"].get("own_windows", []), time.time())
             decision = decide_all(Snapshot(time.time(), reading, claude_run.last_activity(), tasks, paused,
                                            locked, probed, args.force, may_start_window=may_start_windows(),
                                            own_window=own), cfg)
+            if held and decision.action == "skip":
+                decision.reasons += held
             say(f"{decision.action.upper()}: " + "; ".join(decision.reasons)
                 + (f"  [bypassed: {', '.join(decision.bypassed)}]" if decision.bypassed else ""))
             if args.dry_run:
@@ -2620,6 +2626,31 @@ def trigger(args) -> int:
                                          last_keep_going, (ROOT / "PAUSE").exists(), args.force):
         spawn_pass()
     return 0
+
+
+PLAYER_PHASES = {"council": "gemini"}        # jobs another quota pays for (NEXT-PLAN 6.4)
+
+
+def hold_player_tasks(tasks: list[Task], cfg: dict, settings: dict, now: float, force: bool = False,
+                      read=None) -> tuple[list[Task], list[str]]:
+    """The tasks that may go on, and why the rest wait: a Gemini job waits while Gemini's quota is over
+    the limits you set for it (Settings, "Gemini's limits"), as Claude's runs do for Claude's. agy is
+    asked for the quota only when such a job is in the list (it costs no tokens)."""
+    keep, held, reading = [], [], None
+    for t in tasks:
+        player = PLAYER_PHASES.get(t.data.get("phase"))
+        if player is None:
+            keep.append(t)
+            continue
+        if reading is None:
+            reading = gemini.fresh_quota(STATE / "gemini_usage.json", now, read) or {}
+        why = quota_gate(gemini.group_of(reading, player), player_limits(cfg, settings, player, now), now,
+                         PLAYERS[player], force)
+        if why:
+            held.append(f"{t.title[:60]}: waits, {why}")
+        else:
+            keep.append(t)
+    return keep, held
 
 
 def chain_needed(runs_done: int, max_runs: int, last_ok: bool, last_keep_going: bool, paused: bool,

@@ -102,6 +102,36 @@ def right_now(settings: dict | None, now: float | None = None) -> dict | None:
             "until": until if isinstance(until, (int, float)) and not isinstance(until, bool) else None}
 
 
+PLAYERS = {"gemini": "Gemini", "agy_claude": "Claude in Antigravity"}
+
+
+def player_limits(cfg: dict, settings: dict | None, player: str, now: float | None = None) -> dict:
+    """The limits for a quota other than your Claude plan's (NEXT-PLAN 6.4, the user's wish of
+    2026-12-14: "the same controls as Claude's"): Gemini's, and agy's own Claude and GPT group.
+
+    {"five_hour_cap", "weekly_ceiling", "weekly_pace", "right_now", "min_minutes_left", "night"}, from
+    settings.json "players": {player: {"five_hour_cap", "weekly_ceiling", "right_now": {"five_hour_cap",
+    "weekly_ceiling", "weekly_pace", "until"}}}. Until you set them they are Claude's: the wrap-up point
+    and the weekly ceiling, with the pace line. A cap of 100 still stops at CAP_TOP, as Claude's does."""
+    settings = settings if isinstance(settings, dict) else {}
+    q = cfg["quota"]
+    own = (settings.get("players") or {}).get(player) if isinstance(settings.get("players"), dict) else None
+    own = own if isinstance(own, dict) else {}
+    cap = cap_value(own.get("five_hour_cap"))
+    week = week_value(own.get("weekly_ceiling"))
+    out = {"five_hour_cap": min(cap, CAP_TOP) if cap is not None else q["wrap_up_at"],
+           "weekly_ceiling": week if week is not None else q["weekly_ceiling"],
+           "weekly_pace": True, "right_now": False,
+           "min_minutes_left": q["min_minutes_left"], "night": night_hours(settings)}
+    rn = own.get("right_now")
+    r = right_now({"right_now": {**rn, "own_window_cap": rn.get("five_hour_cap")}}, now) \
+        if isinstance(rn, dict) else None
+    if r is not None:
+        out.update(five_hour_cap=min(r["own_window_cap"], CAP_TOP), weekly_ceiling=r["weekly_ceiling"],
+                   weekly_pace=r["weekly_pace"], right_now=True, until=r["until"])
+    return out
+
+
 NIGHT_HOURS = ("23:00", "08:00")  # when the night choice applies, unless you set other hours in the UI
 HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 

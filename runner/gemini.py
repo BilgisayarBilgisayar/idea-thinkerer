@@ -60,26 +60,60 @@ def epoch(stamp: str) -> float:
         return 0.0
 
 
-def parse_quota(text: str, now: float) -> dict | None:
-    """The Gemini group from `agy usage --json`: {"five_hour", "weekly": {"used", "resets_at",
-    "started"}, "at", "models"}. A window with nothing used has a reset time that only moves
-    along with the clock: it hasn't started."""
-    try:
-        data = json.loads(text)
-        groups = data["command"]["data"]["groups"]
-    except (ValueError, KeyError, TypeError):
-        return None
-    group = next((g for g in groups if isinstance(g, dict) and str(g.get("name", "")).startswith("Gemini")), None)
-    if not group:
-        return None
-    out = {"at": now, "models": str(group.get("description", "")).removeprefix("Models within this group: ")}
+def parse_group(group: dict) -> dict:
+    """One quota group: {"five_hour", "weekly": {"used", "resets_at", "started"}, "models"}. A window
+    with nothing used has a reset time that only moves along with the clock: it hasn't started."""
+    out = {"models": str(group.get("description", "")).removeprefix("Models within this group: ")}
     for b in group.get("buckets") or []:
         key = WINDOWS.get(b.get("window"))
         if key is None or b.get("remaining_fraction") is None:
             continue
         left = float(b["remaining_fraction"])
         out[key] = {"used": round(100 * (1 - left), 1), "resets_at": epoch(b.get("reset_time")), "started": left < 1}
-    return out if "weekly" in out or "five_hour" in out else None
+    return out
+
+
+def parse_quota(text: str, now: float) -> dict | None:
+    """`agy usage --json`: the Gemini group at the top ({"five_hour", "weekly", "models"}, "at"), and
+    agy's own "Claude and GPT models" group, a quota of its own (NEXT-PLAN 6.2), as "claude_group"."""
+    try:
+        data = json.loads(text)
+        groups = [g for g in data["command"]["data"]["groups"] if isinstance(g, dict)]
+    except (ValueError, KeyError, TypeError):
+        return None
+    group = next((g for g in groups if str(g.get("name", "")).startswith("Gemini")), None)
+    if not group:
+        return None
+    out = {"at": now, **parse_group(group)}
+    if "weekly" not in out and "five_hour" not in out:
+        return None
+    other = next((g for g in groups if str(g.get("name", "")).startswith("Claude")), None)
+    if other:
+        claude = parse_group(other)
+        if "weekly" in claude or "five_hour" in claude:
+            out["claude_group"] = claude
+    return out
+
+
+def group_of(reading: dict | None, player: str) -> dict | None:
+    """The quota group a player spends: "gemini" the Gemini group, "agy_claude" agy's Claude group."""
+    if not isinstance(reading, dict):
+        return None
+    return reading.get("claude_group") if player == "agy_claude" else reading
+
+
+def fresh_quota(path: Path, now: float | None = None, read=None) -> dict | None:
+    """For the runner before a Gemini job: the saved reading if younger than QUOTA_EVERY, else a new one
+    (saved). None if agy can't be asked: then a job that needs the reading waits."""
+    now = now or time.time()
+    saved = read_json(path, None)
+    if isinstance(saved, dict) and now - float(saved.get("at") or 0) < QUOTA_EVERY:
+        return saved
+    q = (read or read_quota)()
+    if q:
+        path.parent.mkdir(exist_ok=True)
+        write_json(path, q)
+    return q
 
 
 def read_quota(now: float | None = None, run=subprocess.run) -> dict | None:

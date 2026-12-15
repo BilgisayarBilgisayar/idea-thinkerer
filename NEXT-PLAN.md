@@ -189,11 +189,12 @@ Hydrogen.
    Not for small things: an app of under about 6 steps with no data or internet gets only a
    light final check; steps, maps and manuals stay single. The proposal says which pairings an
    idea gets and why ("Second opinion:" line); the user can change it there.
-4. **Gemini's limits, like Claude's** (the user, 2026-12-14): its 5-hour window and its week,
-   and agy's Claude group apart, read from `agy usage --json` (already shown on Home, gating
-   nothing yet). Same controls as Claude's: a weekly ceiling, Right now, the pace line; a Gemini
-   job doesn't start over them and stops before the reset as Claude's runs do. Shown next to
-   Claude's on Home and Settings.
+4. **Gemini's limits, like Claude's** (the user, 2026-12-14): **DONE 2026-12-15** (SPEC 5.7).
+   Settings has a card per quota (Gemini; Claude in Antigravity): 5-hour limit, weekly ceiling
+   with the pace line, "Use its whole week". Gemini jobs (today the plan review) wait while over
+   them; Home's Gemini line shows its pace line. Still open: a Gemini job still needs a Claude
+   window to be picked at all, because every task goes through Claude's gates; item 5 (a player
+   per job) separates them.
 5. **Then the runner:** a player per job in `config.toml` and on Settings / each idea page;
    `claude_run` gets a Gemini twin with the same contract (result, usage, the sandbox proven in
    its log, since agy's start message doesn't say); prompts stay shared, with a short

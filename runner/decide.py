@@ -56,6 +56,34 @@ def pace_name(q: dict) -> str:
     return "pace line" if q.get("weekly_pace", True) else "weekly ceiling (Right now, no pace line)"
 
 
+def quota_gate(group: dict | None, lim: dict, now: float, name: str, force: bool = False) -> str | None:
+    """Why a job on another quota (Gemini's, or agy's Claude group) must wait, or None if it may start
+    (NEXT-PLAN 6.4: the same rules as Claude's runs). `group` is gemini.parse_group's reading, `lim`
+    config.player_limits'. A run by hand (force) skips only the pace line, as Claude's does.
+
+    Unlike Claude's runs, a job may start a 5-hour window of these quotas: you rarely use them
+    yourself, so a window started at night takes nothing from you."""
+    if not group:
+        return f"no {name} quota reading (agy usage didn't answer)"
+    five = group.get("five_hour") or {}
+    if five.get("started") and float(five.get("resets_at") or 0) > now:
+        left = float(five["resets_at"]) - now
+        if float(five.get("used", 0)) >= lim["five_hour_cap"]:
+            return f"{name}'s 5-hour usage is {five['used']:g}%, at or above its limit ({lim['five_hour_cap']}%)"
+        if left < lim["min_minutes_left"] * 60:
+            return f"{name}'s 5-hour window resets in {minutes(left)}, too close to start a job"
+    week = group.get("weekly") or {}
+    if week.get("started") and float(week.get("resets_at") or 0) > now:
+        used = float(week.get("used", 0))
+        if used >= lim["weekly_ceiling"]:
+            return f"{name}'s weekly usage is {used:g}%, at or above its ceiling ({lim['weekly_ceiling']}%)"
+        if not force:
+            pace = pace_line(lim, float(week["resets_at"]), now)
+            if used >= pace:
+                return f"{name}'s weekly usage is {used:g}%, above its pace line ({pace:.0f}% at this point in its week)"
+    return None
+
+
 @dataclass
 class Task:
     kind: str            # "revise", "propose", "suggest" (Phase 2/3 add "execute", "audit")

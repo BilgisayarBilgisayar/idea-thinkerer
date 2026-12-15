@@ -2037,6 +2037,41 @@ class HttpTests(unittest.TestCase):
         self.assertIn("until you go back to your defaults", self.request("GET", "/settings")[3])
         self.assertEqual(self.request("POST", "/settings", {**form, "week": "99"})[1], "/work?err=budget")
 
+    def test_gemini_limits_on_settings(self):
+        """NEXT-PLAN 6.4: Gemini's quota and agy's Claude group get the same controls as Claude's."""
+        import time as _time
+        path = self.root / "state" / "settings.json"
+        (self.root / "state").mkdir(exist_ok=True)
+        resets = _time.time() + 2 * 24 * 3600
+        (self.root / "state" / "gemini_usage.json").write_text(json.dumps({
+            "at": _time.time(), "weekly": {"used": 20.0, "resets_at": resets, "started": True},
+            "five_hour": {"used": 0.0, "resets_at": 0, "started": False},
+            "claude_group": {"weekly": {"used": 0.0, "resets_at": 0, "started": False}}}), encoding="utf-8")
+        page = self.request("GET", "/settings")[3]
+        self.assertIn("Gemini: its limits", page)
+        self.assertIn("Claude in Antigravity: its limits", page)
+        self.assertIn("Jobs on it now:</b> may start", page)
+        base = {"t": self.site.token, "back": "/settings"}
+        self.assertEqual(self.request("POST", "/settings", {**base, "key": "player_limit", "player": "gemini",
+                                                            "field": "weekly_ceiling", "value": "15"})[1],
+                         "/settings?done=player_limit")
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["players"]["gemini"], {"weekly_ceiling": 15})
+        self.assertIn("at or above its ceiling (15%)", self.request("GET", "/settings")[3])
+        for bad in ({"player": "gpt", "field": "weekly_ceiling", "value": "50"},
+                    {"player": "gemini", "field": "five_hour_cap", "value": "5"},
+                    {"player": "gemini", "field": "other", "value": "50"}):
+            self.assertEqual(self.request("POST", "/settings", {**base, "key": "player_limit", **bad})[1],
+                             "/settings?err=budget")
+        self.assertEqual(self.request("POST", "/settings", {**base, "key": "player_right_now", "player": "gemini"})[1],
+                         "/settings?done=player_right_now_on")
+        rn = json.loads(path.read_text(encoding="utf-8"))["players"]["gemini"]["right_now"]
+        self.assertEqual(rn, {"five_hour_cap": 100, "weekly_ceiling": 98, "weekly_pace": False, "until": resets})
+        self.assertIn("Jobs on it now:</b> may start", self.request("GET", "/settings")[3])
+        self.assertEqual(self.request("POST", "/settings", {**base, "key": "player_right_now", "player": "agy_claude"})[1],
+                         "/settings?err=no_player_week")                     # its week hasn't started
+        self.request("POST", "/settings", {**base, "key": "player_right_now_off", "player": "gemini"})
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["players"]["gemini"], {"weekly_ceiling": 15})
+
     def test_where_the_weekly_line_ends(self):
         """The user's requests of 2026-12-07 and 2026-12-14: the pace line ends at 98% by default, or at any
         number from 10 to 98."""
