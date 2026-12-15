@@ -1455,6 +1455,15 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
                 "started": now, "ended": time.time(), "usage_before": None, "usage_after": None}
     if phase == "council":
         return run_council_review(task, item_dir, item, st, key, cfg, eff.values["privacy"])
+    if phase == "final_check" and not players.gemini_allowed(eff.values["privacy"], project):
+        item["final_check"] = {"state": "skipped", "at": time.time(),
+                               "note": "strict-privacy project: final check skipped"}
+        lab.save_item(item_dir, item)
+        st["attempts"].pop(key, None)
+        return {"id": time.strftime("%Y%m%d-%H%M%S") + "-final_check", "kind": "execute", "title": task.title,
+                "file": f"lab/{slug}", "ok": True, "stop": "finished: skipped",
+                "note": "strict-privacy project: final check skipped",
+                "started": now, "ended": time.time(), "usage_before": None, "usage_after": None}
     if phase in ("audits", "verify"):
         return run_lab_audits(task, item_dir, item, work, key, eff, cfg, st, reading, opts)
     progress_file = item_dir / "PROGRESS.md"
@@ -1463,7 +1472,7 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     # shared start gets the same tools, sandbox settings and rules text, so the step's copy reads it
     # from the cache (only the gate differs). The idea's rules (rules.py) set its internet and the
     # files no run reads, on top of the project's deny rules.
-    ubuntu = step_ubuntu(cfg, opts) if phase == "step" and eff.values["commands"] else None
+    ubuntu = step_ubuntu(cfg, opts) if phase in ("step", "final_check", "final_fix") and eff.values["commands"] else None
     # An Android app or a Windows program is built in the sandbox (buildenv.py): its build sites, and
     # for Android the emulator's localhost, are on the allowlist of the step and of its shared start.
     forms = buildenv.chosen_forms(item_dir) if ubuntu else []
@@ -1501,15 +1510,19 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     # ("execute": Sonnet). Planning runs may write only their own files, never the code.
     role = ("plan" if phase in ("plan", "outline", "council_revise") else "brief" if phase in ("brief", "group")
             else "guide" if phase == "guide" or phase in LOOK_PHASES else "map" if phase == "map"
-            else "change" if phase == "change" else "form" if phase == "form" else "execute")
+            else "change" if phase == "change" else "form" if phase == "form"
+            else "plan" if phase == "final_check" else "execute")
     tries = st["attempts"].get(key, 0)
     settings_now = read_json(SETTINGS, {})
     job = players.job_of(phase)
-    player = d.get("player") or players.pick(
-        job, cfg, settings_now, item_dir, reading, privacy=eff.values["privacy"], project=project, now=now)[0]
+    player = ("gemini" if phase == "final_check" else "claude" if phase == "final_fix"
+              else d.get("player") or players.pick(
+                  job, cfg, settings_now, item_dir, reading, privacy=eff.values["privacy"],
+                  project=project, now=now)[0])
     effort = opts.effort or cfg["effort"].get(role)
-    model = opts.model or (players.gemini_model(cfg, job, effort) if player == "gemini"
-                           else execute_model(cfg, role, tries))
+    model = opts.model or (players.gemini_model(cfg, job, effort,
+                                                kind="check" if phase == "final_check" else None)
+                           if player == "gemini" else execute_model(cfg, role, tries))
     brief = draft = base = base_record = None
     if phase == "plan":
         prompt = render_prompt(
@@ -1588,6 +1601,22 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
                                    PROMPTS / "audit_format.md").read_text(encoding="utf-8").strip())
                                if has_audits else "")
         label = f"step {step:02d}"
+    elif phase == "final_check":
+        prog_now = parse_progress(progress_file.read_text(encoding="utf-8")) if progress_file.exists() else None
+        fc_depth = lab.final_check_depth(prog_now, eff)
+        depth_note = (
+            "**Light check** (small app with no internet or user data): do a quick pass against `GUIDE.md` "
+            "for obvious crashes, missing promises, or broken wiring." if fc_depth == "light" else
+            "**Full check**: test every promise in `GUIDE.md` carefully — screens, flows, edge cases, "
+            "user data handling, and error messages."
+        )
+        try_note = " (run its tests and try starting it in the sandbox)" if ubuntu else ""
+        prompt = render_prompt("execute_final_check.md", **values, depth_note=depth_note, try_note=try_note)
+        label = f"final check ({fc_depth})"
+        protected = protected + [str(work / "*")]       # Gemini reviews read-only; Claude fixes next
+    elif phase == "final_fix":
+        prompt = render_prompt("execute_final_fix.md", **values)
+        label = "final check fixes"
     else:
         # An idea about a project goes into the app's copy of it once the report is written, and waits
         # there for the user's folder (PRODUCT.md section 11, SPEC.md 5.9).
@@ -1614,6 +1643,7 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
                  str(item_dir / lab.CHANGE), str(map_file)] + design if phase == "change" else
                 design + looks if phase == "looks" else
                 design if phase == "design" else
+                [str(item_dir / lab.FINAL_CHECK)] if phase == "final_check" else
                 [str(brief), str(progress_file)] + ([str(map_file)] if map_before is not None else [])
                 if brief else [str(item_dir / "*")])
     spec = claude_run.RunSpec(
@@ -1691,6 +1721,20 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         progress = parse_progress(progress_file.read_text(encoding="utf-8")) if progress_file.exists() else None
         if ok and phase in DESIGN_PHASES:          # pictures of the looks, shown on the Guide book tab
             guide_note = "; ".join(n for n in (guide_note, shots.design_shots(item_dir)) if n)
+    elif phase == "final_check":
+        fc_file = item_dir / lab.FINAL_CHECK
+        ok = (not stopped_early and fc_file.is_file() and fc_file.stat().st_size > 0
+              and fc_file.stat().st_mtime >= res.started - 1)
+        if ok:
+            item["final_check"] = {"state": "checked", "depth": fc_depth, "at": time.time(),
+                                   "note": f"Gemini finished the {fc_depth} final check"}
+    elif phase == "final_fix":
+        fix_file = item_dir / lab.FINAL_FIX
+        ok = (not stopped_early and fix_file.is_file() and fix_file.stat().st_size > 0
+              and fix_file.stat().st_mtime >= res.started - 1)
+        if ok:
+            item["final_check"] = {**(item.get("final_check") or {}), "state": "done", "at": time.time(),
+                                   "note": "Claude answered Gemini's final check"}
     else:
         ok = bool(progress and progress.state == "DONE" and (item_dir / "REPORT.md").exists())
     lab.commit(work, f"{label}{'' if ok else ' (unfinished)'}: {res.run_id}")
@@ -2650,7 +2694,7 @@ def trigger(args) -> int:
     return 0
 
 
-PLAYER_PHASES = {"council": "gemini"}        # jobs another quota always pays for (NEXT-PLAN 6.4)
+PLAYER_PHASES = {"council": "gemini", "final_check": "gemini"}  # jobs another quota always pays for (NEXT-PLAN 6.4/6.3)
 
 
 def assign_players(tasks: list[Task], cfg: dict, settings: dict, reading, projects: dict,

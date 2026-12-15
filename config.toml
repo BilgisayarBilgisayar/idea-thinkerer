@@ -86,6 +86,7 @@ change = 6                         # answering your change, and applying it when
 step = 4                           # a step without its own "(about N% of a window)" estimate (33 Sonnet
                                    # steps by 12-10: mean 3.4%, most 8%)
 report = 3                         # last run on approved work: REPORT.md
+final_fix = 5                      # Claude answering Gemini's final check and fixing findings (NEXT-PLAN 6.3)
 audit = 3                          # refreshing a project's stale audits (also a build's catch-up run, plus
                                    # audit_verify for each audit it writes new)
 audit_setup = 10                   # writing a project's first audits after you approve the units

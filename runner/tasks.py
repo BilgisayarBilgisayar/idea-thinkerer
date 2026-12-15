@@ -140,6 +140,8 @@ class Item:
     change_key: int = 0            # which change its tries count for (lab.change_key)
     form: str = ""                 # what you get (lab.form_state), before the plan: "missing" (Claude's
                                    # opinion to write), "unchosen" (waits for your pick), "ok"; "" otherwise
+    final_check: str = ""          # Gemini's final check before the report (lab.final_check_state):
+                                   # "check", "fix", or "" (NEXT-PLAN 6.3)
 
     def group_of(self, n: int) -> tuple[int, int]:
         """The steps that share a brief with step n: its group from PLAN.md, or just n."""
@@ -328,6 +330,13 @@ def plan_execute(proposals: list[Proposal], items: dict[str, Item], seen: dict, 
                 phase, step, label = "verify", 0, "check the audits against the code"
                 cost = costs.get("audit_verify", 3) * len(scopes)
                 extra["scopes"] = scopes
+            elif (item.final_check == "check"
+                  and attempts.get(f"execute:{slug}:final_check:0", 0) < runs["max_attempts"]):
+                # Gemini tries the finished app against GUIDE.md before the report (NEXT-PLAN 6.3).
+                phase, cost, step, label = "final_check", 0, 0, "Gemini checks the finished app"
+            elif (item.final_check == "fix"
+                  and attempts.get(f"execute:{slug}:final_fix:0", 0) < runs["max_attempts"]):
+                phase, cost, step, label = "final_fix", costs.get("final_fix", 5), 0, "answer Gemini's final check"
             else:
                 phase, cost, step, label = "report", costs["report"], 0, "final report"
         if attempts.get(f"execute:{slug}:{phase}:{step}", 0) >= runs["max_attempts"]:

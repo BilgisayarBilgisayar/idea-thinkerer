@@ -258,6 +258,42 @@ def load_item(item_dir: Path) -> dict | None:
     return read_json(item_dir / "item.json", None)
 
 
+FINAL_CHECK = "FINAL-CHECK.md"   # Gemini's check of the finished app against GUIDE.md (NEXT-PLAN 6.3)
+FINAL_FIX = "FINAL-FIX.md"       # Claude's answer and fixes before the final report
+SMALL_APP_STEPS = 6              # under this many steps with no internet/data: light final check
+
+
+def second_opinion_off(item_dir: Path) -> bool:
+    """Whether PROPOSAL.md explicitly opts out via a 'Second opinion: none|off|skip' line."""
+    prop = item_dir / "PROPOSAL.md"
+    if not prop.is_file():
+        return False
+    m = re.search(r"(?im)^Second opinion:\s*(.+)$", prop.read_text(encoding="utf-8"))
+    return bool(m and m.group(1).strip().lower() in ("none", "off", "skip", "no"))
+
+
+def final_check_state(item_dir: Path, item: dict, progress) -> str:
+    """What the final check before REPORT.md needs next: 'check', 'fix', or '' (NEXT-PLAN 6.3)."""
+    if item.get("kind") != "app" or not (item_dir / GUIDE).is_file():
+        return ""
+    if not (progress and progress.steps and all(s.done for s in progress.steps) and progress.state != "DONE"):
+        return ""
+    if second_opinion_off(item_dir):
+        return ""
+    state = (item.get("final_check") or {}).get("state")
+    if state in ("done", "skipped"):
+        return ""
+    return "fix" if state == "checked" else "check"
+
+
+def final_check_depth(progress, eff: rules.Effective) -> str:
+    """'light' for small apps (< 6 steps, no internet, no never_read data), otherwise 'full'."""
+    steps = len(progress.steps) if progress else 0
+    if steps < SMALL_APP_STEPS and eff.values["internet"] == "none" and not eff.values["never_read"]:
+        return "light"
+    return "full"
+
+
 def load_items(lab: Path = LAB) -> dict[str, Item]:
     """Every lab item, with its parsed PROGRESS.md and whether its last run was cut short."""
     items = {}
@@ -291,7 +327,8 @@ def load_items(lab: Path = LAB) -> dict[str, Item]:
                                     needs_map=needs_map,
                                     change=change_state(item_dir) if progress is not None and progress.state != "DONE"
                                     else "",
-                                    form=form_state(item_dir, item) if progress is None else "")
+                                    form=form_state(item_dir, item) if progress is None else "",
+                                    final_check=final_check_state(item_dir, item, progress))
         if items[item_dir.name].change:
             items[item_dir.name].change_key = change_key(item_dir)
     return items

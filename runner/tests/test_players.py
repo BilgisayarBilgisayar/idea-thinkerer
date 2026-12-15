@@ -125,5 +125,53 @@ class GateAndRoutingTests(unittest.TestCase):
                 self.assertEqual((keep, held), ([t], []))
 
 
+class FinalCheckTests(unittest.TestCase):
+    def test_state_and_depth(self):
+        import lab
+        import rules
+        import tasks
+
+        done_small = tasks.Progress("ACTIVE", [tasks.Step(True, 1, "s1", None), tasks.Step(True, 2, "s2", None)])
+        done_big = tasks.Progress("ACTIVE", [tasks.Step(True, i, f"s{i}", None) for i in range(1, 8)])
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "GUIDE.md").write_text("# Guide\n", encoding="utf-8")
+            item = {"kind": "app"}
+            self.assertEqual(lab.final_check_state(d, item, done_small), "check")
+            self.assertEqual(lab.final_check_state(d, {"kind": "repo"}, done_small), "")
+            self.assertEqual(lab.final_check_state(d, {**item, "final_check": {"state": "checked"}}, done_small), "fix")
+            self.assertEqual(lab.final_check_state(d, {**item, "final_check": {"state": "done"}}, done_small), "")
+            (d / "PROPOSAL.md").write_text("# Idea\n\nSecond opinion: none\n", encoding="utf-8")
+            self.assertEqual(lab.final_check_state(d, item, done_small), "")
+
+        no_net = rules.effective({"internet": "none"})
+        open_net = rules.effective({"internet": "open"})
+        self.assertEqual(lab.final_check_depth(done_small, no_net), "light")
+        self.assertEqual(lab.final_check_depth(done_small, open_net), "full")
+        self.assertEqual(lab.final_check_depth(done_big, no_net), "full")
+
+    def test_plan_execute_schedules_final_check_then_fix_then_report(self):
+        import idle_runner
+        import tasks
+
+        prop = tasks.Proposal(name="demo.md", title="Demo", status="APPROVED", origin="test",
+                              inbox_line="demo", priority=1)
+        prog = tasks.Progress("ACTIVE", [tasks.Step(True, 1, "s1", None)])
+        item_check = tasks.Item("demo", prog, guide="ok", final_check="check")
+        t1 = tasks.plan_execute([prop], {"demo": item_check}, {}, {}, DEFAULTS)
+        self.assertEqual(t1.data["phase"], "final_check")
+        self.assertEqual(t1.cost, 0)
+        idle_runner.assign_players([t1], DEFAULTS, {}, None, {}, NOW)
+        self.assertEqual(t1.data["player"], "gemini")
+
+        item_fix = tasks.Item("demo", prog, guide="ok", final_check="fix")
+        t2 = tasks.plan_execute([prop], {"demo": item_fix}, {}, {}, DEFAULTS)
+        self.assertEqual(t2.data["phase"], "final_fix")
+
+        # After max_attempts failures on final_check, falls through to report
+        t3 = tasks.plan_execute([prop], {"demo": item_check}, {}, {"execute:demo:final_check:0": 2}, DEFAULTS)
+        self.assertEqual(t3.data["phase"], "report")
+
+
 if __name__ == "__main__":
     unittest.main()

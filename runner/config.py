@@ -38,7 +38,7 @@ DEFAULTS = {
                "form": "medium"},
     "costs": {"propose": 4, "revise": 3, "suggest": 4, "plan": 8, "outline": 8, "group": 3, "brief": 6,
               "brief_per_extra_step": 1.0, "council_revise": 6, "guide": 10, "change": 6,
-              "looks": 6, "design": 4, "step": 5, "report": 3, "audit": 3, "audit_setup": 10,
+              "looks": 6, "design": 4, "step": 5, "report": 3, "final_fix": 5, "audit": 3, "audit_setup": 10,
               "audit_verify": 3, "map": 5, "manual": 8, "form": 3},
     # The change run asks you first above this cost, in % of a 5-hour window (about 10% of a week).
     "change": {"ask_above": 75},
