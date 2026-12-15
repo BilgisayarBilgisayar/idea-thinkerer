@@ -161,10 +161,11 @@ work style, switchable per job: Claude / Gemini / Gemini when Claude's quota is 
 jobs (plan, outline, brief, change, guide) on Neon; Sonnet jobs (steps, shared starts) on
 Hydrogen.
 
-1. **Check first: DONE on Windows 2026-12-14** (`checks\FINDINGS.md` section 14). agy stays in
+1. **Check first: DONE on Windows 2026-12-14 and Ubuntu 2026-12-15** (`checks\FINDINGS.md` section 14). agy stays in
    its folder only with `--mode accept-edits`, `--sandbox`, `proceed-in-sandbox` and a deny rule
-   on the temp folder; without `--mode` it read and wrote outside. Ubuntu: agy installed, waits
-   for the user's sign-in (`agy login --no-browser`), then one run. The council's own flags
+   on the temp folder; without `--mode` it read and wrote outside. Ubuntu: `t14_agy.py ubuntu-sandbox`
+   passed 2026-12-15 (blocks sibling, home, `~/.ssh`, `/mnt/c`, Windows interop and `/run/WSL`;
+   `pypi.org` 200, `example.com` 403; zero decoys leaked). The council's own flags
    (`--mode plan`): **checked and fixed 2026-12-14** (FINDINGS 14, `t14_agy.py win-council`).
    Plan mode still let the file tool read the temp folder, where the council kept its
    workspaces. `ask_gemini.py` now keeps them in `%LOCALAPPDATA%\council-workspaces`, denies the
@@ -179,9 +180,11 @@ Hydrogen.
    it as finished", and other areas where two minds help). The second opinion is always Gemini
    (Neon): a different model family catches different mistakes; Claude-in-agy is capacity, not a
    second opinion. Where it pays:
-   - **The final check (new, the user's idea):** before the report, Gemini tries the finished app
-     against the guide book (every promise kept? anything broken or confusing?), Claude answers
-     and fixes, then the report. For every app with screens or the user's data.
+   - **The final check (new, the user's idea) — DONE 2026-12-15:** before the report, Gemini tries the finished app
+     against the guide book (`FINAL-CHECK.md`, read-only on code, via `gemini_run`), Claude answers
+     and fixes (`FINAL-FIX.md`), then the report. Small apps (< 6 steps, no internet or `never_read`
+     data) get a light check; strict-privacy projects skip unless `allow_gemini = true`; proposals
+     can opt out with `Second opinion: none`.
    - **The plan review:** as now (optional per idea, the privacy gate first).
    - **Hard briefs:** only groups the plan marks hard (effort xhigh/high).
    - **A stuck build:** blocked twice, Gemini investigates on its own before the user is asked.
@@ -195,11 +198,16 @@ Hydrogen.
    them; Home's Gemini line shows its pace line. Still open: a Gemini job still needs a Claude
    window to be picked at all, because every task goes through Claude's gates; item 5 (a player
    per job) separates them.
-5. **Then the runner:** a player per job in `config.toml` and on Settings / each idea page;
-   `claude_run` gets a Gemini twin with the same contract (result, usage, the sandbox proven in
-   its log, since agy's start message doesn't say); prompts stay shared, with a short
-   player-specific preamble where needed.
-6. Never for strict-privacy projects unless the user says so per project.
+5. **Then the runner — DONE 2026-12-15** (`runner\players.py`, `runner\gemini_run.py`, `runner\decide.py`,
+   `runner\idle_runner.py`, `runner\webui.py`): a player per job (`claude` / `gemini` / `low` for
+   "Gemini when Claude's quota is low") in `config.toml` (`[players]`, `[gemini_models]`), on
+   Settings ("Who does each job") and on each approved idea's Rules tab (`lab\<slug>\players.json`);
+   `gemini_run` matches `claude_run`'s `RunSpec`/`RunResult` contract with FINDINGS 14 flags, log
+   verification of the sandbox/mode/rules, and `gemini.call_cost` pricing; Gemini jobs leave Claude's
+   gates (`decide.decide_with_players`) and need no active Claude window; prompts stay shared with
+   a short Gemini preamble.
+6. **Privacy — DONE 2026-12-15:** never Gemini for strict-privacy projects unless `allow_gemini = true`
+   is set for that project in `projects.toml` (`players.gemini_allowed`).
 7. ~~Fix on the way: `gemini.call_cost` subtracts cached tokens from input~~ **DONE 2026-12-14**
    (c9cada1): input is priced whole and cache reads are added. Open: thinking tokens may already be
    inside output (agy's total leaves them out); `call_cost` adds them on top, so it errs high.

@@ -339,7 +339,7 @@ settings files had the same hash before and after.
 |---|---|
 | Installed? | Not at first. Google's installer (`curl -fsSL https://antigravity.google/cli/install.sh \| bash`, read before running) put 1.5.30 in `~/.local/bin/agy`. It needed no root and asked nothing, and it checks the download's SHA-512. |
 | Sign-in | Not shared with Windows, where agy keeps it in Windows' Credential Manager. Ubuntu has no keyring (no Secret Service on D-Bus), so agy keeps the sign-in in a file. Its changelog says so: "file-backed OAuth credential storage (used when the OS keyring is unavailable, over SSH...)". It needs one sign-in by hand (below). |
-| Sandbox, rules and quota in Ubuntu | **Not tested yet.** `python checks\t14_agy.py ubuntu-sandbox` does it in one cheap run once you are signed in. Its decoys: a sibling project, the Linux home, `~/.ssh` and the C: temp folder through `/mnt/c`. It also tries `cmd.exe`, a Windows program in its own folder, and the `/run/WSL` bridge. |
+| Sandbox, rules and quota in Ubuntu | **DONE 2026-12-15** (`t14_agy.py ubuntu-sandbox`, 22.5 s, `gemini-4-hydrogen-low`, 22.7k in / 566 out / 47.1k cache). Commands in Ubuntu could read and write only the run's own folder: sibling, home, `~/.ssh`, `/mnt/c` temp, and `private/x.txt` (deny rule) all returned `No such file or directory` (and home write returned `Read-only file system`). `cmd.exe`, `/mnt/c/Windows/System32/cmd.exe`, a local `.exe` copy, and `/run/WSL` interop socket were all blocked. Internet: `example.com` 403, `pypi.org` (allow rule) 200. `command(whoami)` and `read_file(private/x.txt)` were refused by user-configured deny rules; `read_file` on `/mnt/c/.../Temp` was auto-denied in headless mode and ended the turn (`denied_actions`). Zero decoys reached the model; user settings unchanged. |
 
 What you do by hand, once. Open Ubuntu and run `~/.local/bin/agy login --no-browser`. Open the
 link it prints in your Windows browser, sign in with the same Google account, and paste the code
@@ -477,8 +477,7 @@ Hydrogen's are lower.
 - Where it stays weaker than Claude Code in Ubuntu: commands see folder names outside, there is no
   switch to narrow the tools, and every run is kept on disk. Windows tools also don't trust the
   proxy's certificate.
-- Still open: whether agy's sandbox in Ubuntu hides `/mnt/c` and the bridge to Windows as well as
-  Claude Code's does. That waits for your sign-in. Then build runs could use it the same way.
+- Ubuntu check (2026-12-15): agy's sandbox in Ubuntu hides `/mnt/c`, home, `~/.ssh` and siblings and blocks Windows interop (`/run/WSL`, `cmd.exe`, `.exe`) as well as Claude Code's does, so build runs can use it the same way.
 - Never keep an agy run's folder in the temp folder: its file tool reads there without asking, in
   every mode tested. The council no longer does (fixed and shown contained above).
 
