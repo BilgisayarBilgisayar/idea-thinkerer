@@ -1495,17 +1495,11 @@ def five_mini(cfg: dict, reading, now: float, own: bool, activity: Callable = la
             + f'<p class="cap">Resets at <b>{hm(five.resets_at)}</b>. {runs}</p>')
 
 
-def week_mini(cfg: dict, reading, now: float) -> str:
-    """The week as a short column (the user's request of 2026-12-07: knowing when the next
-    percentages open is the most useful thing on the page): used, open now, the next few percents
-    with the time each opens, then the top of the line."""
-    q = cfg["quota"]
-    seven = reading.seven_day if reading else None
-    if not (seven and seven.resets_at > now):
-        return '<div class="lbl">This week <b>–</b></div><p class="cap">No weekly reading yet.</p>'
-    ceiling, used = int(q["weekly_ceiling"]), float(seven.util)
+def week_mini_column(q: dict, used: float, resets_at: float, now: float) -> tuple[str, list[str]]:
+    """The compact side-panel vertical bar (.wk) shared by Claude (week_mini) and Gemini (gemini_mini)."""
+    ceiling = int(q["weekly_ceiling"])
     whole = not q.get("weekly_pace", True)
-    pace = float(ceiling) if whole else pace_line(q, seven.resets_at, now)
+    pace = float(ceiling) if whole else pace_line(q, resets_at, now)
     rows = [("used", f"{used:g}%", "used")]                                  # from the bottom up
     if pace > used:
         a, b = int(used) + 1, int(pace)
@@ -1515,12 +1509,12 @@ def week_mini(cfg: dict, reading, now: float) -> str:
     last = min(ceiling, first + WEEK_ROWS - 1)
     for p in range(first, last + 1):
         line = p == first and pace >= used
-        when = when_text(pace_reaches(q, seven.resets_at, p), now)
+        when = when_text(pace_reaches(q, resets_at, p), now)
         rows.append(("line" if line else "", f"{p}%", f"{when}, the pace line" if line else when))
     if first <= last < ceiling:
         if last < ceiling - 1:
             rows.append(("gap", "", ""))
-        rows.append(("cap", f"{ceiling}%", when_text(line_end(q, seven.resets_at), now)))
+        rows.append(("cap", f"{ceiling}%", when_text(line_end(q, resets_at), now)))
     elif rows[-1][1] == f"{ceiling}%":
         rows[-1] = ("cap", *rows[-1][1:])
     column = "".join(f'<div class="r {cls}"><i></i><span class="p">{p}</span><span class="t">{label}</span></div>'
@@ -1530,9 +1524,22 @@ def week_mini(cfg: dict, reading, now: float) -> str:
         notes.append(f"At the top ({ceiling}%): idle runs wait for the reset.")
     elif used > pace:
         notes.append(f"Above the pace line: idle runs wait until "
-                     f"{when_text(pace_reaches(q, seven.resets_at, used), now)}.")
+                     f"{when_text(pace_reaches(q, resets_at, used), now)}.")
     elif whole:
         notes.append("Right now: no pace line.")
+    return column, notes
+
+
+def week_mini(cfg: dict, reading, now: float) -> str:
+    """The week as a short column (the user's request of 2026-12-07: knowing when the next
+    percentages open is the most useful thing on the page): used, open now, the next few percents
+    with the time each opens, then the top of the line."""
+    q = cfg["quota"]
+    seven = reading.seven_day if reading else None
+    if not (seven and seven.resets_at > now):
+        return '<div class="lbl">This week <b>–</b></div><p class="cap">No weekly reading yet.</p>'
+    used = float(seven.util)
+    column, notes = week_mini_column(q, used, seven.resets_at, now)
     notes.append(f'Resets {local(seven.resets_at, "%A")} at {hm(seven.resets_at)}. <a href="/settings#week">The week</a>')
     return (f'<div class="lbl">This week <b>{used:g}%</b></div><div class="wk" title="Each row is one percent of '
             f'the week">{column}</div><p class="foot">{" ".join(notes)}</p>')
@@ -1572,7 +1579,12 @@ def player_meters(group: dict, lim: dict, now: float, compact: bool = False) -> 
         pace_val = pace_line(lim, float(week["resets_at"]), now)
         week_marks.insert(0, (pace_val, f"Pace line {pace_val:.0f}%"))
     if compact:
-        bars = [meter(week_used, week_marks)]
+        bars = []
+        if week_on:
+            col, _ = week_mini_column(lim, week_used, float(week["resets_at"]), now)
+            bars.append(f'<div class="wk" title="Each row is one percent of the week">{col}</div>')
+        else:
+            bars.append(meter(week_used, week_marks))
         if five_on:
             bars.append(f'<div class="lbl small" style="margin-top:6px">5-hour window <b>{five_used:g}%</b></div>'
                         + meter(five_used, [(cap, f"5-hour limit {cap}%")]))
@@ -2200,18 +2212,14 @@ def week_choice(site: Site, here: str) -> str:
             + number_form(site, here, "weekly_ceiling", current, WEEK_MIN, WHOLE_WEEK_CEILING, "Or any:", WEEK_LABELS))
 
 
-def week_card(cfg: dict, reading, now: float, choice: str = "") -> str:
-    """The week as a tall bar, one row per percent from just below your usage up to the ceiling:
-    what is used, what idle runs may use now, and when each further percent opens as the pace line
-    rises (the user's request of 2026-12-06). `choice`: week_choice's buttons."""
-    q = cfg["quota"]
-    seven = reading.seven_day if reading else None
-    if not seven or seven.resets_at <= now:
-        return card("This week", '<p class="muted">No weekly reading yet. One comes with the next idle run '
-                                 "or probe.</p>" + choice)
-    ceiling, used = int(q["weekly_ceiling"]), float(seven.util)
+def week_bar_html(q: dict, used: float, resets_at: float, measured_at: float, now: float,
+                  subject: str = "Claude", extra: str = "") -> str:
+    """The tall vertical weekly bar (one row per percent, striped reserve cap, golden pace line,
+    green open rows, grey future rows with opening times) used for Claude, Gemini, and Claude in
+    Antigravity."""
+    ceiling = int(q["weekly_ceiling"])
     whole = not q.get("weekly_pace", True)
-    pace = pace_line(q, seven.resets_at, now)
+    pace = pace_line(q, resets_at, now)
     low = max(1, int(min(used, ceiling if whole else pace)) - 3)     # the pace line's row is always shown
     entries = []                                   # (percent, classes, label, plain text, special)
     for p in range(ceiling, low - 1, -1):
@@ -2225,7 +2233,7 @@ def week_card(cfg: dict, reading, now: float, choice: str = "") -> str:
             cls.append("open")
             label = plain = f"{p}% open now"
         else:
-            label = plain = f"{p}% opens {local(pace_reaches(q, seven.resets_at, p), '%a %H:%M')}"
+            label = plain = f"{p}% opens {local(pace_reaches(q, resets_at, p), '%a %H:%M')}"
         if not whole and p - 1 < pace <= p:
             cls.append("pace")
             label += f' <em>← pace line now ({pace:.1f}%)</em>'
@@ -2252,23 +2260,35 @@ def week_card(cfg: dict, reading, now: float, choice: str = "") -> str:
         summary = (f"<p><b>Right now is on:</b> idle runs may use the week up to {ceiling}% now, with no pace "
                    "line, until you go back to your defaults in Settings.</p>")
     elif used > pace:
-        resume = pace_reaches(q, seven.resets_at, used)
+        resume = pace_reaches(q, resets_at, used)
         summary = (f"<p>You're at <b>{used:g}%</b>, above the pace line ({pace:.1f}%). Idle runs wait until the "
                    f"line reaches {used:g}%, at <b>{local(resume, '%a %H:%M')}</b> (in {minutes(resume - now)}).</p>")
     else:
         summary = (f"<p>You're at <b>{used:g}%</b>, under the pace line ({pace:.1f}%), so idle runs may run "
                    "now when the other conditions allow.</p>")
-    end, reset = line_end(q, seven.resets_at), local(seven.resets_at, '%a %H:%M')
-    when = (f"at the reset, <b>{reset}</b>, when the week starts again at 0%" if end >= seven.resets_at else
+    end, reset = line_end(q, resets_at), local(resets_at, '%a %H:%M')
+    when = (f"at the reset, <b>{reset}</b>, when the week starts again at 0%" if end >= resets_at else
             f"at <b>{local(end, '%a %H:%M')}</b>, as your night begins, so the last points open while you're "
             f"usually still online. The week starts again at 0% at the reset, {reset}")
-    side = (summary + f"<p>The pace line rises about {pace_rate(q, seven.resets_at):.2f} points an hour and "
+    side = (summary + f"<p>The pace line rises about {pace_rate(q, resets_at):.2f} points an hour and "
             f"reaches {ceiling}% {when}. Each row is one percent: dark is used, green is open to idle runs now, "
-            "grey opens at the time shown.</p><p class=\"muted small\">Your own Claude use counts toward the week "
-            "too. A run that is already going may finish a point or two past the line; the check is made before "
-            f"each run starts. Measured {local(reading.at, '%a %H:%M')}.</p>" + choice)
-    return card("This week", f'<div class="week"><div class="wk{" compact" if compact else ""}">{"".join(rows)}</div>'
-                             f'<div class="wkside">{side}</div></div>')
+            f"grey opens at the time shown.</p><p class=\"muted small\">Your own {esc(subject)} use counts toward "
+            "the week too. A run that is already going may finish a point or two past the line; the check is made "
+            f"before each run starts. Measured {local(measured_at, '%a %H:%M')}.</p>" + extra)
+    return f'<div class="week"><div class="wk{" compact" if compact else ""}">{"".join(rows)}</div><div class="wkside">{side}</div></div>'
+
+
+def week_card(cfg: dict, reading, now: float, choice: str = "") -> str:
+    """The week as a tall bar, one row per percent from just below your usage up to the ceiling:
+    what is used, what idle runs may use now, and when each further percent opens as the pace line
+    rises (the user's request of 2026-12-06). `choice`: week_choice's buttons."""
+    q = cfg["quota"]
+    seven = reading.seven_day if reading else None
+    if not seven or seven.resets_at <= now:
+        return card("This week", '<p class="muted">No weekly reading yet. One comes with the next idle run '
+                                 "or probe.</p>" + choice)
+    return card("This week", week_bar_html(q, float(seven.util), seven.resets_at, reading.at, now,
+                                           subject="Claude", extra=choice))
 
 
 QUIET_WARN = 3 * 60        # no event at all for this long: say it may be stuck
@@ -2623,13 +2643,30 @@ def gemini_card(site: Site, now: float) -> str:
     q = site.gemini.get(now)
     if q:
         s, cfg = settings(site), site.config()
-        blocks = [f"<h3>Gemini</h3>{player_meters(q, player_limits(cfg, s, 'gemini', now), now)}"]
+        measured = float(q.get("at") or now)
+
+        def group_block(title: str, grp: dict, player_key: str) -> str:
+            lim = player_limits(cfg, s, player_key, now)
+            wk = grp.get("weekly") or {}
+            fv = grp.get("five_hour") or {}
+            fv_on = bool(fv.get("started") and float(fv.get("resets_at") or 0) > now)
+            fv_sub = (f"{float(fv.get('used', 0)):g}% used, resets {local(fv['resets_at'], '%a %H:%M')}"
+                      if fv_on else "not started")
+            fv_html = (f'<div class="small" style="margin:6px 0 2px"><b>5-hour window:</b> {esc(fv_sub)}</div>'
+                       + meter(float(fv.get("used", 0)) if fv_on else 0,
+                               [(int(lim["five_hour_cap"]), f"5-hour limit {int(lim['five_hour_cap'])}%")]))
+            if wk.get("started") and float(wk.get("resets_at") or 0) > now:
+                return f"<h3>{esc(title)}</h3>" + week_bar_html(
+                    lim, float(wk.get("used", 0)), float(wk["resets_at"]), measured, now,
+                    subject=title, extra=fv_html)
+            return f"<h3>{esc(title)}</h3>{player_meters(grp, lim, now)}"
+
+        blocks = [group_block("Gemini", q, "gemini")]
         claude = q.get("claude_group") or {}
         if claude:
-            blocks.append(f"<h3>Claude in Antigravity</h3>"
-                          f"{player_meters(claude, player_limits(cfg, s, 'agy_claude', now), now)}")
+            blocks.append(group_block("Claude in Antigravity", claude, "agy_claude"))
         top = ("".join(blocks)
-               + f'<p class="small" style="margin-top:10px">Read {when_text(float(q.get("at") or 0), now)}, about every '
+               + f'<p class="small" style="margin-top:10px">Read {when_text(measured, now)}, about every '
                f'{gemini.QUOTA_EVERY // 60} minutes while this page is open. It covers {esc(q.get("models") or "the Gemini models")}. '
                f'<a href="/settings#gemini-limits">Change limits</a></p>')
     else:
@@ -2653,13 +2690,8 @@ def player_card(site: Site, player: str, here: str, now: float) -> str:
     s = settings(site)
     lim = player_limits(site.config(), s, player, now)
     name = PLAYERS[player]
-    group = gemini.group_of(site.gemini.get(now), player)
-    if group:
-        status = player_meters(group, lim, now)
-        why = quota_gate(group, lim, now, name)
-        status += (f'<p class="small" style="margin-top:8px"><b>Jobs on it now:</b> {"wait: " + esc(why) if why else "may start"}.</p>')
-    else:
-        status = '<p class="muted">No reading yet (it comes from <code>agy usage</code>).</p>'
+    reading = site.gemini.get(now)
+    group = gemini.group_of(reading, player)
     r = (s.get("players") or {}).get(player, {}) if isinstance(s.get("players"), dict) else {}
     if lim["right_now"]:
         rn = (f'<p><b>Right now:</b> all of it, the week up to {lim["weekly_ceiling"]}% without the pace line, until '
@@ -2677,20 +2709,39 @@ def player_card(site: Site, player: str, here: str, now: float) -> str:
     week_now = week_value(r.get("weekly_ceiling"))
     cap_now = cap_now if cap_now is not None else q["wrap_up_at"]
     week_now = week_now if week_now is not None else q["weekly_ceiling"]
-    return card(f"{name}: its limits",
-                status
-                + "<p class=\"small\"><b>How much of a 5-hour window its jobs may use:</b></p>"
-                + number_form(site, here, "player_limit", cap_now, CAP_MIN, 100, "Or any:", PLAYER_CAP_LABELS,
-                              player=player, field="five_hour_cap")
-                + "<p class=\"small\"><b>How much of its week:</b> the pace line rises evenly through its week up to "
-                "this.</p>"
-                + number_form(site, here, "player_limit", week_now, WEEK_MIN, WHOLE_WEEK_CEILING, "Or any:",
-                              WEEK_LABELS, player=player, field="weekly_ceiling")
-                + rn
-                + '<p class="muted small">The same rules as Claude\'s runs: a job doesn\'t start over these, nor '
-                f'within {lim["min_minutes_left"]} minutes of the 5-hour reset. Unlike Claude\'s, a job may start a '
-                "5-hour window of this quota (at night, say), since you rarely use it yourself.</p>",
-                f"player-{player}")
+    controls = (
+        "<p class=\"small\"><b>How much of a 5-hour window its jobs may use:</b></p>"
+        + number_form(site, here, "player_limit", cap_now, CAP_MIN, 100, "Or any:", PLAYER_CAP_LABELS,
+                      player=player, field="five_hour_cap")
+        + "<p class=\"small\"><b>How much of its week:</b> the pace line rises evenly through its week up to "
+        "this.</p>"
+        + number_form(site, here, "player_limit", week_now, WEEK_MIN, WHOLE_WEEK_CEILING, "Or any:",
+                      WEEK_LABELS, player=player, field="weekly_ceiling")
+        + rn
+        + '<p class="muted small">The same rules as Claude\'s runs: a job doesn\'t start over these, nor '
+        f'within {lim["min_minutes_left"]} minutes of the 5-hour reset. Unlike Claude\'s, a job may start a '
+        "5-hour window of this quota (at night, say), since you rarely use it yourself.</p>"
+    )
+    if group:
+        five, week = group.get("five_hour") or {}, group.get("weekly") or {}
+        five_on = bool(five.get("started") and float(five.get("resets_at") or 0) > now)
+        week_on = bool(week.get("started") and float(week.get("resets_at") or 0) > now)
+        why = quota_gate(group, lim, now, name)
+        jobs_line = f'<p class="small" style="margin-top:8px"><b>Jobs on it now:</b> {"wait: " + esc(why) if why else "may start"}.</p>'
+        five_sub = (f"{float(five.get('used', 0)):g}% used, resets {local(five['resets_at'], '%a %H:%M')}"
+                    if five_on else "not started")
+        five_bar = (f'<div class="small" style="margin:8px 0 2px"><b>5-hour window:</b> {esc(five_sub)}</div>'
+                    + meter(float(five.get("used", 0)) if five_on else 0,
+                            [(int(lim["five_hour_cap"]), f"5-hour limit {int(lim['five_hour_cap'])}%")]))
+        if week_on:
+            measured = float((reading or {}).get("at") or now)
+            body = week_bar_html(lim, float(week.get("used", 0)), float(week["resets_at"]), measured, now,
+                                 subject=name, extra=five_bar + jobs_line + controls)
+        else:
+            body = player_meters(group, lim, now) + jobs_line + controls
+    else:
+        body = '<p class="muted">No reading yet (it comes from <code>agy usage</code>).</p>' + controls
+    return card(f"{name}: its limits", body, f"player-{player}")
 
 
 def page_activity(site: Site) -> View:
