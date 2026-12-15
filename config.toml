@@ -115,3 +115,21 @@ verify_units_per_run = 4           # audits one build run writes new or checks, 
 distro = "Ubuntu-24.04"
 build_steps = true                 # build steps run in Ubuntu's sandbox and may run commands (tests,
                                    # installs, the app); turned on 2026-12-10 after the trial step
+
+[players]                          # who does each job (NEXT-PLAN 6.5): "claude", "gemini", or "low" (Gemini
+                                   # when Claude's quota is low). Settings and each idea's page can override.
+                                   # Never Gemini for a strict-privacy project unless projects.toml says
+                                   # allow_gemini = true for it.
+plan = "claude"                    # plan, outline, revising from Gemini's review, brief groups (Neon)
+brief = "claude"                   # (Neon)
+guide = "claude"                   # the guide book and the looks (Neon)
+change = "claude"                  # answering your changes (Neon)
+map = "claude"                     # (Neon)
+form = "claude"                    # (Neon)
+step = "claude"                    # build steps (Hydrogen; on Gemini a step starts fresh, with no shared start)
+report = "claude"                  # (Hydrogen)
+
+[gemini_models]                    # agy's models; the job's [effort] picks the level (gemini-4-neon-high)
+thinking = "gemini-4-neon"         # Claude's Opus jobs
+steps = "gemini-4-hydrogen"        # Claude's Sonnet jobs
+check = "gemini-4-neon"            # the final check before the report (NEXT-PLAN 6.3)

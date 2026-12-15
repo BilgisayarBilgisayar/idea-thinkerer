@@ -2388,6 +2388,33 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.request("POST", "/settings", {**form, "t": "old", "text": "Kept"})[0], 403)
         self.assertEqual(about.read_text(encoding="utf-8"), "I study engineering.\nI like Python.\n")
 
+    def test_job_players_settings_and_idea(self):
+        """Settings and an approved idea's Rules tab can pick Claude / Gemini / low per job."""
+        page = self.request("GET", "/settings")[3]
+        self.assertIn("Who does each job", page)
+        self.assertIn("Gemini 4 Neon", page)
+        self.assertIn("Gemini 4 Hydrogen", page)
+        base = {"t": self.site.token, "back": "/settings", "key": "job_players"}
+        self.assertEqual(self.request("POST", "/settings", {**base, "job_plan": "gemini", "job_step": "low"})[1],
+                         "/settings?done=players_saved")
+        saved = json.loads((self.root / "state" / "settings.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["job_players"], {"plan": "gemini", "step": "low"})
+
+        self.set_status("APPROVED")
+        item_dir = self.root / "lab" / "throwaway-test-idea"
+        item_dir.mkdir(parents=True, exist_ok=True)
+        (item_dir / "item.json").write_text(json.dumps({"slug": "throwaway-test-idea", "kind": "app"}), encoding="utf-8")
+        (item_dir / "PROGRESS.md").write_text("# Progress\n\nState: ACTIVE\n\n## Steps\n- [ ] 01. Do it\n",
+                                              encoding="utf-8")
+        rules_page = self.request("GET", "/idea/throwaway-test-idea?tab=rules")[3]
+        self.assertIn("Who does each job", rules_page)
+        self.assertIn("/work/throwaway-test-idea/players", rules_page)
+        self.assertEqual(self.request("POST", "/work/throwaway-test-idea/players",
+                                      {"t": self.site.token, "job_step": "gemini", "job_plan": ""})[1],
+                         "/idea/throwaway-test-idea?tab=rules&done=idea_players_saved")
+        idea_saved = json.loads((item_dir / "players.json").read_text(encoding="utf-8"))
+        self.assertEqual(idea_saved, {"step": "gemini"})
+
 
 if __name__ == "__main__":
     unittest.main()

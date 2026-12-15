@@ -139,6 +139,36 @@ def decide_all(s: Snapshot, cfg: dict) -> Decision:
     return Decision("skip", first.reasons + [f"whole project: {r}" for r in second.reasons], bypassed=first.bypassed)
 
 
+def is_other_player(task: Task) -> bool:
+    """Whether a task runs on another quota (Gemini or agy's Claude group), not Claude's."""
+    player = task.data.get("player")
+    return bool(player and player != "claude")
+
+
+def decide_with_players(s: Snapshot, cfg: dict) -> Decision:
+    """decide_all() for Claude tasks, while Gemini tasks bypass Claude's gates (NEXT-PLAN 6.5).
+
+    Gemini tasks have already passed their own quota_gate in hold_player_tasks, so they must not
+    need an active Claude 5-hour window, Claude's spend zone, or Claude's weekly pace line. They
+    still respect locked, paused, and chat_probe (refreshing the user's Claude bar while chatting).
+    """
+    other = [t for t in s.tasks if is_other_player(t)]
+    if not other:
+        return decide_all(s, cfg)
+    claude_tasks = [t for t in s.tasks if not is_other_player(t)]
+    claude_dec = decide_all(replace(s, tasks=claude_tasks), cfg)
+    if s.locked or s.paused:
+        return claude_dec
+    if claude_dec.action == "probe" and chat_probe(s, cfg["quota"]):
+        return claude_dec
+    if claude_dec.action == "run" and claude_dec.task is not None:
+        if s.tasks.index(claude_dec.task) < s.tasks.index(other[0]):
+            return claude_dec
+    task = other[0]
+    why = task.data.get("player_why") or f"{task.data.get('player', 'gemini')} job (no Claude window needed)"
+    return Decision("run", [why, f"{task.kind}: {task.title}"], task)
+
+
 CHAT_PROBE_SLACK = 120   # checks come every 15 minutes, so a reading 2 minutes short of due counts as due
                          # (else a 30-minute check would land every 45 minutes)
 

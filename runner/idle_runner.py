@@ -33,10 +33,12 @@ import council                                                         # noqa: E
 import drawings                                                        # noqa: E402
 import emulator                                                        # noqa: E402
 import gemini                                                          # noqa: E402
+import gemini_run                                                      # noqa: E402
 import investigate                                                    # noqa: E402
 import lab                                                             # noqa: E402
 import manual                                                          # noqa: E402
 import maps                                                            # noqa: E402
+import players                                                         # noqa: E402
 import projectwork                                                     # noqa: E402
 import rules                                                           # noqa: E402
 import shots                                                      # noqa: E402
@@ -45,7 +47,7 @@ import wsl                                                             # noqa: E
 from common import (COPIES, IDEAS, LAB, LOGS, NOWIN, PROJECT_DATA, PROPOSALS, ROOT, RUNNER, STATE,  # noqa: E402
                     find_claude, local, python_exe, read_json, write_json, write_text)
 from config import PLAYERS, apply_settings, load_config, load_projects, player_limits  # noqa: E402
-from decide import WEEK, Decision, Snapshot, Task, decide_all, quota_gate  # noqa: E402
+from decide import WEEK, Decision, Snapshot, Task, decide_all, decide_with_players, quota_gate  # noqa: E402
 from tasks import (detect_decisions, group_effort, is_look_step, load_inbox, load_proposals,  # noqa: E402
                    load_state, parse_groups, parse_progress, parse_proposal, plan_tasks, slugify, unique_slug)
 from usage import load_reading, merge, save_reading                    # noqa: E402
@@ -1501,8 +1503,13 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
             else "guide" if phase == "guide" or phase in LOOK_PHASES else "map" if phase == "map"
             else "change" if phase == "change" else "form" if phase == "form" else "execute")
     tries = st["attempts"].get(key, 0)
-    model = opts.model or execute_model(cfg, role, tries)
+    settings_now = read_json(SETTINGS, {})
+    job = players.job_of(phase)
+    player = d.get("player") or players.pick(
+        job, cfg, settings_now, item_dir, reading, privacy=eff.values["privacy"], project=project, now=now)[0]
     effort = opts.effort or cfg["effort"].get(role)
+    model = opts.model or (players.gemini_model(cfg, job, effort) if player == "gemini"
+                           else execute_model(cfg, role, tries))
     brief = draft = base = base_record = None
     if phase == "plan":
         prompt = render_prompt(
@@ -1551,6 +1558,8 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         plan_file = item_dir / "PLAN.md"
         chosen = group_effort(plan_file.read_text(encoding="utf-8"), step) if plan_file.exists() else None
         effort = opts.effort or chosen or effort
+        if player == "gemini" and not opts.model:
+            model = players.gemini_model(cfg, job, effort)
     elif phase == "step":
         if str(step) not in item["step_bases"]:
             item["step_bases"][str(step)] = lab.head(work)
@@ -1559,7 +1568,7 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
                        f"({d['interrupted']}).** Check the files and the notes in PROGRESS.md, then "
                        "finish or redo the step.\n" if d.get("interrupted") else "")
         brief_name = d.get("brief") or lab.brief_path(item_dir, step).name
-        if tries == 0:                     # a retry starts fresh (on Opus, which can't use Sonnet's cache)
+        if tries == 0 and player != "gemini":   # a retry starts fresh; Gemini steps also start fresh (no Claude cache)
             base, base_record = step_base(task, item_dir, item, work, brief_name, model, effort, values,
                                           cfg, reading, opts, protected, deny, watch_user,
                                           ubuntu=bool(ubuntu), network=network)
@@ -1626,8 +1635,15 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     # An Android app's step gets the emulator, started outside the sandbox and stopped after the run.
     with emulator.running(cfg, "android" in forms, cfg["runs"]["max_run_minutes"]
                           + cfg["runs"]["wrap_up_grace_minutes"] + 10) as emu:
-        res = claude_run.run(spec, cfg, reading, watch_user=watch_user,
-                             test_wrap_after=opts.test_wrap_up_after, test_kill_after=opts.test_kill_after)
+        if player == "gemini":
+            g_before = gemini.fresh_quota(STATE / "gemini_usage.json")
+            res = gemini_run.run(spec, cfg, before=g_before, watch_user=False,
+                                 test_wrap_after=opts.test_wrap_up_after,
+                                 test_kill_after=opts.test_kill_after, player="gemini",
+                                 read_quota=gemini.read_quota)
+        else:
+            res = claude_run.run(spec, cfg, reading, watch_user=watch_user,
+                                 test_wrap_after=opts.test_wrap_up_after, test_kill_after=opts.test_kill_after)
 
     stopped_early = not res.stop.startswith("finished")
     runaway = claude_run.is_runaway(res.stop)
@@ -1711,16 +1727,18 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
             note = f"the app was copied to {lab.take_home(item_dir, item, Path(home))}"
         except Exception as e:             # noqa: BLE001  (the report is done either way)
             note = f"the app couldn't be copied to {home}: {e}"
-    if not ok and stopped_early and not res.stop.startswith(claude_run.UNREACHED):  # that one did nothing
+    unreached = (claude_run.UNREACHED, gemini_run.UNREACHED)
+    if not ok and stopped_early and not res.stop.startswith(unreached):  # that one did nothing
         lab.append_note(progress_file, f"{time.strftime('%Y-%m-%d %H:%M')}: run {res.run_id} was stopped "
                                        f"({res.stop}) during {label}. Check the files before continuing.")
     if ok:
         st["attempts"].pop(key, None)
     elif (not stopped_early or runaway) and not copy_failed:   # quota cutting a run short isn't a failure;
         st["attempts"][key] = st["attempts"].get(key, 0) + 1   # a runaway is
-    if not res.stop.startswith(claude_run.UNREACHED):      # a run that never started changed nothing
+    if not res.stop.startswith(unreached):      # a run that never started changed nothing
         item["last_run"] = {"id": res.run_id, "phase": phase, "step": step, "stop": res.stop, "ok": ok,
-                            "at": time.time(), "log": res.log, "shell": bool(ubuntu), "last": d.get("last")}
+                            "at": time.time(), "log": res.log, "shell": bool(ubuntu), "last": d.get("last"),
+                            **({"player": player} if player != "claude" else {})}
     if progress and progress.state == "BLOCKED":
         # Stuck: what the run knew goes into INVESTIGATE.md, for a chat in VS Code (SPEC.md 5.8, part 6).
         try:
@@ -1736,6 +1754,7 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
             "rules": rules.summary(eff, bool(ubuntu)), "commands": claude_run.command_record(res.commands),
             "exit_code": res.exit_code, "reply": res.reply[:500], "log": res.log, "patches": patches,
             "model": spec.model, "effort": spec.effort, "base": ("copy" if base else "") if phase == "step" else "",
+            **({"player": player} if player != "claude" else {}),
             "before": [base_record] if base_record else [],
             "state": progress.state if progress else None, "stderr": res.stderr[-500:],
             **({"forms": forms, "emulator": emu} if forms and forms != ["page"] else {})}
@@ -2554,13 +2573,16 @@ def trigger(args) -> int:
                 tasks = [t for t in tasks if t.kind == args.only]
             if args.target:
                 tasks = [t for t in tasks if args.target in task_targets(t)]
+            settings_now = read_json(SETTINGS, {})
+            now = time.time()
+            assign_players(tasks, cfg, settings_now, reading, projects_for(args), now)
             held: list[str] = []
             if not paused:
-                tasks, held = hold_player_tasks(tasks, cfg, read_json(SETTINGS, {}), time.time(), args.force)
-            own = is_own_window(reading, st["meta"].get("own_windows", []), time.time())
-            decision = decide_all(Snapshot(time.time(), reading, claude_run.last_activity(), tasks, paused,
-                                           locked, probed, args.force, may_start_window=may_start_windows(),
-                                           own_window=own), cfg)
+                tasks, held = hold_player_tasks(tasks, cfg, settings_now, now, args.force)
+            own = is_own_window(reading, st["meta"].get("own_windows", []), now)
+            decision = decide_with_players(Snapshot(now, reading, claude_run.last_activity(), tasks, paused,
+                                                    locked, probed, args.force, may_start_window=may_start_windows(),
+                                                    own_window=own), cfg)
             if held and decision.action == "skip":
                 decision.reasons += held
             say(f"{decision.action.upper()}: " + "; ".join(decision.reasons)
@@ -2628,7 +2650,32 @@ def trigger(args) -> int:
     return 0
 
 
-PLAYER_PHASES = {"council": "gemini"}        # jobs another quota pays for (NEXT-PLAN 6.4)
+PLAYER_PHASES = {"council": "gemini"}        # jobs another quota always pays for (NEXT-PLAN 6.4)
+
+
+def assign_players(tasks: list[Task], cfg: dict, settings: dict, reading, projects: dict,
+                   now: float, lab_dir: Path = LAB) -> None:
+    """Tag each task with who will run it ("claude" or "gemini", NEXT-PLAN 6.5)."""
+    for t in tasks:
+        if t.kind != "execute":
+            continue
+        phase = t.data.get("phase")
+        if phase in PLAYER_PHASES:
+            t.data["player"] = PLAYER_PHASES[phase]
+            continue
+        job = players.job_of(phase)
+        if not job:
+            continue
+        slug = t.data.get("slug") or ""
+        item_dir = lab_dir / slug if slug else None
+        item = lab.load_item(item_dir) if item_dir and item_dir.exists() else {}
+        project = projects.get(item.get("project")) if item.get("kind") == "repo" else None
+        eff = item_rules(item_dir, item, projects) if item else rules.effective(None)
+        player, why = players.pick(job, cfg, settings, item_dir if item_dir and item_dir.exists() else None,
+                                   reading, privacy=eff.values["privacy"], project=project, now=now)
+        t.data["player"] = player
+        if why:
+            t.data["player_why"] = why
 
 
 def hold_player_tasks(tasks: list[Task], cfg: dict, settings: dict, now: float, force: bool = False,
@@ -2638,8 +2685,10 @@ def hold_player_tasks(tasks: list[Task], cfg: dict, settings: dict, now: float, 
     asked for the quota only when such a job is in the list (it costs no tokens)."""
     keep, held, reading = [], [], None
     for t in tasks:
-        player = PLAYER_PHASES.get(t.data.get("phase"))
-        if player is None:
+        player = t.data.get("player")
+        if not player or player == "claude":
+            player = PLAYER_PHASES.get(t.data.get("phase"))
+        if not player or player == "claude":
             keep.append(t)
             continue
         if reading is None:

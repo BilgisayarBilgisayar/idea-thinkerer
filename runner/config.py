@@ -51,6 +51,13 @@ DEFAULTS = {
     # Build steps inside Ubuntu's sandbox, with commands (SPEC.md section 6). Off by default; config.toml
     # turns it on (since 2026-12-10). A manual run can try it with --force --ubuntu.
     "ubuntu": {"distro": "Ubuntu-24.04", "build_steps": False},
+    # Who does each job (players.py, NEXT-PLAN 6.5): "claude", "gemini", or "low" (Gemini when
+    # Claude's quota is low). Settings and each idea's page can choose otherwise.
+    "players": {"plan": "claude", "brief": "claude", "guide": "claude", "change": "claude", "map": "claude",
+                "form": "claude", "step": "claude", "report": "claude"},
+    # agy's models: Claude's thinking jobs on Neon, its Sonnet jobs on Hydrogen, the final check on Neon.
+    # The job's effort picks the level (gemini-4-neon-high).
+    "gemini_models": {"thinking": "gemini-4-neon", "steps": "gemini-4-hydrogen", "check": "gemini-4-neon"},
 }
 
 

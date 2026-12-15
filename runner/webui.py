@@ -67,6 +67,7 @@ import investigate                                                     # noqa: E
 import lab                                                             # noqa: E402
 import maps                                                            # noqa: E402
 import mapstage                                                        # noqa: E402
+import players                                                         # noqa: E402
 import homelooks                                                       # noqa: E402
 import manual                                                        # noqa: E402
 import mapview                                                         # noqa: E402
@@ -954,6 +955,8 @@ BUDGET_NOTICES = {
     "right_now_on": "Right now is on: it applies day and night over your defaults until you go back to them.",
     "right_now_off": "Back to your defaults.",
     "player_limit": "Saved: jobs on that quota now keep to the new limit.",
+    "players_saved": "Saved: each job will use the player you picked.",
+    "idea_players_saved": "Saved: this idea's jobs will use the player you picked.",
     "player_right_now_on": "On: jobs on this quota may use all of it until its weekly reset.",
     "player_right_now_off": "Back to your defaults for this quota.",
 }
@@ -2705,12 +2708,35 @@ def appearance_card(site: Site) -> str:
                               f'<div class="build">{buttons}</div>', "")
 
 
+def job_players_card(site: Site) -> str:
+    """Who does each job: Claude, Gemini, or Gemini when Claude's quota is low (NEXT-PLAN 6.5)."""
+    cfg, s = site.config(), settings(site)
+    rows = []
+    for job, (label, _, kind) in players.JOBS.items():
+        cur, _ = players.choice(job, cfg, s)
+        model_label = "Gemini 4 Neon" if kind == "thinking" else "Gemini 4 Hydrogen"
+        opts = "".join(
+            f'<option value="{esc(k)}"{" selected" if k == cur else ""}>{esc(v)}</option>'
+            for k, v in players.CHOICES.items())
+        rows.append(f'<tr><td>{esc(label)}</td><td class="muted small">{esc(model_label)}</td>'
+                    f'<td><select name="job_{esc(job)}">{opts}</select></td></tr>')
+    return card("Who does each job",
+                '<p class="muted small">Gemini jobs use Gemini\'s own quota and limits above, and do not '
+                'need an active Claude window. Strict-privacy projects stay on Claude unless '
+                '<code>allow_gemini = true</code> is set for them in <code>projects.toml</code>.</p>'
+                f'<form method="post" action="/settings">{hidden(site, key="job_players", back="/settings")}'
+                '<div class="table"><table><thead><tr><th>Job</th><th>Gemini model</th><th>Player</th></tr></thead>'
+                f'<tbody>{"".join(rows)}</tbody></table></div>'
+                '<div class="buttons"><button class="btn ok">Save players</button></div></form>', "")
+
+
 def page_settings(site: Site, error: str = "", about: str | None = None, status: int = 200) -> View:
     cfg, st, now = site.config(), site.state(), time.time()
     out = ["<h1>Settings</h1>", '<h2 class="part">Budget</h2>', windows_switch(site, "/settings"),
            f'<div id="week">{week_card(cfg, st["reading"], now, week_choice(site, "/settings"))}</div>',
            '<h2 class="part" id="gemini-limits">Gemini and Antigravity</h2>',
            *(player_card(site, p, "/settings", now) for p in PLAYERS),
+           job_players_card(site),
            '<h2 class="part" id="you">You</h2>', appearance_card(site), about_card(site, error, about)]
     learned = site.ideas / "learned.md"
     if learned.exists():
@@ -3623,6 +3649,8 @@ def rules_tab(site: Site, cfg: dict, i: Idea, runs: list, draft: dict) -> str:
         out.append("".join(body))
     history = (rules.load(i.item_dir).get("history") or []) if i.item_dir else []
     cards = [card("Rules for its runs", "".join(out))]
+    if i.item_dir and i.status == "APPROVED" and not i.finished:
+        cards.append(idea_players_card(site, i, eff))
     cards.append(card("Limits that always hold", "<ul>" + "".join(f"<li>{esc(t)}</li>" for t in rules.FIXED)
                       + "</ul><p class=\"muted small\">No rule above can loosen these.</p>"))
     if history:
@@ -3632,6 +3660,33 @@ def rules_tab(site: Site, cfg: dict, i: Idea, runs: list, draft: dict) -> str:
                        for e in reversed(history[-20:]) if isinstance(e, dict))
         cards.append(card("Changes", f"<ul>{rows}</ul>"))
     return "".join(cards)
+
+
+def idea_players_card(site: Site, i: Idea, eff: rules.Effective) -> str:
+    """Per-idea override of who does each job (lab\\<slug>\\players.json, NEXT-PLAN 6.5)."""
+    cfg, s = site.config(), settings(site)
+    own = players.idea_choices(i.item_dir)
+    proj = load_projects(site.projects_file).get(i.meta.get("project")) if i.meta.get("kind") == "repo" else None
+    blocked = not players.gemini_allowed(eff.values["privacy"], proj)
+    note = ('<p class="muted small">Strict privacy keeps this idea on Claude (unless '
+            '<code>allow_gemini = true</code> is set for its project in <code>projects.toml</code>).</p>'
+            if blocked else
+            '<p class="muted small">Leave on Settings to follow your defaults, or pick Claude / Gemini '
+            'for this idea alone.</p>')
+    rows = []
+    for job, (label, _, _) in players.JOBS.items():
+        base, _ = players.choice(job, cfg, s)
+        cur = own.get(job, "")
+        opts = f'<option value=""{" selected" if not cur else ""}>Settings ({esc(players.CHOICES[base])})</option>'
+        opts += "".join(f'<option value="{esc(k)}"{" selected" if k == cur else ""}>{esc(v)}</option>'
+                        for k, v in players.CHOICES.items())
+        rows.append(f'<tr><td>{esc(label)}</td><td><select name="job_{esc(job)}"'
+                    f'{" disabled" if blocked else ""}>{opts}</select></td></tr>')
+    btn = '' if blocked else '<div class="buttons"><button class="btn ok">Save players</button></div>'
+    return card("Who does each job",
+                note + f'<form method="post" action="/work/{quote(i.slug)}/players">{hidden(site)}'
+                f'<div class="table"><table><thead><tr><th>Job</th><th>Player</th></tr></thead>'
+                f'<tbody>{"".join(rows)}</tbody></table></div>{btn}</form>')
 
 
 def rules_action(site: Site, slug: str, item_dir: Path, form: dict) -> str:
@@ -6086,6 +6141,12 @@ class Handler(BaseHTTPRequestHandler):
                                    "player_limit", "player_right_now", "player_right_now_off"):
                 query = change_limits(site, form)
                 return self.send_view(site, None, path) if query is None else self.redirect(f"{target}?{query}")
+            if form.get("key") == "job_players":
+                picked = {j: form.get(f"job_{j}", "") for j in players.JOBS
+                          if players.valid(form.get(f"job_{j}", ""))}
+                with EDIT_LOCK:
+                    write_json(site.state_dir / "settings.json", {**settings(site), "job_players": picked})
+                return self.redirect(f"{target}?done=players_saved")
             if form.get("key") == "appearance":
                 look = form.get("value", "")
                 if look not in APPEARANCES:
@@ -6177,6 +6238,9 @@ class Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/work/([^/]+)/rules", path)
         if m:
             return self.post_rules(site, m.group(1), form, fresh, path)
+        m = re.fullmatch(r"/work/([^/]+)/players", path)
+        if m:
+            return self.post_players(site, m.group(1), form, fresh, path)
         m = re.fullmatch(r"/work/([^/]+)/rule-change", path)
         if m:
             return self.post_rule_change(site, m.group(1), form, fresh, path)
@@ -6431,6 +6495,18 @@ class Handler(BaseHTTPRequestHandler):
             except EditError as e:
                 return self.send_view(site, page_idea(site, slug, "conversation", str(e), status=409), here)
         self.redirect(f"/project/{quote(name)}?done=registered")
+
+    def post_players(self, site: Site, slug: str, form: dict, fresh: bool, here: str) -> None:
+        item_dir = valid_item(site, slug)
+        if item_dir is None:
+            return self.send_view(site, None, here)
+        if not fresh:
+            return self.redirect(f"/idea/{quote(slug)}?tab=rules&err=stale")
+        with EDIT_LOCK:
+            for job in players.JOBS:
+                raw = form.get(f"job_{job}", "")
+                players.set_idea_choice(item_dir, job, raw if players.valid(raw) else None)
+        self.redirect(f"/idea/{quote(slug)}?tab=rules&done=idea_players_saved")
 
     def post_rules(self, site: Site, slug: str, form: dict, fresh: bool, here: str) -> None:
         item_dir = valid_item(site, slug)
