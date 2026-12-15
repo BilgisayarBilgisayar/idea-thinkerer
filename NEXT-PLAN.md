@@ -212,9 +212,10 @@ Hydrogen.
 7. ~~Fix on the way: `gemini.call_cost` subtracts cached tokens from input~~ **DONE 2026-12-14**
    (c9cada1): input is priced whole and cache reads are added. Open: thinking tokens may already be
    inside output (agy's total leaves them out); `call_cost` adds them on top, so it errs high.
-8. **Gemini quota bars and visuals like Claude's** (the user, 2026-12-15): integrate Gemini's (and
-   Claude-in-Antigravity's) 5-hour and weekly quota bars, pace line, and visual dials in the side
-   panel / Home / Settings just like Claude's, instead of only plain text lines.
+8. **Gemini quota bars and visuals like Claude's — DONE 2026-12-15** (the user, 2026-12-15):
+   `webui.player_meters` renders visual `.meter` bars with 5-hour cap, weekly pace line, and weekly
+   ceiling tick marks (plus when usage opens back under the pace line) for both Gemini and Claude
+   in Antigravity in the side panel, Activity (`#gemini`), and Settings (`player_card`).
 
 ## 7. The idea thinkerer as a project of its own — DONE 2026-12-15
 

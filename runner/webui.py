@@ -1558,27 +1558,70 @@ def choices_line(site: Site) -> str:
             f'</span><span class="chip">Night: {one("night")}</span><span class="chip">{windows}</span></a>')
 
 
+def player_meters(group: dict, lim: dict, now: float, compact: bool = False) -> str:
+    """Visual quota bars for Gemini or Claude-in-Antigravity: 5-hour window (with its cap tick) and
+    weekly share (with pace-line and ceiling ticks), matching Claude's meters (NEXT-PLAN 6.8)."""
+    five, week = group.get("five_hour") or {}, group.get("weekly") or {}
+    five_on = bool(five.get("started") and float(five.get("resets_at") or 0) > now)
+    week_on = bool(week.get("started") and float(week.get("resets_at") or 0) > now)
+    five_used, week_used = float(five.get("used", 0)), float(week.get("used", 0))
+    cap, ceil = int(lim["five_hour_cap"]), int(lim["weekly_ceiling"])
+    week_marks = [(ceil, f"Weekly ceiling {ceil}%")]
+    pace_val = None
+    if week_on and lim.get("weekly_pace", True):
+        pace_val = pace_line(lim, float(week["resets_at"]), now)
+        week_marks.insert(0, (pace_val, f"Pace line {pace_val:.0f}%"))
+    if compact:
+        bars = [meter(week_used, week_marks)]
+        if five_on:
+            bars.append(f'<div class="lbl small" style="margin-top:6px">5-hour window <b>{five_used:g}%</b></div>'
+                        + meter(five_used, [(cap, f"5-hour limit {cap}%")]))
+        return "".join(bars)
+    five_sub = (f"{five_used:g}% used, resets {local(five['resets_at'], '%a %H:%M')}"
+                if five_on else "not started")
+    week_sub = (f"{week_used:g}% used, resets {local(week['resets_at'], '%a %d %b %H:%M')}"
+                if week_on else f"{week_used:g}% used (its week starts with the first use)")
+    if pace_val is not None:
+        week_sub += f" · pace line {pace_val:.0f}%"
+        if week_used > pace_val:
+            week_sub += f" (opens {when_text(pace_reaches(lim, float(week['resets_at']), week_used), now)})"
+    return (f'<div class="small" style="margin:6px 0 2px"><b>5-hour window:</b> {esc(five_sub)}</div>'
+            + meter(five_used if five_on else 0, [(cap, f"5-hour limit {cap}%")])
+            + f'<div class="small" style="margin:8px 0 2px"><b>This week:</b> {esc(week_sub)}</div>'
+            + meter(week_used, week_marks))
+
+
 def gemini_mini(site: Site, now: float) -> str:
-    """Your Gemini quota (gemini.py, from `agy usage`): the week's share used and the 5-hour window.
+    """Your Gemini quota (gemini.py, from `agy usage`): visual bars for the week (with pace line
+    and ceiling) and active 5-hour window, plus Claude in Antigravity if used (NEXT-PLAN 6.8).
     Empty until the first reading, or without agy."""
     q = site.gemini.get(now)
     if not q:
         return ""
+    s, cfg = settings(site), site.config()
     week, five = q.get("weekly") or {}, q.get("five_hour") or {}
+    lim = player_limits(cfg, s, "gemini", now)
     parts = [f"5-hour window {five.get('used', 0):g}%, resets {when_text(five['resets_at'], now)}."
              if five.get("started") and float(five.get("resets_at") or 0) > now else "No 5-hour window running."]
     parts.append(f"The week resets {local(week['resets_at'], '%A %H:%M')}."
                  if week.get("started") and float(week.get("resets_at") or 0) > now else "Nothing used this week.")
-    lim = player_limits(site.config(), settings(site), "gemini", now)
     if week.get("started") and float(week.get("resets_at") or 0) > now and lim["weekly_pace"]:
         parts.append(f"Its pace line: {pace_line(lim, float(week['resets_at']), now):.0f}%.")
-    claude = (q.get("claude_group") or {}).get("weekly") or {}
+    claude_html = ""
+    claude_group = q.get("claude_group") or {}
+    claude = claude_group.get("weekly") or {}
     if claude.get("started"):
+        c_lim = player_limits(cfg, s, "agy_claude", now)
         parts.append(f"Claude in Antigravity: {float(claude.get('used', 0)):g}% of its week.")
+        claude_html = (f'<div class="lbl small" style="margin-top:8px">Claude in Antigravity '
+                       f'<b>{float(claude.get("used", 0)):g}%</b></div>'
+                       + player_meters(claude_group, c_lim, now, compact=True))
     if now - float(q.get("at") or 0) > 2 * gemini.QUOTA_EVERY:
         parts.append(f"Read {when_text(float(q['at']), now)}.")
     return (f'<div class="lbl">Gemini this week <b>{float(week.get("used", 0)):g}%</b></div>'
-            f'<p class="cap">{" ".join(parts)} <a href="/settings#gemini-limits">Its limits</a></p>')
+            + player_meters(q, lim, now, compact=True)
+            + claude_html
+            + f'<p class="cap">{" ".join(parts)} <a href="/settings#gemini-limits">Its limits</a></p>')
 
 
 def cost_mini(site: Site, st: dict, now: float) -> str:
@@ -2579,21 +2622,16 @@ def gemini_card(site: Site, now: float) -> str:
     """Your Gemini quota in full, and what it does and doesn't cover."""
     q = site.gemini.get(now)
     if q:
-        rows = []
+        s, cfg = settings(site), site.config()
+        blocks = [f"<h3>Gemini</h3>{player_meters(q, player_limits(cfg, s, 'gemini', now), now)}"]
         claude = q.get("claude_group") or {}
-        for group, key, label in ((q, "five_hour", "Gemini: 5-hour window"), (q, "weekly", "Gemini: this week"),
-                                  (claude, "five_hour", "Claude in Antigravity: 5-hour window"),
-                                  (claude, "weekly", "Claude in Antigravity: this week")):
-            if not group:
-                continue
-            w = group.get(key) or {}
-            started = w.get("started") and float(w.get("resets_at") or 0) > now
-            rows.append(f"<tr><td>{label}</td><td class=\"num\">{float(w.get('used', 0)):g}% used</td><td>"
-                        + (f"resets {local(w['resets_at'], '%a %d %b %H:%M')}" if started else "not started")
-                        + "</td></tr>")
-        top = (f'<div class="table"><table class="costs"><tbody>{"".join(rows)}</tbody></table></div>'
-               f'<p class="small">Read {when_text(float(q.get("at") or 0), now)}, about every '
-               f'{gemini.QUOTA_EVERY // 60} minutes while this page is open. It covers {esc(q.get("models") or "the Gemini models")}.</p>')
+        if claude:
+            blocks.append(f"<h3>Claude in Antigravity</h3>"
+                          f"{player_meters(claude, player_limits(cfg, s, 'agy_claude', now), now)}")
+        top = ("".join(blocks)
+               + f'<p class="small" style="margin-top:10px">Read {when_text(float(q.get("at") or 0), now)}, about every '
+               f'{gemini.QUOTA_EVERY // 60} minutes while this page is open. It covers {esc(q.get("models") or "the Gemini models")}. '
+               f'<a href="/settings#gemini-limits">Change limits</a></p>')
     else:
         top = ('<p class="muted">No reading yet. It comes from <code>agy usage</code> (the Antigravity CLI), which is '
                "asked about every 10 minutes while this page is open.</p>")
@@ -2617,19 +2655,9 @@ def player_card(site: Site, player: str, here: str, now: float) -> str:
     name = PLAYERS[player]
     group = gemini.group_of(site.gemini.get(now), player)
     if group:
-        five, week = group.get("five_hour") or {}, group.get("weekly") or {}
-        five_on = five.get("started") and float(five.get("resets_at") or 0) > now
-        week_on = week.get("started") and float(week.get("resets_at") or 0) > now
-        line = (f" The pace line is at {pace_line(lim, float(week['resets_at']), now):.0f}% now."
-                if week_on and lim["weekly_pace"] else "")
-        five_text = (f"{float(five.get('used', 0)):g}% used, resets {local(five['resets_at'], '%a %H:%M')}"
-                     if five_on else "not started")
-        week_text = (f", resets {local(week['resets_at'], '%a %d %b %H:%M')}" if week_on
-                     else " (its week starts with the first use)")
-        status = (f"<p>5-hour window: {five_text}. This week: {float(week.get('used', 0)):g}% used{week_text}."
-                  f"{line}</p>")
+        status = player_meters(group, lim, now)
         why = quota_gate(group, lim, now, name)
-        status += (f'<p class="small"><b>Jobs on it now:</b> {"wait: " + esc(why) if why else "may start"}.</p>')
+        status += (f'<p class="small" style="margin-top:8px"><b>Jobs on it now:</b> {"wait: " + esc(why) if why else "may start"}.</p>')
     else:
         status = '<p class="muted">No reading yet (it comes from <code>agy usage</code>).</p>'
     r = (s.get("players") or {}).get(player, {}) if isinstance(s.get("players"), dict) else {}

@@ -2359,9 +2359,14 @@ class HttpTests(unittest.TestCase):
         page = self.request("GET", "/")[3]
         self.assertIn("Gemini this week <b>38%</b>", page)
         self.assertIn("No 5-hour window running.", page)
+        self.assertIn('<div class="meter">', page)
+        self.assertIn("Pace line ", page)
         page = self.request("GET", "/activity")[3]
         self.assertIn('id="gemini"', page)
+        self.assertIn('<div class="meter">', page)
         self.assertIn("Gemini app", page)
+        settings_page = self.request("GET", "/settings")[3]
+        self.assertIn("Weekly ceiling ", settings_page)
 
     def test_home_has_the_new_idea_box(self):
         page = self.request("GET", "/")[3]
