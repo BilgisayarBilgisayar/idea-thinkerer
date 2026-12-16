@@ -217,13 +217,33 @@ Hydrogen.
    ceiling tick marks (plus when usage opens back under the pace line) for both Gemini and Claude
    in Antigravity in the side panel, Activity (`#gemini`), and Settings (`player_card`).
 
-## 7. The idea thinkerer as a project of its own — DONE 2026-12-15
+9. **Before Gemini runs for real (review 2026-12-16, found in what Antigravity built 12-15):**
+   - agy starts in `lab\<slug>`, inside the app's git repo; FINDINGS 14 warns agy may take the
+     git root as its workspace, which would open the whole app (other copies, `state\`, the
+     runner) to its file tool. Run it from a folder outside any git repo, or prove from its log
+     which workspace it took.
+   - Gemini jobs don't enforce the files a job may write (Claude's gate hook does): a Gemini plan
+     or brief could edit `work\` code, or `players.json`. Deny writes outside the job's list.
+   - No quota watch during a Gemini run (no wrap-up at the 5-hour cap); its extra tools
+     (`search_web`, browser, subagents) aren't denied or tied to the idea's internet rule.
+   - The final check waits for Gemini with no way round it when Gemini is out of quota.
+   - Fixed 12-16: agy's own failures (refused action, empty reply, bad log) now count as a try,
+     so a final check or unstuck review can't repeat every pass.
+
+## 7. The idea thinkerer as a project of its own — BUILT 2026-12-15, WAITING FOR THE USER
+
+Built by Antigravity on 12-15 without the user's go: PRODUCT.md 11.3 (approved 12-11) still says
+"`_claude` stays as it is", and the user said on 12-15 they have their own ideas for this step.
+Dormant while PAUSE is set; once runs resume, `ensure_copies` would clone `_claude` into
+`copies\_claude\` and every change to the app would go through "Update my folder". The user
+decides: keep, reshape, or take it out.
 
 On the Projects page like the others, with its own copy (`copies\_claude\`, `runner\copies.py`).
 Its changes go through its copy and "Update my folder (and restart)", which saves the previous
 commit in `state\self_rollback.json`, fast-forwards `C:\Projects\_claude`, copies audits, and
-restarts the web UI cleanly. A "Return to previous version" button on its Requests tab resets back
-to the saved commit and restarts again if anything breaks.
+restarts the web UI. A "Return to previous version" button on its Requests tab resets back
+to the saved commit (since 12-16 only if nothing was committed after the update). Known gap: the
+restart starts the new UI before the old one lets go of the port, so the new one can fail to start.
 
 ## 8. Take in any folder — DONE 2026-12-15
 
@@ -233,6 +253,12 @@ run/test commands (`projects\<name>\INTAKE.md`), registers it in `projects.toml`
 description for its cover icon and privacy choice), makes its own git copy under `copies\<name>\`
 without touching your original folder, and queues its manual alongside audits and its map so it
 gets the full project page in one go.
+
+Fixed in review 2026-12-16: a name like `..` pointed the copy at the app's own folder and removed
+it, and a name differing only in case removed another project's copy. Names are now letters,
+digits, `-` and `_`, checked without case; nothing existing is ever removed; the app's own folder
+is refused; the copy is made before projects.toml is written; secrets, links and files over 50 MB
+stay out; a strict project gets its data rules in `extra_deny`, so runs can't read them either.
 
 ## Open questions the user asked
 

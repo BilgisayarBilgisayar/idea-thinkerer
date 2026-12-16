@@ -74,6 +74,57 @@ class IntakeTests(unittest.TestCase):
         # Duplicate name or path refused
         with self.assertRaises(intake.IntakeError):
             intake.take_in_folder(src, "", projects_file, copies_root, project_data)
+        # Strict: the data rules are registered, so runs may not read them either
+        self.assertIn("Read(**/*.csv)", reg["extra_deny"])
+
+    def _setup(self):
+        src = self.tmp / "src"
+        src.mkdir()
+        (src / "main.py").write_text("x = 1\n", encoding="utf-8")
+        app = self.tmp / "app"
+        (app / "copies").mkdir(parents=True)
+        (app / "keep.txt").write_text("keep\n", encoding="utf-8")
+        return src, app, app / "projects.toml", app / "copies", app / "projects"
+
+    def test_names_that_leave_copies_are_refused_and_nothing_is_removed(self):
+        """2026-12-16 review: ".." made copies\\.. (the app's own folder) the copy and removed it."""
+        src, app, pf, cr, pd = self._setup()
+        for bad in ("..", ".", "a/b", "con", "my app", "x.", "-x"):
+            with self.subTest(bad=bad), self.assertRaises(intake.IntakeError):
+                intake.take_in_folder(src, bad, pf, cr, pd, app_root=app)
+        self.assertTrue((app / "keep.txt").is_file())
+        self.assertFalse(pf.exists())
+
+    def test_a_name_differing_only_in_case_is_refused(self):
+        src, app, pf, cr, pd = self._setup()
+        (cr / "piano").mkdir()
+        (cr / "piano" / "work.py").write_text("unfinished\n", encoding="utf-8")
+        with self.assertRaises(intake.IntakeError):
+            intake.take_in_folder(src, "Piano", pf, cr, pd, app_root=app)
+        self.assertTrue((cr / "piano" / "work.py").is_file())
+
+    def test_the_apps_own_folder_is_refused(self):
+        src, app, pf, cr, pd = self._setup()
+        for folder in (app, cr, self.tmp):
+            with self.subTest(folder=folder), self.assertRaises(intake.IntakeError):
+                intake.take_in_folder(folder, "x", pf, cr, pd, app_root=app)
+
+    def test_secrets_never_enter_a_plain_copy(self):
+        src, app, pf, cr, pd = self._setup()
+        for f in (".env", ".env.local", "server.pem", "id_rsa", "credentials.json"):
+            (src / f).write_text("secret\n", encoding="utf-8")
+        res = intake.take_in_folder(src, "s", pf, cr, pd, app_root=app)
+        copy = Path(res["copy"])
+        self.assertTrue((copy / "main.py").is_file())
+        self.assertEqual(sorted(p.name for p in copy.iterdir() if p.name != ".git"), ["main.py"])
+
+    def test_a_failed_copy_registers_nothing(self):
+        src, app, pf, cr, pd = self._setup()
+        (src / ".git").mkdir()                      # looks like git, but isn't a repository
+        with self.assertRaises(intake.IntakeError):
+            intake.take_in_folder(src, "broken", pf, cr, pd, app_root=app)
+        self.assertFalse(pf.exists())
+        self.assertFalse((cr / "broken").exists())
 
 
 if __name__ == "__main__":

@@ -900,7 +900,9 @@ discussion below:
     "Update my folder (and restart)" fast-forwards `C:\Projects\_claude`, saves the previous commit
     in `state\self_rollback.json`, copies audits, and restarts `webui.py`. "Return to previous
     version" (`copies.rollback_app`) resets back to the saved commit (refusing if uncommitted changes
-    exist) and restarts the web UI.
+    exist, or, since 12-16, if anything was committed after the update) and restarts the web UI.
+    Built by Antigravity without the user's go; it goes against PRODUCT.md 11.3 ("`_claude` stays
+    as it is"), so it waits for the user's decision (NEXT-PLAN 7) and does nothing while PAUSE is set.
 
 ### 5.8 The map, audits that keep up, and every project (agreed 2026-12-11; all seven parts built)
 

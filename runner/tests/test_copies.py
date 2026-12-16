@@ -246,6 +246,13 @@ class CopyTests(unittest.TestCase):
                 copies.rollback_app(self.folder, rb)
             (self.folder / "core" / "x.py").write_text("x = 2\n", encoding="utf-8")
 
+            # A commit made after the update refuses rollback (it would be thrown away)
+            later = self.commit_in(self.folder, "core/y.py", "y = 1\n")
+            with self.assertRaises(copies.CopyError):
+                copies.rollback_app(self.folder, rb)
+            self.assertEqual(git(self.folder, "rev-parse", "HEAD"), later)
+            git(self.folder, "reset", "-q", "--hard", after)
+
             # Clean rollback restores the previous commit and clears rollback_file
             restored = copies.rollback_app(self.folder, rb)
             self.assertEqual(restored, before[:10])

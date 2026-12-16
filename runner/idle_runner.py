@@ -1809,8 +1809,9 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
                                        f"({res.stop}) during {label}. Check the files before continuing.")
     if ok:
         st["attempts"].pop(key, None)
-    elif (not stopped_early or runaway) and not copy_failed:   # quota cutting a run short isn't a failure;
-        st["attempts"][key] = st["attempts"].get(key, 0) + 1   # a runaway is
+    elif (not stopped_early or runaway or gemini_run.is_failure(res.stop)) and not copy_failed:
+        st["attempts"][key] = st["attempts"].get(key, 0) + 1   # quota cutting a run short isn't a failure;
+                                                               # a runaway or agy's own failure is
     if not res.stop.startswith(unreached):      # a run that never started changed nothing
         item["last_run"] = {"id": res.run_id, "phase": phase, "step": step, "stop": res.stop, "ok": ok,
                             "at": time.time(), "log": res.log, "shell": bool(ubuntu), "last": d.get("last"),

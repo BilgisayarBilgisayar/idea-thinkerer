@@ -321,6 +321,10 @@ def rollback_app(folder: Path = ROOT, rollback_file: Path = ROLLBACK_FILE) -> st
     if _out(_git(folder, "status", "--porcelain", "--untracked-files=no")):
         raise CopyError(f"{folder} has uncommitted changes: commit or revert them first")
     commit = info["commit"]
+    head = _out(_git(folder, "rev-parse", "HEAD"))
+    if info.get("to") and head != info["to"]:            # review 2026-12-16: a reset would drop those commits
+        raise CopyError(f"{folder} has moved on since the update (it is at {head[:10]}, the update was "
+                        f"{str(info['to'])[:10]}), so returning would throw that work away; revert by hand")
     if _git(folder, "rev-parse", "--verify", f"{commit}^{{commit}}", check=False).returncode != 0:
         raise CopyError(f"saved commit {commit[:10]} is no longer in git")
     _git(folder, "reset", "-q", "--hard", commit)

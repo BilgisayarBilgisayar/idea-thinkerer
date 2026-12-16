@@ -21,7 +21,7 @@ from pathlib import Path
 import copies
 import manual
 import rules
-from common import NOWIN, write_text
+from common import NOWIN, ROOT, write_text
 
 SKIP_DIRS = {
     ".git", ".hg", ".svn", ".venv", "venv", "env", "node_modules", "__pycache__",
@@ -30,8 +30,31 @@ SKIP_DIRS = {
 }
 STRICT_SKIP_EXTS = {
     ".mat", ".gcf", ".fig", ".csv", ".tsv", ".xlsx", ".xls", ".db", ".sqlite",
-    ".sqlite3", ".parquet", ".h5", ".hdf5", ".env", ".pem", ".key",
+    ".sqlite3", ".parquet", ".h5", ".hdf5",
 }
+# Never copied from a plain folder, whatever its privacy (2026-12-16 review): keys and passwords.
+SECRET_NAMES = {".env", "credentials.json", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", ".netrc", ".npmrc",
+                ".pypirc"}
+SECRET_EXTS = {".pem", ".key", ".pfx", ".p12"}
+MAX_FILE = 50 * 1024 * 1024            # bigger files stay out of a plain folder's copy
+NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
+RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(10)), *(f"lpt{i}" for i in range(10))}
+
+
+def strict_deny() -> list[str]:
+    """The data rules a strict project taken in gets in projects.toml's extra_deny: its runs may not
+    read these files and its copy leaves them out (copies.make, _copy_plain_folder)."""
+    return [f"Read(**/*{ext})" for ext in sorted(STRICT_SKIP_EXTS)]
+
+
+def is_secret(name: str) -> bool:
+    low = name.lower()
+    return low in SECRET_NAMES or low.startswith(".env.") or Path(low).suffix in SECRET_EXTS
+
+
+def default_name(folder: Path) -> str:
+    """A project name from the folder's name: letters, digits, - and _ only."""
+    return re.sub(r"[^A-Za-z0-9_-]+", "-", folder.name).strip("-_")[:64]
 
 
 class IntakeError(Exception):
@@ -152,20 +175,24 @@ def format_intake_md(name: str, folder: Path, info: dict) -> str:
     )
 
 
-def _copy_plain_folder(src: Path, dest: Path, strict: bool) -> None:
-    """Copy a non-git folder into copies\\<name>\\ and initialize git there (leaving src untouched)."""
-    copies.remove_tree(dest)
-    dest.mkdir(parents=True, exist_ok=True)
+def _copy_plain_folder(src: Path, dest: Path, patterns: list[str]) -> None:
+    """Copy a non-git folder into copies\\<name>\\ (which must not exist yet) and initialize git
+    there, leaving src untouched. Left out: build folders, secrets, links, files over MAX_FILE, and
+    anything the project's data rules (`patterns`, strict projects only) name."""
+    dest.mkdir(parents=True)
     for root, dirs, files in src.walk():
-        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith(".claude_")]
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith(".claude_")
+                   and not (root / d).is_symlink() and not (root / d).is_junction()]
         rel = root.relative_to(src)
         target_dir = dest / rel
         target_dir.mkdir(parents=True, exist_ok=True)
         for fname in files:
             fpath = root / fname
-            if strict and fpath.suffix.lower() in STRICT_SKIP_EXTS:
+            if is_secret(fname) or fpath.is_symlink() or rules.is_data((rel / fname).as_posix(), patterns):
                 continue
             try:
+                if fpath.stat().st_size > MAX_FILE:
+                    continue
                 shutil.copy2(fpath, target_dir / fname)
             except OSError:
                 continue
@@ -178,7 +205,8 @@ def _copy_plain_folder(src: Path, dest: Path, strict: bool) -> None:
 
 
 def take_in_folder(folder: Path, name: str, projects_file: Path, copies_root: Path,
-                   project_data: Path, privacy: str = "normal", description: str = "") -> dict:
+                   project_data: Path, privacy: str = "normal", description: str = "",
+                   app_root: Path = ROOT) -> dict:
     """Register any folder in projects.toml, make its copy (git or plain), write INTAKE.md, and
     queue its manual so it gets the full make-up (copy, icon, audits, map, manual)."""
     folder = Path(folder).expanduser()
@@ -188,22 +216,31 @@ def take_in_folder(folder: Path, name: str, projects_file: Path, copies_root: Pa
         raise IntakeError(f"{folder} doesn't exist or isn't a folder.")
     if privacy not in rules.PRIVACY:
         privacy = "normal"
-    clean_name = (name or folder.name).strip()
-    if not clean_name or any(c in clean_name for c in '/\\:*?"<>|\n\r'):
-        raise IntakeError("Project name can't be empty or contain path characters.")
+    # Names: letters, digits, - and _ only, so ".." or "." can never point a copy at the app's own
+    # folder, and no name differs from another only in case (Windows' disks ignore case). 2026-12-16.
+    clean_name = (name or "").strip() or default_name(folder)
+    if not NAME_RE.fullmatch(clean_name) or clean_name.lower() in RESERVED:
+        raise IntakeError("Give the project a name of letters, digits, - and _ (up to 64), like my-app.")
     if "'" in str(folder) or "\n" in str(folder):
         raise IntakeError("The folder's path has a character projects.toml can't hold here.")
+    real = folder.resolve()
+    for app in {Path(app_root).resolve(), Path(copies_root).resolve()}:
+        if real == app or real.is_relative_to(app) or app.is_relative_to(real):
+            raise IntakeError("That folder holds the idea thinkerer itself (or is inside it); pick a project folder.")
 
     existing = tomllib.loads(projects_file.read_text(encoding="utf-8")).get("projects", {}) \
         if projects_file.exists() else {}
-    if clean_name in existing:
-        raise IntakeError(f"A project named {clean_name} is already registered.")
+    taken = {n.lower(): n for n in existing}
+    if Path(copies_root).is_dir():
+        taken.update({d.name.lower(): d.name for d in Path(copies_root).iterdir()})
+    if clean_name.lower() in taken:
+        raise IntakeError(f"The name {clean_name} is taken (by {taken[clean_name.lower()]}); pick another.")
     for ename, ep in existing.items():
         if copies._same(ep.get("path", ""), folder):
             raise IntakeError(f"This folder is already registered as {ename}.")
 
     info = detect_stack(folder)
-    key = clean_name if re.fullmatch(r"[A-Za-z0-9_-]+", clean_name) else json.dumps(clean_name)
+    deny = strict_deny() if privacy == "strict" else []
     text = projects_file.read_text(encoding="utf-8") if projects_file.exists() else ""
     extra = f"privacy = '{privacy}'\n" if privacy == "strict" else ""
     desc = description.strip().replace("\n", " ").replace("'", "")
@@ -211,24 +248,31 @@ def take_in_folder(folder: Path, name: str, projects_file: Path, copies_root: Pa
         extra += f"description = '{desc}'\n"
     new = (text.rstrip("\n") + ("\n\n" if text.strip() else "")
            + f"# Taken in on {time.strftime('%Y-%m-%d')} from the Projects page.\n"
-           + f"[projects.{key}]\npath = '{folder}'\n{extra}extra_deny = []\n")
+           + f"[projects.{clean_name}]\npath = '{folder}'\n{extra}extra_deny = {json.dumps(deny)}\n")
     try:
         if tomllib.loads(new).get("projects", {}).get(clean_name, {}).get("path") != str(folder):
             raise ValueError("it didn't read back")
     except (tomllib.TOMLDecodeError, ValueError) as e:
         raise IntakeError(f"projects.toml couldn't take it ({e}). Nothing was changed.") from None
 
-    write_text(projects_file, new)
-    proj = {"path": str(folder), "privacy": privacy, "extra_deny": []}
+    # The copy first, then projects.toml: a copy that fails leaves nothing registered, so you can try
+    # again. The copy's folder is new (the name check above), so nothing is ever removed but it.
+    proj = {"path": str(folder), "privacy": privacy, "extra_deny": deny}
     dest = copies.where(clean_name, proj, copies_root)
+    if dest.resolve().parent != Path(copies_root).resolve():
+        raise IntakeError("That name doesn't make a folder of its own under copies\\.")
     try:
         if info["is_git"]:
             copies.make(clean_name, proj, copies_root)
+            if not (dest / ".git").is_dir():
+                raise copies.CopyError("git couldn't make it (is the repository empty?)")
             copies.take_over_audits(clean_name, proj, copies_root)
         else:
-            _copy_plain_folder(folder, dest, strict=(privacy == "strict"))
+            _copy_plain_folder(folder, dest, copies.data_patterns(proj))
     except (copies.CopyError, subprocess.SubprocessError, OSError) as e:
-        raise IntakeError(f"Registered in projects.toml, but its copy couldn't be made: {e}") from None
+        copies.remove_tree(dest)
+        raise IntakeError(f"Its copy couldn't be made, so nothing was registered: {e}") from None
+    write_text(projects_file, new)
 
     intake_md = project_data / clean_name / "INTAKE.md"
     write_text(intake_md, format_intake_md(clean_name, folder, info))

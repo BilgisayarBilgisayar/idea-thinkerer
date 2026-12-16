@@ -189,6 +189,16 @@ class RunTests(unittest.TestCase):
             res = gemini_run.run(make_spec(Path(tmp)), DEFAULTS)
             self.assertTrue(res.stop.startswith(gemini_run.UNREACHED))
 
+    def test_which_stops_count_as_a_try(self):
+        """Review 2026-12-16: agy's own failures count, or a final check refused every time would
+        run every pass; quota and the network don't."""
+        for stop in ("error: agy refused an action (write_file)", "error: agy returned an empty response",
+                     "error: agy ended with exit 3: boom", "killed: " + gemini_run.NO_SANDBOX + " (x)"):
+            self.assertTrue(gemini_run.is_failure(stop), stop)
+        for stop in ("finished", "wrap-up: 5-hour cap", gemini_run.UNREACHED, gemini_run.DISCONNECTED + ": x",
+                     "error: agy ended with RESOURCE_EXHAUSTED: quota exceeded"):
+            self.assertFalse(gemini_run.is_failure(stop), stop)
+
 
 if __name__ == "__main__":
     unittest.main()

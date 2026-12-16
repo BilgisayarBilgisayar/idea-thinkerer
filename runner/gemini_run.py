@@ -40,6 +40,18 @@ LOG_FORBIDDEN = ("permissions=<nil>",)
 UNREACHED = "error: the run never reached Gemini"
 DISCONNECTED = "error: the connection to Gemini was lost"
 NO_SANDBOX = "agy's sandbox, mode or rules didn't start (checked in its log)"
+# Stops that are agy's own failure, not quota or the network: they count as a try, or a phase that
+# always fails this way (a refused write in the final check, say) would run again every pass and
+# never reach its report (review 2026-12-16).
+FAILED = ("error: agy refused an action", "error: agy returned an empty response", "error: agy ended with",
+          "killed: " + NO_SANDBOX)
+
+
+QUOTA_WORDS = re.compile(r"quota|exhaust|429|rate.?limit", re.I)
+
+
+def is_failure(stop: str) -> bool:
+    return stop.startswith(FAILED) and not QUOTA_WORDS.search(stop)
 
 
 def _rule_path(raw: str, cwd: Path, ubuntu: bool) -> str:

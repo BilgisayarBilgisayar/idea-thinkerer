@@ -141,8 +141,8 @@ class FinalCheckTests(unittest.TestCase):
         import rules
         import tasks
 
-        done_small = tasks.Progress("ACTIVE", [tasks.Step(True, 1, "s1", None), tasks.Step(True, 2, "s2", None)])
-        done_big = tasks.Progress("ACTIVE", [tasks.Step(True, i, f"s{i}", None) for i in range(1, 8)])
+        done_small = tasks.Progress("ACTIVE", [tasks.Step(1, True, "s1", None), tasks.Step(2, True, "s2", None)])
+        done_big = tasks.Progress("ACTIVE", [tasks.Step(i, True, f"s{i}", None) for i in range(1, 8)])
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
             (d / "GUIDE.md").write_text("# Guide\n", encoding="utf-8")
@@ -166,7 +166,7 @@ class FinalCheckTests(unittest.TestCase):
 
         prop = tasks.Proposal(name="demo.md", title="Demo", status="APPROVED", origin="test",
                               inbox_line="demo", priority=1)
-        prog = tasks.Progress("ACTIVE", [tasks.Step(True, 1, "s1", None)])
+        prog = tasks.Progress("ACTIVE", [tasks.Step(1, True, "s1", None)])
         item_check = tasks.Item("demo", prog, guide="ok", final_check="check")
         t1 = tasks.plan_execute([prop], {"demo": item_check}, {}, {}, DEFAULTS)
         self.assertEqual(t1.data["phase"], "final_check")
