@@ -354,6 +354,13 @@ stay out; a strict project gets its data rules in `extra_deny`, so runs can't re
    `projects\<name>\` (proposals, work). New-app ideas stay in `ideas\` until they become an app; the
    inbox, about-me and the taste notes stay shared, since they are about you, not one app.
 
+6. **A phone side that catches up with the computer (for v2 or after; the user, 2026-12-16).** Asked first
+   for Watch Companion ("a phone app that doesn't require me to be next to my computer; whenever my
+   computer opens it checks whether new updates were done through my phone"), with "this feature can
+   become handy for other apps as well". Built for Watch Companion through its request; once it works,
+   make it a shared building block (the phone records what you do somewhere both reach, the computer
+   catches up when it wakes) that any app's plan can use.
+
 ### Tests left before v2 (listed 2026-12-16)
 Done on 2026-12-16: a project request answered, audit refreshes and first audits, maps for four
 projects, a guide book, three looks drawn for a project and picked, the note on a pick reaching the
