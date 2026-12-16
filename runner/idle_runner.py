@@ -440,6 +440,7 @@ def cost_key(record: dict) -> str:
                 else "audit" if title.endswith("write and update the audits")
                 else "audit_verify" if title.endswith("check the audits against the code")
                 else "map" if title.endswith("draw the map")
+                else "check" if title.endswith("check the plan") or re.search(r"check the brief for steps from \d+$", title)
                 else "report" if title.endswith("final report") else "step")
     return {"audit_propose": "propose", "project_change": "change", "requests": "step",
             "project_looks": "looks"}.get(kind, kind)
@@ -1629,20 +1630,24 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     role = ("plan" if phase in ("plan", "outline", "council_revise") else "brief" if phase in ("brief", "group")
             else "guide" if phase == "guide" or phase in LOOK_PHASES else "map" if phase == "map"
             else "change" if phase == "change" else "form" if phase == "form"
-            else "plan" if phase in ("final_check", "unstuck") else "execute")
+            else "plan" if phase in ("final_check", "unstuck") else "check" if phase in CHECK_PHASES
+            else "execute")
     tries = st["attempts"].get(key, 0)
     settings_now = read_json(SETTINGS, {})
     job = players.job_of(phase)
     player = ((d.get("player") if d.get("player") in ("agy_claude", "claude") else "gemini")
               if phase == "final_check" else "claude" if phase == "final_fix"
+              else (d.get("player") or "claude") if phase in CHECK_PHASES
               else d.get("player") or players.pick(
                   job, cfg, settings_now, item_dir, reading, privacy=eff.values["privacy"],
                   project=project, now=now)[0])
     effort = opts.effort or (players.gemini_effort(cfg, job, cfg["effort"].get(role),
-                                                   key="unstuck" if phase == "unstuck" else None)
+                                                   key="unstuck" if phase == "unstuck" else
+                                                   "check" if phase in CHECK_PHASES else None)
                              if player == "gemini" else ("medium" if phase == "unstuck" else cfg["effort"].get(role)))
     model = opts.model or (players.agy_model(cfg, player, job, effort,
-                                             kind="check" if phase in ("final_check", "unstuck") else None,
+                                             kind="check" if phase in ("final_check", "unstuck", *CHECK_PHASES)
+                                             else None,
                                              retry=tries >= 1)
                            if player != "claude" else execute_model(cfg, role, tries))
     brief = draft = base = base_record = None
@@ -1756,6 +1761,11 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     elif phase == "final_fix":
         prompt = render_prompt("execute_final_fix.md", **values)
         label = "final check fixes"
+    elif phase in CHECK_PHASES:
+        check_file = item_dir / "PLAN.md" if phase == "plan_check" else item_dir / "steps" / str(d.get("brief") or "")
+        check_before = check_file.read_text(encoding="utf-8") if check_file.is_file() else ""
+        prompt, label = check_prompt(phase, item_dir, item, d, player, values, has_audits, work.name, repo), \
+            ("plan check" if phase == "plan_check" else f"brief check {step:02d}")
     else:
         # An idea about a project goes into the app's copy of it once the report is written, and waits
         # there for the user's folder (PRODUCT.md section 11, SPEC.md 5.9).
@@ -1786,6 +1796,8 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
                 design if phase == "design" else
                 [str(item_dir / lab.FINAL_CHECK)] if phase == "final_check" else
                 [str(item_dir / "steps" / f"{step:02d}-unstuck.md")] if phase == "unstuck" else
+                [str(item_dir / "PLAN.md"), str(progress_file)] if phase == "plan_check" else
+                [str(check_file)] if phase == "brief_check" else
                 [str(brief), str(progress_file)] + ([str(map_file)] if map_before is not None else [])
                 if brief else [str(item_dir / "*")])
     spec = claude_run.RunSpec(
@@ -1881,6 +1893,10 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         if ok:
             item["final_check"] = {"state": "checked", "depth": fc_depth, "at": time.time(),
                                    "note": f"Gemini finished the {fc_depth} final check"}
+    elif phase in CHECK_PHASES:
+        ok = not stopped_early and checked_now(check_file, check_before)
+        if ok:
+            lab.record_checked(item_dir, item, lab.check_key(phase, step), player, res.run_id)
     elif phase == "final_fix":
         fix_file = item_dir / lab.FINAL_FIX
         ok = (not stopped_early and fix_file.is_file() and fix_file.stat().st_size > 0
@@ -1890,6 +1906,8 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
                                    "note": "Claude answered Gemini's final check"}
     else:
         ok = bool(progress and progress.state == "DONE" and (item_dir / "REPORT.md").exists())
+    if ok and phase in ("plan", "outline") or ok and phase == "brief" and progress and progress.state != "BLOCKED":
+        lab.record_written(item_dir, item, lab.check_key(phase, step), player)   # the other side checks it
     lab.commit(work, f"{label}{'' if ok else ' (unfinished)'}: {res.run_id}")
     patches = lab.export_patches(item_dir, item, step if phase == "step" else None)
     note = "" if ok else f"{label} not finished"
@@ -1998,6 +2016,43 @@ def rule_change_note(eff: rules.Effective) -> str:
               if eff.project_privacy == "strict" else
               " This idea is strict, so it has no open internet." if eff.strict else "")
     return render_prompt("rule_change.md", current_rules=current, tool_list=tools, strict_note=strict)
+
+
+CHECKED_RE = re.compile(r"^##\s+Checked by\b", re.MULTILINE)
+
+
+def checked_now(path: Path, before: str) -> bool:
+    """Whether a check run added its "## Checked by" section to the file (one more than before)."""
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    return len(CHECKED_RE.findall(text)) > len(CHECKED_RE.findall(before))
+
+
+def check_prompt(phase: str, item_dir: Path, item: dict, d: dict, player: str, values: dict, has_audits: bool,
+                 workdir: str, repo: bool) -> str:
+    """The prompt of a check run: the other side reads a plan or brief before anything is built from it."""
+    key = lab.check_key(phase, int(d.get("step") or 0))
+    writer = PLAYERS.get(str((item.get("written_by") or {}).get(key) or "claude"), "Claude")
+    checker = PLAYERS.get(player, "Claude")
+    if writer == checker:
+        writer = f"another {writer} run"
+    audits_note = (f", and the audits (`{workdir}\\.claude_audits\\AUDIT_INDEX.md` and the `AUDIT.md` files it "
+                   "lists), which say what the code does and where" if has_audits else "")
+    if phase == "plan_check":
+        return render_prompt(
+            "execute_check.md", **values, what="plan", writer=writer, checker=checker, file="PLAN.md",
+            also=", and in `PROGRESS.md` when a step's line changes (the same numbers and format)",
+            read_list=("`PROPOSAL.md` (the user's lines under \"Your notes\" override the rest), `FORM.md` if "
+                       "there is one, then `PLAN.md` and `PROGRESS.md`" + (f"; look through `{workdir}\\` for the "
+                       f"existing code it changes{audits_note}" if repo else "")),
+            extra_checks=("- **steps too big for one run** (over about 600 new lines with tests): split them, "
+                          "keeping the numbering of `PROGRESS.md` in step; a missing checkpoint;\n"))
+    return render_prompt(
+        "execute_check.md", **values, what="brief", writer=writer, checker=checker,
+        file=f"steps\\{d.get('brief')}", also="",
+        read_list=(f"`PLAN.md` (its conventions, shared design and the sections of the steps this brief covers), "
+                   f"`GUIDE.md`, the code in `{workdir}\\` these steps build on{audits_note}, then "
+                   f"`steps\\{d.get('brief')}`"),
+        extra_checks="- **tests** that don't try to break the step (hostile input, failure paths);\n")
 
 
 def look_prompt(phase: str, item_dir: Path, values: dict) -> str:
@@ -2854,6 +2909,7 @@ def trigger(args) -> int:
 
 
 PLAYER_PHASES = {"council": "gemini", "final_check": "gemini"}  # jobs another quota always pays for (NEXT-PLAN 6.4/6.3)
+CHECK_PHASES = ("plan_check", "brief_check")   # the other side checks a plan or a brief (2026-12-16)
 
 
 def assign_players(tasks: list[Task], cfg: dict, settings: dict, reading, projects: dict,
@@ -2874,6 +2930,23 @@ def assign_players(tasks: list[Task], cfg: dict, settings: dict, reading, projec
             continue
         if phase in PLAYER_PHASES:
             t.data["player"] = PLAYER_PHASES[phase]
+            continue
+        if phase in CHECK_PHASES:
+            # The other side checks a plan or brief (2026-12-16): Claude's by Gemini, Gemini's by Claude;
+            # the writer's own side, fresh, when Gemini may not read this project.
+            slug = t.data.get("slug") or ""
+            item_dir = lab_dir / slug if slug else None
+            item = lab.load_item(item_dir) if item_dir and item_dir.exists() else {}
+            project = projects.get(item.get("project")) if item.get("kind") == "repo" else None
+            eff = item_rules(item_dir, item, projects) if item else rules.effective(None)
+            key = lab.check_key(phase, int(t.data.get("step") or 0))
+            writer = str((item.get("written_by") or {}).get(key) or "claude")
+            other = "gemini" if writer == "claude" else "claude"
+            if other == "gemini" and not players.gemini_allowed(eff.values["privacy"], project):
+                other, why = "claude", "strict privacy keeps it on Claude: a fresh Claude run checks it"
+            else:
+                why = f"{PLAYERS.get(other, 'Claude')} checks what {PLAYERS.get(writer, 'Claude')} wrote"
+            t.data.update(player=other, player_why=why)
             continue
         job = players.job_of(phase)
         if not job:
@@ -2910,7 +2983,7 @@ def hold_player_tasks(tasks: list[Task], cfg: dict, settings: dict, now: float, 
             reading = gemini.fresh_quota(STATE / "gemini_usage.json", now, read) or {}
         why = quota_gate(gemini.group_of(reading, player), player_limits(cfg, settings, player, now), now,
                          PLAYERS[player], force)
-        if why and t.data.get("phase") == "final_check" and "weekly usage" in why:
+        if why and t.data.get("phase") in ("final_check", *CHECK_PHASES) and "weekly usage" in why:
             # NEXT-PLAN 6.9: a final check doesn't wait days for Gemini's week. A 5-hour limit is
             # waited out (hours); a spent week goes to Claude in Antigravity, then to Claude, who
             # still checks read-only as a reviewer.
@@ -2920,7 +2993,8 @@ def hold_player_tasks(tasks: list[Task], cfg: dict, settings: dict, now: float, 
                 t.data["player"] = other
             else:
                 t.data["player"] = "claude"
-            t.data["player_why"] = f"{why}, so {PLAYERS.get(t.data['player'], 'Claude')} does the final check"
+            t.data["player_why"] = (f"{why}, so {PLAYERS.get(t.data['player'], 'Claude')} does the "
+                                    + ("final check" if t.data.get("phase") == "final_check" else "check"))
             keep.append(t)
         elif why:
             held.append(f"{t.title[:60]}: waits, {why}")

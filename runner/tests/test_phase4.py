@@ -132,7 +132,9 @@ class PromptTests(TempDirs):
                  # a picture for every new idea and project (2026-12-11)
                  "pictures",
                  # Gemini's final check before the report (NEXT-PLAN 6.3, 2026-12-15)
-                 "depth_note", "try_note"}
+                 "depth_note", "try_note",
+                 # the other side checks every plan and brief (2026-12-16)
+                 "checker", "writer", "extra_checks", "read_list", "also"}
         for f in idle_runner.PROMPTS.glob("*.md"):
             used = set(re.findall(r"\{\{(\w+)\}\}", f.read_text(encoding="utf-8")))
             self.assertLessEqual(used, known, f.name)

@@ -924,6 +924,16 @@ discussion below:
     Since 2026-12-16 the other side checks: an app Gemini helped build (`item.json` `builders`) is
     checked by Claude in Antigravity instead. When the checker's week is spent, the check goes to
     Claude in Antigravity, then to Claude (still read-only); a 5-hour limit is waited out.
+  - **The other side checks every plan and brief** (the user's decision of 2026-12-16). Before
+    anything is built from a plan or a brief, the other model reads it: Claude's by Gemini (agy,
+    `gemini-4-neon`, high), Gemini's by Claude (Opus, high). One run (`plan_check` before the guide
+    book, `brief_check` before the brief's first step; `prompts\execute_check.md`) fixes errors,
+    gaps, contradictions and security holes in place, without re-planning what is fine, and adds
+    `## Checked by <model> (<date>)` listing each change. `item.json` `written_by` records who wrote
+    each (`plan`, `brief-NN`) and `checks` when it was checked (`lab.checks_due`). A strict idea, or
+    a spent Gemini week, gets a fresh run of the writer's own side instead; a check that fails twice
+    is skipped, so it never blocks the build. A plan already revised from a council review needs no
+    check. Plans and briefs written before the decision have no record and no check.
   - **The idea thinkerer as a project of its own** (NEXT-PLAN 7; built 2026-12-15). `_claude` now
     uses its own copy under `copies\_claude\` like every other registered project (`copies.py`).
     "Update my folder (and restart)" fast-forwards `C:\Projects\_claude`, saves the previous commit

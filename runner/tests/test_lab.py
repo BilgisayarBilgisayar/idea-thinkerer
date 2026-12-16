@@ -2015,3 +2015,104 @@ class GuideBookTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CrossCheckTests(unittest.TestCase):
+    """The user's decision of 2026-12-16: every plan and brief is checked by the other model before
+    anything is built from it (Claude's by Gemini, Gemini's by Claude), which fixes it in place."""
+    setUp, tearDown, fake_run, run_phase = (GuideBookTests.setUp, GuideBookTests.tearDown, GuideBookTests.fake_run,
+                                            GuideBookTests.run_phase)
+
+    def item(self):
+        return lab.load_item(self.item_dir)
+
+    def test_what_is_due_and_when(self):
+        progress = parse_progress("State: ACTIVE\n- [ ] 01 a\n- [ ] 02 b\n")
+        item = {"written_by": {"plan": "gemini", "brief-01": "gemini", "brief-02": "claude"},
+                "checks": {"brief-02": {"at": 1}}}
+        self.assertEqual(lab.checks_due(item, progress), ("plan", "brief-01"))
+        started = parse_progress("State: ACTIVE\n- [x] 01 a\n- [ ] 02 b\n")
+        self.assertEqual(lab.checks_due(item, started), ())          # built from them already: too late
+        self.assertEqual(lab.checks_due({**item, "council": {"state": "done"}}, progress), ("brief-01",))
+        self.assertEqual(lab.checks_due({}, progress), ())             # written before 2026-12-16: no record
+
+    def test_the_queue_checks_before_building(self):
+        steps = parse_progress("State: ACTIVE\n- [x] 01 a\n- [ ] 02 b\n- [ ] 03 c\n")
+        task = lambda **kw: plan_execute(                              # noqa: E731
+            [prop("a.md", "APPROVED")], {"a": Item("a", steps, briefs={2: "02-03-brief.md", 3: "02-03-brief.md"},
+                                                   **kw)}, {}, {}, DEFAULTS)
+        t = task(guide="missing", checks_due=("plan",))
+        self.assertEqual((t.data["phase"], t.cost), ("plan_check", DEFAULTS["costs"]["check"]))
+        t = task(guide="ok", checks_due=("brief-02",))
+        self.assertEqual((t.data["phase"], t.data["step"], t.data["brief"]), ("brief_check", 2, "02-03-brief.md"))
+        self.assertEqual(task(guide="ok").data["phase"], "step")
+        given_up = plan_execute([prop("a.md", "APPROVED")],
+                                {"a": Item("a", steps, briefs={2: "02-03-brief.md"}, guide="ok",
+                                           checks_due=("brief-02",))},
+                                {}, {"execute:a:brief_check:2": DEFAULTS["runs"]["max_attempts"]}, DEFAULTS)
+        self.assertEqual(given_up.data["phase"], "step")              # a check never blocks the build
+
+    def test_the_other_side_checks(self):
+        from decide import Task
+        item = self.item()
+        lab.record_written(self.item_dir, item, "brief-02", "gemini")
+        mk = lambda: Task("execute", "A: check", 3, {"slug": "a", "phase": "brief_check", "step": 2})   # noqa: E731
+        t = mk()
+        self.ir.assign_players([t], DEFAULTS, {}, None, {}, 0, lab_dir=self.lab_dir)
+        self.assertEqual(t.data["player"], "claude")
+        self.assertEqual(t.data["player_why"], "Claude checks what Gemini wrote")
+        lab.record_written(self.item_dir, self.item(), "brief-02", "claude")
+        t = mk()
+        self.ir.assign_players([t], DEFAULTS, {}, None, {}, 0, lab_dir=self.lab_dir)
+        self.assertEqual((t.data["player"], t.data["player_why"]), ("gemini", "Gemini checks what Claude wrote"))
+        (self.item_dir / "rules.json").write_text('{"rules": {"privacy": "strict"}}', encoding="utf-8")
+        t = mk()
+        self.ir.assign_players([t], DEFAULTS, {}, None, {}, 0, lab_dir=self.lab_dir)
+        self.assertEqual(t.data["player"], "claude")                   # Gemini never reads a strict idea
+
+    def test_a_brief_check_fixes_the_brief_and_is_recorded(self):
+        import gate
+        brief = self.item_dir / "steps" / "02-03-brief.md"
+        lab.record_written(self.item_dir, self.item(), "brief-02", "gemini")
+
+        def check(spec):
+            brief.write_text(brief.read_text(encoding="utf-8") + "\n## Checked by Claude (2026-12-16)\n- x\n",
+                             encoding="utf-8")
+
+        self.do = check
+        from types import SimpleNamespace
+        from decide import Task
+        import copy
+        task = Task("execute", "A: check the brief for steps from 02", 3,
+                    {"slug": "a", "proposal": "a.md", "phase": "brief_check", "step": 2, "brief": "02-03-brief.md",
+                     "player": "claude", "step_text": "", "interrupted": "", "keep_going": False})
+        opts = SimpleNamespace(model=None, effort=None, force=True, test_wrap_up_after=None, test_kill_after=None,
+                               projects=str(self.tmp / "projects.toml"))
+        st = {"attempts": {}, "meta": {}}
+        record = self.ir.run_execute(task, copy.deepcopy(DEFAULTS), st, None, opts)
+        self.assertTrue(record["ok"], record["note"])
+        spec = self.specs[-1]
+        self.assertEqual((spec.model, spec.effort), ("opus", "high"))
+        self.assertEqual(spec.writable, [str(brief)])
+        self.assertFalse(gate.matches(str(self.item_dir / "app" / "x.py"), spec.writable))
+        self.assertIn("Gemini wrote `steps\\02-03-brief.md`", spec.prompt)
+        self.assertIn("## Checked by Claude", spec.prompt)
+        self.assertNotIn("{{", spec.prompt)
+        self.assertEqual(self.item()["checks"]["brief-02"]["by"], "claude")
+        self.assertEqual(lab.checks_due(self.item(), parse_progress(
+            (self.item_dir / "PROGRESS.md").read_text(encoding="utf-8"))), ())
+        self.assertEqual(self.ir.cost_key(record), "check")
+        # a check that adds no "Checked by" section didn't happen
+        lab.record_written(self.item_dir, self.item(), "brief-02", "gemini")
+        self.do = lambda spec: None
+        record = self.ir.run_execute(task, copy.deepcopy(DEFAULTS), st, None, opts)
+        self.assertFalse(record["ok"])
+        self.assertNotIn("brief-02", self.item().get("checks") or {})
+
+    def test_a_written_brief_records_its_writer(self):
+        brief = self.item_dir / "steps" / "04-brief.md"
+        (self.item_dir / "steps" / "04-05-brief.md").unlink()
+        self.do = lambda spec: brief.write_text("# Brief 04\n", encoding="utf-8") and None
+        record, _ = self.run_phase("brief", step=4)
+        self.assertTrue(record["ok"], record["note"])
+        self.assertEqual(self.item()["written_by"], {"brief-04": "claude"})

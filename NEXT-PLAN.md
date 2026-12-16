@@ -329,7 +329,9 @@ stay out; a strict project gets its data rules in `extra_deny`, so runs can't re
 1. **Looks are drawn, never described — BUILT 2026-12-16.** A new look asked for on a project's page goes
    straight to three drawn looks, and the pick is the approval; every look shows each screen with a UI of
    its own (the map, for the idea thinkerer), not only the main screen (SPEC 5.3).
-2. **An idea and its project on one page (for v2).** "Gıramırli 2.2" (an idea) and "gramirli" (the
+2. **The other side checks every plan and brief — BUILT 2026-12-16** (the user: "yours from Gemini's
+   review and Gemini's from yours"). Reading and fixing costs a fraction of writing. SPEC 5.7.
+3. **An idea and its project on one page (for v2).** "Gıramırli 2.2" (an idea) and "gramirli" (the
    project) are two pages that show different things: audits and the map belong to the project. For
    now the idea's "Improves <project>" chip links to the project's page. v2 could show both together.
 

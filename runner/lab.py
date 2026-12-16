@@ -99,6 +99,48 @@ def setup_item(slug: str, proposal_path: Path, projects: dict, lab: Path = LAB) 
     return item
 
 
+# ---------- the other side checks every plan and brief (the user's decision of 2026-12-16) ----------
+#
+# A plan or a brief is read by the other model before anything is built from it: Claude's by Gemini,
+# Gemini's by Claude (the writer's own side, with a fresh context, when the other can't: a spent week, a
+# strict project). The checker fixes what's wrong in place and adds "## Checked by ..." at the end.
+# item.json "written_by": {"plan": player, "brief-NN": player} (recorded when they are written) and
+# "checks": {key: {"at", "by", "run"}}. Plans and briefs written before 2026-12-16 have no record and
+# get no check.
+
+def check_key(phase: str, step: int = 0) -> str:
+    return "plan" if phase in ("plan", "outline", "plan_check") else f"brief-{step:02d}"
+
+
+def checks_due(item: dict, progress) -> tuple[str, ...]:
+    """The plan or briefs written and not checked yet, before anything is built from them: "plan" while
+    no step is done (and no council review revised it), "brief-NN" while its first step isn't done."""
+    written, checked = item.get("written_by") or {}, item.get("checks") or {}
+    done = {s.n for s in progress.steps if s.done} if progress else set()
+    council_done = (item.get("council") or {}).get("state") == "done"
+    out = []
+    for key in written:
+        if key in checked:
+            continue
+        if key == "plan" and not done and not council_done:
+            out.append(key)
+        elif key.startswith("brief-") and key[6:].isdigit() and int(key[6:]) not in done:
+            out.append(key)
+    return tuple(out)
+
+
+def record_written(item_dir: Path, item: dict, key: str, player: str) -> None:
+    """Who wrote a plan or brief, so the other side checks it; a new one needs a new check."""
+    item.setdefault("written_by", {})[key] = player
+    (item.get("checks") or {}).pop(key, None)
+    save_item(item_dir, item)
+
+
+def record_checked(item_dir: Path, item: dict, key: str, player: str, run: str) -> None:
+    item.setdefault("checks", {})[key] = {"at": time.time(), "by": player, "run": run}
+    save_item(item_dir, item)
+
+
 def take_picked_look(picked: Path, item_dir: Path) -> bool:
     """A new look you picked on a project's page (projectwork.pick_look): its pages and pictures go to
     the idea's design\\, and the record says you tried the app and picked it, so its design is written
@@ -352,7 +394,8 @@ def load_items(lab: Path = LAB) -> dict[str, Item]:
                                     unstuck_steps=tuple(int(n) for n in (item.get("unstuck_steps") or [])
                                                         if str(n).isdigit()),
                                     last_player=str((item.get("last_run") or {}).get("player") or "claude"),
-                                    last_at=float((item.get("last_run") or {}).get("at") or 0))
+                                    last_at=float((item.get("last_run") or {}).get("at") or 0),
+                                    checks_due=checks_due(item, progress) if building else ())
         if items[item_dir.name].change:
             items[item_dir.name].change_key = change_key(item_dir)
     return items

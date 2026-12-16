@@ -145,6 +145,8 @@ class Item:
     unstuck_steps: tuple = ()      # step numbers that already got a cross-model second opinion (NEXT-PLAN 6.3)
     last_player: str = "claude"    # who ran the last attempt ("claude", "gemini", or "agy_claude")
     last_at: float = 0.0           # when its last run was (item.json last_run.at): items take turns
+    checks_due: tuple = ()         # the plan or briefs the other model checks next (lab.checks_due):
+                                   # "plan", "brief-NN"
 
     def group_of(self, n: int) -> tuple[int, int]:
         """The steps that share a brief with step n: its group from PLAN.md, or just n."""
@@ -173,6 +175,12 @@ def parse_progress(text: str) -> Progress:
 # functions are built first, plainly; the user tries the app, picks one of three looks, approves the
 # design, and only then are these built (the user's choice of 2026-12-09; SPEC.md 5.3).
 LOOK_STEP_RE = re.compile(r"^\s*Look\s*[:\-–—]", re.IGNORECASE)
+
+
+def brief_first(name: str) -> int:
+    """The first step a brief covers, from its name (steps\\NN-brief.md, NN-MM-brief.md); 0 if none."""
+    m = re.match(r"(\d+)(?:-\d+)?-brief\.md$", name or "")
+    return int(m.group(1)) if m else 0
 
 
 def is_look_step(text: str) -> bool:
@@ -288,6 +296,10 @@ def execute_tasks(proposals: list[Proposal], items: dict[str, Item], seen: dict,
             phase, cost, step, label = "council", 0, 0, "Gemini reviews the plan"
         elif item.council == "revise":
             phase, cost, step, label = "council_revise", costs["council_revise"], 0, "revise the plan from Gemini's review"
+        # The other model checks the plan before the guide book is written from it (2026-12-16).
+        elif ("plan" in item.checks_due
+              and attempts.get(f"execute:{slug}:plan_check:0", 0) < runs["max_attempts"]):
+            phase, cost, step, label = "plan_check", costs.get("check", 3), 0, "check the plan"
         # The guide book (the user's choice of 2026-12-06): nothing is built before you approve it.
         elif item.guide == "missing" and any(not s.done for s in progress.steps):
             phase, cost, step, label = "guide", costs["guide"], 0, "write the guide book"
@@ -337,6 +349,14 @@ def execute_tasks(proposals: list[Proposal], items: dict[str, Item], seen: dict,
                 phase, cost, step, step_text = "brief", brief_cost(costs, last - first + 1), first, nxt.text
                 label = f"brief for step {first:02d}" if last == first else f"brief for steps {first:02d}-{last:02d}"
                 extra["last"] = last
+            elif (nxt and f"brief-{brief_first(item.briefs.get(nxt.n, '')):02d}" in item.checks_due
+                  and attempts.get(f"execute:{slug}:brief_check:{brief_first(item.briefs[nxt.n])}", 0)
+                  < runs["max_attempts"]):
+                # the other model checks the brief before its steps are built from it (2026-12-16)
+                first = brief_first(item.briefs[nxt.n])
+                phase, cost, step, label = "brief_check", costs.get("check", 3), first, \
+                    f"check the brief for steps from {first:02d}"
+                extra["brief"] = item.briefs[nxt.n]
             elif nxt:
                 step_key = f"execute:{slug}:step:{nxt.n}"
                 if (attempts.get(step_key, 0) >= runs["max_attempts"]
