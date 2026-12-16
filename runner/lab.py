@@ -93,9 +93,29 @@ def setup_item(slug: str, proposal_path: Path, projects: dict, lab: Path = LAB) 
     # The files you attached to the idea or the proposal (copied: if setup fails they stay where they were).
     attachments.merge(proposal_path.parent.parent / attachments.ATTACH / proposal_path.stem,
                       item_dir / attachments.ATTACH, move=False)
+    take_picked_look(proposal_path.parent.parent / "looks" / proposal_path.stem, item_dir)
     save_item(item_dir, item)
     ensure_audits(item_dir, item, projects)
     return item
+
+
+def take_picked_look(picked: Path, item_dir: Path) -> bool:
+    """A new look you picked on a project's page (projectwork.pick_look): its pages and pictures go to
+    the idea's design\\, and the record says you tried the app and picked it, so its design is written
+    from the pick once the Look steps come. Copied: the original stays in ideas\\looks\\."""
+    info = read_json(picked / "pick.json", {}) if picked.is_dir() else {}
+    if not isinstance(info, dict) or not int(info.get("pick") or 0):
+        return False
+    dest = item_dir / shots.DESIGN_DIR
+    dest.mkdir(parents=True, exist_ok=True)
+    for p in picked.iterdir():
+        if p.is_file() and p.name != "pick.json":
+            shutil.copy2(p, dest / p.name)
+    at = float(info.get("at") or time.time())
+    save_design_record(item_dir, {"tried": at, "offered": at, "pick": int(info["pick"]),
+                                  "note": str(info.get("note") or ""), "picked": at,
+                                  "from_project": str(info.get("project") or "")})
+    return True
 
 
 def ensure_audits(item_dir: Path, item: dict, projects: dict) -> bool:
@@ -745,7 +765,7 @@ def approve_guide(item_dir: Path) -> None:
 
 CHANGE, MAP_DIR = "CHANGE.md", ".map"
 CHANGE_FILES = (maps.MAP, GUIDE, "PLAN.md", "PROGRESS.md", CHANGE)
-OUTCOME_RE = re.compile(r"^\W*Outcome:\W*(applied|asks|no change)\b", re.IGNORECASE | re.MULTILINE)
+OUTCOME_RE = re.compile(r"^\W*Outcome:\W*(applied|asks|looks|no change)\b", re.IGNORECASE | re.MULTILINE)
 UNDERSTOOD_RE = re.compile(r"What I understood:\**\s*(.+?)\s*(?=\n\s*\n|\n#|\Z)", re.IGNORECASE | re.DOTALL)
 OPTIONS_RE = re.compile(r"^#+\s*Options\s*$(.*?)(?=^#|^\W*Outcome:|\Z)", re.IGNORECASE | re.MULTILINE | re.DOTALL)
 OPTION_RE = re.compile(r"^\s*(?:[-*]|\d+[.)])\s+(.+?)\s*$")
@@ -966,7 +986,8 @@ def last_answer(item_dir: Path, text: str | None = None) -> str:
 
 
 def outcome(answer: str) -> str:
-    """"applied", "asks", "no change", or "" when the answer doesn't say."""
+    """"applied", "asks", "looks" (a project's new look: three are drawn to pick from), "no change",
+    or "" when the answer doesn't say."""
     found = OUTCOME_RE.findall(answer)
     return found[-1].lower() if found else ""
 

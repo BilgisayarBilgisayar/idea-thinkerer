@@ -18,7 +18,8 @@ Look steps at the end of `PROGRESS.md` will then style every screen.
    - **A product with screens** (a new app, or a copy of an existing project whose plan has Look
      steps because a new look was asked for): write `design\looks.md` and `design\look-1.html`,
      `design\look-2.html` and `design\look-3.html`: three looks for the user to choose from, each
-     showing the app's real main screen. Don't write `DESIGN.md` or `design\mock.html`: they are
+     showing the app's real main screen, plus `design\look-<n>-<screen>.html` in each look for every
+     screen with a UI of its own ("Three looks to choose from" below). Don't write `DESIGN.md` or `design\mock.html`: they are
      written from the look the user picks. For a copy, all three are new directions, but keep what
      its users rely on (where things are, the shortcuts they know).
    - **A product with no screens:** write only `DESIGN.md`, with `## No screens`.

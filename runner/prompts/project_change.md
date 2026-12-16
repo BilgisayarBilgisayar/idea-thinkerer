@@ -35,6 +35,12 @@ the runner):
 - **Unclear,** or open to more than one reading: don't guess. Ask one short question, with the
   readings as the options. Don't change the map.
 - If the user only asked a question and wants nothing changed, answer it (`Outcome: no change`).
+- **A new look** for an app with screens (a redesign, a restyle, "it looks plain"), and nothing
+  else: the user judges looks from pictures, never from words. Don't describe, name or compare
+  looks. Answer with "What I understood", "What it touches", a `### Proposal` with only `Title:`
+  and `Cost:` (for styling every screen in the look they will pick), `Size: bigger` and
+  `Outcome: looks`. The next run draws three looks of the app's real screens, and the user's pick
+  approves the work. A request that wants new functions as well is a bigger one (`Outcome: asks`).
 
 **To apply a small one,** in `MAP.md`: {{map_apply}} Change nothing else in the map. If the
 change brings nothing new to the map, leave it as it is.
@@ -77,7 +83,8 @@ Outcome: applied
 - One line per part under "What it touches"; write "The whole project" when it concerns all of it.
 - `Size:` is `small (about N%)` or `bigger`. Leave it out when you only ask a question or answer one.
 - The last line is exactly one of `Outcome: applied` (a small one, applied), `Outcome: asks` (a
-  question, or a bigger one's proposal) or `Outcome: no change`, after a blank line.
+  question, or a bigger one's proposal), `Outcome: looks` (a new look, drawn next) or
+  `Outcome: no change`, after a blank line.
 - When you ask, the user's answer comes back to you in a new round.
 
 Reply with one sentence.

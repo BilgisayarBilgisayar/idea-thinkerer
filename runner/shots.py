@@ -37,14 +37,64 @@ LOOKS, LOOKS_NOTE = 3, "looks.md"
 LOOK_PAGES = tuple(f"look-{n}.html" for n in range(1, LOOKS + 1))
 PAGES = (MOCK,) + LOOK_PAGES
 SIZES = {"desktop": (1440, 900, 1), "phone": (390, 844, 2)}   # page width, height, zoom
+# Every screen or idea with a UI of its own gets its own page in each look (the user's request of
+# 2026-12-16: the idea thinkerer's look was settled, but its map still needed pictures): the main
+# screen is look-2.html, its others look-2-<screen>.html (look-2-map.html), and the same for the mock.
+SCREEN = r"(?:-[a-z0-9][a-z0-9-]{0,39})?"
+PAGE_RE = re.compile(rf"^(mock|look-[1-{LOOKS}]){SCREEN}\.html$")
+PICTURE_RE = re.compile(rf"^(mock|look-[1-{LOOKS}]){SCREEN}-(desktop|phone)\.png$")
+SCREENS_RE = re.compile(r"^#+\s*Screens\s*$(.*?)(?=^#|\Z)", re.IGNORECASE | re.MULTILINE | re.DOTALL)
+SCREEN_LINE_RE = re.compile(r"^\s*[-*]\s*`?([a-z0-9][a-z0-9-]*)`?\s*[:\-–—]\s*(.+?)\s*$")
+# A run may never write these: they are the runner's pictures (protected by pattern in a run's rules).
+PICTURE_GLOBS = tuple(f"*-{s}.png" for s in SIZES)
 
 
 def picture(page: str, size: str) -> str:
-    """The name of a page's picture at one size: mock-desktop.png, look-2-phone.png."""
+    """The name of a page's picture at one size: mock-desktop.png, look-2-phone.png, look-2-map-phone.png."""
     return f"{Path(page).stem}-{size}.png"
 
 
-PICTURES = frozenset(picture(p, s) for p in PAGES for s in SIZES)   # the runner's pictures, never a run's
+PICTURES = frozenset(picture(p, s) for p in PAGES for s in SIZES)   # the main screens' pictures
+
+
+def is_picture(name: str) -> bool:
+    """Whether a file name is one of the runner's pictures of a design page (any screen)."""
+    return bool(PICTURE_RE.match(name))
+
+
+def pages(folder: Path) -> list[str]:
+    """The design pages in a design folder: the mock and the looks, each with its screens."""
+    return sorted(p.name for p in folder.iterdir() if p.is_file() and PAGE_RE.match(p.name)) \
+        if folder.is_dir() else []
+
+
+def screen_names(folder: Path) -> dict[str, str]:
+    """{screen: its name} from looks.md's "## Screens" list (`- map: The map`)."""
+    note = folder / LOOKS_NOTE
+    m = SCREENS_RE.search(note.read_text(encoding="utf-8", errors="replace")) if note.is_file() else None
+    found = (SCREEN_LINE_RE.match(line) for line in (m.group(1) if m else "").splitlines())
+    return {f.group(1): f.group(2) for f in found if f}
+
+
+LOOK_RE = re.compile(r"^##\s+Look\s+(\d+)\s*[:.\-–—]?\s*(.*?)\s*$", re.MULTILINE)
+
+
+def look_names(folder: Path) -> dict[int, str]:
+    """{number: name} from looks.md's "## Look N: name" headings."""
+    note = folder / LOOKS_NOTE
+    text = note.read_text(encoding="utf-8", errors="replace") if note.is_file() else ""
+    return {int(m.group(1)): m.group(2) for m in LOOK_RE.finditer(text)}
+
+
+def screens(folder: Path, base: str) -> list[tuple[str, str]]:
+    """The pages of one look or of the mock (base "look-2" or "mock"), main screen first:
+    [(page, screen), ...], screen "" for the main one. The others follow looks.md's "## Screens"
+    order, then any it doesn't list, by name."""
+    main = f"{base}.html"
+    others = {p[len(base) + 1:-5]: p for p in pages(folder) if p.startswith(base + "-")
+              and not re.match(r"\d", p[len(base) + 1:])}            # look-1-x, never look-12
+    order = [s for s in screen_names(folder) if s in others] + sorted(s for s in others if s not in screen_names(folder))
+    return ([(main, "")] if (folder / main).is_file() else []) + [(others[s], s) for s in order]
 TIMEOUT = 60
 FRAME = ("<!doctype html><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; "
          "frame-src file:; style-src 'unsafe-inline'\"><style>html,body{{margin:0;overflow:hidden}}"
@@ -113,10 +163,12 @@ def design_shots(item_dir: Path, browser: Path | None = None, run: Callable = su
     """Pictures of the item's mock and of the looks offered, those that are new or changed since their
     pictures. Returns a note for the run record ("" when there was nothing to photograph, for example a
     product with no screens). Never raises."""
-    todo = [p for p in PAGES if (item_dir / DESIGN_DIR / p).is_file() and stale(item_dir, p)]
+    todo = [p for p in pages(item_dir / DESIGN_DIR) if stale(item_dir, p)]
     if not todo:
         return ""
-    what = "the look" if len(todo) == 1 else f"the {len(todo)} looks"
+    looks = {PAGE_RE.match(p).group(1) for p in todo}
+    what = ("the look" if len(todo) == 1 else f"the {len(looks)} looks" if len(looks) == len(todo) else
+            f"the {len(todo)} screens of {'the look' if len(looks) == 1 else f'{len(looks)} looks'}")
     browser = browser or find_browser()
     if browser is None:
         return f"no Edge or Chrome was found, so {what} {'has' if len(todo) == 1 else 'have'} no pictures yet"

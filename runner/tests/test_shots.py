@@ -39,6 +39,28 @@ class ShotsTests(unittest.TestCase):
             self.assertIn(flag, cmd)
         self.assertTrue(cmd[-1].startswith("file:///"))
 
+    def test_every_screen_of_its_own_has_a_page(self):
+        """The user's request of 2026-12-16: each look shows every screen with a UI of its own."""
+        d = self.item / "design"
+        (d / "looks.md").write_text("# Looks\n\n## Screens\n- map: The map\n- player: The player\n\n## Look 1: Ink\n",
+                                    encoding="utf-8")
+        for name in ("look-1.html", "look-1-player.html", "look-1-map.html", "look-1-zeta.html", "mock.html",
+                     "look-2.html", "notes.html", "look-1-map-desktop.png"):
+            (d / name).write_text("x", encoding="utf-8")
+        self.assertEqual(shots.screens(d, "look-1"), [("look-1.html", ""), ("look-1-map.html", "map"),
+                                                      ("look-1-player.html", "player"), ("look-1-zeta.html", "zeta")])
+        self.assertEqual(shots.screens(d, "look-3"), [])
+        self.assertEqual(shots.pages(d), ["look-1-map.html", "look-1-player.html", "look-1-zeta.html", "look-1.html",
+                                          "look-2.html", "mock.html"])
+        self.assertTrue(shots.is_picture("look-1-map-phone.png"))
+        self.assertTrue(shots.is_picture("mock-desktop.png"))
+        self.assertFalse(shots.is_picture("look-9-phone.png"))
+        self.assertFalse(shots.is_picture("notes-phone.png"))
+        self.assertEqual(shots.look_names(d), {1: "Ink"})
+        note = shots.design_shots(self.item, Path("edge.exe"), self.fake_run())
+        self.assertEqual(note, "pictures of the 6 screens of 3 looks were taken")
+        self.assertTrue((d / "look-1-player-phone.png").exists())
+
     def test_pictures_at_laptop_and_phone_size(self):
         self.assertEqual(shots.design_shots(self.item, Path("edge.exe"), self.fake_run()), "")   # no mock: none
         (self.item / "design" / "mock.html").write_text("<p>Picks</p>", encoding="utf-8")

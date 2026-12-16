@@ -41,6 +41,7 @@ import audits
 import branches
 import lab
 import maps
+import shots
 from common import LAB, PROJECT_DATA, PROPOSALS, read_json, write_json, write_text
 from tasks import batch_key, slugify, unique_slug                     # noqa: F401  (batch_key: for the page)
 
@@ -216,27 +217,24 @@ def pending_offer(where: Path) -> dict | None:
     return o if isinstance(o, dict) and lab.change_state(where) == "asks" else None
 
 
-def approve_offer(where: Path, name: str, proposals: Path = PROPOSALS, day: str = "") -> str:
-    """Approve: the short proposal becomes approved work about this project
-    (ideas\\proposals\\<slug>.md, APPROVED), with the conversation as its notes, and takes the normal
-    path. The map goes back to how Claude last answered it: the idea's own map starts from the
-    project's, and reshapes it there. Returns the proposal's file name."""
-    rec = lab.change_record(where)
-    o = rec.get("offer") or {}
+def _approve(where: Path, name: str, title: str, cost: str, what: str, risks: str, proposals: Path,
+             day: str, extra: str = "") -> str:
+    """Write the approved proposal about this project (ideas\\proposals\\<slug>.md), with the
+    conversation as its notes, take its files along and close the discussion. Returns its file name."""
     change = where / lab.CHANGE
     talk = change.read_text(encoding="utf-8") if change.exists() else ""
     talk = re.sub(r"^# .*\n", "", talk, count=1).strip()
-    title = " ".join((o.get("title") or lab.understood(lab.last_answer(where)) or f"A change to {name}").split())[:100]
+    title = " ".join(title.split())[:100]
     proposals.mkdir(parents=True, exist_ok=True)
     taken = {p.name for p in proposals.glob("*.md")}
     file = unique_slug(slugify(title), taken) + ".md"
     shown = lambda s: re.sub(r"(?m)^#", "####", s.strip())          # noqa: E731  (keeps the file's sections)
     text = (f"# {title}\nStatus: APPROVED\nOrigin: your request on {name}\nProject: {name}\nPriority:\n"
-            f"Cost estimate: {' '.join((o.get('cost') or 'not estimated').split())}\n\n"
+            f"Cost estimate: {' '.join((cost or 'not estimated').split())}\n\n"
             f"## Your notes\nYou approved this on the page of {name}" + (f" on {day}" if day else "")
-            + ". The conversation that led to it:\n\n" + shown(talk) + "\n\n"
-            f"## What it is\n{(o.get('what it is') or lab.understood(lab.last_answer(where))).strip()}\n\n"
-            f"## Risks\n{(o.get('risks') or 'None named.').strip()}\n\n"
+            + ". The conversation that led to it:\n\n" + shown(talk) + "\n\n" + extra
+            + f"## What it is\n{what.strip()}\n\n"
+            f"## Risks\n{(risks or 'None named.').strip()}\n\n"
             f"## Where it lives\nA copy of {name} in lab\\{file[:-3]}\\repo\\; the finished work goes into the "
             f"app's copy of {name}, and into your folder when you say.\n")
     write_text(proposals / file, text)
@@ -245,7 +243,82 @@ def approve_offer(where: Path, name: str, proposals: Path = PROPOSALS, day: str 
     lab.drop_change(where, result="approved", proposal=file)
     rec = lab.change_record(where)
     rec.pop("offer", None)
+    rec.pop("looks", None)
     lab.save_change_record(where, rec)
+    return file
+
+
+def approve_offer(where: Path, name: str, proposals: Path = PROPOSALS, day: str = "") -> str:
+    """Approve: the short proposal becomes approved work about this project
+    (ideas\\proposals\\<slug>.md, APPROVED), with the conversation as its notes, and takes the normal
+    path. The map goes back to how Claude last answered it: the idea's own map starts from the
+    project's, and reshapes it there. Returns the proposal's file name."""
+    o = lab.change_record(where).get("offer") or {}
+    understood = lab.understood(lab.last_answer(where))
+    return _approve(where, name, o.get("title") or understood or f"A change to {name}", o.get("cost") or "",
+                    o.get("what it is") or understood, o.get("risks") or "", proposals, day)
+
+
+# ---------- a new look: three drawn, your pick approves it (the user's request of 2026-12-16) ----------
+#
+# A request for a new look gets no proposal in words: the change run answers "Outcome: looks", a run
+# draws three looks of the app's real screens in projects\<name>\design\ (shots.py photographs each
+# screen), and your pick on the page is the approval. The picked look's pages and pictures go to
+# ideas\looks\<proposal>\ with pick.json; lab.setup_item puts them in the new idea's design\ with the
+# pick recorded, so its design is written from your pick before its Look steps style every screen.
+
+LOOKS_DIR = "looks"
+
+
+def looks_state(where: Path) -> str:
+    """"draw" (three looks are drawn next), "pick" (they wait for your pick) or ""."""
+    looks = lab.change_record(where).get("looks")
+    return str(looks.get("state") or "") if isinstance(looks, dict) and lab.change_state(where) == "asks" else ""
+
+
+def put_looks_aside(where: Path) -> str:
+    """An earlier round's looks and their pictures go to .map\\old-looks\\<time>\\. Returns the folder."""
+    folder = where / shots.DESIGN_DIR
+    files = [p for p in folder.iterdir() if p.is_file()] if folder.is_dir() else []
+    if not files:
+        return ""
+    dest = where / lab.MAP_DIR / "old-looks" / time.strftime("%Y%m%d-%H%M%S")
+    dest.mkdir(parents=True, exist_ok=True)
+    for p in files:
+        os.replace(p, dest / p.name)
+    return str(dest)
+
+
+def pick_look(where: Path, name: str, n: int, note: str = "", proposals: Path = PROPOSALS, day: str = "") -> str:
+    """You picked look n of the three drawn for this project: that approves the new look. The work
+    becomes an approved proposal about the project, and the picked look goes with it. Returns the
+    proposal's file name."""
+    folder = where / shots.DESIGN_DIR
+    if looks_state(where) != "pick" or not (folder / f"look-{n}.html").is_file():
+        raise ValueError("there is no such look to pick")
+    rec = lab.change_record(where)
+    o = (rec.get("looks") or {}).get("offer") or {}
+    looks = shots.look_names(folder)
+    look = looks.get(n, "")
+    understood = lab.understood(lab.last_answer(where))
+    title = o.get("title") or f"A new look for {name}"
+    what = (f"A new look for every screen of {name}, in look {n}" + (f" ({look})" if look else "")
+            + ", which you picked from the three drawn for it" + (f", with your note: {note.strip()}" if note.strip()
+                                                                  else "") + ". Only how it looks changes, never "
+            "what it does: the plan has Look steps only, and its design is written from your pick."
+            + (f"\n\nWhat Claude understood: {understood}" if understood else ""))
+    extra = (f"## The look you picked\nLook {n}" + (f": {look}" if look else "") + ", drawn on the page of "
+             f"{name} on {day or time.strftime('%Y-%m-%d')}." + (f" Your note: {note.strip()}" if note.strip() else "")
+             + "\n\n")
+    file = _approve(where, name, title, o.get("cost") or "", what, o.get("risks") or "", proposals, day, extra)
+    dest = proposals.parent / LOOKS_DIR / file[:-3]
+    dest.mkdir(parents=True, exist_ok=True)
+    base = f"look-{n}"
+    for p in folder.iterdir():
+        if p.is_file() and (p.name == shots.LOOKS_NOTE or p.stem == base or p.stem.startswith(base + "-")):
+            shutil.copy2(p, dest / p.name)
+    write_json(dest / "pick.json", {"pick": n, "note": note.strip(), "at": time.time(), "project": name})
+    put_looks_aside(where)
     return file
 
 
@@ -255,6 +328,7 @@ def not_now(where: Path) -> None:
     lab.drop_change(where, result="not now")
     rec = lab.change_record(where)
     rec.pop("offer", None)
+    rec.pop("looks", None)
     lab.save_change_record(where, rec)
 
 

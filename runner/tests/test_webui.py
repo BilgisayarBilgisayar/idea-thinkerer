@@ -1593,6 +1593,65 @@ class HttpTests(unittest.TestCase):
             self.assertIn(line, text)
         self.assertEqual(lab.change_state(folder), "")
 
+    def test_a_new_look_is_drawn_and_your_pick_approves_it(self):
+        """The user's request of 2026-12-16: no proposal in words for a new look; three are drawn, every
+        screen with a UI of its own on its own page, and the pick on the page approves the work."""
+        import lab
+        import projectwork
+        from test_projectwork import LOOKS
+        repo, folder = self.project_repo()
+        lab.wish(folder, "A new look, please.", [], "2026-12-16")
+        with open(folder / "CHANGE.md", "a", encoding="utf-8") as f:
+            f.write(f"\n## My answer (2026-12-16)\n{LOOKS}\n")
+        rec = lab.change_record(folder)
+        rec["looks"] = {"state": "draw", "offer": projectwork.offer(LOOKS)}
+        rec["change"] = {**rec["change"], "state": "asks"}
+        lab.save_change_record(folder, rec)
+        page = self.request("GET", "/project/p")[3]
+        self.assertIn("Three looks are drawn next", page)
+        self.assertNotIn('value="approve"', page)                  # no proposal to approve in words
+        design = folder / "design"
+        design.mkdir()
+        (design / "looks.md").write_text("# Looks: P\n\n## Screens\n- map: The map, and why\n\n## Look 1: Ink\nx\n"
+                                         "\n## Look 2: Chalk\ny\n\n## Look 3: Neon\nz\n", encoding="utf-8")
+        for n in (1, 2, 3):
+            for stem in (f"look-{n}", f"look-{n}-map"):
+                (design / f"{stem}.html").write_text("<p>x</p>", encoding="utf-8")
+                for size in ("desktop", "phone"):
+                    (design / f"{stem}-{size}.png").write_bytes(b"PNG fake")   # text: request() decodes
+        rec = lab.change_record(folder)
+        rec["looks"]["state"] = "pick"
+        lab.save_change_record(folder, rec)
+        page = self.request("GET", "/project/p")[3]
+        self.assertIn("Look 2: Chalk", page)
+        self.assertIn("/raw/projects/p/design/look-2-map-phone.png", page)   # every screen of each look
+        self.assertIn("<b>The map</b>", page)
+        self.assertEqual(self.request("GET", "/raw/projects/p/design/look-2-map-phone.png")[0], 200)
+        self.assertEqual(self.request("GET", "/raw/projects/p/design/look-2.html")[0], 404)   # pictures only
+        self.assertEqual(self.request("GET", "/raw/projects/p/CHANGE.md")[0], 404)
+        form = {"t": self.site.token, "h": self.form_hash(page)}
+        self.assertEqual(self.request("POST", "/project/p/chat", {**form, "action": "look"})[0], 409)   # none picked
+        self.assertEqual(self.request("POST", "/project/p/chat", {**form, "action": "look", "look": "2",
+                                                                  "text": "with look 3's colours"})[1],
+                         "/project/p?tab=conversation&done=look_picked#chat")
+        made = self.root / "ideas" / "proposals" / "a-new-look-for-p.md"
+        text = made.read_text(encoding="utf-8")
+        for line in ("Status: APPROVED", "Project: p", "Look 2: Chalk", "with look 3's colours",
+                     "Cost estimate: about 15% of a 5-hour window over 3 steps"):
+            self.assertIn(line, text)
+        picked = self.root / "ideas" / "looks" / "a-new-look-for-p"
+        self.assertEqual(sorted(x.name for x in picked.iterdir()),
+                         ["look-2-desktop.png", "look-2-map-desktop.png", "look-2-map-phone.png", "look-2-map.html",
+                          "look-2-phone.png", "look-2.html", "looks.md", "pick.json"])
+        self.assertEqual((lab.change_state(folder), projectwork.looks_state(folder)), ("", ""))
+        self.assertFalse(any(design.iterdir()))                    # the looks went aside
+        item = self.root / "lab" / "x"
+        item.mkdir(parents=True)
+        self.assertTrue(lab.take_picked_look(picked, item))        # the idea starts from your pick
+        self.assertEqual(lab.design_record(item)["pick"], 2)
+        self.assertEqual(lab.design_state(item), "design")
+        self.assertTrue((item / "design" / "look-2-map.html").is_file())
+
     def finished_request(self, folder, x="2"):
         """A request done by a run: its fix is one commit in the app's copy, waiting for your folder
         (idle_runner.settle_requests)."""

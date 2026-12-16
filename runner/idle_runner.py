@@ -293,6 +293,8 @@ def check_projects(opts, verify_days: float | None = None, cfg: dict | None = No
         pa.change = lab.change_state(folder) if folder.is_dir() else ""
         if pa.change:
             pa.change_key = lab.change_key(folder)
+        pa.looks = ((lab.change_record(folder).get("looks") or {}).get("state") or "") \
+            if folder.is_dir() and pa.change == "asks" else ""
         if cfg is not None and folder.is_dir():
             pa.batch = request_batch(folder, cfg)
         pa.new_units = [s for s in projectwork.added_units(folder) if s not in pa.scopes] if pa.has_audits else []
@@ -374,7 +376,7 @@ def task_key(task: Task) -> str:
         return "suggest:"
     if task.kind == "execute":
         return f"execute:{d['slug']}:{d['phase']}:{d['step']}"
-    if task.kind in ("project_change", "requests"):          # a new change, or a new try, counts afresh
+    if task.kind in ("project_change", "requests", "project_looks"):   # a new change, or a new try, counts afresh
         return f"{task.kind}:{d['project']}:{d['key']}"
     return f"{task.kind}:{d.get('project', '')}"
 
@@ -439,7 +441,8 @@ def cost_key(record: dict) -> str:
                 else "audit_verify" if title.endswith("check the audits against the code")
                 else "map" if title.endswith("draw the map")
                 else "report" if title.endswith("final report") else "step")
-    return {"audit_propose": "propose", "project_change": "change", "requests": "step"}.get(kind, kind)
+    return {"audit_propose": "propose", "project_change": "change", "requests": "step",
+            "project_looks": "looks"}.get(kind, kind)
 
 
 def calibrate(cfg: dict) -> int:
@@ -496,6 +499,8 @@ def execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         return run_manual_task(task, cfg, st, reading, opts)
     if task.kind == "project_change":
         return run_project_change(task, cfg, st, reading, opts)
+    if task.kind == "project_looks":
+        return run_project_looks(task, cfg, st, reading, opts)
     if task.kind == "requests":
         return run_requests(task, cfg, st, reading, opts)
     return run_proposal_task(task, cfg, st, reading, opts)
@@ -687,6 +692,78 @@ def run_project_change(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
             "outside_changed": outside, "stderr": res.stderr[-500:]}
 
 
+def project_looks_rules(folder: Path) -> tuple[list[str], list[str]]:
+    """(writable, protected) of a project's looks run: the looks only, never the runner's pictures."""
+    design = folder / shots.DESIGN_DIR
+    writable = [str(design / p) for p in (shots.LOOKS_NOTE, *shots.LOOK_PAGES)] + \
+        [str(design / f"look-[1-{shots.LOOKS}]-*.html")]
+    protected = [str(design / g) for g in shots.PICTURE_GLOBS] + \
+        [str(folder / lab.MAP_DIR / "*"), str(folder / attachments.ATTACH / "*"), str(folder / lab.CHANGE),
+         str(folder / maps.MAP), str(folder / projectwork.REQUESTS), str(folder / projectwork.RESULTS),
+         str(folder / projectwork.REPORTS / "*")]
+    return writable, protected
+
+
+def run_project_looks(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
+    """A new look asked for on a project's page (the user's request of 2026-12-16): one run draws three
+    looks of the app's real screens in projects\\<name>\\design\\, each screen with a UI of its own on a
+    page of its own, and the runner photographs them. The user's pick on the page approves the work
+    (projectwork.pick_look). The project must not change."""
+    name = task.data["project"]
+    project = projects_for(opts)[name]
+    path = Path(project["path"])
+    folder = PROJECT_DATA / name
+    key = task_key(task)
+    design = folder / shots.DESIGN_DIR
+    started = [p for p in shots.pages(design) if p.startswith("look-")] + \
+        ([shots.LOOKS_NOTE] if (design / shots.LOOKS_NOTE).exists() else [])
+    if started and not st["attempts"].get(key):
+        projectwork.put_looks_aside(folder)                  # a new round: the old looks go aside
+        started = []
+    outside_before = audits.git_snapshot(path)
+    prompt = render_prompt(
+        "project_looks.md", date=time.strftime("%Y-%m-%d"), project=name, path=str(path),
+        audits_read=(f" (`{path}\\.claude_audits\\AUDIT_INDEX.md`, then the `AUDIT.md` of the units that "
+                     "hold the screens)" if (path / audits.AUDITS).is_dir() else ""),
+        looks_draft=("\n**An earlier run started the looks and was cut short.** It left "
+                     + ", ".join(f"`design\\{p}`" for p in started) + ": read them, keep what works and finish "
+                     "the rest.\n" if started else ""))
+    writable, protected = project_looks_rules(folder)
+    design.mkdir(parents=True, exist_ok=True)
+    spec = claude_run.RunSpec(
+        kind="project_looks", prompt=prompt, cwd=folder, tools=PROPOSAL_TOOLS, add_dirs=[path],
+        model=opts.model or cfg["models"].get("looks", "opus"), effort=opts.effort or cfg["effort"].get("looks", "high"),
+        writable=writable, wrap_up_writable=writable, protected=protected,
+        wrap_up_message="Quota wrap-up: save the look pages as they stand and stop.",
+        deny=lab.project_deny_rules(project) + audits.never_read_rules(path),
+        meta={"title": task.title, "project": name, "phase": "looks"})
+    res = claude_run.run(spec, cfg, reading, watch_user=not opts.force,
+                         test_wrap_after=opts.test_wrap_up_after, test_kill_after=opts.test_kill_after)
+    stopped_early = not res.stop.startswith("finished")
+    outside = audits.git_snapshot(path) != outside_before
+    pages = [design / p for p in (shots.LOOKS_NOTE, *shots.LOOK_PAGES)]
+    ok = not stopped_early and all(p.is_file() and p.stat().st_size > 0 for p in pages)
+    note = ""
+    if ok:
+        rec = lab.change_record(folder)
+        if isinstance(rec.get("looks"), dict):
+            rec["looks"].update(state="pick", drawn=time.time())
+            lab.save_change_record(folder, rec)
+        note = "; ".join(n for n in (f"{shots.LOOKS} looks wait for your pick", shots.design_shots(folder)) if n)
+        st["attempts"].pop(key, None)
+    elif not stopped_early or claude_run.is_runaway(res.stop):
+        st["attempts"][key] = st["attempts"].get(key, 0) + 1
+    if outside:
+        note = "FILES IN THE PROJECT CHANGED during the run; check `git status` there. " + note
+        st["meta"].setdefault("alerts", []).append(f"{local(time.time())}: {task.title}: {note}")
+    return {"id": res.run_id, "kind": "project_looks", "title": task.title, "file": f"projects/{name}/{shots.DESIGN_DIR}",
+            "ok": ok and not outside, "note": note, "stop": res.stop, "started": res.started, "ended": res.ended,
+            "usage_before": res.usage_before, "usage_after": res.usage_after, "cost_usd": res.cost_usd,
+            "sandbox_enabled": res.sandbox_enabled, "denials": len(res.denials), "exit_code": res.exit_code,
+            "reply": res.reply[:500], "log": res.log, "model": spec.model, "effort": spec.effort,
+            "outside_changed": outside, "stderr": res.stderr[-500:]}
+
+
 def settle_project_change(folder: Path, res, stopped_early: bool, before: dict) -> tuple[bool, str]:
     """After a project's change run. Its answer must end with what happened:
     - "applied" (small): the map keeps the parts it reshaped, and the request waits for its run.
@@ -713,7 +790,18 @@ def settle_project_change(folder: Path, res, stopped_early: bool, before: dict) 
     if result == "applied" and kind == "bigger":
         result = "asks"                                     # a bigger one waits for your OK first
     rec = lab.change_record(folder)
+    rec.pop("looks", None)                                  # an earlier round's looks, if any
     map_parts = {p for c in before["map_changes"] for p in c["parts"]}
+    if result == "looks":
+        # A new look (the user's request of 2026-12-16): no words about looks; the next run draws three,
+        # and the user's pick approves the work (projectwork.pick_look).
+        lab.restore(folder, snap, (maps.MAP,))
+        lab.drop_snapshots(folder)
+        rec.pop("offer", None)
+        rec["looks"] = {"state": "draw", "since": time.time(), "offer": projectwork.offer(answer)}
+        rec["change"] = {**(rec.get("change") or {}), "state": "asks", "answered": time.time()}
+        lab.save_change_record(folder, rec)
+        return True, "Claude draws three looks of the app next, for you to pick from"
     if result in ("asks", "no change"):
         lab.restore(folder, snap, (maps.MAP,))
         lab.drop_snapshots(folder)
@@ -1681,8 +1769,10 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         prompt = render_prompt("execute_report.md", **values, take=take)
         label = "report"
 
-    design = [str(item_dir / shots.DESIGN), str(item_dir / shots.DESIGN_DIR / shots.MOCK)]
-    looks = [str(item_dir / shots.DESIGN_DIR / p) for p in (shots.LOOKS_NOTE, *shots.LOOK_PAGES)]
+    design = [str(item_dir / shots.DESIGN), str(item_dir / shots.DESIGN_DIR / shots.MOCK),
+              str(item_dir / shots.DESIGN_DIR / "mock-*.html")]           # and a page per screen of its own
+    looks = [str(item_dir / shots.DESIGN_DIR / p) for p in (shots.LOOKS_NOTE, *shots.LOOK_PAGES)] + \
+        [str(item_dir / shots.DESIGN_DIR / f"look-[1-{shots.LOOKS}]-*.html")]
     writable = ([str(progress_file), str(item_dir / "PLAN.md")] + ([str(map_file)] if drawing else [])
                 if phase in ("plan", "outline") else
                 [str(progress_file), str(map_file)] + ([str(item_dir / lab.GUIDE)] if arrange is not None else [])
@@ -1894,7 +1984,7 @@ def lab_protected(item_dir: Path, work: Path, allow=(), design: bool = False, ma
         [str(item_dir / f) for f in (lab.GUIDE, lab.CHANGE, manual.MANUAL, lab.FORM) if f not in allow] + \
         [str(item_dir / manual.META), str(item_dir / manual.ASK), str(item_dir / lab.FORM_CHOICE)] + \
         ([] if map_ok else [str(item_dir / maps.MAP)]) + \
-        ([str(item_dir / shots.DESIGN_DIR / p) for p in sorted(shots.PICTURES)] if design else
+        ([str(item_dir / shots.DESIGN_DIR / g) for g in shots.PICTURE_GLOBS] if design else
          [str(item_dir / shots.DESIGN), str(item_dir / shots.DESIGN_DIR / "*")])
 
 
@@ -1927,14 +2017,16 @@ def look_prompt(phase: str, item_dir: Path, values: dict) -> str:
 
     if d.get("change"):
         task = ("You wrote `DESIGN.md` and `design\\mock.html` earlier. The user looked at the pictures of the "
-                f"mock and asks for these changes:\n\n{quoted(d['change'])}\n\nChange both to match, keeping "
+                f"mock and asks for these changes:\n\n{quoted(d['change'])}\n\nChange them, and the "
+                "`design\\mock-<screen>.html` pages, to match, keeping "
                 "the rest of the design as it is.")
     else:
         task = (f"The user picked **look {n}** (`design\\look-{n}.html`)"
                 + (f", and wrote:\n\n{quoted(d.get('note'))}\n\nDo what the note asks; where it takes something "
                    "from another look, read that look too." if str(d.get("note") or "").strip() else ".")
                 + f"\n\nWrite `DESIGN.md` and `design\\mock.html` from it, starting the mock from a copy of "
-                  f"`design\\look-{n}.html`.")
+                  f"`design\\look-{n}.html`, and a `design\\mock-<screen>.html` from each of its other screens "
+                  f"(`design\\look-{n}-<screen>.html`), so every screen with a UI of its own has its mock.")
     return render_prompt("execute_design.md", **values, task=task)
 
 

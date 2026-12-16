@@ -899,6 +899,8 @@ NOTICES = {
     "request_approved": "Approved: it's now approved work about this project, on the Ideas page, with this "
                         "conversation as its notes. It's planned and built like any idea, in the app's copy.",
     "request_not_now": "Put aside: nothing is done, and the map is back as Claude last answered it.",
+    "look_picked": "Your pick approves the new look: it is planned and built like any idea, starting from the look "
+                   "you picked, and only how the app looks changes.",
     "request_discarded": "Discarded. The map is back as it was before it, unless it changed since.",
     "result_left_out": "Left out: the app's copy undid it, and its requests are dropped. Your folder never had it.",
     "delivered_new": "Done: the work is in its new folder, which is this project's folder from now on. Your old "
@@ -1979,7 +1981,7 @@ background:var(--c);color:var(--f);text-decoration:none;overflow:hidden;filter:v
 .cover .big{position:absolute;right:-34px;top:-30px;width:170px;height:170px;opacity:.17;stroke-width:1.2}
 .cover h3,.wide h3{font-family:"Sitka Display","Sitka Heading",Georgia,serif;font-weight:700;font-size:27px;line-height:1.02;margin:0}
 .cover p{margin:7px 0 10px;font-size:13.5px;line-height:1.35;opacity:.92;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-.tags{display:flex;gap:6px;flex-wrap:wrap}.tags span{font-size:12px;font-weight:600;border-radius:999px;padding:2px 9px;background:color-mix(in srgb,var(--f) 17%,transparent)}
+.tags{display:flex;gap:6px;flex-wrap:wrap}.tags span,.tags a{font-size:12px;font-weight:600;border-radius:999px;padding:2px 9px;background:color-mix(in srgb,var(--f) 17%,transparent)}
 .phase{position:absolute;top:14px;right:14px;width:30px;height:30px;border-radius:50%;background:#0000002e;display:grid;place-items:center}
 .phase .moon .disc{fill:none;stroke:#FFF6DE;stroke-width:1.6}.phase .moon .lit{fill:#FFF1C9}
 .row2{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:18px;align-items:start}
@@ -2030,7 +2032,7 @@ table.costs tr.sub td{color:var(--mist);border-bottom-style:dashed}table.costs t
 .crumb{position:relative;font-size:13.5px;opacity:.88}.crumb a{color:inherit}
 .hero h1{position:relative;font-size:60px;margin-top:6px;font-weight:600;max-width:15ch}
 .hero p{position:relative;max-width:52ch;margin:8px 0 14px;font-size:16.5px;opacity:.94;font-family:"Sitka Text",Georgia,serif}
-.hero .tags{position:relative}.hero .tags span{background:color-mix(in srgb,var(--f) 18%,transparent);font-size:12.5px;padding:3px 11px}
+.hero .tags{position:relative}.hero .tags a{color:inherit;text-decoration:none}.hero .tags a:hover{text-decoration:underline}.hero .tags span,.hero .tags a{background:color-mix(in srgb,var(--f) 18%,transparent);font-size:12.5px;padding:3px 11px}
 .hero .acts{position:relative;display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
 .hero .acts .btn.ghost{border-color:color-mix(in srgb,var(--f) 65%,transparent);color:var(--f)}
 .phases{display:grid;grid-template-columns:repeat(5,1fr);margin:24px 0 4px;position:relative}
@@ -3974,7 +3976,10 @@ def page_idea(site: Site, slug: str, tab: str = "", error: str = "", note: str =
     hero = (f'<div class="hero">{drawings.svg(i.motif, "art m")}<div class="crumb"><a href="{stage_tab[0]}">'
             f'{stage_tab[1]}</a></div><h1>{esc(i.name)}</h1>'
             + (f"<p>{esc(i.line)}</p>" if i.line else f"<p>{esc(clip(i.idea, 260))}</p>" if i.idea != i.name else "")
-            + '<div class="tags">' + "".join(f"<span>{esc(t)}</span>" for t in tags if t) + "</div>"
+            + '<div class="tags">' + "".join(
+                (f'<a href="/project/{quote(i.project)}" title="Open the page of {esc(i.project)}: its audits, map and '
+                 f'requests">{esc(t)} →</a>') if t == origin_label(i) and i.project and site.project(i.project)
+                else f"<span>{esc(t)}</span>" for t in tags if t) + "</div>"
             + (f'<div class="acts">{"".join(acts)}</div>' if acts else "") + "</div>")
     counts = {"progress": f"{i.done}/{i.total}" if i.total else "", "files": str(len(attached)) if attached else ""}
     if pref is not None:
@@ -4199,20 +4204,40 @@ def guide_parts(book, m: maps.Map | None, base: str) -> str:
     return "<h3>Part by part</h3>" + "".join(rows) if rows else ""
 
 
-def mock_pictures(item_dir: Path, slug: str, page: str = shots.MOCK, link: bool = True) -> str:
-    """The runner's pictures of one design page (shots.py), at laptop and phone size. link: each opens
-    full size (not inside a choice, where a click picks)."""
+def one_page_pictures(item_dir: Path, page: str, link: bool, raw: str, what: str) -> str:
+    """The runner's pictures of one design page (shots.py), at laptop and phone size. raw: the
+    page's folder under /raw/ (lab/<slug>, projects/<name>)."""
     shots_dir = item_dir / shots.DESIGN_DIR
     figures = []
     for size, label, cls in (("desktop", "On a laptop", "desk"), ("phone", "On a phone", "phone")):
         path = shots_dir / shots.picture(page, size)
         if path.is_file():
-            src = f"/raw/lab/{quote(slug)}/{shots.DESIGN_DIR}/{path.name}?v={int(path.stat().st_mtime)}"
-            img = f'<img src="{src}" alt="{label}: how the main screen would look" loading="lazy">'
+            src = f"/raw/{raw}/{shots.DESIGN_DIR}/{path.name}?v={int(path.stat().st_mtime)}"
+            img = f'<img src="{src}" alt="{label}: how {esc(what)} would look" loading="lazy">'
             cap = label if link else f'<a href="{src}" target="_blank">{label}, full size</a>'
             pic = f'<a href="{src}">{img}</a>' if link else img
             figures.append(f'<figure class="{cls}">{pic}<figcaption>{cap}</figcaption></figure>')
     return f'<div class="mock">{"".join(figures)}</div>' if figures else ""
+
+
+def mock_pictures(item_dir: Path, slug: str, page: str = shots.MOCK, link: bool = True, raw: str = "") -> str:
+    """The pictures of a design page and of each other screen drawn with it (shots.screens: the user's
+    request of 2026-12-16), each screen under its name. link: each opens full size (not inside a
+    choice, where a click picks)."""
+    raw = raw or f"lab/{quote(slug)}"
+    folder = item_dir / shots.DESIGN_DIR
+    names = shots.screen_names(folder)
+    found = shots.screens(folder, Path(page).stem) or [(page, "")]
+    if len(found) == 1:
+        return one_page_pictures(item_dir, found[0][0], link, raw, "the main screen")
+    out = []
+    for p, screen in found:
+        title = "The main screen" if not screen else names.get(screen, screen.replace("-", " ").capitalize())
+        title = re.split(r",\s+and why\b|\s+[—–]\s+", title)[0]       # the name, not why it has a page
+        pics = one_page_pictures(item_dir, p, link, raw, title.lower() if not screen else title)
+        if pics:
+            out.append(f'<div class="screen"><p class="small"><b>{esc(title)}</b></p>{pics}</div>')
+    return "".join(out)
 
 
 DESIGN_STATES = {
@@ -4254,6 +4279,25 @@ def looks_picker(site: Site, i, chosen: int = 0, note: str = "") -> str:
             f'<textarea id="look-note" name="note" rows="3" placeholder="For example: look 2, with the colours '
             f'of look 3">{esc(note)}</textarea><div class="buttons">'
             '<button class="btn ok" name="action" value="pick">Use this look</button></div></form>')
+
+
+def project_looks_picker(folder: Path, name: str) -> str:
+    """The three looks drawn for a project's new look, every screen of each (inside the page's message
+    form: the pick is its "look" field, the box its note)."""
+    design = folder / shots.DESIGN_DIR
+    names = shots.look_names(design)
+    rows = []
+    for n, page in enumerate(shots.LOOK_PAGES, 1):
+        if not (design / page).is_file():
+            continue
+        name_n = names.get(n, "")
+        rows.append(f'<label class="look"><span class="look-head"><input type="radio" name="look" value="{n}">'
+                    f' <b>Look {n}{": " + esc(name_n) if name_n else ""}</b></span>'
+                    f'{mock_pictures(folder, "", page, link=False, raw="projects/" + quote(name))}</label>')
+    if not rows:
+        return '<p class="muted">The looks are missing: reply below to have them drawn again.</p>'
+    return ("".join(rows) + '<div class="stack options"><button class="btn ok" name="action" value="look">Use this '
+            'look</button><button class="btn" name="action" value="notnow">Not now</button></div>')
 
 
 def design_card(site: Site, i) -> str:
@@ -5384,8 +5428,22 @@ def project_chat_card(site: Site, p: ProjectRef, text: str = "") -> str:
     change = folder / lab.CHANGE
     ctext = read_doc(change)[0] if change.exists() else ""
     offer = projectwork.pending_offer(folder) if p.change == "asks" else None
+    looks = projectwork.looks_state(folder) if p.change == "asks" else ""
     top = ""
-    if offer:
+    if looks == "draw":
+        note = ("You asked for a new look. Claude draws three looks of the app's real screens next, every screen with "
+                "a UI of its own on a page of its own, and you pick one here: your pick approves the new look. Or "
+                "reply below, or say not now.")
+        top = ('<p><b>Three looks are drawn next.</b></p><div class="stack options">'
+               '<button class="btn" name="action" value="notnow">Not now</button></div>')
+        buttons = '<button class="btn" name="action" value="send">Reply</button>'
+    elif looks == "pick":
+        note = ("Pick the look you like: your pick approves the new look, which is then planned and built like any "
+                "idea, changing only how the app looks. To change or mix in something, write it in the box before "
+                "you pick. Or reply to ask for other looks, or say not now.")
+        top = project_looks_picker(folder, p.name)
+        buttons = '<button class="btn" name="action" value="send">Reply</button>'
+    elif offer:
         note = ("Claude finds this bigger than a small request, and offers the short proposal above. Approve makes "
                 "it approved work about this project, planned and built like any idea, with this conversation as its "
                 "notes. Or reply to make it smaller, or say not now.")
@@ -5428,6 +5486,18 @@ def project_chat_action(site: Site, p: ProjectRef, form: dict, files: list) -> s
     uploads = [(f, d) for field_, f, d in files if field_ == "files" and f]
     if action != "send" and uploads:
         raise EditError("Files go with a message: press Send or Reply to send them.")
+    if action == "look" or (action == "notnow" and projectwork.looks_state(folder)):
+        if not projectwork.looks_state(folder) or not fresh:
+            raise EditError("Claude's answer changed after you opened this page. Read it again.")
+        if action == "notnow":
+            projectwork.not_now(folder)
+            return "request_not_now"
+        try:
+            n = int(form.get("look", ""))
+            projectwork.pick_look(folder, p.name, n, form.get("text", "").strip(), site.proposals, today())
+        except ValueError:
+            raise EditError("Pick one of the three looks first.") from None
+        return "look_picked"
     if action in ("approve", "notnow"):
         if projectwork.pending_offer(folder) is None or not fresh:
             raise EditError("Claude's answer changed after you opened this page. Read it again.")
@@ -5832,14 +5902,20 @@ def page_file(site: Site, rel: str) -> View | None:
 
 
 def raw_file(site: Site, rel: str) -> Path | None:
-    """A file /raw/ may send as it is: one you attached, or a picture of a planned look."""
+    """A file /raw/ may send as it is: one you attached, or a picture of a planned look (of a lab item,
+    or drawn for a project's look request: projects\\ is otherwise not browsable)."""
+    bits = [p for p in rel.replace("\\", "/").split("/") if p]
+    if len(bits) == 4 and bits[0] == "projects" and bits[2] == shots.DESIGN_DIR and shots.is_picture(bits[3]) \
+            and re.fullmatch(r"[\w.\-]+", bits[1]) and not bits[1].startswith("."):
+        path = (site.root / "projects" / bits[1] / shots.DESIGN_DIR / bits[3]).resolve()
+        return path if path.is_file() and path.is_relative_to((site.root / "projects").resolve()) else None
     path = resolve_file(site, rel)
     if path is None or not path.is_file():
         return None
     parts = path.relative_to(site.root.resolve()).parts
     if len(parts) >= 4 and (parts[:2] == ("ideas", ATTACH) or (parts[0] == "lab" and parts[2] == ATTACH)):
         return path
-    if len(parts) == 4 and parts[0] == "lab" and parts[2] == shots.DESIGN_DIR and parts[3] in shots.PICTURES:
+    if len(parts) == 4 and parts[0] == "lab" and parts[2] == shots.DESIGN_DIR and shots.is_picture(parts[3]):
         return path                                       # the runner's pictures of a planned look
     return None
 

@@ -12,6 +12,7 @@ sys.path.insert(0, str(HERE.parent))
 from helpers import wipe  # noqa: E402
 sys.path.insert(0, str(HERE.parent / "hooks"))
 
+import gate                                                    # noqa: E402
 import lab                                                     # noqa: E402
 import manual                                                  # noqa: E402
 import rules                                                   # noqa: E402
@@ -1339,7 +1340,9 @@ class GuideBookTests(unittest.TestCase):
             spec = self.specs[-1]
             self.assertEqual((spec.model, spec.effort), ("opus", "high"))
             self.assertIn(str(design / "look-2.html"), spec.writable)
-            self.assertIn(str(design / "look-2-phone.png"), spec.protected)   # the runner's pictures
+            self.assertTrue(gate.matches(str(design / "look-2-phone.png"), spec.protected))   # the runner's pictures
+            self.assertTrue(gate.matches(str(design / "look-2-map-phone.png"), spec.protected))
+            self.assertTrue(gate.matches(str(design / "look-2-map.html"), spec.writable))   # a screen of its own
             self.assertIn("### Three looks to choose from", spec.prompt)
             self.assertTrue(record["ok"])
             self.assertEqual(record["note"], "3 looks wait for your pick; pictures of the 3 looks were taken")
@@ -1353,7 +1356,8 @@ class GuideBookTests(unittest.TestCase):
             spec = self.specs[-1]
             self.assertIn("picked **look 2**", spec.prompt)
             self.assertIn("> With the colours of look 3.", spec.prompt)
-            self.assertEqual(spec.writable, [str(self.item_dir / "DESIGN.md"), str(design / "mock.html")])
+            self.assertEqual(spec.writable, [str(self.item_dir / "DESIGN.md"), str(design / "mock.html"),
+                                         str(design / "mock-*.html")])
             self.assertTrue(record["ok"])
             self.assertEqual(lab.design_state(self.item_dir), "unapproved")
             self.assertEqual(len(calls), 2)
@@ -1508,7 +1512,8 @@ class GuideBookTests(unittest.TestCase):
         self.assertEqual((spec.model, spec.effort), ("opus", "high"))
         self.assertEqual(set(spec.writable), {str(self.item_dir / f) for f in
                                               ("PROGRESS.md", "PLAN.md", "GUIDE.md", "CHANGE.md", "MAP.md",
-                                               "DESIGN.md")} | {str(self.item_dir / "design" / "mock.html")})
+                                               "DESIGN.md")} | {str(self.item_dir / "design" / p)
+                                                                for p in ("mock.html", "mock-*.html")})
         self.assertIn(str(self.item_dir / ".map" / "*"), spec.protected)
         self.assertIn(str(self.item_dir / "attachments" / "*"), spec.protected)
         self.assertIn("What I understood:", spec.prompt)
@@ -2000,7 +2005,8 @@ class GuideBookTests(unittest.TestCase):
         self.assertIn(str(self.item_dir / ".map" / "*"), protected)
         protected = self.ir.lab_protected(self.item_dir, self.item_dir / "app", design=True)   # guide runs
         self.assertNotIn(str(self.item_dir / "DESIGN.md"), protected)
-        self.assertIn(str(self.item_dir / "design" / "mock-phone.png"), protected)
+        self.assertTrue(gate.matches(str(self.item_dir / "design" / "mock-phone.png"), protected))
+        self.assertTrue(gate.matches(str(self.item_dir / "design" / "mock-map-desktop.png"), protected))
         for title, key in (("A: write the guide book", "guide"), ("A: answer your change", "change"),
                            ("A: answer your guide change", "change"),
                            ("A: change the plan to match the guide", "change")):

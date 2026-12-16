@@ -416,6 +416,11 @@ def plan_project_changes(projects: list, attempts: dict, cfg: dict) -> list[Task
                 and attempts.get(f"project_change:{pa.name}:{key}", 0) < cfg["runs"]["max_attempts"]):
             out.append(Task("project_change", f"{pa.name}: answer your request", cfg["costs"].get("change", 6),
                             {"project": pa.name, "key": key}))
+        elif (pa.git and getattr(pa, "looks", "") == "draw"
+              and attempts.get(f"project_looks:{pa.name}:{key}", 0) < cfg["runs"]["max_attempts"]):
+            # a new look (the user's request of 2026-12-16): three are drawn for you to pick from
+            out.append(Task("project_looks", f"{pa.name}: draw three looks", cfg["costs"].get("looks", 8),
+                            {"project": pa.name, "key": key}))
     return out
 
 

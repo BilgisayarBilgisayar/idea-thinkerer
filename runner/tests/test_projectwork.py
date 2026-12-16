@@ -30,6 +30,10 @@ ID = ["-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "commit.gpgsign
 MAP = ("# Map: P\n\n## Parts\n- core: Core | the heart of it\n  code: core/\n- ui: Screens | what you see\n"
        "  code: ui/\n\n## Connections\n- ui -> core: asks\n")
 
+LOOKS = ("What I understood: you want the app to look less plain.\n\n### What it touches\n- Screens: every one\n"
+         "### Proposal\nTitle: A new look for P\nCost: about 15% of a 5-hour window over 3 steps\n\nSize: bigger\n"
+         "Outcome: looks")
+
 
 def git(cwd, *args):
     return subprocess.run(["git", *ID, *args], cwd=cwd, capture_output=True, check=True).stdout.decode().strip()
@@ -190,6 +194,60 @@ class ProjectChangeRunTests(unittest.TestCase):
         self.assertEqual(lab.change_state(self.folder), "")
         self.assertIsNone(projectwork.pending_offer(self.folder))
         self.assertEqual(lab.change_history(self.folder)[0]["outcome"], "approved")
+
+    def test_a_new_look_is_drawn_not_described(self):
+        """The user's request of 2026-12-16: a new look gets no proposal in words; the change run says
+        "looks", the next run draws three, every screen with a UI of its own on a page of its own."""
+        lab.wish(self.folder, "It looks plain, give it a new look.", [], "2026-12-16")
+        self.reply = LOOKS
+        record, _ = self.run_change()
+        self.assertTrue(record["ok"], record["note"])
+        self.assertIn("draws three looks", record["note"])
+        self.assertEqual((lab.change_state(self.folder), projectwork.looks_state(self.folder)), ("asks", "draw"))
+        self.assertIsNone(projectwork.pending_offer(self.folder))              # nothing to approve in words
+        self.assertIn("Outcome: looks", self.specs[0].prompt)
+        # the queue: the looks are drawn next
+        pa = SimpleNamespace(name="p", git=True, change="asks", looks="draw", change_key=7)
+        from tasks import plan_project_changes
+        (task,) = plan_project_changes([pa], {}, DEFAULTS)
+        self.assertEqual((task.kind, task.data), ("project_looks", {"project": "p", "key": 7}))
+        self.assertEqual(plan_project_changes([pa], {"project_looks:p:7": 2}, DEFAULTS), [])   # tried twice
+        design = self.folder / "design"
+        shots_taken = []
+
+        def draw(spec, cfg, reading, **kw):
+            self.specs.append(spec)
+            start = time.time()
+            design.mkdir(exist_ok=True)
+            (design / "looks.md").write_text("## Look 1: A\n## Look 2: B\n## Look 3: C\n", encoding="utf-8")
+            for n in (1, 2, 3):
+                (design / f"look-{n}.html").write_text("<p>x</p>", encoding="utf-8")
+                (design / f"look-{n}-map.html").write_text("<p>map</p>", encoding="utf-8")
+            return claude_run.RunResult("r2", "finished", start - 1, time.time(), exit_code=0)
+
+        claude_run.run = draw
+        saved = idle_runner.shots.design_shots
+        idle_runner.shots.design_shots = lambda folder: shots_taken.append(folder) or "pictures were taken"
+        try:
+            st = {"attempts": {}, "meta": {}}
+            opts = SimpleNamespace(model=None, effort=None, force=True, test_wrap_up_after=None, test_kill_after=None)
+            record = idle_runner.execute(task, DEFAULTS, st, None, opts)
+        finally:
+            idle_runner.shots.design_shots = saved
+        self.assertTrue(record["ok"], record["note"])
+        spec = self.specs[-1]
+        self.assertEqual((spec.cwd, spec.add_dirs, spec.kind), (self.folder, [self.repo], "project_looks"))
+        self.assertNotIn("{{", spec.prompt)
+        self.assertIn("### Three looks to choose from", spec.prompt)
+        self.assertIn("look-<n>-<screen>.html", spec.prompt)
+        import gate
+        self.assertTrue(gate.matches(str(design / "look-2-map.html"), spec.writable))
+        self.assertFalse(gate.matches(str(design / "mock.html"), spec.writable))
+        self.assertFalse(gate.matches(str(self.folder / "CHANGE.md"), spec.writable))
+        self.assertTrue(gate.matches(str(design / "look-2-map-phone.png"), spec.protected))
+        self.assertEqual(shots_taken, [self.folder])
+        self.assertEqual(projectwork.looks_state(self.folder), "pick")
+        self.assertEqual(idle_runner.cost_key(record), "looks")
 
     def test_not_now_and_an_unreadable_answer(self):
         lab.wish(self.folder, "I want a report screen.", [], "2026-12-11")

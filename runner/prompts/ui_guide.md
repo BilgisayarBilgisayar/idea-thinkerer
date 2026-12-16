@@ -64,10 +64,20 @@ For a new app with screens, the first design run offers three looks, and the use
   thing. Three palettes on one layout aren't three looks. All three must be good: no decoy.
 - Each is `design\look-1.html`, `look-2.html` or `look-3.html`, made like the mock below: the same
   main screen with the same sample content in all three, so the user compares looks, not content.
+- **Every screen with a UI of its own gets its own page in each look**, because the user judges
+  looks from pictures, never from descriptions. A screen or idea whose UI differs from the rest
+  of the app (a map or canvas to move around, a player, a calendar, a dashboard of charts, an
+  editor, a picker with pictures) is drawn as `design\look-<n>-<screen>.html` in all three looks,
+  with `<screen>` a short lowercase name (`map`, `player`). Screens that are only the shared
+  parts again (a settings form, a plain list) need no page of their own: the main screen shows
+  those parts. Name the screens under `## Screens` in `looks.md`, in the order to show them.
 - `design\looks.md` introduces them, in this format:
 
 ```markdown
 # Looks: <the product's name>
+
+## Screens
+- <screen>: <its name as the user knows it>, and why it gets a page of its own
 
 ## Look 1: <a short name for its idea>
 Two to four plain sentences: where the look comes from, its colours and type, its one memorable
@@ -121,7 +131,8 @@ draw each one as a placeholder of the right shape (a film poster is 2:3) in colo
 title, so the composition shows. One self-contained file: CSS in a `<style>` element, no scripts,
 nothing from the internet, nothing from other files. The runner takes two pictures of it, at
 1440×900 and at 390×844, and only the first screen of each, so put what matters there. It shows
-the design; it isn't code for the app.
+the design; it isn't code for the app. Each screen with a page of its own in the looks gets its
+own mock the same way, `design\mock-<screen>.html`.
 
 - **A copy of an existing project** keeps its own look while it is built, unless the proposal or
   the user asks for a new one. Then it gets Look steps and three looks like a new app: new

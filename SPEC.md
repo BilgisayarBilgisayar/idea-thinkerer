@@ -479,6 +479,15 @@ only if the change also added functions (`lab.new_look`). The guide run designs 
    app gets other ones): `design\looks.md` (a name and a few sentences each) and
    `design\look-1.html` to `look-3.html`, the same main screen with the same sample content. For a copy,
    all three are new directions that keep what its users rely on. A product with no screens gets `## No screens` in `DESIGN.md`, and building goes on.
+   **Every screen with a UI of its own** (a map, a canvas, a player, a dashboard) gets its own page in each look,
+   `design\look-<n>-<screen>.html`, named under `## Screens` in `looks.md`; the runner photographs each, and the
+   pick shows every screen of every look (the user's request of 2026-12-16: looks are judged from pictures, never
+   from descriptions). The design run writes a `design\mock-<screen>.html` for each of them too.
+   **A new look asked for on a project's page** skips the proposal in words: the change run answers
+   `Outcome: looks`, a `project_looks` run draws the three in `projects\<name>\design\`, and your pick there is the
+   approval (`projectwork.pick_look`): the work becomes an approved proposal, the picked look goes to
+   `ideas\looks\<proposal>\`, and `lab.setup_item` puts it in the new idea's `design\` with the pick recorded, so its
+   design is written from that pick before its Look steps.
 2. **pick** (you): on the Guide book tab, pick a look, with a note if you like ("look 2 with look
    3's colours").
 3. **design** (an Opus run, `prompts\execute_design.md`): `DESIGN.md` (colour, type, space,
