@@ -141,7 +141,7 @@ check = "gemini-4-neon"            # the final check and stuck-step second opini
 
 [gemini_effort]                    # lighter than Claude's xhigh so Gemini's weekly quota lasts for building
 plan = "high"
-brief = "medium"
+brief = "high"                     # 2026-12-16: a brief is the base the code stands on (trial, NEXT-PLAN 6.12)
 guide = "medium"
 change = "medium"
 map = "medium"

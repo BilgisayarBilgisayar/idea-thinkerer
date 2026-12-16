@@ -62,7 +62,7 @@ DEFAULTS = {
     "gemini_models": {"thinking": "gemini-4-neon", "steps": "gemini-4-hydrogen", "check": "gemini-4-neon"},
     # Gemini's default effort levels (2026-12-15): keep reviews and steps lighter (medium/high) so
     # Gemini's weekly quota lasts for taking over builds when Claude's week runs low.
-    "gemini_effort": {"plan": "high", "brief": "medium", "guide": "medium", "change": "medium",
+    "gemini_effort": {"plan": "high", "brief": "high", "guide": "medium", "change": "medium",
                       "map": "medium", "form": "medium", "step": "high", "report": "low",
                       "final_check_full": "high", "final_check_light": "medium", "unstuck": "medium"},
 }

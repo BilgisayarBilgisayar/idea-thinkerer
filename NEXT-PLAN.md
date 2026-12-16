@@ -251,6 +251,20 @@ Hydrogen.
     - Not built yet: a check of each Gemini step by the other side before it counts (today only the
       final check crosses over); the Settings card with both pace lines side by side.
 
+12. **Trial: Gemini plans one project (agreed 2026-12-16, before deciding who plans by default).**
+    One idea gets `plan` and `brief` set to Gemini on its Rules tab (`players.json`), on Neon at
+    high effort (`[gemini_effort]` plan and brief are both high). The runs go by hand, as the first
+    real runs do, so between them Claude reads Gemini's plan and briefs and tells the user what it
+    would change. The council review is skipped for this idea: it would be Gemini reviewing its own
+    plan. What decides it: how many real gaps Claude finds in the plan and briefs, how many steps
+    pass on the first try, and what the final check (by the Claude side) finds.
+    - **If it works:** plans and briefs can go to "Gemini when Claude's quota is low", so planning
+      continues when Claude's week runs out.
+    - **If it doesn't (the user's decision):** Neon at high has little place beyond checking.
+      Then the default is that Gemini checks the plans *and the briefs* Claude writes. Plans are
+      already checked (the council, `gemini-4-neon-high`); a check of each brief before its steps
+      start would be new.
+
 11. **A local model as a third player (the user's future plan, 2026-12-16).** It can run day and
     night for free, but is weaker. Not for building or anything that decides. Good fits, safest
     first: first-pass reading and sorting (log summaries, which audits are stale and why,

@@ -188,7 +188,7 @@ def pick(job: str | None, cfg: dict, settings: dict | None, item_dir: Path | Non
 
 
 DEFAULT_GEMINI_EFFORT = {
-    "plan": "high", "brief": "medium", "guide": "medium", "change": "medium",
+    "plan": "high", "brief": "high", "guide": "medium", "change": "medium",
     "map": "medium", "form": "medium", "step": "high", "report": "low",    # step: high since 2026-12-16
     "final_check_full": "high", "final_check_light": "medium", "unstuck": "medium",
 }
