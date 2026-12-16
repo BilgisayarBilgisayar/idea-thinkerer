@@ -350,7 +350,7 @@ def render_prompt(name: str, **values: str) -> str:
     """Fill a template's {{placeholders}}. A placeholder with no value is an error, not a silent
     literal "{{name}}" in the prompt."""
     text = (PROMPTS / name).read_text(encoding="utf-8")
-    values.setdefault("rules", (PROMPTS / "rules.md").read_text(encoding="utf-8").strip())
+    values.setdefault("rules", (PROMPTS / "rules.md").read_text(encoding="utf-8").strip() + app_principles())
     values.setdefault("template", (PROMPTS / "proposal_template.md").read_text(encoding="utf-8").strip())
     values.setdefault("pictures", drawings.pictures_text())  # the drawings an idea's or project's cover can show
     if "{{ui_guide}}" in text:                            # how apps with screens are designed (shots.py)
@@ -1372,9 +1372,20 @@ def commands_rule(eff: rules.Effective, workdir: str, forms: list[str] | tuple =
 
 def exec_rules(commands: str | None = None, name: str = "rules_exec.md") -> str:
     """rules_exec.md (or the request runs' rules_request.md), with the "no shell" rule replaced by
-    `commands` for a run that has them."""
+    `commands` for a run that has them, and how every app works (app_principles)."""
     text = (PROMPTS / name).read_text(encoding="utf-8").strip()
-    return NO_SHELL_RULE.sub(lambda _: commands.rstrip() + "\n", text) if commands else text
+    return (NO_SHELL_RULE.sub(lambda _: commands.rstrip() + "\n", text) if commands else text) + app_principles()
+
+
+def app_principles() -> str:
+    """ideas\\app-principles.md, what every app follows (the user's request of 2026-12-16), for the rules
+    of every run that proposes, plans, builds or checks an app. "" while there is no such file."""
+    path = IDEAS / "app-principles.md"
+    text = path.read_text(encoding="utf-8").strip() if path.is_file() else ""
+    body = re.sub(r"^# .*\n", "", text, count=1).strip()
+    return ("\n\n## How the user's apps work (`app-principles.md`)\n\nFollow these in whatever you propose, plan, "
+            "build or check, unless the idea's own rules narrow them. Where the work can't follow one, say so "
+            "and why.\n\n" + re.sub(r"(?m)^## ", "### ", body)) if body else ""
 
 
 def item_rules(item_dir: Path, item: dict, projects: dict) -> rules.Effective:
