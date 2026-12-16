@@ -347,6 +347,12 @@ stay out; a strict project gets its data rules in `extra_deny`, so runs can't re
    the main page"). In v2 an app has one page: its project page, with the work being done on it (its
    plan, guide book, look, progress and conversation) shown there, and its history. For now the work's
    "Improves <project>" chip links to the project's page.
+   **Its files too (the user, 2026-12-16: "everything that only concerns one app in its own folder").**
+   Picked looks already moved to `projects\<name>\looks\`. Still shared: proposals about an existing app
+   (`ideas\proposals\a-new-look-for-watch-companion.md`, `audit-setup-<name>.md`, `improve-...md`) and
+   its work folders (`lab\a-new-look-for-watch-companion\` beside every other work). In v2 they go under
+   `projects\<name>\` (proposals, work). New-app ideas stay in `ideas\` until they become an app; the
+   inbox, about-me and the taste notes stay shared, since they are about you, not one app.
 
 ### Tests left before v2 (listed 2026-12-16)
 Done on 2026-12-16: a project request answered, audit refreshes and first audits, maps for four
