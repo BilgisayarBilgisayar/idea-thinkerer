@@ -144,6 +144,7 @@ class Item:
                                    # "check", "fix", or "" (NEXT-PLAN 6.3)
     unstuck_steps: tuple = ()      # step numbers that already got a cross-model second opinion (NEXT-PLAN 6.3)
     last_player: str = "claude"    # who ran the last attempt ("claude", "gemini", or "agy_claude")
+    last_at: float = 0.0           # when its last run was (item.json last_run.at): items take turns
 
     def group_of(self, n: int) -> tuple[int, int]:
         """The steps that share a brief with step n: its group from PLAN.md, or just n."""
@@ -221,7 +222,17 @@ def brief_cost(costs: dict, size: int) -> float:
 
 def plan_execute(proposals: list[Proposal], items: dict[str, Item], seen: dict, attempts: dict,
                  cfg: dict, keep_going=()) -> Task | None:
-    """The next run for approved work: plan the steps, brief the next step, do it, or write the report.
+    """The first of execute_tasks (one item's next run), or None."""
+    found = execute_tasks(proposals, items, seen, attempts, cfg, keep_going)
+    return found[0] if found else None
+
+
+def execute_tasks(proposals: list[Proposal], items: dict[str, Item], seen: dict, attempts: dict,
+                  cfg: dict, keep_going=()) -> list[Task]:
+    """The next run of each active item, in turn order: items you asked to build whole first, then
+    the one whose last run is oldest (2026-12-16: two items, say a build and a trial, take turns
+    instead of the first starving the second). For each: plan the steps, brief the next step, do it,
+    or write the report.
 
     Three phases (the user's choice of 2026-12-04): the plan run sees the whole project, writes a
     short outline of every step and groups the steps; before each group a brief run details just
@@ -242,10 +253,13 @@ def plan_execute(proposals: list[Proposal], items: dict[str, Item], seen: dict, 
         return bool(item and item.progress and item.progress.state == "DONE")
 
     active = [p for p in approved if p.name[:-3] in items and not done(p)]
-    candidates = active[:runs["max_active_items"]] if active else \
-        [p for p in approved if p.name[:-3] not in items][:1]
+    # A free slot (max_active_items above the items already started) takes the next approved idea
+    # (2026-12-16: before, a new idea started only when nothing was active, whatever the limit).
+    slots = max(1, runs["max_active_items"])
+    candidates = active[:slots] + [p for p in approved if p.name[:-3] not in items][:max(0, slots - len(active))]
     wanted = [p for p in approved if p.name[:-3] in keep_going and not done(p)]
     candidates = wanted + [p for p in candidates if p not in wanted]
+    found: list[Task] = []
     for p in candidates:
         slug = p.name[:-3]
         item = items.get(slug)
@@ -358,12 +372,14 @@ def plan_execute(proposals: list[Proposal], items: dict[str, Item], seen: dict, 
                 phase, cost, step, label = "report", costs["report"], 0, "final report"
         if attempts.get(f"execute:{slug}:{phase}:{step}", 0) >= runs["max_attempts"]:
             continue
-        return Task("execute", f"{p.title}: {label}", cost,
-                    {"slug": slug, "proposal": p.name, "phase": phase, "step": step,
-                     "step_text": step_text, "interrupted": item.interrupted if item else "",
-                     "keep_going": slug in keep_going,
-                     "accept_warnings": bool(item and item.council == "ask_accept"), **extra})
-    return None
+        found.append(Task("execute", f"{p.title}: {label}", cost,
+                          {"slug": slug, "proposal": p.name, "phase": phase, "step": step,
+                           "step_text": step_text, "interrupted": item.interrupted if item else "",
+                           "keep_going": slug in keep_going,
+                           "accept_warnings": bool(item and item.council == "ask_accept"), **extra}))
+    found.sort(key=lambda t: (not t.data["keep_going"],
+                              items[t.data["slug"]].last_at if t.data["slug"] in items else 0.0))
+    return found
 
 
 def plan_changes(proposals: list[Proposal], items: dict[str, Item], attempts: dict, cfg: dict,
@@ -545,12 +561,12 @@ def plan_tasks(inbox: list[tuple[str, str]], proposals: list[Proposal], inbox_ma
                            {"line": line, "origin": origin, "file": f"{slug}.md"})
             break                                  # one idea at a time, in inbox order
 
-    work = plan_execute(proposals, items or {}, seen or {}, attempts, cfg, keep_going)
+    work = execute_tasks(proposals, items or {}, seen or {}, attempts, cfg, keep_going)
     yours_first = propose is not None and propose.data["origin"] == SECTIONS["your ideas"]
     if yours_first:
         tasks.append(propose)
     tasks += plan_audits(projects or [], proposals, attempts, cfg, open_count)
-    tasks += [t for t in (work, None if yours_first else propose) if t]
+    tasks += work + ([propose] if propose and not yours_first else [])
     tasks += plan_verify(projects or [], attempts, cfg)
     if open_count < runs["max_open_proposals"]:
         per_week = runs["claude_suggestions_per_week"]

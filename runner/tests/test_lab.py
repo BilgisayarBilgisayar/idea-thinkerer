@@ -97,6 +97,21 @@ class PlanExecuteTests(unittest.TestCase):
         items["a"].progress.state = "BLOCKED"
         self.assertIsNone(plan_execute(proposals, items, {}, {}, self.cfg))
 
+    def test_two_slots_take_turns(self):
+        """2026-12-16: a free slot starts the next approved idea while one is active, and the items
+        take turns, oldest last run first (before, a new idea waited until nothing was active)."""
+        from tasks import execute_tasks
+        cfg = {**self.cfg, "runs": {**self.cfg["runs"], "max_active_items": 2}}
+        items = {"a": Item("a", parse_progress(PROGRESS), briefs={2: "02-brief.md"}, last_at=500.0)}
+        proposals = [prop("a.md", "APPROVED"), prop("b.md", "APPROVED"), prop("c.md", "APPROVED")]
+        got = execute_tasks(proposals, items, {}, {}, cfg)
+        self.assertEqual([(t.data["slug"], t.data["phase"]) for t in got], [("b", "form"), ("a", "step")])
+        items["b"] = Item("b", parse_progress(PROGRESS), briefs={2: "02-brief.md"}, last_at=900.0)
+        self.assertEqual([t.data["slug"] for t in execute_tasks(proposals, items, {}, {}, cfg)], ["a", "b"])
+        # c waits for a free slot; asked to build whole goes first anyway
+        self.assertEqual([t.data["slug"] for t in execute_tasks(proposals, items, {}, {}, cfg, keep_going=("b",))],
+                         ["b", "a"])
+
     def test_order_priority_then_approval_time(self):
         proposals = [prop("a.md", "APPROVED"), prop("b.md", "APPROVED", priority=1), prop("c.md", "APPROVED")]
         seen = {"a.md": {"since": 200}, "c.md": {"since": 100}}

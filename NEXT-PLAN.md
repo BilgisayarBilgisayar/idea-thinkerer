@@ -252,11 +252,12 @@ Hydrogen.
       final check crosses over); the Settings card with both pace lines side by side.
 
 12. **Trial: Gemini plans one project (agreed 2026-12-16, before deciding who plans by default).**
-    One idea gets `plan` and `brief` set to Gemini on its Rules tab (`players.json`), on Neon at
-    high effort (`[gemini_effort]` plan and brief are both high). The runs go by hand, as the first
-    real runs do, so between them Claude reads Gemini's plan and briefs and tells the user what it
-    would change. The council review is skipped for this idea: it would be Gemini reviewing its own
-    plan. What decides it: how many real gaps Claude finds in the plan and briefs, how many steps
+    The FEA Teaching Sandbox (approved 2026-12-16, `lab\fea-teaching-sandbox\players.json`: plan
+    and brief on Gemini), on Neon at high effort (`[gemini_effort]` plan and brief are both high).
+    Runs were unpaused for it the same day; it takes turns with the piano build
+    (`max_active_items = 2`, `tasks.execute_tasks`). Claude reads Gemini's plan and briefs as they
+    appear and tells the user what it would change. No council review for this idea (the council
+    reviews only when asked, and it would be Gemini reviewing its own plan). What decides it: how many real gaps Claude finds in the plan and briefs, how many steps
     pass on the first try, and what the final check (by the Claude side) finds.
     - **If it works:** plans and briefs can go to "Gemini when Claude's quota is low", so planning
       continues when Claude's week runs out.

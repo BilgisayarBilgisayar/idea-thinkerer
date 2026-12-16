@@ -331,7 +331,8 @@ def load_items(lab: Path = LAB) -> dict[str, Item]:
                                     final_check=final_check_state(item_dir, item, progress),
                                     unstuck_steps=tuple(int(n) for n in (item.get("unstuck_steps") or [])
                                                         if str(n).isdigit()),
-                                    last_player=str((item.get("last_run") or {}).get("player") or "claude"))
+                                    last_player=str((item.get("last_run") or {}).get("player") or "claude"),
+                                    last_at=float((item.get("last_run") or {}).get("at") or 0))
         if items[item_dir.name].change:
             items[item_dir.name].change_key = change_key(item_dir)
     return items
