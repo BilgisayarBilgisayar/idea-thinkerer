@@ -16,7 +16,7 @@ package downloads and the sites listed, or nothing.
 The rules decide, for each run: whether a build step gets commands (inside Ubuntu's sandbox), its
 internet, its extra tools, and which files it never reads. Those are permission deny rules, which
 bind the file tools and, inside Ubuntu, commands as well: Claude Code hides the matching files from
-the sandbox too, patterns included (checks\FINDINGS.md test 8, variant "reads", 2026-12-09).
+the sandbox too, patterns included (checks\\FINDINGS.md test 8, variant "reads", 2026-12-09).
 
 A rule changes on the idea's Rules tab, or from its conversation (SPEC.md section 6): Claude
 ends an answer with a "### Rule change" section, the page shows it as a card, and only your click
