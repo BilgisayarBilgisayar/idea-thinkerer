@@ -111,7 +111,7 @@ class ShotsTests(unittest.TestCase):
 
     def test_the_guard_comes_first(self):
         self.assertTrue(shots.guarded("<!DOCTYPE html><html><script>x</script>").startswith(
-            "<!DOCTYPE html>" + shots.GUARD + "<html>"))
+            "<!DOCTYPE html>" + shots.GUARD + shots.STILL + "<html>"))
         self.assertTrue(shots.guarded("<p>no doctype</p>").startswith(shots.GUARD))
 
     @unittest.skipUnless(shots.find_browser(), "no Edge or Chrome on this PC")

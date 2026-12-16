@@ -110,10 +110,17 @@ GUARD = ("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'no
          "style-src 'unsafe-inline'; img-src data:; font-src data:\">")
 
 
+# A picture is taken at the first moment, so a fade-in would show the page half-faded (Watch Companion's
+# looks, 2026-12-16): every animation jumps to its end and nothing moves.
+STILL = ("<style>*,*::before,*::after{animation-duration:0s!important;animation-delay:0s!important;"
+         "transition:none!important}</style>")
+
+
 def guarded(html: str) -> str:
-    """The page with GUARD first, after its doctype, so it covers every script and request below it."""
+    """The page with GUARD first, after its doctype, so it covers every script and request below it,
+    and STILL, so it is photographed as it looks once it has settled."""
     m = re.match(r"\s*<!doctype[^>]*>", html, re.I)
-    return html[:m.end()] + GUARD + html[m.end():] if m else GUARD + html
+    return html[:m.end()] + GUARD + STILL + html[m.end():] if m else GUARD + STILL + html
 
 
 def find_browser() -> Path | None:
