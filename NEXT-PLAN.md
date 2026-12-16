@@ -230,6 +230,24 @@ Hydrogen.
    - Fixed 12-16: agy's own failures (refused action, empty reply, bad log) now count as a try,
      so a final check or unstuck review can't repeat every pass.
 
+10. **Both quotas used up at the same pace (PROPOSED 2026-12-16, waits for the user's go).** The
+    user: "how can we use it so that your and antigravity's quota finishes in a similar pace".
+    Today Gemini is only a fallback when Claude is low (`players.pick`), so most of Gemini's week
+    expires unused: a whole afternoon of building (143 turns) cost 6% of Gemini's week.
+    - A new player choice, **"balanced"**, the default for jobs Gemini may do: each job goes to
+      whichever of Claude and Gemini is further below its own pace line to 98% by its own reset
+      (Claude's week ends Tue 23:00; Gemini's week and Antigravity's Claude pool reset on their own
+      dates, from `agy usage`). The pace line already exists (`decide.pace_line`).
+    - Who suits which job: Gemini does steps, looks, docs, reports, and tests that try to break
+      the code; Claude writes briefs and the tests that set what "done" means, and does anything
+      that deletes or moves files, changes the design, or is about safety. A step built by Gemini
+      is checked by the other side before it counts (Claude's quota, or Antigravity's Claude pool
+      when Claude is behind).
+    - Antigravity's Claude pool (small, resets weekly): spent only on those checks, so it ends its
+      week near 98% too instead of expiring.
+    - The Settings card shows both pace lines side by side, so the user sees whether they keep step.
+    - Needs item 9 first.
+
 ## 7. The idea thinkerer as a project of its own — BUILT 2026-12-15, WAITING FOR THE USER
 
 Built by Antigravity on 12-15 without the user's go: PRODUCT.md 11.3 (approved 12-11) still says
