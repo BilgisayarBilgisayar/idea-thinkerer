@@ -488,8 +488,14 @@ only if the change also added functions (`lab.new_look`). The guide run designs 
    approval (`projectwork.pick_look`): the work becomes an approved proposal, the picked look goes to
    `ideas\looks\<proposal>\`, and `lab.setup_item` puts it in the new idea's `design\` with the pick recorded, so its
    design is written from that pick before its Look steps.
-2. **pick** (you): on the Guide book tab, pick a look, with a note if you like ("look 2 with look
-   3's colours").
+2. **pick** (you): on the Guide book tab, pick a look, or tick several to combine them, with a note if you
+   like ("look 2 with look 3's colours"). Each look has a box for what you like or don't about it
+   (2026-12-16): the design run reads them (`design.json` `picks`, `opinions`), and every pick leaves a note
+   in `ideas\taste.json` for a short `taste` run (`taste.py`, `prompts\taste.md`, Opus medium), which folds
+   it into the "Taste" section of `about-me.md`: what you like and don't, in design and beyond, in its own
+   words, checked against what the section already says, each point with how sure it is and which picks it
+   came from. A change it makes outside that section is undone. The runs that draw three looks lean on
+   that section (`taste.looks_note`): at least two of the three follow it, one may try something else.
 3. **design** (an Opus run, `prompts\execute_design.md`): `DESIGN.md` (colour, type, space,
    pictures, parts, motion, the screens, rules for the coder) and `design\mock.html` (the main
    screen as the finished app will look, self-contained, no scripts), from the pick and your note.
@@ -930,9 +936,11 @@ discussion below:
     book, `brief_check` before the brief's first step; `prompts\execute_check.md`) fixes errors,
     gaps, contradictions and security holes in place, without re-planning what is fine, and adds
     `## Checked by <model> (<date>)` listing each change. `item.json` `written_by` records who wrote
-    each (`plan`, `brief-NN`) and `checks` when it was checked (`lab.checks_due`). A strict idea, or
-    a spent Gemini week, gets a fresh run of the writer's own side instead; a check that fails twice
-    is skipped, so it never blocks the build. A plan already revised from a council review needs no
+    each (`plan`, `brief-NN`) and `checks` when it was checked (`lab.checks_due`). Never the writer's
+    own model: it shares the writer's blind spots and finds little new (the user, 2026-12-16), so a
+    strict idea or a spent Gemini week skips the check, recorded as `"by": "skipped"`
+    (`idle_runner.skip_checks`); a 5-hour limit is waited out. A check that fails twice is skipped
+    too, so it never blocks the build. A plan already revised from a council review needs no
     check. Plans and briefs written before the decision have no record and no check.
   - **The idea thinkerer as a project of its own** (NEXT-PLAN 7; built 2026-12-15). `_claude` now
     uses its own copy under `copies\_claude\` like every other registered project (`copies.py`).

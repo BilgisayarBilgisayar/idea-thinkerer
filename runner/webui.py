@@ -75,6 +75,7 @@ import mapview                                                         # noqa: E
 import projectwork                                                     # noqa: E402
 import rules                                                           # noqa: E402
 import shots                                                       # noqa: E402
+import taste                                                       # noqa: E402
 from common import (NOWIN, ROOT, RUNNER, local, minutes, python_exe, read_json, write_json,  # noqa: E402
                     write_text)
 from config import (CAP_MIN, CAP_TOP, HHMM, PLAYERS, WEEK_MIN, WHOLE_WEEK_CEILING, apply_settings,  # noqa: E402
@@ -1958,10 +1959,12 @@ details>summary{cursor:pointer}details.card>summary{font-weight:600}
 .mock figure{margin:0} .mock figure.desk{flex:1 1 460px;max-width:820px} .mock figure.phone{flex:0 0 190px}
 .mock img{display:block;width:100%;border:1px solid var(--line);border-radius:14px}
 .mock figcaption{font-size:13px;color:var(--mist);margin-top:4px}
-label.look{display:block;border:1px solid var(--line);border-radius:14px;padding:12px 14px 4px;margin:0 0 12px;cursor:pointer;font-weight:400}
+.look{display:block;border:1px solid var(--line);border-radius:14px;padding:12px 14px 4px;margin:0 0 12px;font-weight:400}
+.look label.look-head{cursor:pointer;margin:0}
+.look textarea.why{width:100%;margin:6px 0 10px;font-size:15px}
 .look .mock{flex-wrap:nowrap;gap:10px;margin:8px 0 4px} .look .mock figure.desk{flex:1 1 auto;min-width:0} .look .mock figure.phone{flex:0 0 22%}
 .look .md{display:block;font-size:15px}
-label.look:has(input:checked){border-color:var(--lamp);box-shadow:0 0 0 1px var(--lamp)}
+.look:has(.look-head input:checked){border-color:var(--lamp);box-shadow:0 0 0 1px var(--lamp)}
 .look-head{display:flex;gap:8px;align-items:center;font-size:17px}
 .look-head input{width:20px;height:20px;margin:0}
 input[type=file]{font:inherit;max-width:100%}
@@ -4262,23 +4265,46 @@ def parse_looks(text: str) -> dict[int, tuple[str, str]]:
             for k, m in enumerate(found)}
 
 
-def looks_picker(site: Site, i, chosen: int = 0, note: str = "") -> str:
-    """The three looks, with their pictures, to pick one (with a note) or pick again."""
+def one_look(n: int, name: str, pictures: str, ticked: bool = False, said: str = "", about: str = "") -> str:
+    """One look in a picker: tick it (tick several to combine them), its pictures, and a box for what you
+    like or don't about it (the user's request of 2026-12-16: it is learned into About you)."""
+    return (f'<div class="look"><label class="look-head"><input type="checkbox" name="look_{n}" value="1"'
+            f'{" checked" if ticked else ""}> <b>Look {n}{": " + esc(name) if name else ""}</b></label>{pictures}'
+            + (f'<span class="md">{about}</span>' if about else "")
+            + f'<textarea class="why" name="why_{n}" rows="2" aria-label="What you like or don\'t about look {n}" '
+              f'placeholder="What you like or don\'t about this look (optional)">{esc(said)}</textarea></div>')
+
+
+def ticked_looks(form: dict, offered) -> tuple[list[int], dict[int, str]]:
+    """The looks ticked in a picker, and what was said about each (any look, ticked or not)."""
+    picks = [n for n in offered if form.get(f"look_{n}")]
+    if not picks and str(form.get("look", "")).isdigit() and int(form["look"]) in offered:
+        picks = [int(form["look"])]                        # a page opened before the boxes came
+    said = {n: form.get(f"why_{n}", "").replace("\r\n", "\n").strip()[:2000] for n in offered}
+    return picks, {n: t for n, t in said.items() if t}
+
+
+PICK_HINT = ('<p class="small muted">Tick one look, or several to combine them; the note says how. '
+             "What you say about each look shapes the design, and Claude learns your taste from it "
+             '(in <a href="/settings#you">About you</a>).</p>')
+
+
+def looks_picker(site: Site, i, chosen=(), note: str = "", said: dict | None = None) -> str:
+    """The three looks, with their pictures, to pick one or combine several (with a note), or pick again."""
     item_dir, slug = i.item_dir, i.slug
     note_file = item_dir / shots.DESIGN_DIR / shots.LOOKS_NOTE
     looks = parse_looks(read_doc(note_file)[0]) if note_file.exists() else {}
+    chosen, said = ([chosen] if isinstance(chosen, int) else list(chosen)), (said or {})
     rows = []
     for n in lab.looks_offered(item_dir):
         name, about = looks.get(n, ("", ""))
-        rows.append(f'<label class="look"><span class="look-head"><input type="radio" name="look" value="{n}"'
-                    f'{" checked" if n == chosen else ""} required> <b>Look {n}{": " + esc(name) if name else ""}</b>'
-                    f'</span>{mock_pictures(item_dir, slug, shots.LOOK_PAGES[n - 1], link=False)}'
-                    f'<span class="md">{md(about, f"lab/{slug}")}</span></label>')
-    return (f'<form method="post" action="/work/{quote(slug)}/guide">{hidden(site)}{"".join(rows)}'
+        rows.append(one_look(n, name, mock_pictures(item_dir, slug, shots.LOOK_PAGES[n - 1], link=False),
+                             n in chosen, str(said.get(str(n)) or said.get(n) or ""), md(about, f"lab/{slug}")))
+    return (f'<form method="post" action="/work/{quote(slug)}/guide">{hidden(site)}{PICK_HINT}{"".join(rows)}'
             '<label for="look-note">Anything to change or mix in (optional)</label>'
             f'<textarea id="look-note" name="note" rows="3" placeholder="For example: look 2, with the colours '
             f'of look 3">{esc(note)}</textarea><div class="buttons">'
-            '<button class="btn ok" name="action" value="pick">Use this look</button></div></form>')
+            '<button class="btn ok" name="action" value="pick">Use the looks I ticked</button></div></form>')
 
 
 def project_looks_picker(folder: Path, name: str) -> str:
@@ -4290,14 +4316,12 @@ def project_looks_picker(folder: Path, name: str) -> str:
     for n, page in enumerate(shots.LOOK_PAGES, 1):
         if not (design / page).is_file():
             continue
-        name_n = names.get(n, "")
-        rows.append(f'<label class="look"><span class="look-head"><input type="radio" name="look" value="{n}">'
-                    f' <b>Look {n}{": " + esc(name_n) if name_n else ""}</b></span>'
-                    f'{mock_pictures(folder, "", page, link=False, raw="projects/" + quote(name))}</label>')
+        rows.append(one_look(n, names.get(n, ""), mock_pictures(folder, "", page, link=False,
+                                                                 raw="projects/" + quote(name))))
     if not rows:
         return '<p class="muted">The looks are missing: reply below to have them drawn again.</p>'
-    return ("".join(rows) + '<div class="stack options"><button class="btn ok" name="action" value="look">Use this '
-            'look</button><button class="btn" name="action" value="notnow">Not now</button></div>')
+    return (PICK_HINT + "".join(rows) + '<div class="stack options"><button class="btn ok" name="action" value="look">'
+            'Use the looks I ticked</button><button class="btn" name="action" value="notnow">Not now</button></div>')
 
 
 def design_card(site: Site, i) -> str:
@@ -4308,8 +4332,11 @@ def design_card(site: Site, i) -> str:
     action = f"/work/{quote(slug)}/guide"
     details = (f'<p class="small"><a href="/file/lab/{quote(slug)}/{shots.DESIGN}">The design in detail</a></p>'
                if (item_dir / shots.DESIGN).exists() else "")
-    pick, note = int(d.get("pick") or 0), str(d.get("note") or "")
-    picked = (f"<p>You picked <b>look {pick}</b>" + (f", with your note: “{esc(note)}”" if note.strip() else "")
+    picks, note, said = lab.picked_looks(d), str(d.get("note") or ""), d.get("opinions") or {}
+    pick = picks[0] if picks else 0
+    which = (f"look {pick}" if len(picks) <= 1 else "looks " + ", ".join(map(str, picks[:-1])) + f" and {picks[-1]}, "
+             "to combine them")
+    picked = (f"<p>You picked <b>{which}</b>" + (f", with your note: “{esc(note)}”" if note.strip() else "")
               + ".</p>" if pick else "")
     out = []
     if not state:
@@ -4334,10 +4361,11 @@ def design_card(site: Site, i) -> str:
     elif state in ("looks", "design"):
         out += [picked, f"<p>{DESIGN_STATES[state]}</p>"]
         if state == "design" and lab.looks_offered(item_dir):
-            out.append(f"<details><summary>Pick another look</summary>{looks_picker(site, i, pick, note)}</details>")
+            out.append(f"<details><summary>Pick another look</summary>{looks_picker(site, i, picks, note, said)}"
+                       "</details>")
     elif state == "pick":
         out += ["<p>Three looks for it, each from the app's own subject and the people it's for. Pick the one you "
-                "like; you can ask for changes, or to mix in parts of another, in the note. <b>The styling steps "
+                "like, or tick several to combine them; you can ask for changes in the note. <b>The styling steps "
                 "wait for the look to be settled.</b></p>", looks_picker(site, i)]
     elif state == "unapproved":
         asked = str(d.get("change") or "").strip()
@@ -4352,16 +4380,18 @@ def design_card(site: Site, i) -> str:
                 '<textarea id="design-change" name="note" rows="3"></textarea><div class="buttons">'
                 '<button class="btn" name="action" value="design_change">Ask for changes</button></div></form>']
         if lab.looks_offered(item_dir):
-            out.append(f"<details><summary>Pick another look</summary>{looks_picker(site, i, pick)}</details>")
+            out.append(f"<details><summary>Pick another look</summary>{looks_picker(site, i, picks, '', said)}"
+                       "</details>")
     else:                                                # ok
         out += [mock_pictures(item_dir, slug), details]
         if lab.looks_offered(item_dir) and pick:
-            out.append(f'<p class="small">Built in look {pick}, which you picked from three. To change the look '
+            out.append(f'<p class="small">Built in {which}, which you picked from three. To change the look '
                        "now, ask for it in the Conversation tab's message box.</p>")
     return f'<div id="look">{card("How it looks", "".join(out))}</div>'
 
 
-def design_action(item_dir: Path, action: str, form: dict, guide: str) -> str:
+def design_action(item_dir: Path, action: str, form: dict, guide: str, ideas: Path | None = None,
+                  app: str = "") -> str:
     """Pick a look, approve the design written from it, or ask for changes. Returns the notice key."""
     progress = item_dir / "PROGRESS.md"
     design = (lab.look_gate(item_dir, parse_progress(read_doc(progress)[0]) if progress.exists() else None)
@@ -4375,13 +4405,10 @@ def design_action(item_dir: Path, action: str, form: dict, guide: str) -> str:
     if action == "pick":
         if design not in ("pick", "design", "unapproved"):
             raise EditError("There are no looks to pick from right now.")
-        try:
-            n = int(form.get("look", ""))
-        except ValueError:
-            raise EditError("Pick one of the looks first.") from None
-        if n not in lab.looks_offered(item_dir):
-            raise EditError("Pick one of the looks first.")
-        lab.pick_look(item_dir, n, note)
+        picks, said = ticked_looks(form, lab.looks_offered(item_dir))
+        if not picks:
+            raise EditError("Tick one of the looks first, or several to combine them.")
+        lab.pick_look(item_dir, picks, note, said, ideas / taste.QUEUE if ideas else None, app)
         return "design_picked"
     if design != "unapproved":
         raise EditError("There is no design waiting for your OK right now.")
@@ -4411,7 +4438,8 @@ def guide_action(site: Site, item_dir: Path, form: dict) -> str:
         lab.approve_guide(item_dir)
         return "guide_approved"
     if action in ("tried", "pick", "design_ok", "design_change"):
-        return design_action(item_dir, action, form, state)
+        return design_action(item_dir, action, form, state, site.ideas,
+                             str((lab.load_item(item_dir) or {}).get("title") or item_dir.name))
     raise EditError("Unknown action.")
 
 
@@ -5492,11 +5520,14 @@ def project_chat_action(site: Site, p: ProjectRef, form: dict, files: list) -> s
         if action == "notnow":
             projectwork.not_now(folder)
             return "request_not_now"
+        offered = [n for n, page in enumerate(shots.LOOK_PAGES, 1) if (folder / shots.DESIGN_DIR / page).is_file()]
+        picks, said = ticked_looks(form, offered)
+        if not picks:
+            raise EditError("Tick one of the looks first, or several to combine them.")
         try:
-            n = int(form.get("look", ""))
-            projectwork.pick_look(folder, p.name, n, form.get("text", "").strip(), site.proposals, today())
+            projectwork.pick_look(folder, p.name, picks, form.get("text", "").strip(), site.proposals, today(), said)
         except ValueError:
-            raise EditError("Pick one of the three looks first.") from None
+            raise EditError("Tick one of the looks first, or several to combine them.") from None
         return "look_picked"
     if action in ("approve", "notnow"):
         if projectwork.pending_offer(folder) is None or not fresh:

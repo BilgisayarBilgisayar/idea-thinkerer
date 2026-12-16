@@ -1631,26 +1631,37 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.request("GET", "/raw/projects/p/CHANGE.md")[0], 404)
         form = {"t": self.site.token, "h": self.form_hash(page)}
         self.assertEqual(self.request("POST", "/project/p/chat", {**form, "action": "look"})[0], 409)   # none picked
-        self.assertEqual(self.request("POST", "/project/p/chat", {**form, "action": "look", "look": "2",
-                                                                  "text": "with look 3's colours"})[1],
+        self.assertIn('name="why_3"', page)                        # a box per look: what you like or don't
+        # Two looks ticked to combine them (2026-12-16), with what you said about each, the third one too.
+        self.assertEqual(self.request("POST", "/project/p/chat", {**form, "action": "look", "look_2": "1", "look_3": "1",
+                                                                  "why_1": "too dark", "why_3": "love the colours",
+                                                                  "text": "Chalk's layout, Neon's colours"})[1],
                          "/project/p?tab=conversation&done=look_picked#chat")
         made = self.root / "ideas" / "proposals" / "a-new-look-for-p.md"
         text = made.read_text(encoding="utf-8")
-        for line in ("Status: APPROVED", "Project: p", "Look 2: Chalk", "with look 3's colours",
-                     "Cost estimate: about 15% of a 5-hour window over 3 steps"):
+        for line in ("Status: APPROVED", "Project: p", "Looks 2 (Chalk) and 3 (Neon)", "Chalk's layout, Neon's colours",
+                     "About look 1 (Ink): too dark", "Cost estimate: about 15% of a 5-hour window over 3 steps"):
             self.assertIn(line, text)
         picked = self.root / "ideas" / "looks" / "a-new-look-for-p"
         self.assertEqual(sorted(x.name for x in picked.iterdir()),
                          ["look-2-desktop.png", "look-2-map-desktop.png", "look-2-map-phone.png", "look-2-map.html",
-                          "look-2-phone.png", "look-2.html", "looks.md", "pick.json"])
+                          "look-2-phone.png", "look-2.html", "look-3-desktop.png", "look-3-map-desktop.png",
+                          "look-3-map-phone.png", "look-3-map.html", "look-3-phone.png", "look-3.html", "looks.md",
+                          "pick.json"])
         self.assertEqual((lab.change_state(folder), projectwork.looks_state(folder)), ("", ""))
         self.assertFalse(any(design.iterdir()))                    # the looks went aside
+        import taste                                               # a note for the taste run
+        [note] = taste.pending(self.root / "ideas" / taste.QUEUE)
+        self.assertEqual((note["app"], note["picks"], note["opinions"]),
+                         ("p", [2, 3], {"1": "too dark", "3": "love the colours"}))
+        self.assertEqual(note["looks"]["2"]["name"], "Chalk")
         item = self.root / "lab" / "x"
         item.mkdir(parents=True)
         self.assertTrue(lab.take_picked_look(picked, item))        # the idea starts from your pick
-        self.assertEqual(lab.design_record(item)["pick"], 2)
+        d = lab.design_record(item)
+        self.assertEqual((d["pick"], lab.picked_looks(d), d["opinions"]["1"]), (2, [2, 3], "too dark"))
         self.assertEqual(lab.design_state(item), "design")
-        self.assertTrue((item / "design" / "look-2-map.html").is_file())
+        self.assertTrue((item / "design" / "look-3-map.html").is_file())
 
     def finished_request(self, folder, x="2"):
         """A request done by a run: its fix is one commit in the app's copy, waiting for your folder

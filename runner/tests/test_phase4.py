@@ -118,6 +118,8 @@ class PromptTests(TempDirs):
                  "guide_draft", "attachments", "attached",
                  "ui_guide", "looks_draft", "task", "report_checks", "internet", "tools", "rule_change",
                  "current_rules", "tool_list", "strict_note",
+                 # learning your taste from the looks you pick (taste.py)
+                 "notes", "section", "section_title", "taste",
                  # audits during builds (SPEC.md 5.8, part 1)
                  "audits", "audits_read", "audit_format", "missing", "stale", "what", "where",
                  # the map (SPEC.md 5.8, part 2)

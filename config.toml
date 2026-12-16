@@ -55,6 +55,7 @@ form = "opus"                      # what a new app should become (page / Window
 execute = "sonnet"                 # 3. the code
 execute_retry = "opus"             # a step that failed once is retried on this model
 check = "opus"                     # Claude checking a plan or brief Gemini wrote (2026-12-16)
+taste = "opus"                     # learning your taste from the looks you picked, into about-me.md
 audit = "sonnet"
 probe = "haiku"
 
@@ -69,6 +70,7 @@ form = "medium"
 execute = "high"
 audit = "medium"
 check = "high"                     # reading and fixing, not writing: the other side checks
+taste = "medium"
 
 [costs]                            # estimates in % of a 5-hour window; checked with --calibrate on 2026-12-10
 propose = 4
@@ -81,6 +83,7 @@ brief = 5                          # the brief for one step (measured 3-6%, 8 si
 brief_per_extra_step = 1.5         # ...plus this for each further step in a group (measured 12-10, night runs:
                                    # 8% for 3 steps, 13% for 6, 16% for 5, 14% for 7)
 check = 3                          # the other model checks a plan or brief and fixes it in place (a guess, to measure)
+taste = 2                          # one short edit of about-me.md's Taste section (a guess, to measure)
 council_revise = 6                 # revising PLAN.md from Gemini's review (the review itself uses no Claude quota)
 guide = 10                         # the guide book and the first visual manual, written after the plan (the guide
                                    # alone measured 4% twice; the manual adds a long page: a guess, to measure)

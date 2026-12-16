@@ -2068,7 +2068,26 @@ class CrossCheckTests(unittest.TestCase):
         (self.item_dir / "rules.json").write_text('{"rules": {"privacy": "strict"}}', encoding="utf-8")
         t = mk()
         self.ir.assign_players([t], DEFAULTS, {}, None, {}, 0, lab_dir=self.lab_dir)
-        self.assertEqual(t.data["player"], "claude")                   # Gemini never reads a strict idea
+        self.assertEqual(t.data["player"], "skip")      # Gemini never reads a strict idea, Claude never checks Claude
+        other = Task("execute", "A: step", 5, {"slug": "a", "phase": "step", "step": 2})
+        dry, notes = self.ir.skip_checks([t, other], lab_dir=self.lab_dir, dry_run=True)
+        self.assertEqual((dry, len(notes)), ([other], 1))
+        self.assertNotIn("brief-02", self.item().get("checks") or {})  # a dry run records nothing
+        self.ir.skip_checks([t], lab_dir=self.lab_dir)
+        self.assertEqual(self.item()["checks"]["brief-02"]["by"], "skipped")
+        self.assertEqual(lab.checks_due(self.item(), None), ())       # the build goes on from the brief as written
+
+    def test_a_spent_gemini_week_skips_the_check(self):
+        from decide import Task
+        t = Task("execute", "A: check", 3, {"slug": "a", "phase": "brief_check", "step": 2, "player": "gemini"})
+        spent = lambda *a, **k: {"groups": {}}                         # noqa: E731
+        orig = self.ir.quota_gate
+        self.ir.quota_gate = lambda *a, **k: "Gemini's weekly usage is over your limit"
+        try:
+            keep, held = self.ir.hold_player_tasks([t], DEFAULTS, {}, 0, read=spent)
+        finally:
+            self.ir.quota_gate = orig
+        self.assertEqual((keep, held, t.data["player"]), ([t], [], "skip"))
 
     def test_a_brief_check_fixes_the_brief_and_is_recorded(self):
         import gate

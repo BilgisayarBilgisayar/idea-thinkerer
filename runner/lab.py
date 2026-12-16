@@ -42,6 +42,7 @@ import manual
 import maps
 import rules
 import shots
+import taste
 from common import LAB, NOWIN, PROJECT_DATA, read_json, write_json, write_text
 from copies import remove_tree
 from tasks import STEP_RE, Item, is_look_step, parse_groups, parse_progress
@@ -102,8 +103,9 @@ def setup_item(slug: str, proposal_path: Path, projects: dict, lab: Path = LAB) 
 # ---------- the other side checks every plan and brief (the user's decision of 2026-12-16) ----------
 #
 # A plan or a brief is read by the other model before anything is built from it: Claude's by Gemini,
-# Gemini's by Claude (the writer's own side, with a fresh context, when the other can't: a spent week, a
-# strict project). The checker fixes what's wrong in place and adds "## Checked by ..." at the end.
+# Gemini's by Claude. Never by the writer's own model (it shares the writer's blind spots): when the
+# other can't (Gemini's week spent, a strict project), the check is skipped and recorded as "skipped".
+# The checker fixes what's wrong in place and adds "## Checked by ..." at the end.
 # item.json "written_by": {"plan": player, "brief-NN": player} (recorded when they are written) and
 # "checks": {key: {"at", "by", "run"}}. Plans and briefs written before 2026-12-16 have no record and
 # get no check.
@@ -154,9 +156,10 @@ def take_picked_look(picked: Path, item_dir: Path) -> bool:
         if p.is_file() and p.name != "pick.json":
             shutil.copy2(p, dest / p.name)
     at = float(info.get("at") or time.time())
-    save_design_record(item_dir, {"tried": at, "offered": at, "pick": int(info["pick"]),
-                                  "note": str(info.get("note") or ""), "picked": at,
-                                  "from_project": str(info.get("project") or "")})
+    picks = [int(n) for n in info.get("picks") or [info["pick"]]]
+    save_design_record(item_dir, {"tried": at, "offered": at, "pick": picks[0], "picks": picks,
+                                  "note": str(info.get("note") or ""), "opinions": info.get("opinions") or {},
+                                  "picked": at, "from_project": str(info.get("project") or "")})
     return True
 
 
@@ -1211,7 +1214,8 @@ def drop_change(item_dir: Path, result: str = "dropped", **facts) -> None:
 # Look steps are built once the user approves that, or asks for changes first. A copy of a project
 # keeps its own look and has no Look steps, unless a new look was asked for: then it goes the same way.
 # .guide\design.json holds the record: "tried", "offered", "picked", "written", "approved" (times),
-# "pick" (the look's number), "note" (the user's note with the pick), "change" (changes asked for).
+# "pick" (the look's number), "picks" (all the looks ticked, to combine), "note" (the user's note with
+# the pick), "opinions" ({n: what the user likes or doesn't about look n}), "change" (changes asked for).
 
 def design_record(item_dir: Path) -> dict:
     data = read_json(item_dir / GUIDE_DIR / "design.json", {})
@@ -1262,11 +1266,25 @@ def looks_offered(item_dir: Path) -> list[int]:
     return [n for n, page in enumerate(shots.LOOK_PAGES, 1) if (folder / page).is_file()]
 
 
-def pick_look(item_dir: Path, n: int, note: str) -> None:
-    """You picked look n (again, or another one): the design is written (again) from it."""
+def picked_looks(d: dict) -> list[int]:
+    """The looks you picked: one, or several to combine (the user's request of 2026-12-16)."""
+    picks = [int(n) for n in d.get("picks") or [] if str(n).isdigit()]
+    return picks or ([int(d["pick"])] if d.get("pick") else [])
+
+
+def pick_look(item_dir: Path, picks, note: str, opinions: dict | None = None, taste_queue: Path | None = None,
+              app: str = "") -> None:
+    """You picked a look, or ticked several to combine (again, or others): the design is written (again)
+    from them. opinions ({n: what you like or don't about look n}) go to the design run, and with
+    taste_queue as a note for the taste run (taste.py)."""
+    picks = sorted({int(n) for n in ([picks] if isinstance(picks, int) else picks)})
+    said = taste.clean_opinions(opinions or {})
     d = design_record(item_dir)
-    d.update(pick=n, note=note, picked=time.time(), written=None, approved=None, change=None)
+    d.update(pick=picks[0], picks=picks, note=note, opinions=said, picked=time.time(), written=None,
+             approved=None, change=None)
     save_design_record(item_dir, d)
+    if taste_queue is not None:
+        taste.note_pick(taste_queue, app or item_dir.name, item_dir / shots.DESIGN_DIR, picks, note, said)
 
 
 def new_look(item_dir: Path, keep_tried: bool) -> str:

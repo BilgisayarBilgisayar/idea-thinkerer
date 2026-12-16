@@ -42,6 +42,7 @@ import branches
 import lab
 import maps
 import shots
+import taste
 from common import LAB, PROJECT_DATA, PROPOSALS, read_json, write_json, write_text
 from tasks import batch_key, slugify, unique_slug                     # noqa: F401  (batch_key: for the page)
 
@@ -289,35 +290,51 @@ def put_looks_aside(where: Path) -> str:
     return str(dest)
 
 
-def pick_look(where: Path, name: str, n: int, note: str = "", proposals: Path = PROPOSALS, day: str = "") -> str:
-    """You picked look n of the three drawn for this project: that approves the new look. The work
-    becomes an approved proposal about the project, and the picked look goes with it. Returns the
+def looks_said(looks: dict[int, str], picks: list[int]) -> str:
+    """'look 2 (Listings)', or 'looks 1 (Late show) and 3 (Ink)' to combine."""
+    each = [f"{n}" + (f" ({looks[n]})" if looks.get(n) else "") for n in picks]
+    return ("look " + each[0]) if len(each) == 1 else "looks " + ", ".join(each[:-1]) + " and " + each[-1]
+
+
+def pick_look(where: Path, name: str, picks, note: str = "", proposals: Path = PROPOSALS, day: str = "",
+              opinions: dict | None = None) -> str:
+    """You picked one of the three looks drawn for this project, or ticked several to combine: that
+    approves the new look. The work becomes an approved proposal about the project, and the picked
+    looks go with it. opinions: what you said you like or don't about each look ({n: text}); they
+    go to the design run and, as a note for the taste run, to about-me (taste.py). Returns the
     proposal's file name."""
     folder = where / shots.DESIGN_DIR
-    if looks_state(where) != "pick" or not (folder / f"look-{n}.html").is_file():
+    picks = sorted({int(n) for n in ([picks] if isinstance(picks, int) else picks)})
+    if looks_state(where) != "pick" or not picks or any(not (folder / f"look-{n}.html").is_file() for n in picks):
         raise ValueError("there is no such look to pick")
+    said = taste.clean_opinions(opinions or {})
     rec = lab.change_record(where)
     o = (rec.get("looks") or {}).get("offer") or {}
     looks = shots.look_names(folder)
-    look = looks.get(n, "")
+    which = looks_said(looks, picks)
     understood = lab.understood(lab.last_answer(where))
     title = o.get("title") or f"A new look for {name}"
-    what = (f"A new look for every screen of {name}, in look {n}" + (f" ({look})" if look else "")
-            + ", which you picked from the three drawn for it" + (f", with your note: {note.strip()}" if note.strip()
-                                                                  else "") + ". Only how it looks changes, never "
+    what = (f"A new look for every screen of {name}, in {which}"
+            + (", which you picked from the three drawn for it" if len(picks) == 1
+               else ", which you ticked from the three drawn for it to combine them")
+            + (f", with your note: {note.strip()}" if note.strip() else "") + ". Only how it looks changes, never "
             "what it does: the plan has Look steps only, and its design is written from your pick."
             + (f"\n\nWhat Claude understood: {understood}" if understood else ""))
-    extra = (f"## The look you picked\nLook {n}" + (f": {look}" if look else "") + ", drawn on the page of "
+    extra = (f"## The look you picked\n{which[0].upper() + which[1:]}, drawn on the page of "
              f"{name} on {day or time.strftime('%Y-%m-%d')}." + (f" Your note: {note.strip()}" if note.strip() else "")
+             + "".join(f"\n- About look {n}" + (f" ({looks[int(n)]})" if looks.get(int(n)) else "") + f": {t}"
+                       for n, t in sorted(said.items()))
              + "\n\n")
     file = _approve(where, name, title, o.get("cost") or "", what, o.get("risks") or "", proposals, day, extra)
     dest = proposals.parent / LOOKS_DIR / file[:-3]
     dest.mkdir(parents=True, exist_ok=True)
-    base = f"look-{n}"
     for p in folder.iterdir():
-        if p.is_file() and (p.name == shots.LOOKS_NOTE or p.stem == base or p.stem.startswith(base + "-")):
+        if p.is_file() and (p.name == shots.LOOKS_NOTE or any(p.stem == f"look-{n}" or p.stem.startswith(f"look-{n}-")
+                                                              for n in picks)):
             shutil.copy2(p, dest / p.name)
-    write_json(dest / "pick.json", {"pick": n, "note": note.strip(), "at": time.time(), "project": name})
+    write_json(dest / "pick.json", {"pick": picks[0], "picks": picks, "note": note.strip(), "opinions": said,
+                                    "at": time.time(), "project": name})
+    taste.note_pick(proposals.parent / taste.QUEUE, name, folder, picks, note, said)
     put_looks_aside(where)
     return file
 

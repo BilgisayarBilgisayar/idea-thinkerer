@@ -44,7 +44,8 @@ import projectwork                                                     # noqa: E
 import rules                                                           # noqa: E402
 import shots                                                      # noqa: E402
 import status                                                          # noqa: E402
-import wsl                                                             # noqa: E402
+import taste                                                           # noqa: E402
+import wsl                                                           # noqa: E402
 from common import (COPIES, IDEAS, LAB, LOGS, NOWIN, PROJECT_DATA, PROPOSALS, ROOT, RUNNER, STATE,  # noqa: E402
                     find_claude, local, python_exe, read_json, write_json, write_text)
 from config import PLAYERS, apply_settings, load_config, load_projects, player_limits  # noqa: E402
@@ -443,7 +444,7 @@ def cost_key(record: dict) -> str:
                 else "check" if title.endswith("check the plan") or re.search(r"check the brief for steps from \d+$", title)
                 else "report" if title.endswith("final report") else "step")
     return {"audit_propose": "propose", "project_change": "change", "requests": "step",
-            "project_looks": "looks"}.get(kind, kind)
+            "project_looks": "looks"}.get(kind, kind)                # "taste" is its own
 
 
 def calibrate(cfg: dict) -> int:
@@ -504,7 +505,52 @@ def execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         return run_project_looks(task, cfg, st, reading, opts)
     if task.kind == "requests":
         return run_requests(task, cfg, st, reading, opts)
+    if task.kind == "taste":
+        return run_taste_task(task, cfg, st, reading, opts)
     return run_proposal_task(task, cfg, st, reading, opts)
+
+
+TASTE_RULES = ("## Rules\n\n- You run unattended in the background: nobody can answer questions, so never ask "
+               "any.\n- You may write only `about-me.md`, and in it only the section named above. Every other "
+               "write is blocked, and a change outside the section is undone.\n- Write in English.\n- If a message "
+               "tells you the quota is wrapping up, save `about-me.md` as it stands and stop.")
+
+
+def run_taste_task(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
+    """Learn the user's taste from the looks they picked (taste.py; the user's request of 2026-12-16):
+    one short run folds the new notes into about-me.md's "## Taste" section. Anything it changed
+    outside that section is undone, and the run counts as failed."""
+    queue, about = IDEAS / taste.QUEUE, IDEAS / "about-me.md"
+    key, started = task_key(task), time.time()
+    notes = taste.pending(queue)
+    old = about.read_text(encoding="utf-8") if about.exists() else ""
+    prompt = render_prompt("taste.md", date=time.strftime("%Y-%m-%d"), notes=taste.notes_text(notes),
+                           section=taste.SECTION, section_title=taste.SECTION[3:], rules=TASTE_RULES)
+    spec = claude_run.RunSpec(
+        kind="taste", prompt=prompt, cwd=IDEAS, tools=PROPOSAL_TOOLS,
+        model=opts.model or cfg["models"].get("taste", "opus"), effort=opts.effort or cfg["effort"].get("taste", "medium"),
+        writable=[str(about)], wrap_up_writable=[str(about)],
+        wrap_up_message="Quota wrap-up: save about-me.md as it stands and stop.",
+        deny=[f"Edit({claude_run.rule_path(IDEAS / 'inbox.md')})"], meta={"title": task.title})
+    res = claude_run.run(spec, cfg, reading, watch_user=not opts.force)
+    stopped_early = not res.stop.startswith("finished")
+    new = about.read_text(encoding="utf-8") if about.exists() else ""
+    outside = taste.without_section(new) != taste.without_section(old)
+    if outside:
+        write_text(about, old)                       # the profile outside the Taste section is the user's
+    ok = not stopped_early and not outside and taste.SECTION in new
+    note = ("it changed about-me.md outside the Taste section, so its change was undone" if outside
+            else f"learned from {len(notes)} pick{'s' if len(notes) != 1 else ''}" if ok else "")
+    if ok:
+        taste.mark_learned(queue, started)
+        st["attempts"].pop(key, None)
+    elif not stopped_early or claude_run.is_runaway(res.stop):
+        st["attempts"][key] = st["attempts"].get(key, 0) + 1
+    return {"id": res.run_id, "kind": "taste", "title": task.title, "file": "about-me.md", "ok": ok, "note": note,
+            "stop": res.stop, "started": res.started, "ended": res.ended, "usage_before": res.usage_before,
+            "usage_after": res.usage_after, "cost_usd": res.cost_usd, "denials": len(res.denials),
+            "exit_code": res.exit_code, "reply": res.reply[:500], "log": res.log, "model": spec.model,
+            "effort": spec.effort, "stderr": res.stderr[-500:]}
 
 
 def run_map_task(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
@@ -724,6 +770,7 @@ def run_project_looks(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     outside_before = audits.git_snapshot(path)
     prompt = render_prompt(
         "project_looks.md", date=time.strftime("%Y-%m-%d"), project=name, path=str(path),
+        taste=taste.looks_note(IDEAS / "about-me.md"),
         audits_read=(f" (`{path}\\.claude_audits\\AUDIT_INDEX.md`, then the `AUDIT.md` of the units that "
                      "hold the screens)" if (path / audits.AUDITS).is_dir() else ""),
         looks_draft=("\n**An earlier run started the looks and was cut short.** It left "
@@ -2060,28 +2107,41 @@ def look_prompt(phase: str, item_dir: Path, values: dict) -> str:
     folder = item_dir / shots.DESIGN_DIR
     if phase == "looks":
         started = [p for p in (shots.LOOKS_NOTE, *shots.LOOK_PAGES) if (folder / p).exists()]
-        return render_prompt("execute_looks.md", **values, looks_draft=(
+        return render_prompt("execute_looks.md", **values, taste=taste.looks_note(IDEAS / "about-me.md"), looks_draft=(
             "\n**An earlier run started the looks and was cut short.** It left "
             + ", ".join(f"`design\\{p}`" for p in started) + ": read them, keep what works and finish the "
             "rest.\n" if started else ""))
     d = lab.design_record(item_dir)
-    n = int(d.get("pick") or 0)
+    picks = lab.picked_looks(d) or [0]
+    n = picks[0]
 
     def quoted(text) -> str:
         return "\n".join("> " + line.strip() for line in str(text or "").strip()[:3000].splitlines())
 
+    said = "".join(f"\n- About look {k}: “{v}”" for k, v in sorted((d.get("opinions") or {}).items()) if str(v).strip())
+    said = (f"\n\nWhat the user said they like or don't about each look:{said}\n\nKeep what they liked, wherever it "
+            "came from, and leave out what they didn't." if said else "")
     if d.get("change"):
         task = ("You wrote `DESIGN.md` and `design\\mock.html` earlier. The user looked at the pictures of the "
                 f"mock and asks for these changes:\n\n{quoted(d['change'])}\n\nChange them, and the "
                 "`design\\mock-<screen>.html` pages, to match, keeping "
                 "the rest of the design as it is.")
     else:
-        task = (f"The user picked **look {n}** (`design\\look-{n}.html`)"
-                + (f", and wrote:\n\n{quoted(d.get('note'))}\n\nDo what the note asks; where it takes something "
-                   "from another look, read that look too." if str(d.get("note") or "").strip() else ".")
-                + f"\n\nWrite `DESIGN.md` and `design\\mock.html` from it, starting the mock from a copy of "
-                  f"`design\\look-{n}.html`, and a `design\\mock-<screen>.html` from each of its other screens "
-                  f"(`design\\look-{n}-<screen>.html`), so every screen with a UI of its own has its mock.")
+        if len(picks) > 1:
+            names = ", ".join(f"`design\\look-{k}.html`" for k in picks)
+            task = (f"The user ticked **looks {', '.join(map(str, picks[:-1]))} and {picks[-1]}** ({names}) "
+                    "to combine them into one look"
+                    + (f", and wrote:\n\n{quoted(d.get('note'))}\n\nThe note says how to combine them; do what it asks."
+                       if str(d.get("note") or "").strip() else
+                       ". They wrote no note on how, so take from each what makes it good, and say in `DESIGN.md` "
+                       "what came from which look."))
+        else:
+            task = (f"The user picked **look {n}** (`design\\look-{n}.html`)"
+                    + (f", and wrote:\n\n{quoted(d.get('note'))}\n\nDo what the note asks; where it takes something "
+                       "from another look, read that look too." if str(d.get("note") or "").strip() else "."))
+        task += (said + f"\n\nWrite `DESIGN.md` and `design\\mock.html` from it, starting the mock from a copy of "
+                 f"`design\\look-{n}.html`, and a `design\\mock-<screen>.html` from each of its other screens "
+                 f"(`design\\look-{n}-<screen>.html`), so every screen with a UI of its own has its mock.")
     return render_prompt("execute_design.md", **values, task=task)
 
 
@@ -2805,7 +2865,7 @@ def trigger(args) -> int:
         if not args.dry_run:
             st["seen"], st["decisions"] = seen, st["decisions"] + new_decisions
             save_state(st)
-        probed, runs_done = False, 0
+        probed, runs_done, replanned = False, 0, False
         while True:
             paused = (ROOT / "PAUSE").exists()       # re-read: the UI's pause button acts between runs too
             # Settings too: a limit changed in the UI, "Right now" ending or night starting during a
@@ -2823,7 +2883,8 @@ def trigger(args) -> int:
                                st["meta"].get("last_suggestion"), cfg, time.time(),
                                items=items, seen=st["seen"],
                                projects=check_projects(args, cfg.get("audits", {}).get("verify_days", 30), cfg),
-                               keep_going=keep_going, manuals=manual.asks(PROJECT_DATA, LAB))
+                               keep_going=keep_going, manuals=manual.asks(PROJECT_DATA, LAB),
+                               taste_due=bool(taste.pending(IDEAS / taste.QUEUE)))
             if args.only:
                 tasks = [t for t in tasks if t.kind == args.only]
             if args.target:
@@ -2837,6 +2898,13 @@ def trigger(args) -> int:
             if not paused:
                 tasks, more = hold_player_tasks(tasks, cfg, settings_now, now, args.force)
                 held += more
+            tasks, skipped = skip_checks(tasks, dry_run=args.dry_run)
+            for note in skipped:
+                say(note)
+            if skipped and not args.dry_run and not replanned:
+                replanned = True                    # plan again (once a pass): the step behind the check comes next
+                continue
+            held += skipped
             own = is_own_window(reading, st["meta"].get("own_windows", []), now)
             decision = decide_with_players(Snapshot(now, reading, claude_run.last_activity(), tasks, paused,
                                                     locked, probed, args.force, may_start_window=may_start_windows(),
@@ -2932,8 +3000,9 @@ def assign_players(tasks: list[Task], cfg: dict, settings: dict, reading, projec
             t.data["player"] = PLAYER_PHASES[phase]
             continue
         if phase in CHECK_PHASES:
-            # The other side checks a plan or brief (2026-12-16): Claude's by Gemini, Gemini's by Claude;
-            # the writer's own side, fresh, when Gemini may not read this project.
+            # The other side checks a plan or brief (2026-12-16): Claude's by Gemini, Gemini's by Claude.
+            # Never the writer's own model: it shares its blind spots and finds little new (the user,
+            # 2026-12-16), so when Gemini may not read this project the check is skipped (skip_checks).
             slug = t.data.get("slug") or ""
             item_dir = lab_dir / slug if slug else None
             item = lab.load_item(item_dir) if item_dir and item_dir.exists() else {}
@@ -2943,7 +3012,7 @@ def assign_players(tasks: list[Task], cfg: dict, settings: dict, reading, projec
             writer = str((item.get("written_by") or {}).get(key) or "claude")
             other = "gemini" if writer == "claude" else "claude"
             if other == "gemini" and not players.gemini_allowed(eff.values["privacy"], project):
-                other, why = "claude", "strict privacy keeps it on Claude: a fresh Claude run checks it"
+                other, why = "skip", "strict privacy keeps Gemini out, and Claude checking Claude finds little new"
             else:
                 why = f"{PLAYERS.get(other, 'Claude')} checks what {PLAYERS.get(writer, 'Claude')} wrote"
             t.data.update(player=other, player_why=why)
@@ -2976,14 +3045,19 @@ def hold_player_tasks(tasks: list[Task], cfg: dict, settings: dict, now: float, 
         player = t.data.get("player")
         if not player or player == "claude":
             player = PLAYER_PHASES.get(t.data.get("phase"))
-        if not player or player == "claude":
+        if not player or player in ("claude", "skip"):
             keep.append(t)
             continue
         if reading is None:
             reading = gemini.fresh_quota(STATE / "gemini_usage.json", now, read) or {}
         why = quota_gate(gemini.group_of(reading, player), player_limits(cfg, settings, player, now), now,
                          PLAYERS[player], force)
-        if why and t.data.get("phase") in ("final_check", *CHECK_PHASES) and "weekly usage" in why:
+        if why and t.data.get("phase") in CHECK_PHASES and "weekly usage" in why:
+            # A check waits out a 5-hour limit, but not Gemini's week: it is skipped, since Claude
+            # checking Claude finds little new (the user, 2026-12-16).
+            t.data.update(player="skip", player_why=f"{why}, and Claude checking Claude finds little new")
+            keep.append(t)
+        elif why and t.data.get("phase") == "final_check" and "weekly usage" in why:
             # NEXT-PLAN 6.9: a final check doesn't wait days for Gemini's week. A 5-hour limit is
             # waited out (hours); a spent week goes to Claude in Antigravity, then to Claude, who
             # still checks read-only as a reviewer.
@@ -2993,14 +3067,31 @@ def hold_player_tasks(tasks: list[Task], cfg: dict, settings: dict, now: float, 
                 t.data["player"] = other
             else:
                 t.data["player"] = "claude"
-            t.data["player_why"] = (f"{why}, so {PLAYERS.get(t.data['player'], 'Claude')} does the "
-                                    + ("final check" if t.data.get("phase") == "final_check" else "check"))
+            t.data["player_why"] = f"{why}, so {PLAYERS.get(t.data['player'], 'Claude')} does the final check"
             keep.append(t)
         elif why:
             held.append(f"{t.title[:60]}: waits, {why}")
         else:
             keep.append(t)
     return keep, held
+
+
+def skip_checks(tasks: list[Task], lab_dir: Path = LAB, dry_run: bool = False) -> tuple[list[Task], list[str]]:
+    """The checks no other model can do (assign_players or hold_player_tasks made them "skip") are recorded
+    as skipped, so the build goes on from the plan or brief as written. Returns (the other tasks, notes)."""
+    keep, notes = [], []
+    for t in tasks:
+        if t.data.get("player") != "skip":
+            keep.append(t)
+            continue
+        why = str(t.data.get("player_why") or "no other model can check it")
+        notes.append(f"{t.title[:60]}: check skipped, {why}")
+        slug = t.data.get("slug") or ""
+        if not dry_run and slug and (lab_dir / slug).exists():
+            item_dir = lab_dir / slug
+            lab.record_checked(item_dir, lab.load_item(item_dir), lab.check_key(t.data["phase"], int(t.data.get("step") or 0)),
+                               "skipped", why)
+    return keep, notes
 
 
 def chain_needed(runs_done: int, max_runs: int, last_ok: bool, last_keep_going: bool, paused: bool,

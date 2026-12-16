@@ -330,8 +330,17 @@ stay out; a strict project gets its data rules in `extra_deny`, so runs can't re
    straight to three drawn looks, and the pick is the approval; every look shows each screen with a UI of
    its own (the map, for the idea thinkerer), not only the main screen (SPEC 5.3).
 2. **The other side checks every plan and brief — BUILT 2026-12-16** (the user: "yours from Gemini's
-   review and Gemini's from yours"). Reading and fixing costs a fraction of writing. SPEC 5.7.
-3. **An idea and its project on one page (for v2).** "Gıramırli 2.2" (an idea) and "gramirli" (the
+   review and Gemini's from yours"). Reading and fixing costs a fraction of writing. SPEC 5.7. Never the
+   same model checking itself (the user: "we probably won't get any new information"): when Gemini can't,
+   the check is skipped.
+3. **Your taste, learned from your picks — BUILT 2026-12-16.** Each look in a picker has a box for what
+   you like or don't about it, and you can tick several looks to combine them. The design run reads both;
+   a short run (`taste`) folds each pick into about-me's "Taste" section, in its own words and checked
+   against what it already says, design and beyond ("a design preference really mirrors what kind of
+   stuff I like"). Look runs lean on that section. Started by hand from the picks so far. SPEC 5.3.
+4. **Looks one at a time (for v2).** The pickers are a wall of pictures to scroll through. Show one look
+   (or one screen) at a time, bigger but not full screen, with a way to step between them.
+5. **An idea and its project on one page (for v2).** "Gıramırli 2.2" (an idea) and "gramirli" (the
    project) are two pages that show different things: audits and the map belong to the project. For
    now the idea's "Improves <project>" chip links to the project's page. v2 could show both together.
 
