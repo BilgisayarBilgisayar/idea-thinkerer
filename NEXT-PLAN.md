@@ -344,6 +344,21 @@ stay out; a strict project gets its data rules in `extra_deny`, so runs can't re
    project) are two pages that show different things: audits and the map belong to the project. For
    now the idea's "Improves <project>" chip links to the project's page. v2 could show both together.
 
+### Tests left before v2 (listed 2026-12-16)
+Done on 2026-12-16: a project request answered, audit refreshes and first audits, maps for four
+projects, a guide book, three looks drawn for a project and picked, the note on a pick reaching the
+design run (which found the poster gap above). Left, in the order they come:
+1. **FEA trial** (runs by itself): its steps, the first real `brief_check` (Claude checking Gemini's
+   brief), the "try the app" gate, three looks drawn for a new app and picked on its Manual tab (the
+   first real taste note and `taste` run), the final check by the Claude side, then the verdict on
+   Gemini's role.
+2. **Watch Companion's new look, end to end** (runs by itself): the lab copy made from the pick,
+   a plan with the poster function step and Look steps, the first real `plan_check` (Gemini checking
+   Claude's plan), design from the pick, your OK, the Look steps, then "Update my folder".
+3. **Gramirli's audit setup** (needs you: approve the units on its Audits tab): the setup run, then its map.
+4. **A small request on a project** (needs you: ask for one small fix on any project's page): never run
+   for real. The request run, its result as one commit in the app's copy, and "Update my folder".
+
 ## Open questions the user asked
 
 - How to read only the relevant parts of a file, and whether runs could save tokens that way.
