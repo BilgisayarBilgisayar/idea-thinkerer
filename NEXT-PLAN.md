@@ -239,8 +239,9 @@ Hydrogen.
     that your and antigravity's quota finishes in a similar pace"; go given the same day). A whole
     afternoon of building (143 turns) had cost 6% of Gemini's week, so most of it expired.
     - **"balanced"** (`players.balanced_pick`): the job goes to whichever of Claude and Gemini is
-      further below its own pace line; Gemini only with room under its 5-hour limit. The default
-      for steps, looks and the report; planning, briefs, changes, maps and forms stay with Claude.
+      further below its own pace line; Gemini only with room under its 5-hour limit. Not a
+      default yet: the user (2026-12-16) keeps every job on Claude while the 6.12 trial runs, so
+      only the trial idea uses Gemini, and its steps stay on Claude so the trial measures the briefs.
     - Build steps on Gemini mirror Claude's: Hydrogen at high effort (Claude's steps are Sonnet at
       high), and Neon on a retry (as Sonnet → Opus). The plan and brief carry the hard thinking;
       Antigravity's 12-15 mistakes came from Gemini planning and coding at once, without briefs.
@@ -254,8 +255,10 @@ Hydrogen.
 12. **Trial: Gemini plans one project (agreed 2026-12-16, before deciding who plans by default).**
     The FEA Teaching Sandbox (approved 2026-12-16, `lab\fea-teaching-sandbox\players.json`: plan
     and brief on Gemini), on Neon at high effort (`[gemini_effort]` plan and brief are both high).
-    Runs were unpaused for it the same day; it takes turns with the piano build
-    (`max_active_items = 2`, `tasks.execute_tasks`). Claude reads Gemini's plan and briefs as they
+    Runs were unpaused for it the same day, together with the jobs that test the app before v2
+    (Watch Companion's request, audit refreshes and setups, Building_Acc's map). Next steps that
+    aren't tests (the piano build, new proposals and ideas, audit checks) wait in `state\hold.json`.
+    Its steps run on Claude, so what's measured is Gemini's plan and briefs. Claude reads Gemini's plan and briefs as they
     appear and tells the user what it would change. No council review for this idea (the council
     reviews only when asked, and it would be Gemini reviewing its own plan). What decides it: how many real gaps Claude finds in the plan and briefs, how many steps
     pass on the first try, and what the final check (by the Claude side) finds.

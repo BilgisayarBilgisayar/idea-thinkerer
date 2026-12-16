@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import fnmatch
 import json
 import os
 import subprocess
@@ -382,6 +383,27 @@ def task_targets(task: Task) -> set[str]:
     """What --target can name to pick this task: its proposal file, lab item or inbox line, or the
     registered project an audit, map, change or request task is about."""
     return {str(v) for k, v in task.data.items() if k in ("proposal", "slug", "line", "project") and v}
+
+
+HOLD = STATE / "hold.json"
+
+
+def held_by_you(tasks: list[Task], hold: dict | None = None) -> tuple[list[Task], list[str]]:
+    """state\\hold.json {"<kind>:<target>": "why"}: work held back on purpose (2026-12-16: while runs
+    test the app, only the tests run; normal next steps wait). <target> is what task_targets gives
+    (proposal file, lab item, inbox line or project) and may use * wildcards, as may <kind>."""
+    hold = read_json(HOLD, {}) if hold is None else hold
+    if not isinstance(hold, dict) or not hold:
+        return tasks, []
+    keep, held = [], []
+    for t in tasks:
+        names = [f"{t.kind}:{x}" for x in task_targets(t)] or [f"{t.kind}:"]
+        why = next((str(w) for pat, w in hold.items() for n in names if fnmatch.fnmatchcase(n, pat)), None)
+        if why is None:
+            keep.append(t)
+        else:
+            held.append(f"{t.title[:60]}: held, {why}")
+    return keep, held
 
 
 def crash_record(task: Task, error: BaseException) -> dict:
@@ -2659,12 +2681,15 @@ def trigger(args) -> int:
                 tasks = [t for t in tasks if t.kind == args.only]
             if args.target:
                 tasks = [t for t in tasks if args.target in task_targets(t)]
+            else:                                   # a job you name by hand is never held
+                tasks, held_now = held_by_you(tasks)
             settings_now = read_json(SETTINGS, {})
             now = time.time()
             assign_players(tasks, cfg, settings_now, reading, projects_for(args), now)
-            held: list[str] = []
+            held: list[str] = [] if args.target else held_now
             if not paused:
-                tasks, held = hold_player_tasks(tasks, cfg, settings_now, now, args.force)
+                tasks, more = hold_player_tasks(tasks, cfg, settings_now, now, args.force)
+                held += more
             own = is_own_window(reading, st["meta"].get("own_windows", []), now)
             decision = decide_with_players(Snapshot(now, reading, claude_run.last_activity(), tasks, paused,
                                                     locked, probed, args.force, may_start_window=may_start_windows(),

@@ -881,8 +881,11 @@ discussion below:
     `players.balanced_pick`), Claude in Antigravity (`agy_claude`), or "Claude in
     Antigravity when Claude's quota is low" (`agy_claude_low`), set in `config.toml` (`[players]`),
     on Settings ("Who does each job", `settings.json` `job_players`), or per idea on its Rules tab
-    (`lab\<slug>\players.json`, first match wins). Since 2026-12-16 planning, briefs, changes, maps
-    and forms stay with Claude by default, and steps, looks and the report are balanced. Thinking
+    (`lab\<slug>\players.json`, first match wins). Every job defaults to Claude while the Gemini
+    planning trial runs (NEXT-PLAN 6.12): only the trial idea uses Gemini, through its own
+    `players.json`. Work held back on purpose is listed in `state\hold.json`
+    (`{"<kind>:<target>": "why"}`, wildcards allowed; `idle_runner.held_by_you`); a job named with
+    `--target` is never held. Thinking
     jobs map to Gemini 4 Neon, steps and the report to Gemini 4 Hydrogen; in agy, Claude Opus 5.5
     and Sonnet 5.5. Steps mirror Claude's: the plan and the brief carry the hard thinking, so the
     code runs on the lighter model at high effort, and a step that failed once is retried on the

@@ -52,11 +52,11 @@ DEFAULTS = {
     # turns it on (since 2026-12-10). A manual run can try it with --force --ubuntu.
     "ubuntu": {"distro": "Ubuntu-24.04", "build_steps": False},
     # Who does each job (players.py, NEXT-PLAN 6.5): "claude", "gemini", "low" (Gemini when Claude's
-    # quota is low) or "balanced" (whichever is further behind its pace, 6.10). Planning, briefs and
-    # design stay with Claude; steps, looks and reports are balanced (2026-12-16). Settings and each
-    # idea's page can choose otherwise.
-    "players": {"plan": "claude", "brief": "claude", "guide": "balanced", "change": "claude", "map": "claude",
-                "form": "claude", "step": "balanced", "report": "balanced"},
+    # quota is low) or "balanced" (whichever is further behind its pace, 6.10). Every job stays on
+    # Claude by default while the Gemini planning trial runs (NEXT-PLAN 6.12, the user 2026-12-16:
+    # only the trial uses Gemini). Settings and each idea's page can choose otherwise.
+    "players": {"plan": "claude", "brief": "claude", "guide": "claude", "change": "claude", "map": "claude",
+                "form": "claude", "step": "claude", "report": "claude"},
     # agy's models: Claude's thinking jobs on Neon, its Sonnet jobs (steps, report) on Hydrogen, a step's
     # retry and the final check on Neon.
     "gemini_models": {"thinking": "gemini-4-neon", "steps": "gemini-4-hydrogen", "check": "gemini-4-neon"},

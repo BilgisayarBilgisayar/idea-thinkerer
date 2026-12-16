@@ -21,13 +21,12 @@ def reading(week: float, five: float = 10.0, week_left: float = 3600.0) -> Readi
 
 class ChoiceTests(unittest.TestCase):
     def test_defaults(self):
-        """2026-12-16 (6.10): planning, briefs and design stay with Claude; steps, looks and the
-        report go to whichever is further behind its pace."""
-        for job in ("plan", "brief", "change", "map", "form"):
+        """While the Gemini planning trial runs (6.12), every job defaults to Claude; only the trial
+        idea's own players.json uses Gemini. "balanced" stays a choice."""
+        for job in players.JOBS:
             self.assertEqual(players.choice(job, DEFAULTS), ("claude", "config"))
-        for job in ("step", "guide", "report"):
-            self.assertEqual(players.choice(job, DEFAULTS), ("balanced", "config"))
         self.assertEqual(players.choice("plan", {}), ("claude", "default"))
+        self.assertIn("balanced", players.CHOICES)
 
     def test_balanced(self):
         day = 86400
@@ -37,8 +36,10 @@ class ChoiceTests(unittest.TestCase):
             return {"at": NOW, "weekly": {"used": used, "resets_at": NOW + left_days * day, "started": started},
                     "five_hour": {"used": five, "resets_at": NOW + 3600, "started": five > 0}}
 
+        cfg = {**DEFAULTS, "players": {**DEFAULTS["players"], "step": "balanced"}}
+
         def pick(g, **kw):
-            return players.pick("step", DEFAULTS, {}, None, claude, now=NOW, gemini_reading=g, **kw)
+            return players.pick("step", cfg, {}, None, claude, now=NOW, gemini_reading=g, **kw)
 
         self.assertEqual(pick(gem(18.0))[0], "gemini")                 # two days in, 18%: further behind
         self.assertIn("behind its pace line", pick(gem(18.0))[1])
@@ -48,7 +49,7 @@ class ChoiceTests(unittest.TestCase):
         self.assertEqual(pick(None)[0], "claude")                      # no Gemini reading
         self.assertEqual(pick(gem(18.0), privacy="strict")[0], "claude")
         behind_claude = reading(0.0, week_left=1.0 * day)              # Claude far behind near its reset
-        self.assertEqual(players.pick("step", DEFAULTS, {}, None, behind_claude, now=NOW,
+        self.assertEqual(players.pick("step", cfg, {}, None, behind_claude, now=NOW,
                                       gemini_reading=gem(18.0))[0], "claude")
 
     def test_idea_beats_settings_beats_config(self):
@@ -165,6 +166,23 @@ class GateAndRoutingTests(unittest.TestCase):
             with mock.patch.object(idle_runner, "STATE", Path(tmp) / "s2"):
                 keep, held = idle_runner.hold_player_tasks([t], cfg, {}, NOW, read=lambda: ok)
                 self.assertEqual((keep, held), ([t], []))
+
+    def test_work_held_by_you(self):
+        """state\\hold.json: next steps wait while runs test the app; a job named by hand isn't held."""
+        import decide
+        import idle_runner
+        piano = decide.Task("execute", "Piano: step 03", 5, {"slug": "piano-x", "proposal": "piano-x.md"})
+        fea = decide.Task("execute", "FEA: plan", 5, {"slug": "fea", "proposal": "fea.md"})
+        verify = decide.Task("audit_verify", "B: check", 3, {"project": "Building_Acc"})
+        prop = decide.Task("propose", "Ambient vibration", 4, {"line": "Ambient vibration toolkit"})
+        sug = decide.Task("suggest", "one new idea", 3, {})
+        hold = {"execute:piano-x": "a next step", "audit_verify:*": "not a test", "propose:*": "later",
+                "suggest:*": "later"}
+        keep, held = idle_runner.held_by_you([piano, fea, verify, prop, sug], hold)
+        self.assertEqual(keep, [fea])
+        self.assertEqual(len(held), 4)
+        self.assertIn("held, a next step", held[0])
+        self.assertEqual(idle_runner.held_by_you([piano], {})[0], [piano])
 
     def test_the_other_side_does_the_final_check(self):
         """6.10: an app Gemini helped build is checked by Claude in Antigravity, not by Gemini."""
