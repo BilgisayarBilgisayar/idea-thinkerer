@@ -277,7 +277,13 @@ Hydrogen.
       choice); step 04 (assembly + solve + stability + end forces) and step 14 likely over 600
       lines; no "run the tests" after checkpoint 08. Claude's guide book (17:26) found a second
       gap: no "split this element into n pieces" tool, so the proposal's mesh-refinement exercise
-      means placing nodes by hand. Briefs: none yet (the build waits for the guide book's OK).
+      means placing nodes by hand. Brief 01-02 (19:45, Gemini, ~2.5 min): strong. It followed the
+      path fix, closed the lumped-mass gap itself (Guyan condensation of the zero-mass rotations,
+      exact for lumped mass), and every formula checked is right (truss consistent mass with its
+      transverse terms, fixed-end loads, end forces k·u − f_eq, tension sign). Hostile-input tests
+      as asked. One small gap: a node touched only by truss bars has no θ, but the brief doesn't say
+      what happens to its θ restraint or a moment load there (should be refused or flagged, not
+      silently dropped). Slightly heavy for a 7% step (atomic save, reserved names, symlinks).
 
 11. **A local model as a third player (the user's future plan, 2026-12-16).** It can run day and
     night for free, but is weaker. Not for building or anything that decides. Good fits, safest
