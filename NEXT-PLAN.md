@@ -250,8 +250,9 @@ Hydrogen.
 
 ## 7. The idea thinkerer as a project of its own — BUILT 2026-12-15, WAITING FOR THE USER
 
-Built by Antigravity on 12-15 without the user's go: PRODUCT.md 11.3 (approved 12-11) still says
-"`_claude` stays as it is", and the user said on 12-15 they have their own ideas for this step.
+Built by Antigravity on 12-15 at the user's request. Still open: PRODUCT.md 11.3 (approved
+12-11) says "`_claude` stays as it is", so it and SPEC need updating to match, and the user said
+on 12-15 they have their own ideas for this step.
 Dormant while PAUSE is set; once runs resume, `ensure_copies` would clone `_claude` into
 `copies\_claude\` and every change to the app would go through "Update my folder". The user
 decides: keep, reshape, or take it out.
