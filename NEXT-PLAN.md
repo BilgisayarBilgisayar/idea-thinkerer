@@ -217,36 +217,46 @@ Hydrogen.
    ceiling tick marks (plus when usage opens back under the pace line) for both Gemini and Claude
    in Antigravity in the side panel, Activity (`#gemini`), and Settings (`player_card`).
 
-9. **Before Gemini runs for real (review 2026-12-16, found in what Antigravity built 12-15):**
-   - agy starts in `lab\<slug>`, inside the app's git repo; FINDINGS 14 warns agy may take the
-     git root as its workspace, which would open the whole app (other copies, `state\`, the
-     runner) to its file tool. Run it from a folder outside any git repo, or prove from its log
-     which workspace it took.
-   - Gemini jobs don't enforce the files a job may write (Claude's gate hook does): a Gemini plan
-     or brief could edit `work\` code, or `players.json`. Deny writes outside the job's list.
-   - No quota watch during a Gemini run (no wrap-up at the 5-hour cap); its extra tools
-     (`search_web`, browser, subagents) aren't denied or tied to the idea's internet rule.
-   - The final check waits for Gemini with no way round it when Gemini is out of quota.
-   - Fixed 12-16: agy's own failures (refused action, empty reply, bad log) now count as a try,
-     so a final check or unstuck review can't repeat every pass.
+9. **Before Gemini runs for real — DONE 2026-12-16** (review of what Antigravity built 12-15;
+   SPEC 5.7, FINDINGS 14b). The biggest find: Order 11's agy hook approved every prompt in
+   unattended agy runs too (the runner's and the council's), so agy 1.5.32 read and wrote outside
+   its folder. Order 11 now stays out when `IDLE_RUNNER`/`COUNCIL_RUN` is set, and `gemini_run`
+   won't start agy without it. Also built: the write gate `runner\hooks\agy_gate.py` (job's write
+   list, protected files, no browser/subagents/web search/MCP, `execute_url(*)` denied), checked
+   live on Windows and in Ubuntu; the workspace check from agy's log (it stays the run's own
+   folder even inside a git repo, tested); Gemini's quota read every 5 minutes with a wrap-up at
+   its 5-hour limit, and the reading saved after the run; a second check after the run (any file
+   changed outside the write list fails it); the final check's way round a spent Gemini week
+   (Claude in Antigravity, then Claude); Gemini's brief effort capped at high. agy's own failures
+   count as a try (fixed earlier the same day).
+   Still open, small: the "low" choice compares with the wrap-up point, not the cap of a window
+   idle runs started; `gemini.PRICES` has no Hydrogen entry (priced as Neon, errs high); a Gemini
+   build step ignores `env_file`; the stuck-step "other model" can be the same model
+   (agy_claude → claude). The back-up check fails a run if the user edits the idea's files during
+   a Gemini run.
 
-10. **Both quotas used up at the same pace (PROPOSED 2026-12-16, waits for the user's go).** The
-    user: "how can we use it so that your and antigravity's quota finishes in a similar pace".
-    Today Gemini is only a fallback when Claude is low (`players.pick`), so most of Gemini's week
-    expires unused: a whole afternoon of building (143 turns) cost 6% of Gemini's week.
-    - A new player choice, **"balanced"**, the default for jobs Gemini may do: each job goes to
-      whichever of Claude and Gemini is further below its own pace line to 98% by its own reset
-      (Claude's week ends Tue 23:00; Gemini's week and Antigravity's Claude pool reset on their own
-      dates, from `agy usage`). The pace line already exists (`decide.pace_line`).
-    - Who suits which job: Gemini does steps, looks, docs, reports, and tests that try to break
-      the code; Claude writes briefs and the tests that set what "done" means, and does anything
-      that deletes or moves files, changes the design, or is about safety. A step built by Gemini
-      is checked by the other side before it counts (Claude's quota, or Antigravity's Claude pool
-      when Claude is behind).
-    - Antigravity's Claude pool (small, resets weekly): spent only on those checks, so it ends its
-      week near 98% too instead of expiring.
-    - The Settings card shows both pace lines side by side, so the user sees whether they keep step.
-    - Needs item 9 first.
+10. **Both quotas used up at the same pace — BUILT 2026-12-16** (the user: "how can we use it so
+    that your and antigravity's quota finishes in a similar pace"; go given the same day). A whole
+    afternoon of building (143 turns) had cost 6% of Gemini's week, so most of it expired.
+    - **"balanced"** (`players.balanced_pick`): the job goes to whichever of Claude and Gemini is
+      further below its own pace line; Gemini only with room under its 5-hour limit. The default
+      for steps, looks and the report; planning, briefs, changes, maps and forms stay with Claude.
+    - Build steps on Gemini run on Neon at high effort (`[gemini_models]` `code`), not Hydrogen at
+      medium: code is where mistakes cost most.
+    - **The other side checks:** an app Gemini helped build (`item.json` `builders`) gets its final
+      check from Claude in Antigravity, which also spends that small pool usefully.
+    - **Briefs set what "done" means:** `execute_brief.md` asks for tests that try to break the step
+      (hostile input, failure paths), so whoever builds it is held to them.
+    - Not built yet: a check of each Gemini step by the other side before it counts (today only the
+      final check crosses over); the Settings card with both pace lines side by side.
+
+11. **A local model as a third player (the user's future plan, 2026-12-16).** It can run day and
+    night for free, but is weaker. Not for building or anything that decides. Good fits, safest
+    first: first-pass reading and sorting (log summaries, which audits are stale and why,
+    tagging ideas), tests that try to break finished code (cheap, many tries, a wrong one costs
+    a moment), and simple jobs with a fixed checker (formatting, lint fixes, docs links). It would
+    be a player like `gemini`, behind the same gate, IDLE_RUNNER rules and checks after the run.
+    Its "quota" is time and electricity, so it can take the jobs that wait for quota at night.
 
 ## 7. The idea thinkerer as a project of its own — BUILT 2026-12-15, WAITING FOR THE USER
 

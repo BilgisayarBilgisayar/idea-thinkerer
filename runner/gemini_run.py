@@ -11,6 +11,16 @@ checks\\FINDINGS.md section 14:
     (agy's init event does not say, and --sandbox silently does nothing if the sandbox can't start)
   - a run with denied_actions or an empty response counts as failed even with SUCCESS and exit 0
   - cost_usd priced with gemini.call_cost
+
+Since the review of 2026-12-16 (NEXT-PLAN 6.9), also:
+  - IDLE_RUNNER=1 in agy's environment, or agy doesn't start: Order 11's hook stays out of runs, so
+    agy's prompts are refused as FINDINGS 14 expects (with Order 11 approving them, agy read files
+    outside its folder)
+  - the write gate (hooks/agy_gate.py, installed in agy's hooks.json): the job's write list, protected
+    files, no browser/subagents/web search, and the wrap-up, as Claude's gate does
+  - the workspace agy reports in its log must be the run's own folders
+  - Gemini's quota is read during the run; at its 5-hour limit the run wraps up
+  - after the run, any file changed outside the write list fails the run (a second check, after the gate)
 """
 from __future__ import annotations
 
@@ -23,12 +33,24 @@ import threading
 import time
 from pathlib import Path
 
+import sys
+
 import claude_run
 import gemini
 import wsl
-from common import LOGS, NOWIN, STATE, child_env, write_json
+from common import LOGS, NOWIN, RUNNER, STATE, child_env, write_json
+from config import PLAYERS
+
+sys.path.insert(0, str(RUNNER / "hooks"))
+import agy_gate  # noqa: E402
+import gate as gate_rules  # noqa: E402
 
 SETTINGS_FILE = STATE / "agy-run-settings.json"
+GATE_FILE = STATE / "agy-gate.json"
+HOOKS_FILE = Path.home() / ".gemini" / "config" / "hooks.json"
+QUOTA_CHECK_EVERY = 300          # seconds between quota readings during a run
+SKIP_DIRS = frozenset({".git", "node_modules", ".venv", "venv", "__pycache__", ".pytest_cache", ".gradle"})
+WORKSPACE = re.compile(r"workspaceDirs=\[([^\]]*)\]")
 FORBIDDEN_FLAGS = ("--dangerously-skip-permissions", "--continue", "-c")
 # What agy's --log-file must say (FINDINGS 14; checked during and after the run).
 LOG_REQUIRED = (
@@ -43,8 +65,9 @@ NO_SANDBOX = "agy's sandbox, mode or rules didn't start (checked in its log)"
 # Stops that are agy's own failure, not quota or the network: they count as a try, or a phase that
 # always fails this way (a refused write in the final check, say) would run again every pass and
 # never reach its report (review 2026-12-16).
+WROTE_OUTSIDE = "error: agy changed files outside its list"
 FAILED = ("error: agy refused an action", "error: agy returned an empty response", "error: agy ended with",
-          "killed: " + NO_SANDBOX)
+          "killed: " + NO_SANDBOX, WROTE_OUTSIDE)
 
 
 QUOTA_WORDS = re.compile(r"quota|exhaust|429|rate.?limit", re.I)
@@ -117,7 +140,7 @@ def run_settings(spec: claude_run.RunSpec) -> dict:
     """Per-run agy settings (--settings, never saved to the user's agy settings)."""
     deny = temp_deny(spec.ubuntu) + translate_deny(spec.deny, spec.cwd, spec.ubuntu)
     deny += protected_deny(spec.protected, spec.ubuntu)
-    deny += ["unsandboxed(*)", "mcp(*)"]
+    deny += ["unsandboxed(*)", "mcp(*)", "execute_url(*)"]     # execute_url: the browser subagent
     if not spec.shell:
         deny.append("command(*)")
     allow = [f"read_url({d})" for d in (spec.network or {}).get("allowedDomains") or [] if d]
@@ -185,6 +208,78 @@ def check_agy_log(text: str) -> list[str]:
     problems = [f"missing '{req}'" for req in LOG_REQUIRED if req not in text]
     problems += [f"found '{bad}'" for bad in LOG_FORBIDDEN if bad in text]
     return problems
+
+
+def _same_dir(a: str, b: str) -> bool:
+    return gate_rules.norm(a.strip().rstrip("\\/")) == gate_rules.norm(b.strip().rstrip("\\/"))
+
+
+def workspace_problem(text: str, spec: claude_run.RunSpec) -> str | None:
+    """agy must take only the run's own folders as its workspace (FINDINGS 14 feared it may widen to
+    a git root, which would open the whole app). None while the log doesn't say yet, or if it's right."""
+    m = WORKSPACE.search(text)
+    if not m:
+        return None
+    path = wsl.to_linux if spec.ubuntu else str
+    expected = [path(spec.cwd)] + [path(d) for d in spec.add_dirs]
+    for d in (x for x in m.group(1).split() if x):
+        if not any(_same_dir(d, e) for e in expected):
+            return f"agy took {d} as its workspace"
+    return None
+
+
+def gate_state(spec: claude_run.RunSpec) -> dict:
+    """gate.json for agy_gate.py: the same fields as Claude's gate, plus the internet rule."""
+    state = {"mode": "open", "writable": spec.writable, "wrap_up_writable": spec.wrap_up_writable,
+             "protected": spec.protected, "wrap_up_message": spec.wrap_up_message,
+             "network": bool((spec.network or {}).get("allowedDomains"))}
+    if spec.shell:
+        state["shell"] = "sandboxed"
+    return state
+
+
+def ensure_gate_hook(spec: claude_run.RunSpec, cfg: dict, hooks_file: Path | None = None) -> str | None:
+    """Install agy_gate.py in agy's hooks.json (Windows, or Ubuntu's for a run there). None when it is
+    in place, else why not: the run must not start without it."""
+    if spec.ubuntu:
+        script = wsl.to_linux(RUNNER / "hooks" / "agy_gate.py")
+        try:
+            res = wsl.wsl_bash(f'python3 "{script}" --install ~/.gemini/config/hooks.json python3\n', cfg, timeout=60)
+        except (OSError, subprocess.SubprocessError) as e:
+            return f"couldn't install the write gate in Ubuntu ({e})"
+        out = res.stdout.decode("utf-8", "replace").strip()
+        return None if res.returncode == 0 and out in ("changed", "unchanged") else \
+            f"couldn't install the write gate in Ubuntu ({out or res.stderr.decode('utf-8', 'replace')[-200:]})"
+    target = hooks_file or HOOKS_FILE
+    try:
+        agy_gate.install(target, str(Path(sys.executable)))
+        ok = agy_gate.installed(target.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        return f"couldn't install the write gate in {target} ({e})"
+    return None if ok else f"the write gate isn't in {target}"
+
+
+def snapshot(dirs: list[Path]) -> dict[str, tuple[int, int]]:
+    """{file: (size, mtime_ns)} under the run's folders, skipping tool folders (.git, venvs, caches)."""
+    out = {}
+    for root in dirs:
+        for here, subdirs, files in os.walk(root):
+            subdirs[:] = [d for d in subdirs if d not in SKIP_DIRS]
+            for f in files:
+                p = os.path.join(here, f)
+                try:
+                    st = os.stat(p)
+                except OSError:
+                    continue
+                out[p] = (st.st_size, st.st_mtime_ns)
+    return out
+
+
+def outside_changes(before: dict, after: dict, spec: claude_run.RunSpec) -> list[str]:
+    """Files created, changed or deleted that the job's write lists don't allow."""
+    allowed = list(spec.writable) + list(spec.wrap_up_writable)
+    changed = [p for p in after if before.get(p) != after[p]] + [p for p in before if p not in after]
+    return sorted(p for p in changed if not gate_rules.matches(p, allowed) or gate_rules.matches(p, spec.protected))
 
 
 def preamble(spec: claude_run.RunSpec) -> str:
@@ -266,8 +361,10 @@ def _net_stop(stop: str, reached: bool, returncode: int | None, result: dict, st
 
 def run(spec: claude_run.RunSpec, cfg: dict, before: dict | None = None, watch_user: bool = False,
         test_wrap_after: float | None = None, test_kill_after: float | None = None,
-        player: str = "gemini", read_quota=None) -> claude_run.RunResult:
-    """Run agy and watch it. Same contract as claude_run.run."""
+        player: str = "gemini", read_quota=None, five_cap: float | None = None,
+        hooks_file: Path | None = None) -> claude_run.RunResult:
+    """Run agy and watch it. Same contract as claude_run.run. five_cap: the player's 5-hour limit (%);
+    with read_quota, the quota is read every QUOTA_CHECK_EVERY seconds and the run wraps up there."""
     r = cfg["runs"]
     started = time.time()
     run_id = time.strftime("%Y%m%d-%H%M%S", time.localtime(started)) + "-" + spec.kind + "-gemini"
@@ -281,14 +378,24 @@ def run(spec: claude_run.RunSpec, cfg: dict, before: dict | None = None, watch_u
     if not spec.ubuntu and not agy:
         return claude_run.RunResult(run_id, f"{UNREACHED}: agy.exe not found", started, time.time(),
                                     usage_before=five_before)
+    env = {**child_env(), "NO_COLOR": "1", "IDLE_RUNNER_GATE": str(GATE_FILE)}
+    if not env.get("IDLE_RUNNER"):
+        raise RuntimeError("agy must run with IDLE_RUNNER=1, or Order 11's hook would approve its prompts")
+    if spec.ubuntu:      # Windows variables reach Ubuntu only when WSLENV names them
+        env["WSLENV"] = ":".join(x for x in (env.get("WSLENV", ""), "IDLE_RUNNER", "IDLE_RUNNER_GATE/p") if x)
+    no_gate = ensure_gate_hook(spec, cfg, hooks_file)
+    if no_gate:
+        return claude_run.RunResult(run_id, f"{UNREACHED}: {no_gate}", started, time.time(),
+                                    usage_before=five_before, ubuntu=spec.ubuntu)
     log_path = LOGS / time.strftime("%Y-%m-%d", time.localtime(started)) / f"{run_id}.jsonl"
     agy_log = log_path.with_suffix(".agy.log")
     log_path.parent.mkdir(parents=True, exist_ok=True)
     settings = run_settings(spec)
     write_json(SETTINGS_FILE, settings)
+    write_json(GATE_FILE, gate_state(spec))
     cmd = command(agy or "agy", spec, agy_log, cfg, settings, ubuntu)
+    files_before = snapshot([spec.cwd, *spec.add_dirs])
 
-    env = {**child_env(), "NO_COLOR": "1"}
     proc = subprocess.Popen(cmd, cwd=spec.cwd, env=env, stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NOWIN)
     write_json(claude_run.CURRENT, {
@@ -346,24 +453,29 @@ def run(spec: claude_run.RunSpec, cfg: dict, before: dict | None = None, watch_u
     for t in readers:
         t.start()
 
-    stop, sandbox_checked = "finished", False
+    stop, sandbox_checked, last_quota = "finished", False, started
     while proc.poll() is None:
         time.sleep(2)
         now = time.time()
         with lock:
             thinking, got_init = shared["thinking"], shared["init"]
+        kill, wrap = None, None
         if got_init and not sandbox_checked:
             log_text = _read_text(agy_log)
             if "CLI settings initialized" in log_text or "SetCycleMode called" in log_text:
                 sandbox_checked = True
-                if check_agy_log(log_text):
-                    claude_run._kill_tree(proc.pid)
-                    if spec.ubuntu:
-                        wsl.stop_runs(ubuntu, wsl.to_linux(SETTINGS_FILE))
-                    stop = "killed: " + NO_SANDBOX
-                    break
-        kill, wrap = None, None
-        if thinking >= r["max_thinking_tokens"]:
+                problems = check_agy_log(log_text)
+                ws = workspace_problem(log_text, spec)
+                if problems or ws:
+                    kill = NO_SANDBOX + (f" ({ws})" if ws else "")
+        if not kill and read_quota and five_cap is not None and now - last_quota >= QUOTA_CHECK_EVERY:
+            last_quota = now
+            used = _five_used(read_quota(), player)
+            if used is not None and used >= five_cap:
+                wrap = f"{PLAYERS.get(player, player)}'s 5-hour usage reached {used:g}% (limit {five_cap:g}%)"
+        if kill:
+            pass
+        elif thinking >= r["max_thinking_tokens"]:
             kill = f"{claude_run.RUNAWAY} thought about {thinking:,} tokens in one go"
         elif test_kill_after is not None and now - started >= test_kill_after:
             kill = f"test: forced kill after {test_kill_after:g} s"
@@ -392,7 +504,11 @@ def run(spec: claude_run.RunSpec, cfg: dict, before: dict | None = None, watch_u
 
     result = shared["result"] or {}
     stderr = shared["stderr"].decode("utf-8", "replace")
-    log_problems = check_agy_log(_read_text(agy_log))
+    log_text = _read_text(agy_log)
+    log_problems = check_agy_log(log_text)
+    ws = workspace_problem(log_text, spec)
+    if ws:
+        log_problems.append(ws)
     sandbox_ok = not log_problems
     reply = str(result.get("response") or "")
     denials = result.get("denied_actions") or []
@@ -410,8 +526,15 @@ def run(spec: claude_run.RunSpec, cfg: dict, before: dict | None = None, watch_u
                 stop = f"error: agy refused an action ({names or len(denials)})"
             elif stop == "finished" and not reply.strip():
                 stop = "error: agy returned an empty response"
+    # The second check: whatever the gate let through, nothing outside the write lists may change.
+    outside = outside_changes(files_before, snapshot([spec.cwd, *spec.add_dirs]), spec)
+    if outside:
+        shown = ", ".join(os.path.relpath(p, spec.cwd) for p in outside[:5])
+        stop = f"{WROTE_OUTSIDE} ({shown}{', ...' if len(outside) > 5 else ''})"
 
     after = (read_quota() if read_quota else None) if before is not None else None
+    if after and player in ("gemini", "agy_claude") and read_quota is gemini.read_quota:
+        write_json(STATE / "gemini_usage.json", after)     # the next job sees what this run spent
     five_after = _five_used(after, player) if after is not None else five_before
     return claude_run.RunResult(
         run_id=run_id, stop=stop, started=started, ended=time.time(), exit_code=proc.returncode,

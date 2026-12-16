@@ -1523,7 +1523,8 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     tries = st["attempts"].get(key, 0)
     settings_now = read_json(SETTINGS, {})
     job = players.job_of(phase)
-    player = ("gemini" if phase == "final_check" else "claude" if phase == "final_fix"
+    player = ((d.get("player") if d.get("player") in ("agy_claude", "claude") else "gemini")
+              if phase == "final_check" else "claude" if phase == "final_fix"
               else d.get("player") or players.pick(
                   job, cfg, settings_now, item_dir, reading, privacy=eff.values["privacy"],
                   project=project, now=now)[0])
@@ -1581,6 +1582,8 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
         plan_file = item_dir / "PLAN.md"
         chosen = group_effort(plan_file.read_text(encoding="utf-8"), step) if plan_file.exists() else None
         effort = opts.effort or chosen or effort
+        if player != "claude" and not opts.effort and effort in ("xhigh", "max"):
+            effort = "high"            # a group's xhigh is Claude's; Gemini's week doesn't stretch that far
         if player != "claude" and not opts.model:
             model = players.agy_model(cfg, player, job, effort)
     elif phase == "step":
@@ -1625,7 +1628,7 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     elif phase == "final_check":
         prog_now = parse_progress(progress_file.read_text(encoding="utf-8")) if progress_file.exists() else None
         fc_depth = lab.final_check_depth(prog_now, eff)
-        if not opts.effort:
+        if not opts.effort and player != "claude":
             effort = players.gemini_effort(cfg, None, key=f"final_check_{fc_depth}")
             if not opts.model:
                 model = players.agy_model(cfg, player, job, effort, kind="check")
@@ -1696,7 +1699,8 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
             res = gemini_run.run(spec, cfg, before=g_before, watch_user=False,
                                  test_wrap_after=opts.test_wrap_up_after,
                                  test_kill_after=opts.test_kill_after, player=player,
-                                 read_quota=gemini.read_quota)
+                                 read_quota=gemini.read_quota,
+                                 five_cap=player_limits(cfg, settings_now, player, time.time())["five_hour_cap"])
         else:
             res = claude_run.run(spec, cfg, reading, watch_user=watch_user,
                                  test_wrap_after=opts.test_wrap_up_after, test_kill_after=opts.test_kill_after)
@@ -1704,6 +1708,10 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
     stopped_early = not res.stop.startswith("finished")
     runaway = claude_run.is_runaway(res.stop)
     copy_failed = bool(base) and not res.session_id    # the base couldn't be copied: not the step's fault
+    if phase == "step" and res.started and player not in (item.get("builders") or []):
+        # Who worked on the code, so the final check goes to the other side (6.10).
+        item["builders"] = sorted(set(item.get("builders") or []) | {player})
+        lab.save_item(item_dir, item)
     if phase == "step" and lab.tick_finished_step(item_dir, step, res.started - 1):
         lab.append_note(progress_file, f"{time.strftime('%Y-%m-%d %H:%M')}: the runner ticked step {step:02d}'s box, "
                                        "which its run had marked done and reported but left unticked.")
@@ -2731,12 +2739,21 @@ PLAYER_PHASES = {"council": "gemini", "final_check": "gemini"}  # jobs another q
 
 
 def assign_players(tasks: list[Task], cfg: dict, settings: dict, reading, projects: dict,
-                   now: float, lab_dir: Path = LAB) -> None:
-    """Tag each task with who will run it ("claude" or "gemini", NEXT-PLAN 6.5)."""
+                   now: float, lab_dir: Path = LAB, read=None) -> None:
+    """Tag each task with who will run it ("claude" or "gemini", NEXT-PLAN 6.5). Gemini's quota is
+    read only when a job is "balanced" (6.10)."""
+    g_reading = None
     for t in tasks:
         if t.kind != "execute":
             continue
         phase = t.data.get("phase")
+        if phase == "final_check":
+            # The other side checks (6.10): an app Gemini helped build is checked by Claude in
+            # Antigravity (Claude if its quota is spent), not by Gemini itself.
+            slug = t.data.get("slug") or ""
+            item = lab.load_item(lab_dir / slug) if slug and (lab_dir / slug).exists() else {}
+            t.data["player"] = "agy_claude" if "gemini" in (item.get("builders") or []) else "gemini"
+            continue
         if phase in PLAYER_PHASES:
             t.data["player"] = PLAYER_PHASES[phase]
             continue
@@ -2748,8 +2765,11 @@ def assign_players(tasks: list[Task], cfg: dict, settings: dict, reading, projec
         item = lab.load_item(item_dir) if item_dir and item_dir.exists() else {}
         project = projects.get(item.get("project")) if item.get("kind") == "repo" else None
         eff = item_rules(item_dir, item, projects) if item else rules.effective(None)
-        player, why = players.pick(job, cfg, settings, item_dir if item_dir and item_dir.exists() else None,
-                                   reading, privacy=eff.values["privacy"], project=project, now=now)
+        here = item_dir if item_dir and item_dir.exists() else None
+        if g_reading is None and players.choice(job, cfg, settings, here)[0] == "balanced":
+            g_reading = gemini.fresh_quota(STATE / "gemini_usage.json", now, read) or {}
+        player, why = players.pick(job, cfg, settings, here, reading, privacy=eff.values["privacy"],
+                                   project=project, now=now, gemini_reading=g_reading or None)
         t.data["player"] = player
         if why:
             t.data["player_why"] = why
@@ -2772,7 +2792,19 @@ def hold_player_tasks(tasks: list[Task], cfg: dict, settings: dict, now: float, 
             reading = gemini.fresh_quota(STATE / "gemini_usage.json", now, read) or {}
         why = quota_gate(gemini.group_of(reading, player), player_limits(cfg, settings, player, now), now,
                          PLAYERS[player], force)
-        if why:
+        if why and t.data.get("phase") == "final_check" and "weekly usage" in why:
+            # NEXT-PLAN 6.9: a final check doesn't wait days for Gemini's week. A 5-hour limit is
+            # waited out (hours); a spent week goes to Claude in Antigravity, then to Claude, who
+            # still checks read-only as a reviewer.
+            other = "agy_claude" if player != "agy_claude" else None
+            if other and not quota_gate(gemini.group_of(reading, other), player_limits(cfg, settings, other, now),
+                                        now, PLAYERS[other], force):
+                t.data["player"] = other
+            else:
+                t.data["player"] = "claude"
+            t.data["player_why"] = f"{why}, so {PLAYERS.get(t.data['player'], 'Claude')} does the final check"
+            keep.append(t)
+        elif why:
             held.append(f"{t.title[:60]}: waits, {why}")
         else:
             keep.append(t)

@@ -876,18 +876,30 @@ discussion below:
     quota themselves.
   - **A player per job and `gemini_run`** (NEXT-PLAN 6.2, 6.5 and 6.6; built 2026-12-15). Each build job
     (`plan`, `brief`, `guide`, `change`, `map`, `form`, `step`, `report`) can run on Claude, Gemini,
-    "Gemini when Claude's quota is low" (`low`), Claude in Antigravity (`agy_claude`), or "Claude in
+    "Gemini when Claude's quota is low" (`low`), "balanced" (whichever of Claude and Gemini is
+    further below its own pace line, so both weeks end near their ceilings together; NEXT-PLAN 6.10,
+    `players.balanced_pick`), Claude in Antigravity (`agy_claude`), or "Claude in
     Antigravity when Claude's quota is low" (`agy_claude_low`), set in `config.toml` (`[players]`),
     on Settings ("Who does each job", `settings.json` `job_players`), or per idea on its Rules tab
-    (`lab\<slug>\players.json`, first match wins). Thinking jobs map to Gemini 4 Neon (or Claude Opus
-    5.5 in agy) and step/report jobs to Gemini 4 Hydrogen (or Claude Sonnet 5.5 in agy), at the job's
-    effort level (`[gemini_models]`, `runner\players.py`).
+    (`lab\<slug>\players.json`, first match wins). Since 2026-12-16 planning, briefs, changes, maps
+    and forms stay with Claude by default, and steps, looks and the report are balanced. Thinking
+    jobs and build steps map to Gemini 4 Neon (steps at high effort: code is where mistakes cost
+    most), the report to Gemini 4 Hydrogen; in agy, Claude Opus 5.5 for thinking and Sonnet 5.5 for
+    the rest (`[gemini_models]`, `[gemini_effort]`, `runner\players.py`).
     Strict-privacy ideas and projects stay on Claude unless `allow_gemini = true` is set for that
     project in `projects.toml`. Non-Claude jobs run through `runner\gemini_run.py` (same `RunSpec` /
     `RunResult` contract as `claude_run.py`, priced with `gemini.call_cost`, pinned to FINDINGS 14's
     `--mode accept-edits`, `--sandbox`, `proceed-in-sandbox`, temp-folder deny rule, and `--log-file`
     verification that the sandbox and rules started), and bypass Claude's gates via
     `decide.decide_with_players` so they never need an active Claude window.
+    Hardened on 2026-12-16 (NEXT-PLAN 6.9): agy runs with `IDLE_RUNNER=1`, so Order 11's hook stays
+    out and agy's prompts are refused as FINDINGS 14 expects (FINDINGS 14b); the write gate
+    `runner\hooks\agy_gate.py`, installed in agy's `hooks.json` on Windows and in Ubuntu and acting
+    only inside runs, holds Gemini to the job's write list, protected files and wrap-up as
+    `hooks\gate.py` holds Claude, and refuses the browser, subagents, web search and MCP; agy's
+    reported workspace must be the run's own folders; Gemini's quota is read every 5 minutes and the
+    run wraps up at its 5-hour limit; and after the run any file changed outside the write list
+    fails it.
   - **The final check before the report** (NEXT-PLAN 6.3; built 2026-12-15). For an app with a
     `GUIDE.md`, once all steps are done and before `REPORT.md`, Gemini runs read-only against the
     finished app and its guide book (`final_check` -> `FINAL-CHECK.md`, bypassing Claude's gates),
@@ -895,14 +907,18 @@ discussion below:
     Both documents appear on the idea's Progress tab. Apps under 6 steps with no internet and no
     `never_read` data get a light check; strict-privacy projects skip unless `allow_gemini = true`;
     proposals can opt out with `Second opinion: none`.
+    Since 2026-12-16 the other side checks: an app Gemini helped build (`item.json` `builders`) is
+    checked by Claude in Antigravity instead. When the checker's week is spent, the check goes to
+    Claude in Antigravity, then to Claude (still read-only); a 5-hour limit is waited out.
   - **The idea thinkerer as a project of its own** (NEXT-PLAN 7; built 2026-12-15). `_claude` now
     uses its own copy under `copies\_claude\` like every other registered project (`copies.py`).
     "Update my folder (and restart)" fast-forwards `C:\Projects\_claude`, saves the previous commit
     in `state\self_rollback.json`, copies audits, and restarts `webui.py`. "Return to previous
     version" (`copies.rollback_app`) resets back to the saved commit (refusing if uncommitted changes
     exist, or, since 12-16, if anything was committed after the update) and restarts the web UI.
-    Built by Antigravity without the user's go; it goes against PRODUCT.md 11.3 ("`_claude` stays
-    as it is"), so it waits for the user's decision (NEXT-PLAN 7) and does nothing while PAUSE is set.
+    Built by Antigravity at the user's request. PRODUCT.md 11.3 still says "`_claude` stays as it
+    is", and the user has ideas of their own for this step, so it waits for them (NEXT-PLAN 7) and
+    does nothing while PAUSE is set.
 
 ### 5.8 The map, audits that keep up, and every project (agreed 2026-12-11; all seven parts built)
 

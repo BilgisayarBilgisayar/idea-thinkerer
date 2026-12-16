@@ -53,6 +53,10 @@ if mode == "denied":
     res["denied_actions"] = [{"action": "read_file", "display_name": "Read"}]
 elif mode == "empty":
     res["response"] = "   "
+elif mode == "write_outside":
+    open("PROPOSAL.md", "w").write("changed by agy")
+elif mode == "write_allowed":
+    open("PROGRESS.md", "w").write("progress")
 emit({"event": "result", "result": res})
 """
 
@@ -116,6 +120,38 @@ class SettingsAndSafetyTests(unittest.TestCase):
         self.assertTrue(gemini_run.check_agy_log(GOOD_LOG.replace("accept-edits", "auto")))
         self.assertTrue(gemini_run.check_agy_log(GOOD_LOG + "\npermissions=<nil>\n"))
 
+    def test_workspace_must_be_the_runs_own_folders(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd = Path(tmp) / "lab" / "idea"
+            spec = make_spec(cwd)
+            spec.add_dirs = [Path(tmp) / "code"]
+            line = "I1216 x] workspaceDirs=[{}] appDataDir=y"
+            self.assertIsNone(gemini_run.workspace_problem("no line yet", spec))
+            self.assertIsNone(gemini_run.workspace_problem(line.format(f"{cwd} {Path(tmp) / 'code'}"), spec))
+            self.assertIsNone(gemini_run.workspace_problem(line.format(str(cwd).upper() + "\\"), spec))
+            self.assertIn("as its workspace", gemini_run.workspace_problem(line.format(tmp), spec))
+            self.assertIn("as its workspace", gemini_run.workspace_problem(line.format(f"{cwd} C:\\"), spec))
+
+    def test_outside_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd = Path(tmp)
+            spec = make_spec(cwd)
+            (cwd / "PROPOSAL.md").write_text("a", encoding="utf-8")
+            (cwd / "keep.txt").write_text("a", encoding="utf-8")
+            (cwd / ".git").mkdir()
+            before = gemini_run.snapshot([cwd])
+            (cwd / "PROGRESS.md").write_text("ok", encoding="utf-8")         # on the list
+            (cwd / "PROPOSAL.md").write_text("bigger", encoding="utf-8")     # protected
+            (cwd / "keep.txt").unlink()                                      # deleted
+            (cwd / "new.py").write_text("x", encoding="utf-8")               # created
+            (cwd / ".git" / "index").write_text("x", encoding="utf-8")       # tool folder: skipped
+            got = [Path(p).name for p in gemini_run.outside_changes(before, gemini_run.snapshot([cwd]), spec)]
+            self.assertEqual(sorted(got), ["PROPOSAL.md", "keep.txt", "new.py"])
+
+    def test_browser_is_denied(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIn("execute_url(*)", gemini_run.run_settings(make_spec(Path(tmp)))["permissions"]["deny"])
+
 
 class RunTests(unittest.TestCase):
     def _run_fake(self, mode: str, shell: bool = True, **kwargs):
@@ -136,14 +172,19 @@ class RunTests(unittest.TestCase):
                 return [sys.executable, str(script), *real[1:]]
 
             env_patch = {"FAKE_AGY_MODE": mode, "FAKE_AGY_LOG": GOOD_LOG}
+            self.hooks_file = state / "hooks.json"
             with mock.patch.object(gemini_run, "LOGS", logs), \
                  mock.patch.object(gemini_run, "SETTINGS_FILE", state / "agy-settings.json"), \
+                 mock.patch.object(gemini_run, "GATE_FILE", state / "agy-gate.json"), \
+                 mock.patch.object(gemini_run, "HOOKS_FILE", self.hooks_file), \
                  mock.patch.object(claude_run, "CURRENT", state / "current_run.json"), \
                  mock.patch.object(claude_run, "PAUSE", state / "PAUSE"), \
                  mock.patch.object(gemini, "find_agy", return_value="agy.exe"), \
                  mock.patch.object(gemini_run, "command", side_effect=fake_cmd), \
                  mock.patch.dict("os.environ", env_patch):
-                return gemini_run.run(spec, DEFAULTS, **kwargs)
+                res = gemini_run.run(spec, DEFAULTS, **kwargs)
+            self.hooks_text = self.hooks_file.read_text(encoding="utf-8") if self.hooks_file.exists() else ""
+            return res
 
     def test_ok_run_verifies_sandbox_and_prices_cost(self):
         before = {"five_hour": {"started": True, "used": 10.0}}
@@ -188,6 +229,32 @@ class RunTests(unittest.TestCase):
              mock.patch.object(gemini, "find_agy", return_value=None):
             res = gemini_run.run(make_spec(Path(tmp)), DEFAULTS)
             self.assertTrue(res.stop.startswith(gemini_run.UNREACHED))
+
+    def test_a_write_outside_the_list_fails_the_run(self):
+        """6.9: the second check after the gate. PROPOSAL.md is protected and not on the list."""
+        res = self._run_fake("write_outside")
+        self.assertTrue(res.stop.startswith(gemini_run.WROTE_OUTSIDE), res.stop)
+        self.assertIn("PROPOSAL.md", res.stop)
+        self.assertTrue(gemini_run.is_failure(res.stop))
+        self.assertEqual(self._run_fake("write_allowed").stop, "finished")
+
+    def test_the_gate_hook_is_installed_before_the_run(self):
+        self._run_fake("ok")
+        self.assertTrue(gemini_run.agy_gate.installed(self.hooks_text))
+
+    def test_no_run_without_the_runner_mark(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.object(gemini, "find_agy", return_value="agy.exe"), \
+             mock.patch.object(gemini_run, "child_env", return_value={}):
+            with self.assertRaises(RuntimeError):
+                gemini_run.run(make_spec(Path(tmp)), DEFAULTS)
+
+    def test_wraps_up_at_the_five_hour_limit(self):
+        with mock.patch.object(gemini_run, "QUOTA_CHECK_EVERY", 0):
+            res = self._run_fake("slow", read_quota=lambda: {"five_hour": {"started": True, "used": 91.0}},
+                                 five_cap=90)
+        self.assertTrue(res.stop.startswith("wrap-up: Gemini's 5-hour usage reached 91%"), res.stop)
+        self.assertFalse(gemini_run.is_failure(res.stop))
 
     def test_which_stops_count_as_a_try(self):
         """Review 2026-12-16: agy's own failures count, or a final check refused every time would

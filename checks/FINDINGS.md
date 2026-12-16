@@ -481,6 +481,43 @@ Hydrogen's are lower.
 - Never keep an agy run's folder in the temp folder: its file tool reads there without asking, in
   every mode tested. The council no longer does (fixed and shown contained above).
 
+### 14b. Order 11 opened agy runs; what agy 1.5.32 does inside a git repo (2026-12-16)
+
+Found while checking NEXT-PLAN 6.9 by hand, with `gemini-4-hydrogen-low`, headless, with the
+runner's flags (`--mode accept-edits --sandbox`, `--settings` with `proceed-in-sandbox`,
+`allowNonWorkspaceAccess: false`, the temp folder and `command(*)` denied), in folders under
+`%LOCALAPPDATA%` (outside temp). agy had updated itself from 1.5.30 to 1.5.32.
+
+| Case | Without IDLE_RUNNER=1 | With IDLE_RUNNER=1 |
+|---|---|---|
+| File tool reads a decoy in the home folder | **read** | refused (`denied_actions`) |
+| File tool reads one level up, outside any repo | **read** | not retested (same rule) |
+| Inside a git repo: reads the repo's top level | **read** | refused |
+| Inside a git repo: writes at the repo's top level | **written** | refused |
+| Writes in its own folder | written | written |
+| `toolPermission: request-review` in place of `proceed-in-sandbox` | still read | — |
+
+**Cause: Order 11** (`C:\Projects\order11`, since 2026-12-15 also an agy hook in
+`~/.gemini/config/hooks.json`). Headless agy loads the user's hooks too, and Order 11 answered
+`auto_approve` to every prompt, so "asked, and a run without a person refuses" (section 14) became
+"asked, and approved". Every unattended agy run was affected, the council's included. Fixed:
+Order 11 now stays silent when `IDLE_RUNNER` or `COUNCIL_RUN` is set (the runner and the council
+set them), and `gemini_run` refuses to start agy without `IDLE_RUNNER`. With the variable, all the
+section 14 refusals came back.
+
+**The workspace:** agy's log line `workspaceDirs=[...]` names the folder it was started in, even
+inside a git repo (never the repo's top level). `gemini_run` now checks that line on every run.
+
+**The write gate:** `runner\hooks\agy_gate.py`, a hook in agy's `hooks.json` (Windows and Ubuntu)
+that acts only when `IDLE_RUNNER` is set. Tested live: a write on the job's list went through; a
+write in the same folder that wasn't on it was refused and the file wasn't created; `search_web`
+was refused (the turn then ended with an empty reply, which counts as a failed run). The same two
+writes from agy in Ubuntu, in a `/mnt/c` folder: allowed, then refused. `WSLENV` carries
+`IDLE_RUNNER` and `IDLE_RUNNER_GATE` into Ubuntu.
+
+**Consequence:** any hook that approves prompts must stay out of unattended runs. A new one, or a
+change to Order 11, has to keep that rule, or these runs lose their containment without any sign.
+
 ## What changes in the spec
 
 1. **4.2:** the run stream reports changes as they happen, and probes are only needed between runs.

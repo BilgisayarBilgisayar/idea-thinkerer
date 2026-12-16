@@ -118,22 +118,26 @@ distro = "Ubuntu-24.04"
 build_steps = true                 # build steps run in Ubuntu's sandbox and may run commands (tests,
                                    # installs, the app); turned on 2026-12-10 after the trial step
 
-[players]                          # who does each job (NEXT-PLAN 6.5): "claude", "gemini", or "low" (Gemini
-                                   # when Claude's quota is low). Settings and each idea's page can override.
-                                   # Never Gemini for a strict-privacy project unless projects.toml says
-                                   # allow_gemini = true for it.
+[players]                          # who does each job (NEXT-PLAN 6.5): "claude", "gemini", "low" (Gemini
+                                   # when Claude's quota is low) or "balanced" (whichever of the two is
+                                   # further behind its pace line, 6.10). Settings and each idea's page can
+                                   # override. Never Gemini for a strict-privacy project unless
+                                   # projects.toml says allow_gemini = true for it.
+                                   # 2026-12-16: planning, briefs and design stay with Claude; the work
+                                   # that is checked afterwards (steps, looks, report) is balanced.
 plan = "claude"                    # plan, outline, revising from Gemini's review, brief groups (Neon)
 brief = "claude"                   # (Neon)
-guide = "claude"                   # the guide book and the looks (Neon)
+guide = "balanced"                 # the guide book and the looks (Neon)
 change = "claude"                  # answering your changes (Neon)
 map = "claude"                     # (Neon)
 form = "claude"                    # (Neon)
-step = "claude"                    # build steps (Hydrogen; on Gemini a step starts fresh, with no shared start)
-report = "claude"                  # (Hydrogen)
+step = "balanced"                  # build steps (Neon; on Gemini a step starts fresh, with no shared start)
+report = "balanced"                # (Hydrogen)
 
 [gemini_models]                    # agy's models; [gemini_effort] picks the level (gemini-4-neon-medium)
 thinking = "gemini-4-neon"         # Claude's Opus jobs
-steps = "gemini-4-hydrogen"        # Claude's Sonnet jobs
+code = "gemini-4-neon"             # build steps: the strong model, since code is where mistakes cost most
+steps = "gemini-4-hydrogen"        # Claude's other Sonnet jobs (the report)
 check = "gemini-4-neon"            # the final check and stuck-step second opinion (NEXT-PLAN 6.3)
 
 [gemini_effort]                    # lighter than Claude's xhigh so Gemini's weekly quota lasts for building
@@ -143,7 +147,7 @@ guide = "medium"
 change = "medium"
 map = "medium"
 form = "medium"
-step = "medium"
+step = "high"                      # 2026-12-16: code gets Neon at high, the level the council reviews at
 report = "low"
 final_check_full = "high"
 final_check_light = "medium"

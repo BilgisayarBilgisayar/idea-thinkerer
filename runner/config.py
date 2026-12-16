@@ -51,16 +51,19 @@ DEFAULTS = {
     # Build steps inside Ubuntu's sandbox, with commands (SPEC.md section 6). Off by default; config.toml
     # turns it on (since 2026-12-10). A manual run can try it with --force --ubuntu.
     "ubuntu": {"distro": "Ubuntu-24.04", "build_steps": False},
-    # Who does each job (players.py, NEXT-PLAN 6.5): "claude", "gemini", or "low" (Gemini when
-    # Claude's quota is low). Settings and each idea's page can choose otherwise.
-    "players": {"plan": "claude", "brief": "claude", "guide": "claude", "change": "claude", "map": "claude",
-                "form": "claude", "step": "claude", "report": "claude"},
-    # agy's models: Claude's thinking jobs on Neon, its Sonnet jobs on Hydrogen, the final check on Neon.
-    "gemini_models": {"thinking": "gemini-4-neon", "steps": "gemini-4-hydrogen", "check": "gemini-4-neon"},
+    # Who does each job (players.py, NEXT-PLAN 6.5): "claude", "gemini", "low" (Gemini when Claude's
+    # quota is low) or "balanced" (whichever is further behind its pace, 6.10). Planning, briefs and
+    # design stay with Claude; steps, looks and reports are balanced (2026-12-16). Settings and each
+    # idea's page can choose otherwise.
+    "players": {"plan": "claude", "brief": "claude", "guide": "balanced", "change": "claude", "map": "claude",
+                "form": "claude", "step": "balanced", "report": "balanced"},
+    # agy's models: Claude's thinking jobs and code on Neon, the report on Hydrogen, the final check on Neon.
+    "gemini_models": {"thinking": "gemini-4-neon", "code": "gemini-4-neon", "steps": "gemini-4-hydrogen",
+                      "check": "gemini-4-neon"},
     # Gemini's default effort levels (2026-12-15): keep reviews and steps lighter (medium/high) so
     # Gemini's weekly quota lasts for taking over builds when Claude's week runs low.
     "gemini_effort": {"plan": "high", "brief": "medium", "guide": "medium", "change": "medium",
-                      "map": "medium", "form": "medium", "step": "medium", "report": "low",
+                      "map": "medium", "form": "medium", "step": "high", "report": "low",
                       "final_check_full": "high", "final_check_light": "medium", "unstuck": "medium"},
 }
 

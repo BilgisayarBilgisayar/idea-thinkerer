@@ -20,10 +20,36 @@ def reading(week: float, five: float = 10.0, week_left: float = 3600.0) -> Readi
 
 
 class ChoiceTests(unittest.TestCase):
-    def test_every_job_defaults_to_claude(self):
-        for job in players.JOBS:
+    def test_defaults(self):
+        """2026-12-16 (6.10): planning, briefs and design stay with Claude; steps, looks and the
+        report go to whichever is further behind its pace."""
+        for job in ("plan", "brief", "change", "map", "form"):
             self.assertEqual(players.choice(job, DEFAULTS), ("claude", "config"))
+        for job in ("step", "guide", "report"):
+            self.assertEqual(players.choice(job, DEFAULTS), ("balanced", "config"))
         self.assertEqual(players.choice("plan", {}), ("claude", "default"))
+
+    def test_balanced(self):
+        day = 86400
+        claude = reading(3.0, week_left=6.5 * day)              # half a day into Claude's week, 3% used
+
+        def gem(used, left_days=5.0, five=0.0, started=True):
+            return {"at": NOW, "weekly": {"used": used, "resets_at": NOW + left_days * day, "started": started},
+                    "five_hour": {"used": five, "resets_at": NOW + 3600, "started": five > 0}}
+
+        def pick(g, **kw):
+            return players.pick("step", DEFAULTS, {}, None, claude, now=NOW, gemini_reading=g, **kw)
+
+        self.assertEqual(pick(gem(18.0))[0], "gemini")                 # two days in, 18%: further behind
+        self.assertIn("behind its pace line", pick(gem(18.0))[1])
+        self.assertEqual(pick(gem(60.0))[0], "claude")                 # Gemini ahead of its pace
+        self.assertEqual(pick(gem(0.0, started=False))[0], "gemini")   # Gemini's week not started
+        self.assertEqual(pick(gem(18.0, five=99.0))[0], "claude")      # at its 5-hour limit
+        self.assertEqual(pick(None)[0], "claude")                      # no Gemini reading
+        self.assertEqual(pick(gem(18.0), privacy="strict")[0], "claude")
+        behind_claude = reading(0.0, week_left=1.0 * day)              # Claude far behind near its reset
+        self.assertEqual(players.pick("step", DEFAULTS, {}, None, behind_claude, now=NOW,
+                                      gemini_reading=gem(18.0))[0], "claude")
 
     def test_idea_beats_settings_beats_config(self):
         cfg = {**DEFAULTS, "players": {**DEFAULTS["players"], "step": "low"}}
@@ -79,7 +105,9 @@ class PickTests(unittest.TestCase):
 class ModelTests(unittest.TestCase):
     def test_models(self):
         self.assertEqual(players.gemini_model(DEFAULTS, "plan", "xhigh"), "gemini-4-neon-xhigh")
-        self.assertEqual(players.gemini_model(DEFAULTS, "step", "high"), "gemini-4-hydrogen-high")
+        self.assertEqual(players.gemini_model(DEFAULTS, "step", "high"), "gemini-4-neon-high")      # code: Neon
+        self.assertEqual(players.gemini_model(DEFAULTS, "report", "low"), "gemini-4-hydrogen-low")
+        self.assertEqual(players.gemini_effort(DEFAULTS, "step"), "high")
         self.assertEqual(players.gemini_model(DEFAULTS, "brief", "max"), "gemini-4-neon-xhigh")
         self.assertEqual(players.gemini_model(DEFAULTS, None, None, kind="check"), "gemini-4-neon-high")
         self.assertEqual(players.agy_model(DEFAULTS, "agy_claude", "step", "high"), "claude-sonnet-5-5-high")
@@ -134,6 +162,48 @@ class GateAndRoutingTests(unittest.TestCase):
                 keep, held = idle_runner.hold_player_tasks([t], cfg, {}, NOW, read=lambda: ok)
                 self.assertEqual((keep, held), ([t], []))
 
+    def test_the_other_side_does_the_final_check(self):
+        """6.10: an app Gemini helped build is checked by Claude in Antigravity, not by Gemini."""
+        import decide
+        import idle_runner
+        import lab
+        with tempfile.TemporaryDirectory() as tmp:
+            for slug, builders, expected in (("a", ["claude"], "gemini"), ("b", ["claude", "gemini"], "agy_claude"),
+                                             ("c", [], "gemini")):
+                (Path(tmp) / slug).mkdir()
+                lab.save_item(Path(tmp) / slug, {"builders": builders})
+                t = decide.Task("execute", "x: final check", 5, {"slug": slug, "phase": "final_check"})
+                idle_runner.assign_players([t], DEFAULTS, {}, None, {}, NOW, lab_dir=Path(tmp))
+                self.assertEqual(t.data["player"], expected, slug)
+
+    def test_final_check_goes_round_a_spent_gemini_week(self):
+        """6.9: a spent week doesn't stop a final check for days; a 5-hour limit is waited out."""
+        import decide
+        import idle_runner
+        from unittest import mock
+
+        week = lambda used: {"used": used, "resets_at": NOW + 3600, "started": True}     # noqa: E731
+        five = {"used": 99.0, "resets_at": NOW + 7200, "started": True}
+
+        def check():
+            return decide.Task("execute", "Demo: final check", 5, {"slug": "demo", "phase": "final_check",
+                                                                    "player": "gemini"})
+        cases = [({"at": NOW, "weekly": week(99.0), "claude_group": {"weekly": week(5.0)}}, "agy_claude"),
+                 ({"at": NOW, "weekly": week(99.0), "claude_group": {"weekly": week(99.0)}}, "claude")]
+        for n, (reading, expected) in enumerate(cases):
+            with tempfile.TemporaryDirectory() as tmp, mock.patch.object(idle_runner, "STATE", Path(tmp)):
+                t = check()
+                keep, held = idle_runner.hold_player_tasks([t], DEFAULTS, {}, NOW, read=lambda: reading)
+                self.assertEqual((keep, held), ([t], []), n)
+                self.assertEqual(t.data["player"], expected)
+                self.assertIn("does the final check", t.data["player_why"])
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(idle_runner, "STATE", Path(tmp)):
+            t = check()
+            keep, held = idle_runner.hold_player_tasks([t], DEFAULTS, {}, NOW,
+                                                       read=lambda: {"at": NOW, "five_hour": five, "weekly": week(5.0)})
+            self.assertEqual(keep, [])
+            self.assertEqual(t.data["player"], "gemini")
+
 
 class FinalCheckTests(unittest.TestCase):
     def test_state_and_depth(self):
@@ -184,8 +254,9 @@ class FinalCheckTests(unittest.TestCase):
 
     def test_gemini_effort_defaults_avoid_xhigh(self):
         self.assertEqual(players.gemini_effort(DEFAULTS, "plan"), "high")
-        self.assertEqual(players.gemini_effort(DEFAULTS, "step"), "medium")
+        self.assertEqual(players.gemini_effort(DEFAULTS, "step"), "high")       # code: high since 12-16
         self.assertEqual(players.gemini_effort(DEFAULTS, "report"), "low")
+        self.assertNotIn("xhigh", DEFAULTS["gemini_effort"].values())
         self.assertEqual(players.gemini_effort(DEFAULTS, None, key="final_check_light"), "medium")
         self.assertEqual(players.gemini_effort(DEFAULTS, None, key="final_check_full"), "high")
         self.assertEqual(players.gemini_effort(DEFAULTS, None, key="unstuck"), "medium")

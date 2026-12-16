@@ -23,16 +23,20 @@ import time
 from pathlib import Path
 
 from common import read_json, write_json
+from config import player_limits
 from decide import pace_line
 
 CHOICES = {
     "claude": "Claude",
     "gemini": "Gemini",
     "low": "Gemini when Claude's quota is low",
+    "balanced": "Whichever of Claude and Gemini is further behind its pace",
     "agy_claude": "Claude in Antigravity",
     "agy_claude_low": "Claude in Antigravity when Claude's quota is low",
 }
-# job -> (what the user sees, the lab phases it covers, "thinking" (Neon) or "steps" (Hydrogen))
+# job -> (what the user sees, the lab phases it covers, the model kind: "thinking" (Neon), "code"
+# (Neon: 2026-12-16, code is where Gemini's mistakes cost most, so it gets the strong model) or
+# "steps" (Hydrogen))
 JOBS = {
     "plan": ("Planning (plan, outline, Gemini's review revised, brief groups)",
              ("plan", "outline", "council_revise", "group"), "thinking"),
@@ -41,13 +45,14 @@ JOBS = {
     "change": ("Answering your changes", ("change",), "thinking"),
     "map": ("Drawing a build's map", ("map",), "thinking"),
     "form": ("What a new app becomes", ("form",), "thinking"),
-    "step": ("Build steps and their shared starts", ("step",), "steps"),
+    "step": ("Build steps and their shared starts", ("step",), "code"),
     "report": ("The final report", ("report",), "steps"),
 }
 PHASE_JOB = {phase: job for job, (_, phases, _) in JOBS.items() for phase in phases}
-GEMINI_MODELS = {"thinking": "gemini-4-neon", "steps": "gemini-4-hydrogen", "check": "gemini-4-neon"}
+GEMINI_MODELS = {"thinking": "gemini-4-neon", "code": "gemini-4-neon", "steps": "gemini-4-hydrogen",
+                 "check": "gemini-4-neon"}
 # agy's Claude models (NEXT-PLAN 6.2): same model family, paid from agy's "Claude and GPT models" quota.
-AGY_CLAUDE_MODELS = {"thinking": "claude-opus-5-5", "steps": "claude-sonnet-5-5"}
+AGY_CLAUDE_MODELS = {"thinking": "claude-opus-5-5", "code": "claude-sonnet-5-5", "steps": "claude-sonnet-5-5"}
 # agy's models come in these levels; Claude's "max" has no twin, so it gets the highest
 LEVELS = {"low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "xhigh"}
 AGY_CLAUDE_LEVELS = {"low": "low", "medium": "medium", "high": "high", "xhigh": "high", "max": "high"}
@@ -119,13 +124,47 @@ def claude_low(reading, cfg: dict, now: float | None = None) -> str | None:
     return None
 
 
+def _behind(used: float, resets_at: float, lim: dict, now: float) -> float | None:
+    """How many points a week's usage is below its pace line (negative: ahead of it)."""
+    if not resets_at or resets_at <= now:
+        return None
+    return pace_line(lim, resets_at, now) - used
+
+
+def balanced_pick(reading, gemini_reading: dict | None, cfg: dict, settings: dict | None,
+                  now: float) -> tuple[str, str]:
+    """NEXT-PLAN 6.10: the job goes to whichever of Claude and Gemini is further below its own pace
+    line, so both weeks end near their ceilings together. Gemini only with a reading that shows room
+    (its 5-hour limit not reached); without Claude's reading, Claude's own gates decide."""
+    seven = getattr(reading, "seven_day", None)
+    c = _behind(seven.util, seven.resets_at, cfg["quota"], now) if seven else None
+    if not isinstance(gemini_reading, dict):
+        return "claude", ""
+    g_lim = player_limits(cfg, settings, "gemini", now)
+    five = gemini_reading.get("five_hour") or {}
+    if five.get("started") and float(five.get("resets_at") or 0) > now and float(five.get("used", 0)) >= g_lim["five_hour_cap"]:
+        return "claude", ""
+    week = gemini_reading.get("weekly") or {}
+    if week.get("started"):
+        g = _behind(float(week.get("used", 0)), float(week.get("resets_at") or 0), g_lim, now)
+    else:
+        g = float(g_lim["weekly_ceiling"])            # a week not started yet: all of it is left
+    if g is None or g <= 0:
+        return "claude", ""
+    if c is None or g > c:
+        return "gemini", (f"Gemini's week is {g:.0f} points behind its pace line"
+                          + (f", Claude's {c:.0f}" if c is not None else ""))
+    return "claude", ""
+
+
 def gemini_allowed(privacy: str, project: dict | None) -> bool:
     """Item 6: strict privacy keeps a job on Claude, unless projects.toml allows Gemini for it."""
     return privacy != "strict" or bool(project and project.get("allow_gemini") is True)
 
 
 def pick(job: str | None, cfg: dict, settings: dict | None, item_dir: Path | None, reading,
-         privacy: str = "normal", project: dict | None = None, now: float | None = None) -> tuple[str, str]:
+         privacy: str = "normal", project: dict | None = None, now: float | None = None,
+         gemini_reading: dict | None = None) -> tuple[str, str]:
     """("claude", "gemini", or "agy_claude", why) for one job."""
     if job is None:
         return "claude", ""
@@ -134,6 +173,8 @@ def pick(job: str | None, cfg: dict, settings: dict | None, item_dir: Path | Non
         return "claude", ""
     if not gemini_allowed(privacy, project):
         return "claude", "strict privacy keeps it on Claude"
+    if c == "balanced":
+        return balanced_pick(reading, gemini_reading, cfg, settings, time.time() if now is None else now)
     if c == "gemini":
         return "gemini", f"Gemini does {job} ({where}'s choice)"
     if c == "agy_claude":
@@ -148,7 +189,7 @@ def pick(job: str | None, cfg: dict, settings: dict | None, item_dir: Path | Non
 
 DEFAULT_GEMINI_EFFORT = {
     "plan": "high", "brief": "medium", "guide": "medium", "change": "medium",
-    "map": "medium", "form": "medium", "step": "medium", "report": "low",
+    "map": "medium", "form": "medium", "step": "high", "report": "low",    # step: high since 2026-12-16
     "final_check_full": "high", "final_check_light": "medium", "unstuck": "medium",
 }
 

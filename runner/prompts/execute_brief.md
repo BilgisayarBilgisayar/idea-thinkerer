@@ -67,7 +67,11 @@ errors it raises.
 ### Behaviour
 The rules and edge cases, decided: what happens on empty input, on errors, on limits.
 ### Tests
-Each test by name, and what it asserts. Fakes and fixtures they use.
+Each test by name, and what it asserts. Fakes and fixtures they use. These tests decide when the
+step is done, whoever builds it (Claude or Gemini), so include the ones that try to break it: for
+code that deletes, moves or overwrites files or builds a path from input, hostile input (`..`, an
+absolute path, a case-only difference, a symlink, the app's own folder); for every retry or loop,
+the failure path (an error, an empty reply, a limit) and what stops it.
 ### Not in this step
 What to leave alone, and traps to avoid (for example code that must not be rewritten).
 ```
