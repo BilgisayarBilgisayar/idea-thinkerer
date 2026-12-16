@@ -275,7 +275,9 @@ Hydrogen.
       said "the work goes in `app\`"). Left for the briefs, to see if they catch them: lumped mass
       on frames left as "condensation *or* small rotational inertia" (a convention, should be one
       choice); step 04 (assembly + solve + stability + end forces) and step 14 likely over 600
-      lines; no "run the tests" after checkpoint 08. Briefs: none yet.
+      lines; no "run the tests" after checkpoint 08. Claude's guide book (17:26) found a second
+      gap: no "split this element into n pieces" tool, so the proposal's mesh-refinement exercise
+      means placing nodes by hand. Briefs: none yet (the build waits for the guide book's OK).
 
 11. **A local model as a third player (the user's future plan, 2026-12-16).** It can run day and
     night for free, but is weaker. Not for building or anything that decides. Good fits, safest
