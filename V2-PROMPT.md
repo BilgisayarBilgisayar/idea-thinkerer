@@ -51,7 +51,9 @@ Never read: `.mat` and `.gcf` files, and anything a project's `never_read` or `e
 
 ## 4. What v2 changes
 
-From `NEXT-PLAN.md` section 9 and the user's notes of 2026-12-16. The first item shapes the rest.
+From `NEXT-PLAN.md` section 9 and the user's notes of 2026-12-16. The first item shapes the rest. The user
+asks to be asked about any further change that would help them: list such ideas in the guide's "Before you
+approve", each with what it costs.
 
 1. **One page per app.** Today an app can have three pages: the idea it was built from, its project
    page, and each later piece of work on it ("A new look for Watch Companion" has a page of its own;
@@ -74,7 +76,23 @@ From `NEXT-PLAN.md` section 9 and the user's notes of 2026-12-16. The first item
    plan can use: the phone records what the user does somewhere both can reach, the computer catches
    up when it wakes (`app-principles.md` item 3). v2 provides it to the apps it builds; Watch
    Companion is the first to need it.
-6. **Settled now, no longer patched:** messages in time order in every conversation; a finished app
+6. **Simpler, even if it drops things.** The user (2026-12-16): "you can drop some stuff. I couldn't find
+   anything to drop while doing that survey but I still find the app to be all over the place." Their
+   survey of 12-14 kept all 59 features; that was feature by feature. Now judge the whole: in the
+   inventory, propose what to drop, merge or hide, by how often the user really uses it (`state\runs.json`,
+   the decisions in `state\`, what their pages show) and by how much it adds to what they must read or
+   decide. Fewer pages, fewer buttons, one place for each thing. The user still says yes to each drop.
+7. **Your messages are answered right away.** The user doesn't want to wait for the hourly window, or to
+   ask Claude Code what is going on. When they write on an idea's or app's page (a wish, a reply, a
+   request, a change) and there is quota under the limits, the answer runs at once: it skips "the last
+   hour of the window" and the 15-minute check, and the page shows it working and then the answer.
+   Builds still wait for idle quota; only answering the user is immediate. The limits (wrap-up, the week's
+   pace, Gemini's limits) still hold, and the page says plainly when and why an answer has to wait.
+8. **What it is doing, per app.** Each app's (and idea's) page shows what runs on it right now and what
+   ran on it last, with what came of each: the same as Settings' activity and recent runs, but only this
+   app's. "Right now" and "last done" are the first thing on the page when something is running or just
+   finished.
+9. **Settled now, no longer patched:** messages in time order in every conversation; a finished app
    taken home leaves "Needs you"; a look note that asks for a function adds a function step; no
    check by the writer's own model. v1 has fixes for each; v2 is shaped so they can't recur.
 
