@@ -1653,7 +1653,8 @@ class HttpTests(unittest.TestCase):
         for line in ("Status: APPROVED", "Project: p", "Looks 2 (Chalk) and 3 (Neon)", "Chalk's layout, Neon's colours",
                      "About look 1 (Ink): too dark", "Cost estimate: about 15% of a 5-hour window over 3 steps"):
             self.assertIn(line, text)
-        picked = self.root / "ideas" / "looks" / "a-new-look-for-p"
+        picked = folder / "looks" / "a-new-look-for-p"             # in the project's own folder, not a shared one
+        self.assertFalse((self.root / "ideas" / "looks").exists())
         self.assertEqual(sorted(x.name for x in picked.iterdir()),
                          ["look-2-desktop.png", "look-2-map-desktop.png", "look-2-map-phone.png", "look-2-map.html",
                           "look-2-phone.png", "look-2.html", "look-3-desktop.png", "look-3-map-desktop.png",

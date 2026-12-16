@@ -265,7 +265,7 @@ def approve_offer(where: Path, name: str, proposals: Path = PROPOSALS, day: str 
 # A request for a new look gets no proposal in words: the change run answers "Outcome: looks", a run
 # draws three looks of the app's real screens in projects\<name>\design\ (shots.py photographs each
 # screen), and your pick on the page is the approval. The picked look's pages and pictures go to
-# ideas\looks\<proposal>\ with pick.json; lab.setup_item puts them in the new idea's design\ with the
+# projects\<name>\looks\<proposal>\ (the project's own folder) with pick.json; lab.setup_item puts them in the new idea's design\ with the
 # pick recorded, so its design is written from your pick before its Look steps style every screen.
 
 LOOKS_DIR = "looks"
@@ -328,7 +328,7 @@ def pick_look(where: Path, name: str, picks, note: str = "", proposals: Path = P
                        for n, t in sorted(said.items()))
              + "\n\n")
     file = _approve(where, name, title, o.get("cost") or "", what, o.get("risks") or "", proposals, day, extra)
-    dest = proposals.parent / LOOKS_DIR / file[:-3]
+    dest = where / LOOKS_DIR / file[:-3]            # in the project's own folder, never a shared one (2026-12-16)
     dest.mkdir(parents=True, exist_ok=True)
     for p in folder.iterdir():
         if p.is_file() and (p.name == shots.LOOKS_NOTE or any(p.stem == f"look-{n}" or p.stem.startswith(f"look-{n}-")

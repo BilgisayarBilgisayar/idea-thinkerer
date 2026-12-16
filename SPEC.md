@@ -486,7 +486,8 @@ only if the change also added functions (`lab.new_look`). The guide run designs 
    **A new look asked for on a project's page** skips the proposal in words: the change run answers
    `Outcome: looks`, a `project_looks` run draws the three in `projects\<name>\design\`, and your pick there is the
    approval (`projectwork.pick_look`): the work becomes an approved proposal, the picked look goes to
-   `ideas\looks\<proposal>\`, and `lab.setup_item` puts it in the new idea's `design\` with the pick recorded, so its
+   the project's own folder, `projects\<name>\looks\<proposal>\` (never a shared folder, the user's wish of
+   2026-12-16; the three drawn go aside to `projects\<name>\.map\old-looks\<time>\`), and `lab.setup_item` puts it in the new idea's `design\` with the pick recorded, so its
    design is written from that pick before its Look steps.
 2. **pick** (you): on the Guide book tab, pick a look, or tick several to combine them, with a note if you
    like ("look 2 with look 3's colours"). Each look has a box for what you like or don't about it

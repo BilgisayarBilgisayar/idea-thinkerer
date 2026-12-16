@@ -528,6 +528,17 @@ class LabTests(unittest.TestCase):
         self.assertIsNone(lab.where_it_lives("## Where it lives\nNew app in lab\\x\\app\\", self.projects))
         self.assertIsNone(lab.where_it_lives("## Plan\nsrcproj\n## Where it lives\nnew app", self.projects))
 
+    def test_a_look_picked_on_a_project_comes_from_its_own_folder(self):
+        """The user's wish of 2026-12-16: the picked look waits in projects\\<name>\\looks\\, not ideas\\."""
+        data = self.tmp / "projects"
+        picked = data / "srcproj" / "looks" / "t"
+        picked.mkdir(parents=True)
+        (picked / "look-2.html").write_text("<p>x</p>", encoding="utf-8")
+        (picked / "pick.json").write_text('{"pick": 2, "note": "real posters", "at": 1}', encoding="utf-8")
+        lab.setup_item("t", self.proposal("a copy of srcproj"), self.projects, lab=self.lab, project_data=data)
+        self.assertTrue((self.lab / "t" / "design" / "look-2.html").is_file())
+        self.assertEqual(lab.design_record(self.lab / "t")["note"], "real posters")
+
     def test_repo_item_copies_tracked_files_and_makes_patches(self):
         item = lab.setup_item("t", self.proposal("a copy of srcproj"), self.projects, lab=self.lab)
         work = self.lab / "t" / "repo"

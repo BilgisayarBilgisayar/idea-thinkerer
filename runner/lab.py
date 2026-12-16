@@ -67,7 +67,8 @@ def where_it_lives(proposal_text: str, projects: dict) -> str | None:
     return None
 
 
-def setup_item(slug: str, proposal_path: Path, projects: dict, lab: Path = LAB) -> dict:
+def setup_item(slug: str, proposal_path: Path, projects: dict, lab: Path = LAB,
+               project_data: Path = PROJECT_DATA) -> dict:
     """Create lab\\<slug>\\ for a newly approved proposal and return its item.json data."""
     item_dir = lab / slug
     text = proposal_path.read_text(encoding="utf-8")
@@ -94,7 +95,11 @@ def setup_item(slug: str, proposal_path: Path, projects: dict, lab: Path = LAB) 
     # The files you attached to the idea or the proposal (copied: if setup fails they stay where they were).
     attachments.merge(proposal_path.parent.parent / attachments.ATTACH / proposal_path.stem,
                       item_dir / attachments.ATTACH, move=False)
-    take_picked_look(proposal_path.parent.parent / "looks" / proposal_path.stem, item_dir)
+    # A new look you picked on a project's page waits in that project's own folder (projects\\<name>\\looks\\,
+    # the user's wish of 2026-12-16: no shared folder holds one app's things); ideas\\looks\\ before that.
+    picked = project_data / project / "looks" / proposal_path.stem if project else None
+    take_picked_look(picked if picked and picked.is_dir() else proposal_path.parent.parent / "looks" / proposal_path.stem,
+                     item_dir)
     save_item(item_dir, item)
     ensure_audits(item_dir, item, projects)
     return item
@@ -146,7 +151,7 @@ def record_checked(item_dir: Path, item: dict, key: str, player: str, run: str) 
 def take_picked_look(picked: Path, item_dir: Path) -> bool:
     """A new look you picked on a project's page (projectwork.pick_look): its pages and pictures go to
     the idea's design\\, and the record says you tried the app and picked it, so its design is written
-    from the pick once the Look steps come. Copied: the original stays in ideas\\looks\\."""
+    from the pick once the Look steps come. Copied: the original stays in projects\\<name>\\looks\\."""
     info = read_json(picked / "pick.json", {}) if picked.is_dir() else {}
     if not isinstance(info, dict) or not int(info.get("pick") or 0):
         return False
