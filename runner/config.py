@@ -57,9 +57,9 @@ DEFAULTS = {
     # idea's page can choose otherwise.
     "players": {"plan": "claude", "brief": "claude", "guide": "balanced", "change": "claude", "map": "claude",
                 "form": "claude", "step": "balanced", "report": "balanced"},
-    # agy's models: Claude's thinking jobs and code on Neon, the report on Hydrogen, the final check on Neon.
-    "gemini_models": {"thinking": "gemini-4-neon", "code": "gemini-4-neon", "steps": "gemini-4-hydrogen",
-                      "check": "gemini-4-neon"},
+    # agy's models: Claude's thinking jobs on Neon, its Sonnet jobs (steps, report) on Hydrogen, a step's
+    # retry and the final check on Neon.
+    "gemini_models": {"thinking": "gemini-4-neon", "steps": "gemini-4-hydrogen", "check": "gemini-4-neon"},
     # Gemini's default effort levels (2026-12-15): keep reviews and steps lighter (medium/high) so
     # Gemini's weekly quota lasts for taking over builds when Claude's week runs low.
     "gemini_effort": {"plan": "high", "brief": "medium", "guide": "medium", "change": "medium",

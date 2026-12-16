@@ -105,9 +105,13 @@ class PickTests(unittest.TestCase):
 class ModelTests(unittest.TestCase):
     def test_models(self):
         self.assertEqual(players.gemini_model(DEFAULTS, "plan", "xhigh"), "gemini-4-neon-xhigh")
-        self.assertEqual(players.gemini_model(DEFAULTS, "step", "high"), "gemini-4-neon-high")      # code: Neon
+        self.assertEqual(players.gemini_model(DEFAULTS, "step", "high"), "gemini-4-hydrogen-high")
         self.assertEqual(players.gemini_model(DEFAULTS, "report", "low"), "gemini-4-hydrogen-low")
-        self.assertEqual(players.gemini_effort(DEFAULTS, "step"), "high")
+        self.assertEqual(players.gemini_effort(DEFAULTS, "step"), "high")       # as Claude's steps
+        # A failed step is retried on the strong model, as Claude's go from Sonnet to Opus
+        self.assertEqual(players.agy_model(DEFAULTS, "gemini", "step", "high", retry=True), "gemini-4-neon-high")
+        self.assertEqual(players.agy_model(DEFAULTS, "agy_claude", "step", "high", retry=True), "claude-opus-5-5-high")
+        self.assertEqual(players.agy_model(DEFAULTS, "gemini", "report", "low", retry=True), "gemini-4-hydrogen-low")
         self.assertEqual(players.gemini_model(DEFAULTS, "brief", "max"), "gemini-4-neon-xhigh")
         self.assertEqual(players.gemini_model(DEFAULTS, None, None, kind="check"), "gemini-4-neon-high")
         self.assertEqual(players.agy_model(DEFAULTS, "agy_claude", "step", "high"), "claude-sonnet-5-5-high")

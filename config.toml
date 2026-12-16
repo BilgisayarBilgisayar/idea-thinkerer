@@ -131,13 +131,12 @@ guide = "balanced"                 # the guide book and the looks (Neon)
 change = "claude"                  # answering your changes (Neon)
 map = "claude"                     # (Neon)
 form = "claude"                    # (Neon)
-step = "balanced"                  # build steps (Neon; on Gemini a step starts fresh, with no shared start)
+step = "balanced"                  # build steps (Hydrogen, Neon on a retry; on Gemini a step starts fresh)
 report = "balanced"                # (Hydrogen)
 
 [gemini_models]                    # agy's models; [gemini_effort] picks the level (gemini-4-neon-medium)
 thinking = "gemini-4-neon"         # Claude's Opus jobs
-code = "gemini-4-neon"             # build steps: the strong model, since code is where mistakes cost most
-steps = "gemini-4-hydrogen"        # Claude's other Sonnet jobs (the report)
+steps = "gemini-4-hydrogen"        # Claude's Sonnet jobs: steps (a retry moves up to thinking, as Sonnet to Opus), the report
 check = "gemini-4-neon"            # the final check and stuck-step second opinion (NEXT-PLAN 6.3)
 
 [gemini_effort]                    # lighter than Claude's xhigh so Gemini's weekly quota lasts for building
@@ -147,7 +146,7 @@ guide = "medium"
 change = "medium"
 map = "medium"
 form = "medium"
-step = "high"                      # 2026-12-16: code gets Neon at high, the level the council reviews at
+step = "high"                      # 2026-12-16: the same effort as Claude's steps ([effort] execute)
 report = "low"
 final_check_full = "high"
 final_check_light = "medium"

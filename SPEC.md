@@ -883,9 +883,11 @@ discussion below:
     on Settings ("Who does each job", `settings.json` `job_players`), or per idea on its Rules tab
     (`lab\<slug>\players.json`, first match wins). Since 2026-12-16 planning, briefs, changes, maps
     and forms stay with Claude by default, and steps, looks and the report are balanced. Thinking
-    jobs and build steps map to Gemini 4 Neon (steps at high effort: code is where mistakes cost
-    most), the report to Gemini 4 Hydrogen; in agy, Claude Opus 5.5 for thinking and Sonnet 5.5 for
-    the rest (`[gemini_models]`, `[gemini_effort]`, `runner\players.py`).
+    jobs map to Gemini 4 Neon, steps and the report to Gemini 4 Hydrogen; in agy, Claude Opus 5.5
+    and Sonnet 5.5. Steps mirror Claude's: the plan and the brief carry the hard thinking, so the
+    code runs on the lighter model at high effort, and a step that failed once is retried on the
+    strong one (Hydrogen → Neon, as Sonnet → Opus) (`[gemini_models]`, `[gemini_effort]`,
+    `runner\players.py`).
     Strict-privacy ideas and projects stay on Claude unless `allow_gemini = true` is set for that
     project in `projects.toml`. Non-Claude jobs run through `runner\gemini_run.py` (same `RunSpec` /
     `RunResult` contract as `claude_run.py`, priced with `gemini.call_cost`, pinned to FINDINGS 14's

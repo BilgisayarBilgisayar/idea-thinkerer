@@ -1532,7 +1532,8 @@ def run_execute(task: Task, cfg: dict, st: dict, reading, opts) -> dict:
                                                    key="unstuck" if phase == "unstuck" else None)
                              if player == "gemini" else ("medium" if phase == "unstuck" else cfg["effort"].get(role)))
     model = opts.model or (players.agy_model(cfg, player, job, effort,
-                                             kind="check" if phase in ("final_check", "unstuck") else None)
+                                             kind="check" if phase in ("final_check", "unstuck") else None,
+                                             retry=tries >= 1)
                            if player != "claude" else execute_model(cfg, role, tries))
     brief = draft = base = base_record = None
     if phase == "plan":

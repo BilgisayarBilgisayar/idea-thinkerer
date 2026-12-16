@@ -34,9 +34,10 @@ CHOICES = {
     "agy_claude": "Claude in Antigravity",
     "agy_claude_low": "Claude in Antigravity when Claude's quota is low",
 }
-# job -> (what the user sees, the lab phases it covers, the model kind: "thinking" (Neon), "code"
-# (Neon: 2026-12-16, code is where Gemini's mistakes cost most, so it gets the strong model) or
-# "steps" (Hydrogen))
+# job -> (what the user sees, the lab phases it covers, "thinking" (Neon) or "steps" (Hydrogen)).
+# Steps mirror Claude's: the hard thinking is done in the plan and the brief, so the code runs on the
+# lighter model at high effort, and a step that failed once is retried on the strong one (Claude:
+# Sonnet then Opus, the user's choice of 2026-12-03; Gemini: Hydrogen then Neon).
 JOBS = {
     "plan": ("Planning (plan, outline, Gemini's review revised, brief groups)",
              ("plan", "outline", "council_revise", "group"), "thinking"),
@@ -45,14 +46,13 @@ JOBS = {
     "change": ("Answering your changes", ("change",), "thinking"),
     "map": ("Drawing a build's map", ("map",), "thinking"),
     "form": ("What a new app becomes", ("form",), "thinking"),
-    "step": ("Build steps and their shared starts", ("step",), "code"),
+    "step": ("Build steps and their shared starts", ("step",), "steps"),
     "report": ("The final report", ("report",), "steps"),
 }
 PHASE_JOB = {phase: job for job, (_, phases, _) in JOBS.items() for phase in phases}
-GEMINI_MODELS = {"thinking": "gemini-4-neon", "code": "gemini-4-neon", "steps": "gemini-4-hydrogen",
-                 "check": "gemini-4-neon"}
+GEMINI_MODELS = {"thinking": "gemini-4-neon", "steps": "gemini-4-hydrogen", "check": "gemini-4-neon"}
 # agy's Claude models (NEXT-PLAN 6.2): same model family, paid from agy's "Claude and GPT models" quota.
-AGY_CLAUDE_MODELS = {"thinking": "claude-opus-5-5", "code": "claude-sonnet-5-5", "steps": "claude-sonnet-5-5"}
+AGY_CLAUDE_MODELS = {"thinking": "claude-opus-5-5", "steps": "claude-sonnet-5-5"}
 # agy's models come in these levels; Claude's "max" has no twin, so it gets the highest
 LEVELS = {"low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "xhigh"}
 AGY_CLAUDE_LEVELS = {"low": "low", "medium": "medium", "high": "high", "xhigh": "high", "max": "high"}
@@ -211,8 +211,12 @@ def gemini_model(cfg: dict, job: str | None, effort: str | None, kind: str | Non
     return f"{models.get(kind, GEMINI_MODELS['thinking'])}-{LEVELS.get(effort or 'high', 'high')}"
 
 
-def agy_model(cfg: dict, player: str, job: str | None, effort: str | None, kind: str | None = None) -> str:
-    """The agy model for either Gemini or Claude-in-Antigravity (NEXT-PLAN 6.2/6.5)."""
+def agy_model(cfg: dict, player: str, job: str | None, effort: str | None, kind: str | None = None,
+              retry: bool = False) -> str:
+    """The agy model for either Gemini or Claude-in-Antigravity (NEXT-PLAN 6.2/6.5). retry: a step
+    that already failed once moves up to the strong model, as Claude's steps go from Sonnet to Opus."""
+    if retry and job == "step" and not kind:
+        kind = "thinking"
     if player == "agy_claude":
         kind = kind or (JOBS[job][2] if job in JOBS else "thinking")
         base = AGY_CLAUDE_MODELS.get(kind, AGY_CLAUDE_MODELS["thinking"])

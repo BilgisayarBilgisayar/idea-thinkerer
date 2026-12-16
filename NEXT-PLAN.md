@@ -241,8 +241,9 @@ Hydrogen.
     - **"balanced"** (`players.balanced_pick`): the job goes to whichever of Claude and Gemini is
       further below its own pace line; Gemini only with room under its 5-hour limit. The default
       for steps, looks and the report; planning, briefs, changes, maps and forms stay with Claude.
-    - Build steps on Gemini run on Neon at high effort (`[gemini_models]` `code`), not Hydrogen at
-      medium: code is where mistakes cost most.
+    - Build steps on Gemini mirror Claude's: Hydrogen at high effort (Claude's steps are Sonnet at
+      high), and Neon on a retry (as Sonnet → Opus). The plan and brief carry the hard thinking;
+      Antigravity's 12-15 mistakes came from Gemini planning and coding at once, without briefs.
     - **The other side checks:** an app Gemini helped build (`item.json` `builders`) gets its final
       check from Claude in Antigravity, which also spends that small pool usefully.
     - **Briefs set what "done" means:** `execute_brief.md` asks for tests that try to break the step
