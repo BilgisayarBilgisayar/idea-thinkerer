@@ -268,6 +268,14 @@ Hydrogen.
       Then the default is that Gemini checks the plans *and the briefs* Claude writes. Plans are
       already checked (the council, `gemini-4-neon-high`); a check of each brief before its steps
       start would be new.
+    - **Results so far.** Plan (run 20261216-170045, $0.77, 3.5 min, wrote only its 3 files):
+      sound, close to what Claude would write. One real gap, fixed by Claude before the briefs:
+      the paths put pytest, `tests/`, `examples/` and `docs/` in `lab\fea-teaching-sandbox\`,
+      outside the `app\` repo the steps commit to (the proposal said the same; the plan prompt
+      said "the work goes in `app\`"). Left for the briefs, to see if they catch them: lumped mass
+      on frames left as "condensation *or* small rotational inertia" (a convention, should be one
+      choice); step 04 (assembly + solve + stability + end forces) and step 14 likely over 600
+      lines; no "run the tests" after checkpoint 08. Briefs: none yet.
 
 11. **A local model as a third player (the user's future plan, 2026-12-16).** It can run day and
     night for free, but is weaker. Not for building or anything that decides. Good fits, safest
