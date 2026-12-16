@@ -340,9 +340,13 @@ stay out; a strict project gets its data rules in `extra_deny`, so runs can't re
    stuff I like"). Look runs lean on that section. Started by hand from the picks so far. SPEC 5.3.
 4. **Looks one at a time (for v2).** The pickers are a wall of pictures to scroll through. Show one look
    (or one screen) at a time, bigger but not full screen, with a way to step between them.
-5. **An idea and its project on one page (for v2).** "Gıramırli 2.2" (an idea) and "gramirli" (the
-   project) are two pages that show different things: audits and the map belong to the project. For
-   now the idea's "Improves <project>" chip links to the project's page. v2 could show both together.
+5. **One page per app (for v2; the first v2 item).** "Gıramırli 2.2" (an idea) and "gramirli" (the
+   project) are two pages that show different things: audits and the map belong to the project. Watch
+   Companion has three: the idea it was built from, its project page, and now "A new look for Watch
+   Companion", which the user doesn't want as a page of its own (2026-12-16: "it should stay connected to
+   the main page"). In v2 an app has one page: its project page, with the work being done on it (its
+   plan, guide book, look, progress and conversation) shown there, and its history. For now the work's
+   "Improves <project>" chip links to the project's page.
 
 ### Tests left before v2 (listed 2026-12-16)
 Done on 2026-12-16: a project request answered, audit refreshes and first audits, maps for four

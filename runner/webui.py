@@ -2156,12 +2156,17 @@ def needs_list(site: Site, cfg: dict, st: dict, proposals: list, work: list[dict
         elif p.status == "PROPOSED":
             needs.append(("", f'Proposal waiting for your review: <a href="/idea/{quote(p.name[:-3])}" '
                               f'title="{esc(p.title)}"><b>{esc(short_task(p.title, "propose"))}</b></a>'))
+    registered = {os.path.normcase(os.path.normpath(str(p.get("path") or "")))
+                  for p in load_projects(site.projects_file).values()}
     for w in work:
         link = (f'<a href="/idea/{quote(w["slug"])}" title="{esc(w["title"])}">'
                 f'<b>{esc(short_task(w["title"], "propose"))}</b></a>')
+        home = os.path.normcase(os.path.normpath(w["home"])) if w.get("home") else ""
         if w["state"] == "BLOCKED":
             needs.append(("warn", f"{link} is blocked and needs your answer: "
                                   f"{inline(w['question'][:300] or 'see the item')}"))
+        elif w["state"] == "DONE" and home in registered:
+            pass        # taken home and registered: it lives on as a project, and new work on it is its own (2026-12-16)
         elif w["state"] == "DONE":
             needs.append(("ok", f"{link} is finished. Read its report and try it out."))
         if w.get("change") == "asks":

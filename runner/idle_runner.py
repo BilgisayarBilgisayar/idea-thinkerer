@@ -2808,7 +2808,7 @@ def work_items(proposals: list, lab_dir: Path = LAB) -> list[dict]:
                      "question": it.progress.question if it.progress else "",
                      "where": f"copy of {meta['project']}" if meta.get("project") else "new app",
                      "guide": it.guide, "design": it.design if it.guide == "ok" else "", "change": it.change,
-                     "form": it.form})
+                     "form": it.form, "home": meta.get("home") or ""})
     return work
 
 

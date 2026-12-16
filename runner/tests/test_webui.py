@@ -1522,6 +1522,17 @@ class HttpTests(unittest.TestCase):
             copies.make(name, self.site.project(name), self.site.copies)
         return tmp / name, self.root / "projects" / name
 
+    def test_a_finished_app_taken_home_leaves_needs_you(self):
+        """The user's report of 2026-12-16: Home still said Watch Companion "is finished. Read its report",
+        while it had long been taken home, registered, and was getting new work."""
+        repo, _ = self.project_repo(copy=False)
+        st, cfg = self.site.state(), self.site.config()
+        work = [{"slug": "w", "title": "W", "state": "DONE", "question": "", "home": str(repo)},
+                {"slug": "v", "title": "V", "state": "DONE", "question": "", "home": ""}]
+        shown = " ".join(h for _, h in webui.needs_list(self.site, cfg, st, [], work))
+        self.assertNotIn("/idea/w", shown)                         # lives on as the project p
+        self.assertIn("/idea/v", shown)                            # not taken home yet: try it out
+
     def test_a_projects_page_and_its_message_box(self):
         import lab
         repo, folder = self.project_repo()

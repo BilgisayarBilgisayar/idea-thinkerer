@@ -101,16 +101,43 @@ def discussion(path: Path) -> list[Message]:
     text = path.read_text(encoding="utf-8")
     day = day_of(created(path))
     out = []
-    for heading, body in lab.md_sections(text):
+    sections = [(h, b) for h, b in lab.md_sections(text)]
+    for k, (heading, body) in enumerate(sections):
         mine = re.search(r"your reply|your message|your answer|you agreed|your wish|your map changes", heading,
                          re.IGNORECASE)
         if not mine:                     # "Outcome: asks" and "New look: yes" are for the runner
             body = re.sub(r"^\W*(?:Outcome|New look)[ \t]*:.*\n?", "", body, flags=re.MULTILINE | re.IGNORECASE).strip()
         if not body:
             continue
-        d = re.search(r"\((\d{4}-\d{2}-\d{2})\)", heading)
-        out.append(Message("you" if mine else "claude", d.group(1) if d else day, "change", body, block=True))
+        d = re.search(r"\((\d{4}-\d{2}-\d{2})(?:[ T](\d{1,2}):(\d{2}))?\)", heading)
+        at = 0.0
+        if d and d.group(2):             # the exact time, written with your part since 2026-12-16
+            at = time.mktime(time.strptime(f"{d.group(1)} {d.group(2)}:{d.group(3)}", "%Y-%m-%d %H:%M"))
+        elif out and out[-1].at:         # after the part before it; the last part was written last
+            at = out[-1].at + 1
+            if k == len(sections) - 1:
+                try:
+                    at = max(at, path.stat().st_mtime)
+                except OSError:
+                    pass
+        out.append(Message("you" if mine else "claude", d.group(1) if d else day, "change", body, block=True, at=at))
     return out
+
+
+def in_order(msgs: list[Message]) -> list[Message]:
+    """Oldest first: by day, and within a day by how an idea moves along (most messages carry only a day);
+    then the messages whose exact time is known are put in time order among the places they hold, so a
+    wish sent after an approval shows after it."""
+    msgs = sorted(msgs, key=Message.key)
+    by_day: dict[str, list[int]] = {}
+    for i, m in enumerate(msgs):
+        if m.at:
+            by_day.setdefault(m.day, []).append(i)
+    for places in by_day.values():
+        timed = sorted((msgs[i] for i in places), key=lambda m: m.at)
+        for i, m in zip(places, timed):
+            msgs[i] = m
+    return msgs
 
 
 def build(*, idea: str = "", proposal: Path | None = None, written: float | None = None,
@@ -158,7 +185,7 @@ def build(*, idea: str = "", proposal: Path | None = None, written: float | None
             msgs.append(Message("you", day_of(when), "decision", f"{VERBS[word]}.", at=float(when or 0)))
     if item_dir and item_dir.exists():
         msgs += _work(item_dir, runs, home)
-    return sorted(msgs, key=Message.key)
+    return in_order(msgs)
 
 
 def changes(item_dir: Path) -> list[Message]:
@@ -235,7 +262,7 @@ def project(folder: Path, requests: list[dict], results: list[dict]) -> list[Mes
             at = float(b.get("settled") or 0)
             msgs.append(Message("you", day_of(at), "change", f"**Left out “{b.get('title', '')}”:** the app's "
                                 "copy undid it.", at=at))
-    return sorted(msgs, key=Message.key)
+    return in_order(msgs)
 
 
 def _work(item_dir: Path, runs: list[dict], home: str) -> list[Message]:

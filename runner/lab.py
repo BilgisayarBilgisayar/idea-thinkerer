@@ -873,6 +873,11 @@ def change_key(item_dir: Path) -> int:
 
 
 def _add_section(item_dir: Path, heading: str, body: str) -> None:
+    """Add your part of a discussion to CHANGE.md. A heading's "(YYYY-MM-DD)" gets today's time too
+    ("(2026-12-16 21:24)"), so the conversation shows it in the right place among the day's other
+    events (the user's report of 2026-12-16: a wish showed above an earlier approval)."""
+    heading = re.sub(r"\((\d{4}-\d{2}-\d{2})\)$", lambda m: f"({m.group(1)} {time.strftime('%H:%M')})"
+                     if m.group(1) == time.strftime("%Y-%m-%d") else m.group(0), heading)
     path = item_dir / CHANGE
     old = path.read_text(encoding="utf-8").rstrip("\n") if path.exists() else "# Your change"
     write_text(path, f"{old}\n\n## {heading}\n\n{body.strip()}\n")
