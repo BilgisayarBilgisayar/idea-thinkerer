@@ -318,7 +318,9 @@ def pick_look(where: Path, name: str, picks, note: str = "", proposals: Path = P
             + (", which you picked from the three drawn for it" if len(picks) == 1
                else ", which you ticked from the three drawn for it to combine them")
             + (f", with your note: {note.strip()}" if note.strip() else "") + ". Only how it looks changes, never "
-            "what it does: the plan has Look steps only, and its design is written from your pick."
+            "what it does: the plan has Look steps only, and its design is written from your pick. If your note "
+            "or what you said about a look asks for something the app doesn't do yet (real pictures where it "
+            "has none, say), the plan adds that as a function step before the Look steps, and nothing more."
             + (f"\n\nWhat Claude understood: {understood}" if understood else ""))
     extra = (f"## The look you picked\n{which[0].upper() + which[1:]}, drawn on the page of "
              f"{name} on {day or time.strftime('%Y-%m-%d')}." + (f" Your note: {note.strip()}" if note.strip() else "")
