@@ -1532,6 +1532,16 @@ class HttpTests(unittest.TestCase):
         shown = " ".join(h for _, h in webui.needs_list(self.site, cfg, st, [], work))
         self.assertNotIn("/idea/w", shown)                         # lives on as the project p
         self.assertIn("/idea/v", shown)                            # not taken home yet: try it out
+        # A question on a registered app's request shows here too (the user's report of 2026-12-17).
+        import lab
+        folder = self.root / "projects" / "p"
+        lab.wish(folder, "A phone app, please.", [], "2026-12-17")
+        rec = lab.change_record(folder)
+        rec["change"] = {**rec["change"], "state": "asks"}
+        lab.save_change_record(folder, rec)
+        shown = " ".join(h for _, h in webui.needs_list(self.site, cfg, st, [], []))
+        self.assertIn("Claude asks you first about your request on", shown)
+        self.assertIn("/project/p?tab=conversation#chat", shown)
 
     def test_a_projects_page_and_its_message_box(self):
         import lab

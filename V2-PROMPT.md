@@ -98,7 +98,12 @@ approve", each with what it costs.
    ran on it last, with what came of each: the same as Settings' activity and recent runs, but only this
    app's. "Right now" and "last done" are the first thing on the page when something is running or just
    finished.
-9. **Settled now, no longer patched:** messages in time order in every conversation; a finished app
+9. **One "Needs you" that misses nothing.** Every decision, question, approval and pick waiting for the user,
+   from every idea and every app, in one list, built from one place in the code that each flow reports to
+   (not a list of special cases, as v1's grew: on 2026-12-17 it missed a question on Watch Companion's
+   request and a folder to add to gramirli's audits). Each entry says what is asked and opens the place to
+   answer it; the most urgent first.
+10. **Settled now, no longer patched:** messages in time order in every conversation; a finished app
    taken home leaves "Needs you"; a look note that asks for a function adds a function step; no
    check by the writer's own model. v1 has fixes for each; v2 is shaped so they can't recur.
 

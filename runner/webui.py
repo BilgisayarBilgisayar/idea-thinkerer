@@ -38,6 +38,7 @@ import socketserver
 import subprocess
 import sys
 import threading
+import fnmatch
 import time
 import tomllib
 import traceback
@@ -2156,8 +2157,30 @@ def needs_list(site: Site, cfg: dict, st: dict, proposals: list, work: list[dict
         elif p.status == "PROPOSED":
             needs.append(("", f'Proposal waiting for your review: <a href="/idea/{quote(p.name[:-3])}" '
                               f'title="{esc(p.title)}"><b>{esc(short_task(p.title, "propose"))}</b></a>'))
-    registered = {os.path.normcase(os.path.normpath(str(p.get("path") or "")))
-                  for p in load_projects(site.projects_file).values()}
+    projects = load_projects(site.projects_file)
+    registered = {os.path.normcase(os.path.normpath(str(p.get("path") or ""))) for p in projects.values()}
+    # Your registered apps too (the user's report of 2026-12-17: Watch Companion's question and gramirli's
+    # grown folder showed only on their own pages): a question on a request, looks to pick, a folder to add.
+    for name in projects:
+        p = project_ref(site, name)
+        if p is None:
+            continue
+        link = f'<a href="/project/{quote(name)}?tab=conversation#chat"><b>{esc(name)}</b></a>'
+        if projectwork.looks_state(p.item_dir) == "pick":
+            needs.append(("warn", f"Three new looks for {link} wait for your pick."))
+        elif p.change == "asks":
+            needs.append(("warn", f"Claude asks you first about your request on {link}."))
+        try:
+            grown = [s for s in growing_folders_cached(p) if s not in set(projectwork.added_units(p.item_dir))]
+        except Exception:                                  # noqa: BLE001  (a page must still show)
+            grown = []
+        if grown:
+            where = f'<a href="/project/{quote(name)}?tab=audits"><b>{esc(name)}</b></a>'
+            many = len(grown) > 1
+            head = (f"{where}: {len(grown)} folders have grown into units of their own" if many else
+                    f"{where}: a folder has grown into a unit of its own")
+            needs.append(("", head + f" ({', '.join(f'<code>{esc(s)}</code>' for s in grown[:3])}). Add "
+                              f"{'them' if many else 'it'} to its audits, or leave {'them' if many else 'it'}."))
     for w in work:
         link = (f'<a href="/idea/{quote(w["slug"])}" title="{esc(w["title"])}">'
                 f'<b>{esc(short_task(w["title"], "propose"))}</b></a>')
@@ -5878,8 +5901,25 @@ def growing_folders(p: ProjectRef) -> list[str]:
         holder = max((h for h in have if not h or s.startswith(h + "/")), key=len, default=None)
         if holder is not None and under(holder) == under(s):
             continue                       # the same code as the unit that holds it: nothing new
+        inside = [h for h in have if h.startswith(s + "/")]
+        if inside and all(any(f.startswith(h + "/") or f == h or fnmatch.fnmatchcase(f, h) for h in inside)
+                          for f in under(s)):
+            continue                       # a parent whose code the units inside it already cover (2026-12-17)
         out.append(s)
     return out[:12]
+
+
+_GROWN: dict[str, tuple[float, list[str]]] = {}
+
+
+def growing_folders_cached(p: ProjectRef, ttl: float = 300) -> list[str]:
+    """growing_folders, kept for five minutes: Needs you asks it for every project on each refresh."""
+    hit = _GROWN.get(p.name)
+    if hit and time.time() - hit[0] < ttl:
+        return hit[1]
+    found = growing_folders(p)
+    _GROWN[p.name] = (time.time(), found)
+    return found
 
 
 def project_rules_tab(p: ProjectRef, project: dict) -> str:
