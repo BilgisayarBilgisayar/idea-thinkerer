@@ -10,8 +10,7 @@ user sees and does, and this file only reshapes the inside.
 
 **The user's answers.** The user answered GUIDE.md's "Before you approve" on 2026-12-17, and this file
 follows them: a choice marked *(D…)*, *(O…)* or *(F…)* is built as FEATURES.md's table and E lines say.
-D7, D10, D13 and D15 are still open. Until the user answers, they follow the recommendation; if the
-answer differs, the brief for that group changes the part concerned. Nothing else depends on them.
+Every item is answered; none is left open.
 
 ## 1. What v2 is
 
@@ -609,7 +608,7 @@ times).
 ### 8.1 The menu and pages
 
 The menu has **Home · Ideas · Apps · Settings**. Activity is reached from "Now" in the side panel
-(D15, still open), and there is one page per app (D14).
+(D15), and there is one page per app (D14).
 
 | Page | URL | What it shows |
 |---|---|---|
@@ -617,13 +616,12 @@ The menu has **Home · Ideas · Apps · Settings**. Activity is reached from "No
 | Ideas | `/ideas` | New-app proposals waiting, being revised, next to be written, waiting to be written, the shelf with the week's ideas and "Give me ideas" (D2, E30), rejected (folded) |
 | An idea | `/idea/<key or stem>` | Before approval: the proposal with its rough map, Before you decide, the decision; the conversation (folded); its track (idea, proposal, approved). After approval it sends you on to the app's page |
 | Apps | `/apps` | "Only what's being worked on" and Covers, Tiles or Rows at the top (D3, E27); Being worked on (covers with steps); Your apps (smaller covers); a big "+" tile that adds a folder (D16) |
-| An app | `/app/<name>` | The cover, Right now / Last done, and five tabs (8.2) |
-| Settings | `/settings` | Claude's budget, Right now, Gemini and its limits, who does each job, About you, what it learned, appearance, notifications (E32), the phone (pairing: E35), held back, and a link to the manual (D10, still open) |
+| An app | `/app/<name>` | The cover, Right now / Last done, and four tabs (8.2) |
+| Settings | `/settings` | Claude's budget, Right now, Gemini and its limits, who does each job, About you, what it learned, appearance, notifications (E32), the phone (pairing: E35), held back, and a link to the manual, where "Models and folders" and "How idle runs decide" now are (D10) |
 | Activity | `/activity` | What runs now, the scheduler's last checks, cost, Gemini, recent runs |
 
 v1's URLs (`/work/<slug>`, `/project/<name>`, `/idea/<idea-key>`) redirect to their new place, so
-links in old notes still work. The file viewer goes if the user agrees to D13 (still open). Every
-file opens where it belongs, through `GET /app/<name>/file/<path>`, which serves only files of that
+links in old notes still work. The file viewer is gone (D13). Every file opens where it belongs, through `GET /app/<name>/file/<path>`, which serves only files of that
 app's folder from a short list of kinds (Markdown, HTML pages it drew, pictures) and refuses
 everything else.
 
@@ -635,11 +633,17 @@ last 6 hours. These are filtered from `runs.json` and `current_run.json` by `app
 
 | Tab | Holds |
 |---|---|
-| **Conversation** (default) | The timeline, the message box with 📎, the reply's buttons (Do it now instead, That's not what I meant, Make this a rule), Take it back on what can still be taken back (5.10). On the side: the work on this app (now and earlier), what waits for the user's folder, and the attached files card (D8 withdrawn: as v1) |
+| **Conversation** (default) | The timeline, the message box, the reply's buttons (Do it now instead, That's not what I meant, Make this a rule), Take it back on what can still be taken back (5.10). On the side: the work on this app (now and earlier) and what waits for the user's folder |
 | **Map** | The one map (8.5), the draft with Save and Discard, What changed with Undo and Leave it out |
 | **Work: <title>** | The current work. It has a track (proposal, plan, guide book, looks, design, steps, final check, your folder), the steps with commands and calls folded, the guide book and manual, the look picker when it's time to pick, the design, the hand-over buttons, and Earlier work. The tab is absent when nothing is being done |
-| **Files** | As v1's Files tab (D8 withdrawn): the proposal, the plan, the guide, reports and design files, and the attachments with "Attach files", which opens the attachments page (`/app/<name>/attach`) |
 | **About** | Audits (units, Check now, grown folders), rules (D9: also made from the conversation, E31), the manual, cost so far, activity on this app, requests and results history |
+
+
+**Attachments have one place per app (D8):** the 📎 beside the message box, drawn as a small paperclip
+with eyes, with a count of the app's files. It opens a panel of the app's attached files: add one
+(with a note), open one, or remove one. A file added while writing a message goes with that message
+and shows in the timeline. There is no attachments page, Files tab or side card. An idea's page has
+the same paperclip until the idea becomes an app, and its files move with it (3.3).
 
 ### 8.3 The look picker (§4.3)
 

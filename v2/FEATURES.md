@@ -19,8 +19,7 @@ Each line has:
     becoming `projects\<name>\work\<id>\`, a tab moving under another, two pages becoming one.
   - **change (§4.n)**: V2-PROMPT.md section 4, item n, changes it. These are agreed.
   - **change (Dn)** and **drop (Dn)**: the merge, hide or drop proposal Dn below. The user answered
-    them on 2026-12-17, and the table below says how. D7, D10, D13 and D15 are still open: GUIDE.md
-    explains them again. A line marked "drop (Dn)" for one of those stays keep if the user says no.
+    every one of them on 2026-12-17, and the table below says how.
   - **change (O1)**: the user's decision of 2026-12-17 on the map's look (E26).
 
 Area letters: Q quota and scheduling, R runs and sandbox, G Gemini and players, I proposals and
@@ -30,9 +29,8 @@ safety and recovery, X rules and privacy, F data formats. Z is behaviour with no
 what's new in v2.
 
 Counts: 832 tested behaviours, plus 36 with no test (Z) and 35 new in v2 (E). Of the 832,
-744 are keep, 76 are change and 12 are drop. Of the changes, 29 come from section
-4, 44 follow the user's answers of 2026-12-17, and 3 wait on a proposal still open. Of
-the drops, 11 were agreed and 1 waits on D13.
+742 are keep, 78 are change and 12 are drop. Of the changes, 29 come from section
+4 and 49 follow the user's answers of 2026-12-17. Every drop has the user's yes.
 
 ## Drop, merge or hide: the proposals and the user's answers
 
@@ -49,15 +47,15 @@ user answered them on 2026-12-17; what they did not mention goes as recommended.
 | D4 | One Home look: Tonight. The Loop, the look dock and the look choice go. Home is redrawn as a showpiece (E28) | Tonight only, but fancier than three columns of text | 6: 3 drop, 1 change, 2 keep |
 | D5 | Drop patches (`patches\NN.patch`): the hand-over commit in the app's copy replaced them | As recommended | 2 |
 | D6 | Drop the code paths kept for work started before 2026-12-11 … 12-16, and migrate that data once instead: outline, group and item-map runs for old plans, the guide arrange, old discussion files, the `ideas\looks` fallback, `branch` items, old cost titles, old URL redirects, `--once`, the obsolete "allow a shell" notice | As recommended | 7 |
-| D7 | "Reverse this" on a call fills the message box with a sentence, instead of being a separate action with its own file | **Open:** explained again in GUIDE.md | 3 |
-| D8 | **Withdrawn.** Attachments keep every place v1 has: the 📎 in the message box, the attachments page, the Files tab and the side card | No | 2, now keep |
+| D7 | "Reverse this" on a call fills the message box with a sentence, instead of being a separate action with its own file | Yes (after a second explanation) | 3 |
+| D8 | **One attachment place per app:** the 📎 next to the message box, drawn as a paperclip with eyes. It opens the app's attached files, where the user adds one with a note or removes one. The attachments page, the Files tab and the side card go | First "no", then "of course only one place, the paperclip with cute eyes" (a misunderstanding) | 2 |
 | D9 | The Rules tab moves under About, and a rule can also be made from the conversation (E31). The rule-change card stays | Yes, and rules from the conversation too | 7 |
-| D10 | Settings keeps every choice, but the read-only prose ("Models and folders", "How idle runs decide") moves to the app's own manual | **Open:** explained again in GUIDE.md | 0 (Z32) |
+| D10 | Settings keeps every choice, but the read-only prose ("Models and folders", "How idle runs decide") moves to the app's own manual | Yes (after a second explanation) | 0 (Z32) |
 | D11 | "Plan only" and the approval's "After approving: wait / plan now / build all" go. Approving starts the plan; the choice to build it all comes with the guide approval, where the plan is known | As recommended | 2 |
 | D12 | Priority numbers and "Back to waiting" become ↑ ↓ arrows under More | As recommended | 3 |
-| D13 | The general file viewer goes. Each file opens where it belongs (the proposal, the guide, the report) | **Open:** explained again in GUIDE.md | 1 |
+| D13 | The general file viewer goes. Each file opens where it belongs (the proposal, the guide, the report) | Yes (after a second explanation) | 1 |
 | D14 | "In development" and "Projects" become one Apps page, with "Only what's being worked on" at the top (E27) | Yes, with a filter for what's being worked on | 1 |
-| D15 | Activity stays as a page, reached from "Now" in the side panel, not from the menu | **Open:** explained again in GUIDE.md | 0 (U lines keep) |
+| D15 | Activity stays as a page, reached from "Now" in the side panel, not from the menu | Yes (after a second explanation) | 0 (U lines keep) |
 | D16 | "Register" and "Take in" become one "Add a folder": a big "+" tile among the apps (E27). An app built here is registered by itself when it is put in a new folder | Yes, as a big plus among the apps | 7 |
 | D17 | The "Claude in Antigravity" player choices (agy_claude, agy_claude_low) are hidden, but stay in config for later. After §4.10 nothing needs them as a fallback | As recommended | 0 (G lines keep) |
 | D18 | "Do it now" is on the thing's own page and on every row of Home's Next, so any queued task can start at once, whatever its place (E29). The other places go | Asked: "what if I need the second item right away?" | 1 |
@@ -446,7 +444,7 @@ keep line.
 | B073 | Answering puts INVESTIGATE.md and its answer away into .investigate\<folder>\ | Handler.post_answer, investigate.put_away | test_webui: HttpTests.test_investigate_a_stuck_run | SPEC.md 5.8 part 6 | keep |
 | B074 | The Build card's "Do it now" names the next phase: "Write the guide book now" first, nothing while the guide waits for your OK, "Draw the map now" for work planned before maps, "Write the brief for step NN now", then "Do just step NN", and "Outline the plan now" for work planned the old way | webui.build_controls | test_webui: HttpTests.test_do_it_now_build_step |  | keep |
 | B075 | Beside it, "Build the rest" (or "Build the whole project" before any step) | webui.build_controls | test_webui: HttpTests.test_do_it_now_build_step, HttpTests.test_build_the_whole_project_and_stop, HttpTests.test_approve_then_plan_or_build_whole |  | keep |
-| B076 | The Files tab links the plan's outline (PLAN.md) | webui.files_card | test_webui: HttpTests.test_do_it_now_build_step |  | keep |
+| B076 | The Files tab links the plan's outline (PLAN.md) | webui.files_card | test_webui: HttpTests.test_do_it_now_build_step |  | change (D8) |
 | B077 | "Build the whole project" adds the item to keep_going.json and starts a scheduler pass. The page then says "Stop after the current step" instead of single steps, and In development marks it "building the whole project" | Handler.post (/keep-going), webui.start_whole, webui.build_controls, webui.work_live; POST /keep-going | test_webui: HttpTests.test_build_the_whole_project_and_stop |  | keep |
 | B078 | Stopping removes it from keep_going.json and "Build the rest" comes back | Handler.post (/keep-going), webui.set_keep_going | test_webui: HttpTests.test_build_the_whole_project_and_stop |  | keep |
 | B079 | Only an approved proposal can be built whole: anything else (including a slug with "../") returns /?err=notapproved and starts and writes nothing | webui.start_whole | test_webui: HttpTests.test_only_approved_proposals_can_be_built_whole |  | keep |
@@ -756,7 +754,7 @@ keep line.
 | T012 | Files attached to planned work are a change: "review", listed in the change prompt with their comments; attaching while Claude asks is the user's reply ("I attached ...", round 2); the applying run is told to name attachments in step outlines; once answered nothing is pending | lab.attach_pending, lab.pending_attachments, idle_runner.attached_note | test_lab: GuideBookTests.test_files_attached_to_planned_work_are_a_change | user 2026-12-07 | keep |
 | T013 | Removing the only waiting file ends the change (CHANGE.md removed); if the user also wrote words, the change still waits | lab.unattach_pending | test_lab: GuideBookTests.test_removing_a_waiting_file_ends_the_change |  | keep |
 | T014 | An idea's attachments (ideas\attachments\<idea>\ with NOTES.md) are copied into lab\<slug>\attachments\ at setup; the originals stay | lab.setup_item (attachments.merge) | test_lab: GuideBookTests.test_attachments_go_with_the_proposal_to_the_work |  | keep |
-| T015 | An inbox idea's Files tab links to "Attach files". Upload a file with a comment and it's saved in ideas\attachments\<key>\. The attach page shows a picture preview and the comment; the idea page says "1 attached" | Handler.post_attach, webui.attach_action, webui.page_attach, webui.attachments_summary; POST /attach/idea/<key> | test_webui: HttpTests.test_attach_files_to_an_idea | user 2026-12-07 | keep |
+| T015 | An inbox idea's Files tab links to "Attach files". Upload a file with a comment and it's saved in ideas\attachments\<key>\. The attach page shows a picture preview and the comment; the idea page says "1 attached" | Handler.post_attach, webui.attach_action, webui.page_attach, webui.attachments_summary; POST /attach/idea/<key> | test_webui: HttpTests.test_attach_files_to_an_idea | user 2026-12-07 | change (D8) |
 | T016 | Attached pictures are served from /raw/… as images, byte for byte | Handler.send_raw, webui.raw_file | test_webui: HttpTests.test_attach_files_to_an_idea | user 2026-12-07 | keep |
 | T017 | An upload is refused with no comment (attach_note), no file (attach_none) or an old token (stale). An unknown idea key gives 404 | webui.attach_action, Handler.post_attach | test_webui: HttpTests.test_attach_files_to_an_idea | user 2026-12-07 | keep |
 | T018 | An attachment's comment can be changed (it goes to NOTES.md) and the file removed. The folder goes when its last file does | webui.attach_action | test_webui: HttpTests.test_attach_files_to_an_idea | user 2026-12-07 | keep |

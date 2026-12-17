@@ -24,15 +24,13 @@ at most about 10% of a 5-hour window. The migration and the side-by-side run com
 is named by a test; its module sizes hold; its report is written and committed. The column "Done
 when" adds what is specific to the step.
 
-**Cost.** The steps add up to about 670% of a 5-hour window (about 6.7 full windows).
+**Cost.** The steps add up to about 668% of a 5-hour window (about 6.7 full windows).
 The 15 briefs add about 0.9 more, and their checks use Gemini's quota, not Claude's. The
 estimates follow v1's own (`[costs]`: a step 4–5%, a brief 5–6%) and will be measured as the work
 goes. Nothing here runs before the user approves the guide.
 
-**The user's answers** of 2026-12-17 to GUIDE.md's "Before you approve" are built in. D7, D10, D13
-and D15 are still open: if the user answers otherwise than recommended, the brief of the group
-concerned changes. A drop the user refuses becomes a keep line of the same step, at about 1% for each
-line. G15 (answering from the phone) comes after the switch.
+**The user's answers** of 2026-12-17 to every item of GUIDE.md's "Before you approve" are built in.
+G15 (answering from the phone) comes after the switch.
 
 ## The steps
 
@@ -149,7 +147,7 @@ The phases of a piece of work, form to report.
 | 60 Add a folder | `flows\intake.py` (D16): names, checks, the copy first, then projects.toml | v1's intake cases pass, including the '..' and case fixes | 8 | 5 |
 | 61 Costs | `flows\costs.py`: API-price cost of runs and chats, per app and per week, never opening strict folders | v1's costs cases pass; strict chats are never opened | 13 | 6 |
 
-### G9. Server and view models (steps 62–71, about 73% of a window)
+### G9. Server and view models (steps 62–71, about 72% of a window)
 
 Every page's data as JSON, and every action.
 
@@ -161,12 +159,12 @@ Every page's data as JSON, and every action.
 | 65 Ideas and an idea | `views\ideas.py`, `views\idea.py`, their actions (add, edit, decide) | an approved idea's page sends you to its app | 15 | 7 |
 | 66 Apps and an app: top and conversation | `views\apps.py`, `views\app.py`: covers, tiles and rows, Only what's being worked on, the + tile (D3, D14, D16: E27), Right now and Last done, the Conversation tab | every app in the fixture is on Apps once; the filter hides exactly the apps with nothing being done | 14 | 8 |
 | 67 An app: Work and Map tabs | the track, steps, guide book and manual, picker, design, hand-over, Earlier work, the map tab's data | each stage of the build flow shows on the Work tab | 53 | 9 |
-| 68 An app: Files and About tabs | the Files tab and the attachments page as v1 (D8 withdrawn); About: audits, rules (D9), manual, cost, activity, requests and results | the Files tab lists every attachment of the app | 21 | 7 |
+| 68 An app: About tab and the paperclip | About: audits, rules (D9), manual, cost, activity, requests and results; the 📎's panel of the app's files (D8: the one attachment place) | the 📎's panel lists every attachment of the app; adding and removing work | 21 | 6 |
 | 69 Settings and Activity | `views\settings.py` (with held back: E25), `views\activity.py` | every setting v1 had is settable | 40 | 8 |
 | 70 Actions on an app | messages (start a reply), map draft, undo, Leave it out, requests, hand-over, audits, pick, guide approval, answers | every action checks its input and target | 32 | 8 |
 | 71 Take it back | every writing action goes through the journal; Take it back on messages, decisions, picks and answers, and its refusals (SPEC 5.10, E33) | each kind of action can be taken back before its run starts, and not after | 0 | 5 |
 
-### G10. Pages in TypeScript (steps 72–80, about 63% of a window)
+### G10. Pages in TypeScript (steps 72–80, about 62% of a window)
 
 Drawn from the view models; tests on the fixtures (SPEC 2).
 
@@ -175,11 +173,11 @@ Drawn from the view models; tests on the fixtures (SPEC 2).
 | 72 Build and base | `web\build.sh`, `main.ts` (router, fetch, notices, live), `parts.ts`, the fixture contract test | `node --test` runs in Ubuntu; the shapes test passes on both sides | 2 | 7 |
 | 73 Side panel and Home | `side.ts`, Home as a showpiece in Tonight (D4, E28) | Home draws every fixture | 8 | 8 |
 | 74 Ideas and an idea | `pages\ideas.ts`, `pages\idea.ts` | the decision buttons post the right actions | 0 | 6 |
-| 75 Apps and the conversation | `pages\apps.ts` (covers, tiles, rows, the filter, the + tile), `pages\app.ts` Conversation (Make this a rule, Take it back) | the reply's buttons and the message box work on fixtures | 0 | 8 |
+| 75 Apps and the conversation | `pages\apps.ts` (covers, tiles, rows, the filter, the + tile), `pages\app.ts` Conversation (Make this a rule, Take it back, the 📎 with its panel) | the reply's buttons and the message box work on fixtures | 0 | 8 |
 | 76 Work tab and picker | the Work tab and `picker.ts` (one look at a time, keys, ticks: E05) | the picker steps with arrow keys and keeps each note | 0 | 7 |
 | 77 The map stage | `map\*.ts`: the stage, travel inside parts, editing and the draft | v1's mapstage cases pass on the new stage | 10 | 8 |
 | 78 The map's look | one look that works as Board does, with a moon on every block, in Board's and Rooms' colours; Mind palace carried over (SPEC 8.5, O1, E26) | both colour sets draw every fixture map alike but for colours; a saved rooms or sky look shows the default | 1 | 7 |
-| 79 Files, About, Settings, Activity | the Files and About tabs, the attachments page, `settings.ts`, `activity.ts` | every Settings choice posts | 0 | 7 |
+| 79 About, Settings, Activity | the About tab, `settings.ts`, `activity.ts` | every Settings choice posts | 0 | 6 |
 | 80 Phone width and appearance | phone layout, day and night appearance, Not connected | pages fit 390 px wide | 0 | 5 |
 
 ### G11. The phone block (steps 81–82, about 9% of a window)
@@ -241,7 +239,7 @@ SPEC 11.1 (F2). After the switch, because it acts on the real data and needs v2 
 ## Appendix: which lines each step pins
 
 Line IDs are FEATURES.md's. A step's tests name each of its lines. Lines the user agreed to drop are
-not built; a line whose drop is still open is built only if the user refuses it.
+not built.
 
 | Step | Lines |
 |---|---|
@@ -306,13 +304,13 @@ not built; a line whose drop is still open is built only if the user refuses it.
 | 59 Audits: checks and growth | A001, A003, A008–A011, A013–A015, A030–A031, Q030–Q031, Q042, Z36 |
 | 60 Add a folder | P028–P032, S018–S020 |
 | 61 Costs | K005–K016, X043 |
-| 62 The server | S029–S031, S034, S036, S040–S056, U001–U002, U004, U012–U015, U024–U025, U028, U030, Z23, Z31. Dropped with the user's yes, not built: U012, U024. Not built if the user agrees to the drop (still open): S042 |
+| 62 The server | S029–S031, S034, S036, S040–S056, U001–U002, U004, U012–U015, U024–U025, U028, U030, Z23, Z31. Dropped with the user's yes, not built: S042, U012, U024 |
 | 63 Side panel and live | E22, F018, K022, K025, K027, Q072, Q074–Q076, Q082, Q086, Q090, Q096–Q100, U017–U022 |
 | 64 Home | E29, N012, U011, U016, U029 |
 | 65 Ideas and an idea | A032, G041, I013–I025 |
 | 66 Apps and an app: top and conversation | E27, P038–P040, P048, P050, P055–P057, U023, U026–U027, V010–V011 |
 | 67 An app: Work and Map tabs | B062–B069, B071–B072, B074–B079, I026–I029, L026, L028, L032–L035, M038–M039, M041–M042, M047–M048, M055–M056, M058, Q077–Q081, Q087, W019–W027, W030, W032–W033. Dropped with the user's yes, not built: B066 |
-| 68 An app: Files and About tabs | A029, A033–A036, T015–T018, T020–T021, T023–T025, X058–X062, X064–X065 |
+| 68 An app: About tab and the paperclip | A029, A033–A036, T015–T018, T020–T021, T023–T025, X058–X062, X064–X065 |
 | 69 Settings and Activity | E25, G042–G045, I030, K018, K023–K024, K026, K028–K029, Q039–Q040, Q047, Q054, Q056–Q061, Q063–Q066, Q069–Q071, Q073, Q085, Q088–Q089, Q091, Q094–Q095, Q101–Q102, U003, Z32 |
 | 70 Actions on an app | C022–C023, C027, C029, M045–M046, M050–M051, P037, P041, P043, P045, P049, P054, P059–P060, R041, R054–R061, X067–X072, X074 |
 | 71 Take it back | — (no v1 line; see the step) |
@@ -323,7 +321,7 @@ not built; a line whose drop is still open is built only if the user refuses it.
 | 76 Work tab and picker | — (no v1 line; see the step) |
 | 77 The map stage | M018–M024, M040, M043, M057 |
 | 78 The map's look | E26 |
-| 79 Files, About, Settings, Activity | — (no v1 line; see the step) |
+| 79 About, Settings, Activity | — (no v1 line; see the step) |
 | 80 Phone width and appearance | — (no v1 line; see the step) |
 | 81 Journal and reducer | E08 |
 | 82 Prompt and notes | — (no v1 line; see the step) |

@@ -174,6 +174,15 @@ WAVE = ('<svg width="{s}" height="{s}" viewBox="0 0 64 64" fill="none" stroke="#
         '<path d="M4 36c6-12 10-12 14 0s8 12 12 0 8-12 12 0 8 12 12 0 6-6 6-6"/></svg>')
 
 
+CLIP = ('<svg width="36" height="50" viewBox="0 0 32 44" style="display:block">'
+        '<path d="M26 12V30a10 10 0 0 1-20 0V10a6 6 0 0 1 12 0V24a2 2 0 0 1-4 0V13" fill="none" stroke="#F2C46D" '
+        'stroke-width="2.4" stroke-linecap="round"/>'
+        '<ellipse cx="12" cy="31" rx="3" ry="3.4" fill="#fff"/><ellipse cx="20" cy="31" rx="3" ry="3.4" fill="#fff"/>'
+        '<circle cx="12.7" cy="31.8" r="1.6" fill="#1b1b1b"/><circle cx="20.7" cy="31.8" r="1.6" fill="#1b1b1b"/>'
+        '<circle cx="13.3" cy="31.1" r=".55" fill="#fff"/><circle cx="21.3" cy="31.1" r=".55" fill="#fff"/>'
+        '<path d="M14 36.6q2 1.7 4 0" fill="none" stroke="#F2C46D" stroke-width="1.4" stroke-linecap="round"/></svg>')
+
+
 def icon(svg: str, size: int) -> str:
     return svg.replace("{s}", str(size))
 
@@ -446,7 +455,7 @@ starts. Nothing is built before you approve its guide book.</div></div></div>"""
 
 def app_head(tab: str) -> str:
     tabs = "".join(f'<span class="{"on" if t == tab else ""}">{t}</span>'
-                   for t in ("Conversation", "Map", "Work: a new look", "Files", "About"))
+                   for t in ("Conversation", "Map", "Work: a new look", "About"))
     return f"""<div class="cover cobalt"><div class=art>{icon(FILM, 150)}</div><a style="color:#fff">Apps</a>
 <h1>Watch Companion</h1><div class=line>Your films and series from Stremio, picks from what you liked, and
 downloads on campus Wi-Fi.</div>
@@ -481,10 +490,12 @@ right now?</div>
 <div style="display:flex;gap:8px;margin-top:10px;font-family:'Segoe UI'"><span class="btn sm main">Do it now
 instead</span><span class="btn sm">That's not what I meant</span></div></div>
 <div class=input style="margin-top:18px"><span>Tell Claude… (a wish, a problem, a question)</span>
-<span style="display:flex;gap:10px;align-items:center;font-style:normal"><span>📎</span>
+<span style="display:flex;gap:12px;align-items:center;font-style:normal"><span style="position:relative">""" + CLIP + """
+<span class=count style="position:absolute;right:-12px;top:-8px;min-width:18px;height:18px;font-size:11px">2</span></span>
 <span class="btn main">Send</span></span></div>
 <div class=tiny style="margin-top:6px">Claude answers at once to confirm or ask. The work waits for the next idle
-session, unless you write that you want it now.</div>
+session, unless you write that you want it now. The paperclip holds this app's files: add one with a note, or remove
+it.</div>
 </div><div>
 <div class=card><h3>Work on this app</h3>
 <div class=list><div><span class="chip lamp">now</span><span><b>A new look</b> · Look step 3 of 5</span></div>
@@ -492,8 +503,6 @@ session, unless you write that you want it now.</div>
 <div><span class="chip">Dec 2–7</span><span>Built here, 34 steps</span></div></div></div>
 <div class=card style="margin-top:16px"><h3>Waiting for your folder</h3><div class=small>Nothing yet. When the
 new look is finished, <b>Update my folder</b> appears here.</div></div>
-<div class=card style="margin-top:16px"><h3>Attached files</h3><div class=small>None yet. Use 📎 in the message box,
-or <a>Attach files</a> with a note for each.</div></div>
 </div></div>""")
 
 
@@ -739,7 +748,7 @@ def map_page(colours: str) -> str:
     return (f"<!doctype html><html><head><meta charset=utf-8><style>{CSS}{MAP_CSS}</style></head><body>"
             f'<div class=mhead><div class=ic>{icon(PIANO, 34)}</div><div><div class=crumb>Apps / Piano Practice</div>'
             f'<h1>Piano Practice</h1></div><div class=tabs style="margin:0 0 0 auto"><span>Conversation</span>'
-            f'<span class=on>Map</span><span>Work: next version</span><span>Files</span><span>About</span></div></div>'
+            f'<span class=on>Map</span><span>Work: next version</span><span>About</span></div></div>'
             f'<div class="stage {colours}"><span class=pill2 style="left:22px;top:18px">Piano Practice</span>'
             f'<span class=pill2 style="right:22px;top:18px">−&nbsp;&nbsp;&nbsp;+&nbsp;&nbsp;&nbsp;Whole map</span>'
             f'<div class=btitle><h2>Piano Practice</h2><p>Piano Practice Studio, next version</p></div>'

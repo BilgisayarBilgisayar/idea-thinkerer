@@ -4,8 +4,8 @@ This is what changes for you, what stays the same, and the decisions that are yo
 mock-ups with made-up content, in the look you picked for the app (look 4, night). v2's pages get
 three looks of their own to pick from at the end, as every app does.
 
-**On 12-17 you answered "Before you approve".** This version builds your answers in. Four items I
-explained badly (D7, D10, D13, D15) are explained again at the end, and they still wait for you.
+**On 12-17 you answered every item of "Before you approve".** This version builds your answers in;
+the last section lists them.
 
 Gemini checks this guide, `FEATURES.md`, `SPEC.md` and `PLAN.md` next. Then you approve, or change
 what you want. No v2 code is written before that.
@@ -33,10 +33,11 @@ what you want. No v2 code is written before that.
 
 At the top of an app's page you see **Right now** (what runs on this app) and **Last done** (what ran
 last, and what came of it). The tabs are **Conversation**, **Map**, **Work: <what is being
-done>**, **Files** and **About** (audits, rules, manual, cost, activity).
+done>** and **About** (audits, rules, manual, cost, activity).
 
-Attachments stay everywhere they are today: the 📎 in the message box, the attachments page, the
-Files tab and the card beside the conversation.
+**Attachments have one place per app:** the paperclip with eyes beside the message box, with the
+number of files on it. It opens the app's files, where you add one with a note, open one or remove
+one. The attachments page, the Files tab and the side card go.
 
 <img src="guide/pictures/app-work.png" width="900">
 
@@ -162,8 +163,8 @@ it's in your folder. A grown folder can be left.
 
 Every choice you have today stays, plus the notification switch and pairing your phone. Settings also
 shows the **work held back on purpose** and why (today: new proposals, suggestions, the piano build
-and the audits' second checks), so it's clear why they don't run. The read-only text moves to the
-manual only if you agree to D10 (below).
+and the audits' second checks), so it's clear why they don't run. The read-only text ("Models and
+folders", "How idle runs decide") moves to the app's manual, linked from Settings.
 
 ### The phone block, for the apps it builds
 
@@ -211,9 +212,7 @@ press **Update my folder**, and their git history keeps the version before.
 6. **After the switch:** answering from your phone (group 15, about 20% of a window), then the phone
    app, built by v2 itself.
 
-## Your answers, and four that are still yours
-
-### What you decided on 12-17
+## Your answers of 12-17
 
 | | You said | What v2 does |
 |---|---|---|
@@ -224,9 +223,13 @@ press **Update my folder**, and their git history keeps the version before.
 | D2 | Keep new ideas weekly | Weekly ideas go on the shelf, plus Give me ideas at any time |
 | D3 | Don't drop | Covers, Tiles and Rows stay, on the Apps page |
 | D4 | Tonight only, but fancier | Home redrawn as a showpiece (picture above) |
-| D8 | Definitely no | Withdrawn. D8 never took attaching away; it only merged the places that list the files. Now every place stays as in v1 |
+| D7 | Yes | "Reverse this" puts its sentence in your message box, so you can change it before sending |
+| D8 | Only one place per app: the paperclip with cute eyes | The 📎 beside the message box, drawn with eyes, opens the app's files. The attachments page, the Files tab and the side card go |
 | D9 | Rules from the conversation too | Rules under About, and "Make this a rule" under Claude's answer |
+| D10 | Yes | Settings' read-only text moves to the app's manual |
+| D13 | Yes | No file browser inside the app; each file opens where it belongs |
 | D14 | Merge, with a filter | One Apps page with "Only what's being worked on" |
+| D15 | Yes | Activity leaves the menu and opens from "Now" in the side panel |
 | D16 | A big plus | The "+" tile among your apps |
 | D18 | "What if I need the second item right away?" | You can, and v1 lets you too, but only from that item's own page: Home's list has "Do it now" on the first task only. In v2 every row of Home's Next has its own ▶, and each page keeps its button |
 | D5, D6, D11, D12, D17 | Not mentioned | As recommended |
@@ -234,46 +237,3 @@ press **Update my folder**, and their git history keeps the version before.
 | F3 | Yes, but no time limit | Take it back while its work hasn't started |
 | F4 | Later | Search waits until there are many more apps |
 | F5 | Yes | v2 saves the history of `ideas\` and `projects\` itself |
-
-### Still yours: four I explained badly
-
-**D7. "Reverse this."** When a build step has to choose something on its own, it writes the choice
-down as a "call". For example, it keeps your practice history in one file instead of a small
-database, because nothing needs more. Calls appear in the conversation, each with a **Reverse this**
-button. Today, pressing it sends a fixed sentence to Claude at once: "Reverse a call step 05 made on
-its own: it chose one file instead of a database, because nothing needs more. I'd rather have the
-database."
-
-D7 keeps the button, but puts that sentence into your message box instead of sending it. You can add
-to it or change it before you press Send. Then it goes like any message: Claude answers at once, and
-you can take it back. You'd lose only the "You asked to reverse it on <day>" mark on the call; your
-message in the conversation shows the same thing. *Recommended: yes.*
-
-**D10. Settings' read-only text.** Settings has two boxes you can read but not change:
-- **"Models and folders"**: which model each kind of work uses, and where finished apps go. These
-  are set in a config file, not on the page.
-- **"How idle runs decide"**: a long explanation of the rules (only windows you started, the last
-  hour, the pace line…).
-
-D10 moves both into the idea thinkerer's own manual, the one every app has, with a link from
-Settings. Every choice you can change stays in Settings. *Recommended: yes; Settings gets shorter.*
-
-**D13. The file browser inside the app.** Today some links ("The proposal", "The outline") open a
-plain page that shows the file's text. From there you can click up into its folder and browse
-other files of `ideas\` and `lab\` inside the app.
-
-D13 replaces that browsing page: each file opens where it belongs. The proposal shows on the idea's
-page, the plan and reports on the Work tab, and the guide book in its card. The Files tab keeps
-listing every file and attachment (D8), and "Open folder" still opens the real folder in Windows.
-You'd lose only clicking around folders inside the app. *Recommended: yes.*
-
-**D15. Activity in the menu.** Today the menu has six entries: Home, Ideas, In development,
-Projects, Activity, Settings. Activity is the page with every run, the scheduler's checks and the
-costs.
-
-D15 takes it off the menu, which becomes Home, Ideas, Apps, Settings. The page itself stays exactly
-as it is. You open it by clicking **Now** in the side panel (or "All activity" under it), and each
-app's About tab shows that app's own activity. *Recommended: yes.*
-
-To answer, list only what you want different, for example "D7 yes, D13 no". Anything you don't
-mention goes as recommended.
