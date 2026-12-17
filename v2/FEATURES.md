@@ -29,8 +29,8 @@ safety and recovery, X rules and privacy, F data formats. Z is behaviour with no
 what's new in v2.
 
 Counts: 832 tested behaviours, plus 36 with no test (Z) and 35 new in v2 (E). Of the 832,
-742 are keep, 78 are change and 12 are drop. Of the changes, 29 come from section
-4 and 49 follow the user's answers of 2026-12-17. Every drop has the user's yes.
+732 are keep, 88 are change and 12 are drop. Of the changes, 31 come from section
+4 and 57 follow the user's answers of 2026-12-17. Every drop has the user's yes.
 
 ## Drop, merge or hide: the proposals and the user's answers
 
@@ -41,24 +41,24 @@ user answered them on 2026-12-17; what they did not mention goes as recommended.
 
 | D | What v2 does | The user's answer (2026-12-17) | Lines |
 |---|---|---|---|
-| D1 | **Changed, not dropped.** The optional Gemini plan review (the "council": the opt-in card, its states and the council_revise run) is replaced by the other model's plan check, which every plan gets (E19). The cross-checks agreed on 2026-12-16 stay | "Call it changed instead of dropped" | 14 |
-| D2 | Claude's and Gemini's own ideas go on a shelf on the Ideas page, with "Propose this". The weekly suggestion run stays and fills the shelf once a week, and "Give me ideas" asks for more at any time (E30). Nothing becomes a proposal until the user presses Propose this | Keep seeing new ideas once a week | 3 |
+| D1 | **Changed, not dropped.** The optional Gemini plan review (the "council": the opt-in card, its states and the council_revise run) is replaced by the other model's plan check, which every plan gets (E19). The cross-checks agreed on 2026-12-16 stay | "Call it changed instead of dropped" | 16 |
+| D2 | Claude's and Gemini's own ideas go on a shelf on the Ideas page, with "Propose this". The weekly suggestion run stays and fills the shelf once a week, and "Give me ideas" asks for more at any time (E30). Nothing becomes a proposal until the user presses Propose this | Keep seeing new ideas once a week | 4 |
 | D3 | **Withdrawn.** The Apps page keeps Covers, Tiles and Rows (E27) | Keep: useful once there are many apps | 1, now keep |
-| D4 | One Home look: Tonight. The Loop, the look dock and the look choice go. Home is redrawn as a showpiece (E28) | Tonight only, but fancier than three columns of text | 6: 3 drop, 1 change, 2 keep |
+| D4 | One Home look: Tonight. The Loop, the look dock and the look choice go. Home is redrawn as a showpiece (E28) | Tonight only, but fancier than three columns of text | 6: 3 drop, 2 change, 1 keep |
 | D5 | Drop patches (`patches\NN.patch`): the hand-over commit in the app's copy replaced them | As recommended | 2 |
-| D6 | Drop the code paths kept for work started before 2026-12-11 … 12-16, and migrate that data once instead: outline, group and item-map runs for old plans, the guide arrange, old discussion files, the `ideas\looks` fallback, `branch` items, old cost titles, old URL redirects, `--once`, the obsolete "allow a shell" notice | As recommended | 7 |
-| D7 | "Reverse this" on a call fills the message box with a sentence, instead of being a separate action with its own file | Yes (after a second explanation) | 3 |
-| D8 | **One attachment place per app:** the 📎 next to the message box, drawn as a paperclip with eyes. It opens the app's attached files, where the user adds one with a note or removes one. The attachments page, the Files tab and the side card go | First "no", then "of course only one place, the paperclip with cute eyes" (a misunderstanding) | 2 |
-| D9 | The Rules tab moves under About, and a rule can also be made from the conversation (E31). The rule-change card stays | Yes, and rules from the conversation too | 7 |
+| D6 | Drop the code paths kept for work started before 2026-12-11 … 12-16, and migrate that data once instead: outline, group and item-map runs for old plans, the guide arrange, old discussion files, the `ideas\looks` fallback, `branch` items, old cost titles, old URL redirects, `--once`, the obsolete "allow a shell" notice | As recommended | 8: 7 drop, 1 change |
+| D7 | "Reverse this" on a call fills the message box with a sentence, instead of being a separate action with its own file | Yes (after a second explanation) | 4 |
+| D8 | **One attachment place per app:** the 📎 next to the message box, drawn as a paperclip with eyes. It opens the app's attached files, where the user adds one with a note or removes one. The attachments page, the Files tab and the side card go | First "no", then "of course only one place, the paperclip with cute eyes" (a misunderstanding) | 3 |
+| D9 | The Rules tab moves under About, and a rule can also be made from the conversation (E31). The rule-change card stays | Yes, and rules from the conversation too | 8 |
 | D10 | Settings keeps every choice, but the read-only prose ("Models and folders", "How idle runs decide") moves to the app's own manual | Yes (after a second explanation) | 0 (Z32) |
 | D11 | "Plan only" and the approval's "After approving: wait / plan now / build all" go. Approving starts the plan; the choice to build it all comes with the guide approval, where the plan is known | As recommended | 2 |
 | D12 | Priority numbers and "Back to waiting" become ↑ ↓ arrows under More | As recommended | 3 |
-| D13 | The general file viewer goes. Each file opens where it belongs (the proposal, the guide, the report) | Yes (after a second explanation) | 1 |
+| D13 | The general file viewer goes. Each file opens where it belongs (the proposal, the guide, the report) | Yes (after a second explanation) | 2: 1 drop, 1 change |
 | D14 | "In development" and "Projects" become one Apps page, with "Only what's being worked on" at the top (E27) | Yes, with a filter for what's being worked on | 1 |
 | D15 | Activity stays as a page, reached from "Now" in the side panel, not from the menu | Yes (after a second explanation) | 0 (U lines keep) |
 | D16 | "Register" and "Take in" become one "Add a folder": a big "+" tile among the apps (E27). An app built here is registered by itself when it is put in a new folder | Yes, as a big plus among the apps | 7 |
 | D17 | The "Claude in Antigravity" player choices (agy_claude, agy_claude_low) are hidden, but stay in config for later. After §4.10 nothing needs them as a fallback | As recommended | 0 (G lines keep) |
-| D18 | "Do it now" is on the thing's own page and on every row of Home's Next, so any queued task can start at once, whatever its place (E29). The other places go | Asked: "what if I need the second item right away?" | 1 |
+| D18 | "Do it now" is on the thing's own page and on every row of Home's Next, so any queued task can start at once, whatever its place (E29). The other places go | Asked: "what if I need the second item right away?" | 2 |
 
 ## New in v2
 
@@ -274,7 +274,7 @@ keep line.
 | R056 | A proposal set to REVISE offers "Revise it now", which starts one run (--force --only revise --target <file>) and returns with done=started | webui.status_card, webui.run_button, Handler.start_run; POST /run | test_webui: HttpTests.test_do_it_now_revision |  | keep |
 | R057 | Only one run at a time: a second "Do it now" says err=busy, and the button is hidden while a run works | Handler.start_run, webui.busy | test_webui: HttpTests.test_do_it_now_revision |  | keep |
 | R058 | "Do it now" with an old token says err=stale and starts nothing | Handler.start_run | test_webui: HttpTests.test_do_it_now_revision |  | keep |
-| R059 | "Do it now" starts only a task the planner would pick next. Anything else (wrong state, unknown target, Gemini's idea before yours, an injected "--model=x") returns /?err=gone and starts nothing | Handler.start_run, webui.next_tasks, webui.target_of | test_webui: HttpTests.test_do_it_now_only_starts_the_next_task |  | keep |
+| R059 | "Do it now" starts only a task the planner would pick next. Anything else (wrong state, unknown target, Gemini's idea before yours, an injected "--model=x") returns /?err=gone and starts nothing | Handler.start_run, webui.next_tasks, webui.target_of | test_webui: HttpTests.test_do_it_now_only_starts_the_next_task |  | change (D18) |
 | R060 | Home's "Next up" lists the queue and has "Do it now" only on the first task (e.g. "Write this proposal now" for your first idea) | webui.next_up_card, webui.DO_LABELS | test_webui: HttpTests.test_do_it_now_only_starts_the_next_task, HttpTests.test_next_up_has_one_do_it_now | PRODUCT.md 3F (in code) | change (D18) |
 | R061 | The build step's "Do it now" starts one execute run for the item | Handler.start_run, webui.one_run | test_webui: HttpTests.test_do_it_now_build_step |  | keep |
 
@@ -287,7 +287,7 @@ keep line.
 | G003 | Every job defaults to Claude (from config; "default" when config is empty), and "balanced" is one of the choices | players.choice, config.DEFAULTS | test_players: ChoiceTests.test_defaults | NEXT-PLAN 6.12 trial | keep |
 | G004 | "balanced" gives the job to whichever of Claude and Gemini is further below its own pace line; Gemini only with a reading under its 5-hour cap; a Gemini week not started counts as all left; no Gemini reading or strict privacy means Claude | players.balanced_pick | test_players: ChoiceTests.test_balanced |  | keep |
 | G005 | Where a choice comes from: the idea's players.json, then Settings, then config, then Claude; invalid values are ignored; clearing the idea's choice falls back; only known jobs can be set | players.choice, players.set_idea_choice | test_players: ChoiceTests.test_idea_beats_settings_beats_config |  | keep |
-| G006 | Phases map to jobs (outline and council_revise to plan, looks to guide, step to step); audits and the Gemini review have no job | players.job_of | test_players: ChoiceTests.test_phases_map_to_jobs |  | keep |
+| G006 | Phases map to jobs (outline and council_revise to plan, looks to guide, step to step); audits and the Gemini review have no job | players.job_of | test_players: ChoiceTests.test_phases_map_to_jobs |  | change (D1, D6) |
 | G007 | "low" gives the job to Gemini when Claude's week is at or above its pace line or its 5-hour window at the wrap-up point; otherwise, or with no reading, Claude | players.pick, players.claude_low | test_players: PickTests.test_gemini_when_low |  | keep |
 | G008 | A phase with no job runs on Claude | players.pick | test_players: PickTests.test_unknown_job_is_claude |  | keep |
 | G009 | Gemini models: Neon for thinking jobs, Hydrogen for steps and the report, named with the effort level ("max" becomes xhigh); checks run on Neon | players.gemini_model | test_players: ModelTests.test_models |  | keep |
@@ -339,7 +339,7 @@ keep line.
 | I003 | An idea without attachments gets no attachments note and no attachments folder is made | idle_runner.run_proposal_task | test_attachments: ProposalRunTests.test_no_attachments_no_note | user 2026-12-07 | keep |
 | I004 | An approved audit-setup proposal never becomes lab work, and setup proposals' status changes are never recorded as the user's decisions | tasks.plan_execute, tasks.detect_decisions (teaches_nothing) | test_audits: PlanAuditTests.test_setup_proposals_are_not_lab_work_or_decisions |  | keep |
 | I005 | Runs that write up new ideas, revisions, audit setups and suggestions each pick a picture ("Picture: <...>") from the drawings the pages have (robot yes, bulb no) | idle_runner.render_prompt, drawings.pictures_text | test_phase4: PromptTests.test_new_ideas_and_projects_pick_a_picture | user 2026-12-11 | keep |
-| I006 | Inbox: only "- " bullets under "## Your ideas" and "## Gemini's suggestions" count (empty bullets skipped, other sections ignored), the user's ideas first | tasks.parse_inbox | test_tasks: ParsingTests.test_inbox_sections_and_order |  | keep |
+| I006 | Inbox: only "- " bullets under "## Your ideas" and "## Gemini's suggestions" count (empty bullets skipped, other sections ignored), the user's ideas first | tasks.parse_inbox | test_tasks: ParsingTests.test_inbox_sections_and_order |  | change (D2) |
 | I007 | A proposal's file name: the words before a colon (or the first 6 words), brackets dropped, Turkish letters made plain, lower case with hyphens, at most 50 characters, "idea" when empty; "-2", "-3" added to avoid an existing file | tasks.slugify, tasks.unique_slug | test_tasks: ParsingTests.test_slugify, PlanTests.test_file_name_avoids_existing_proposal |  | keep |
 | I008 | First sight of a proposal is no decision; the user's change to APPROVED, REJECTED or REVISE is recorded once (from, to, learned false); Claude setting PROPOSED after a revise is no decision | tasks.detect_decisions | test_tasks: DecisionTests.test_first_sight_of_claudes_proposal_is_not_a_decision, DecisionTests.test_user_status_change_is_recorded_once, DecisionTests.test_claude_setting_proposed_after_revise_is_not_a_decision |  | keep |
 | I009 | The next proposal takes the first inbox line not yet processed, with its origin and file name; a line tried the maximum number of times is skipped | tasks.plan_tasks | test_tasks: PlanTests.test_propose_takes_first_unprocessed_line, PlanTests.test_failed_attempts_skip_a_line |  | keep |
@@ -607,7 +607,7 @@ keep line.
 | C007 | An answer without an Outcome line fails the run, changes nothing, counts one try, and the change waits ("review") for the next try | idle_runner.settle_project_change, idle_runner.run_project_change | test_projectwork: ProjectChangeRunTests.test_not_now_and_an_unreadable_answer |  | keep |
 | C008 | A step report's "## Calls I made" section (2 to 4 #, optional colon, any case) gives one call per bullet, keyed "<step>.<n>": "X instead of Y: why" gives chose X, other Y, why; continuation lines join the why; a bullet without "instead of" is all "chose", no other; "None", "none made", an empty or missing section give no calls | calls.parse | test_calls: CallsTests.test_a_reports_calls |  | keep |
 | C009 | Reversing a call makes a wish: "Reverse a call step NN made on its own: it chose X instead of Y, because Z. I'd rather have Y." ("I'd rather have it the other way." when there is no other) | calls.wish_text | test_calls: CallsTests.test_the_wish_reversing_one |  | change (D7) |
-| C010 | An item's calls are read from every steps\NN-report.md in step order (briefs ignored); the calls you reversed are remembered with their time; a missing item has none | calls.of_item, calls.reversed_calls, calls.mark_reversed | test_calls: CallsTests.test_an_items_calls_and_those_you_reversed |  | keep |
+| C010 | An item's calls are read from every steps\NN-report.md in step order (briefs ignored); the calls you reversed are remembered with their time; a missing item has none | calls.of_item, calls.reversed_calls, calls.mark_reversed | test_calls: CallsTests.test_an_items_calls_and_those_you_reversed |  | change (D7) |
 | C011 | Your wish is written to CHANGE.md as "## Your wish (<date> HH:MM)" when the date is today, or with the date alone for another day (no time is made up) | lab.wish | test_conversation: OrderTests.test_your_part_is_written_with_its_time | user 2026-12-16 (fix) | keep |
 | C012 | A wish (or a saved map change) sets the change to "review" and pauses building; the change run "answer your change" (cost 6) is queued with its tries keyed to the change's text | lab.wish, lab.change_state, lab.change_key, tasks.plan_changes | test_lab: GuideBookTests.test_a_wish_is_answered_and_applied_then_undone, GuideBookTests.test_your_map_changes_are_answered_and_undone | PRODUCT.md 3C | change (§4.7) |
 | C013 | The change run (Opus, high) may write PROGRESS.md, PLAN.md, GUIDE.md, CHANGE.md, MAP.md, DESIGN.md and the mocks, never .map\ or attachments\; its prompt asks for "What I understood:", says when to ask first (over about 75% of a 5-hour window, about 10% of a week), how many steps are built, and that the work has no map yet | idle_runner.change_prompt, idle_runner.run_execute | test_lab: GuideBookTests.test_a_wish_is_answered_and_applied_then_undone | PRODUCT.md 3C | keep |
@@ -761,7 +761,7 @@ keep line.
 | T019 | A folder on this PC can be copied in by its path (surrounding quotes allowed), skipping node_modules | webui.attach_action, attachments.copy_source | test_webui: HttpTests.test_copying_a_folder_from_this_pc | user 2026-12-07 | keep |
 | T020 | Copying a folder is refused for a registered project's folder (attach_project), the app's own folder (attach_scheduler), a relative path or a missing path (attach_path) | webui.attach_action, webui.refused_sources | test_webui: HttpTests.test_copying_a_folder_from_this_pc | user 2026-12-07 | keep |
 | T021 | An upload over the size limit is refused (attach_big) and nothing is saved | Handler.read_form, Handler.post_attach, webui.MAX_BODY | test_webui: HttpTests.test_too_large_an_upload | user 2026-12-07 | keep |
-| T022 | Files added to planned work become a change: they wait for Claude's answer (change state "review", the files pending) and the Files tab shows "waiting for Claude's answer" | webui.attach_action, lab.attach_pending, webui.attachment_rows; POST /attach/work/<slug> | test_webui: HttpTests.test_files_for_planned_work_are_a_change | user 2026-12-07 | keep |
+| T022 | Files added to planned work become a change: they wait for Claude's answer (change state "review", the files pending) and the Files tab shows "waiting for Claude's answer" | webui.attach_action, lab.attach_pending, webui.attachment_rows; POST /attach/work/<slug> | test_webui: HttpTests.test_files_for_planned_work_are_a_change | user 2026-12-07 | change (D8) |
 | T023 | Once a file is in the agreed plan it's marked "in the agreed plan", and its comment can't be changed or the file removed (attach_locked) | webui.attach_action, webui.attachment_rows | test_webui: HttpTests.test_files_for_planned_work_are_a_change | user 2026-12-07 | keep |
 | T024 | Finished work takes no more attachments (attach_done) | webui.attach_place, webui.attach_action | test_webui: HttpTests.test_files_for_planned_work_are_a_change | user 2026-12-07 | keep |
 | T025 | An idea's attached files follow it when its line is changed (the folder moves to the new key) | Handler.post_idea_edit | test_webui: HttpTests.test_change_or_remove_an_idea | user 2026-12-14 | keep |
@@ -812,11 +812,11 @@ keep line.
 | U007 | The dock switches looks: one button per look, the current one pressed, posting to /settings; no Cards button | homelooks.dock | test_homelooks: LookTests.test_the_dock |  | drop (D4) |
 | U008 | Only Home's own compiled scripts are served from /static/home/: an exact existing .js name; traversal, other file types, other case, subfolders, missing or empty names give 404; served as text/javascript with CSP script-src 'self' | homelooks.script_file, webui.Handler (GET /static/home/) | test_homelooks: LookTests.test_only_its_own_scripts_are_served, HomeHttpTests.test_the_scripts_are_served |  | keep |
 | U009 | The Tonight look draws its own day sky (dawn, dusk, clouds, a low sun, the moon), fetches nothing, has :root.day colours, and its clouds stand still for reduced motion; no Letter styles remain | web\src\home\tonight.ts, homelooks.css | test_homelooks: LookTests.test_tonight_has_its_day_sky |  | keep |
-| U010 | Home's page wraps the cards in the look; without the script (noscript) the classic cards show, with it they show only if a look fails; the new-idea form is kept; an unknown look draws as loop | homelooks.page, homelooks.css | test_homelooks: LookTests.test_the_page_falls_back_to_the_cards |  | keep |
+| U010 | Home's page wraps the cards in the look; without the script (noscript) the classic cards show, with it they show only if a look fails; the new-idea form is kept; an unknown look draws as loop | homelooks.page, homelooks.css | test_homelooks: LookTests.test_the_page_falls_back_to_the_cards |  | change (D4) |
 | U011 | Home carries its data as JSON in the page: needs with their stage, the next tasks, a "Do it now" form with the token, recent runs titled "<item> · step NN" with ok, the 5-hour window (spend zone start < zone end < reset), the week's use, paused, the running run, the night hours; all cards (Needs you, Next up, Recently, A new idea) are there whatever the look; /live/home renews the data; only Home loads the script | webui.home_data, webui.home_live | test_homelooks: HomeHttpTests.test_home_carries_its_data_and_its_cards |  | keep |
 | U012 | Picking a look saves home_look in state\settings.json and goes back (303); a look that went or nonsense is refused (404); a stale token goes back with err=stale and saves nothing | webui.Handler.post | test_homelooks: HomeHttpTests.test_the_pick_is_remembered |  | drop (D4) |
 | U013 | Markdown files are shown as HTML: headings; the head's "Name: value" lines as a field list; tick boxes; nested lists; numbered lists that keep their first number; tables with bold; code blocks; quotes with emphasis | webui.md | test_webui: MarkdownTests.test_blocks |  | keep |
-| U014 | Links inside documents lead to the app's own pages: a proposal file opens its idea on the Proposal tab, lab/<slug>/PROGRESS.md opens the Progress tab, lab/<slug> opens the idea page, and other relative paths open the file viewer (resolved from the document's own folder) | webui.inline, webui.ui_link, webui.route_for | test_webui: MarkdownTests.test_links_map_to_ui_pages, HttpTests.test_pages |  | keep |
+| U014 | Links inside documents lead to the app's own pages: a proposal file opens its idea on the Proposal tab, lab/<slug>/PROGRESS.md opens the Progress tab, lab/<slug> opens the idea page, and other relative paths open the file viewer (resolved from the document's own folder) | webui.inline, webui.ui_link, webui.route_for | test_webui: MarkdownTests.test_links_map_to_ui_pages, HttpTests.test_pages |  | change (§4.1, D13) |
 | U015 | Web links open in a new tab | webui.inline | test_webui: MarkdownTests.test_links_map_to_ui_pages |  | keep |
 | U016 | Home has the new-idea box, a form that posts to /ideas | webui.page_home, webui.compose_form | test_webui: HttpTests.test_home_has_the_new_idea_box |  | keep |
 | U017 | Each project gets a drawing of its own by name (Building_Acc a building, council, order66 power, piano-practice a piano, gramirli text). An unknown project gets its initials | drawings.project_motif | test_webui: ProjectDrawingTests.test_each_project_gets_a_drawing_of_its_own | user 2026-12-11 | keep |
@@ -830,7 +830,7 @@ keep line.
 | U025 | Unknown pages, unknown ideas and forbidden files answer 404 | Handler.send_view | test_webui: HttpTests.test_pages |  | keep |
 | U026 | The map page never reloads itself (no meta refresh). The stage spans the page under the tabs and above the columns | webui.page_project, webui.render | test_webui: HttpTests.test_a_projects_map_page |  | keep |
 | U027 | An idea's page says "A run is working right now" while one runs | webui.page_idea | test_webui: HttpTests.test_what_it_is_doing_now | user 2026-12-04 | change (§4.8) |
-| U028 | The side panel and the changing parts of pages update through the app's own /static/live.js, which fetches /live/<part> (side, home, activity, work). There's no inline script and no meta refresh on Home, so nothing wipes what you type | webui.LIVE_JS, webui.LIVE, Handler.get, webui.render | test_webui: HttpTests.test_live_parts | agreed 2026-12-07 | keep |
+| U028 | The side panel and the changing parts of pages update through the app's own /static/live.js, which fetches /live/<part> (side, home, activity, work). There's no inline script and no meta refresh on Home, so nothing wipes what you type | webui.LIVE_JS, webui.LIVE, Handler.get, webui.render | test_webui: HttpTests.test_live_parts | agreed 2026-12-07 | change (§4.4, §4.9) |
 | U029 | /live/<part> returns a fragment, not a whole page. Unknown parts give 404, and /live/home contains "Needs you" | Handler.get, webui.home_live | test_webui: HttpTests.test_live_parts | agreed 2026-12-07 | change (§4.9) |
 | U030 | Light or dark pages: by default they follow the night hours ("Follow my night hours"), or always day or always night. The choice is saved, the page gets class "day", and a data-theme marker lets the script switch live. Unknown values give 404 | Handler.post (key=appearance), webui.appearance_card, webui.theme, webui.side_live | test_webui: HttpTests.test_appearance | 2026-12-07 | keep |
 
@@ -995,12 +995,12 @@ keep line.
 | X060 | A rule form opened before another rule change is refused (409) | webui.rules_action, webui.rules_hash | test_webui: HttpTests.test_changing_an_ideas_rules | SPEC.md 6 | change (D9) |
 | X061 | A value that isn't valid (e.g. "http://bad.example" as a site) is refused (400, "Not a site name") and what you wrote is kept in the box | Handler.post_rules, rules | test_webui: HttpTests.test_changing_an_ideas_rules | SPEC.md 6 | keep |
 | X062 | Saving the same value says "rules_same", and reset returns a rule to its default | webui.rules_action | test_webui: HttpTests.test_changing_an_ideas_rules | SPEC.md 6 | change (D9) |
-| X063 | Making an idea strict turns off its Gemini review and greys out the open internet ("Package downloads only"). Asking for the open internet is refused (400, "can't have the open internet") | webui.rules_action, council.set_wanted, webui.rule_input, webui.privacy_of | test_webui: HttpTests.test_changing_an_ideas_rules | SPEC.md 6 | keep |
+| X063 | Making an idea strict turns off its Gemini review and greys out the open internet ("Package downloads only"). Asking for the open internet is refused (400, "can't have the open internet") | webui.rules_action, council.set_wanted, webui.rule_input, webui.privacy_of | test_webui: HttpTests.test_changing_an_ideas_rules | SPEC.md 6 | change (D1) |
 | X064 | The Rules tab shows the rules' history (e.g. "Privacy from normal to strict") | webui.rules_tab | test_webui: HttpTests.test_changing_an_ideas_rules | SPEC.md 6 | change (D9) |
 | X065 | An unknown rule is refused (409) and an unknown item gives 404 | webui.rules_action, Handler.post_rules | test_webui: HttpTests.test_changing_an_ideas_rules | SPEC.md 6 | change (D9) |
 | X066 | An idea on a strict project stays strict: its rules page says so, names the project's settings as the source, lists the project's own deny rules, and has no form to loosen privacy (a post is refused with 400) | webui.rules_tab, webui.rule_source, rules.effective | test_webui: HttpTests.test_a_strict_projects_rules |  | keep |
 | X067 | Claude's suggested rule change shows as a card in the conversation. Each line reads in words ("Internet from open to package downloads only"), with the runner's check ("Commands could reach …"), lines that can't be applied ("Can't change from here: …") and Claude's reason | webui.rule_change_card, webui.rule_suggestion, webui.rule_line_text | test_webui: HttpTests.test_a_rule_change_from_the_conversation | SPEC.md 6 | keep |
-| X068 | Nothing changes until you click. The Rules tab shows a banner while a suggestion waits | webui.rule_change_card, webui.rules_tab | test_webui: HttpTests.test_a_rule_change_from_the_conversation | SPEC.md 6 | keep |
+| X068 | Nothing changes until you click. The Rules tab shows a banner while a suggestion waits | webui.rule_change_card, webui.rules_tab | test_webui: HttpTests.test_a_rule_change_from_the_conversation | SPEC.md 6 | change (D9) |
 | X069 | Apply is refused on a stale suggestion (key "k") or an unknown action (409), and refused again once answered | webui.rule_change_action, Handler.post_rule_change; POST /work/<slug>/rule-change | test_webui: HttpTests.test_a_rule_change_from_the_conversation | SPEC.md 6 | keep |
 | X070 | Apply saves the valid lines to the idea's rules with history "by conversation". It writes "## Your answer to the rule change" into CHANGE.md, shows "You applied it to this idea", and the discussion goes on (state stays "asks") | webui.rule_change_action | test_webui: HttpTests.test_a_rule_change_from_the_conversation | SPEC.md 6 | keep |
 | X071 | "No" keeps the rules, writes "No: keep the rules as they are." to CHANGE.md and shows "You said no". The card goes once you write a new wish | webui.rule_change_action, webui.rule_change_card | test_webui: HttpTests.test_saying_no_to_a_rule_change |  | keep |
@@ -1083,8 +1083,9 @@ Where they disagree, the code and its tests win (V2-PROMPT 3), and v2 follows th
 list says otherwise. "v2" says what v2 does.
 
 1. **The app's own folder.** CLAUDE.md and SPEC.md say `_claude` is used in place. `copies.view`'s
-   docstring and one test say it gets a copy (NEXT-PLAN 7). The code uses it in place. v2 keeps it in
-   place until the user decides on NEXT-PLAN 7 (an open decision in GUIDE.md).
+   docstring and one test say it gets a copy (NEXT-PLAN 7). The code uses it in place. Per O2
+   (agreed on 2026-12-17), v2 keeps `_claude` in place as an app of its own, with no copy and no
+   self-update yet.
 2. **Ubuntu not ready never shows on a page.** `site.problems` is called without the config, so the
    problem shows only in STATUS.md. v2 puts it in Needs you (E16).
 3. **The menu counts don't refresh live**, while Home's list does, so the two can disagree. v2: E22.
@@ -1112,8 +1113,9 @@ list says otherwise. "v2" says what v2 does.
     other side checks, SPEC 5.7) and v2 keeps it. v1's fallback to Claude in Antigravity, then Claude,
     goes (E19).
 14. **"Apply to all work on <project>" isn't atomic.** It changes several files one after another, so a
-    crash in between leaves them half done. v2 writes the project's rule once, and the work reads it
-    from there.
+    crash in between leaves them half done. v2 validates all lines first, writes `projects.toml` once
+    atomically, and atomically updates `rules.json` where a work item already has its own override
+    for that rule (keeping X032).
 15. **"Put it in a new folder" refuses a sibling folder whose name starts with the old one** (for
     example `_claude-old` next to `_claude`), because it compares path text. v2 compares whole path
     parts.
@@ -1125,3 +1127,8 @@ list says otherwise. "v2" says what v2 does.
     protects it.
 19. **AUDIT_INDEX.md is stale for every unit** (written at b940ffa and never verified). It was not used
     as a source here; the code was.
+
+## Checked by Gemini 4 Neon (2026-12-17)
+- Ten lines marked `keep` contradicted the agreed 2026-12-17 decisions or §4 changes (`R059` D18, `G006` D1/D6, `I006` D2, `C010` D7, `T022` D8, `U010` D4, `U014` §4.1/D13, `U028` §4.4/§4.9, `X063` D1, `X068` D9); marked each `change (...)` and updated the summary counts (732 keep, 88 change, 12 drop) and the D-table line counts to match.
+- Finding 1 still called NEXT-PLAN 7 an open decision in GUIDE.md; updated to reflect the user's O2 decision of 2026-12-17.
+- Finding 14 said v2 writes only `projects.toml`, which contradicted `X032` (`keep`, where an existing work override in `rules.json` must also update so `X005` doesn't shadow it); updated to validate all lines first and write `projects.toml` and any matching `rules.json` overrides atomically.

@@ -144,7 +144,8 @@ it's in your folder. A grown folder can be left.
   exact place. It stays quiet in your night hours, except for a stuck step, and Settings has a switch
   to turn it off.
 - **Answer from your phone:** the same Needs you list on the phone. You can approve, answer a
-  question, pick a look or write a message. Your answer reaches the PC through the phone block, and
+  question, pick a look or write a message (a strict-privacy app shows only that it needs you and
+  stays on the PC). Your answer reaches the PC through the phone block, and
   the PC checks it exactly as it checks a button on its page. Phone and PC are paired once with a
   code on Settings, and only the paired phone's answers count. This comes after the switch. The
   phone app itself is then built by v2 like any app, with its own guide book and three looks for you
@@ -237,3 +238,6 @@ press **Update my folder**, and their git history keeps the version before.
 | F3 | Yes, but no time limit | Take it back while its work hasn't started |
 | F4 | Later | Search waits until there are many more apps |
 | F5 | Yes | v2 saves the history of `ideas\` and `projects\` itself |
+
+## Checked by Gemini 4 Neon (2026-12-17)
+- Clarified under "Answer from your phone" that strict-privacy apps show only a notice on the phone and are answered on the PC, matching `SPEC.md` 11.1 and `PLAN.md` step 102.

@@ -40,7 +40,7 @@ The package, files, and the copy of the live data to build against.
 
 | Step | What it builds and tests | Done when | Lines | ≈ % |
 |---|---|---|---|---|
-| 01 Package and settings | `v2\thinkerer\` with `__main__.py` (every command and flag of SPEC 4.1, checked one way), `context.py`, `config.py` (`config.default.toml` from v1's `config.toml`, the merge, one clamp per kind of limit, `looks` defined). `test_sizes.py`, `test_privacy.py`, `test_features.py` (report mode: lists lines no test names yet) | `python -m thinkerer --help` lists every command; a bad flag combination exits with v1's message; the three meta tests run | 5 | 6 |
+| 01 Package and settings | Add `v2/local.toml` to `.gitignore`; `v2\thinkerer\` with `__main__.py` (every command and flag of SPEC 4.1, checked one way), `context.py`, `config.py` (`config.default.toml` from v1's `config.toml`, the merge, one clamp per kind of limit, `looks` and `reply` defined). `test_sizes.py`, `test_privacy.py`, `test_features.py` (report mode: lists lines no test names yet) | `python -m thinkerer --help` lists every command; `v2/local.toml` is git-ignored; a bad flag combination exits with v1's message; the three meta tests run | 5 | 6 |
 | 02 Files | `store\files.py`: atomic write, `read_json` with a default, line endings kept, `fresh()`, `safe()` paths (no `..`, no links, inside a root), a file lock | a crash mid-write (simulated) leaves the old file; CRLF survives an edit | 2 | 4 |
 | 03 The copy of the live data | `migrate\copy_data.py` and `copy-data` (SPEC 9.1). Run once by hand into `v2-data\` after the tests pass | `v2-data\COPIED.md` lists what was copied and skipped; a test shows the source is never written and every skip rule holds | 0 | 6 |
 
@@ -57,7 +57,7 @@ Every file format v2 keeps, read and written in one place.
 | 08 Work items | `store\work.py`: `item.json`, `PROGRESS.md` (parse, tick, notes, question and answer, a box ticked but left empty) | v1's PROGRESS fixtures (dates before numbers, BLOCKED) parse the same | 7 | 6 |
 | 09 Plans and briefs | `store\work.py`: `PLAN.md` brief groups and efforts, brief and draft paths, step reports, `## Calls I made` | group lines with ranges and efforts parse as v1's | 2 | 5 |
 | 10 Timelines and runs | `store\timeline.py` (SPEC 6), `store\runs.py`: the one run record, runs.json, current_run, attempts, the one tries policy (E21), `cost_key` stored (E20) | records carry app, work, phase, cost_key; the tries table of SPEC 5.4 is a test | 11 | 6 |
-| 11 State | `store\state.py`: lock, checks, last decision, keep_going, run_now, hold, meta alerts, settings | a stale lock (dead PID, 3 hours) is taken over; hold patterns match as v1's | 0 | 5 |
+| 11 State | `store\state.py`: lock, checks, last decision, keep_going, run_now, hold, meta alerts, settings | a stale lock (dead PID, 3 hours) is taken over; hold patterns match as v1's | 4 | 5 |
 | 12 Its own commits | `store\history.py` (SPEC 3.6, F5): one commit in `ideas\` or `projects\` after each action and run that changes them; never push, amend or rewrite; a failed commit is logged and never blocks | a fake action leaves exactly one commit named after it; a git failure doesn't stop the action | 2 | 4 |
 | 13 The action journal | `store\journal.py` (SPEC 5.10, F3): copy the files an action changes and note the task it queued; has its work started; put back; refuse over later changes | taking back a fake approval restores every file byte for byte; refused once its run started or a file changed since | 1 | 7 |
 
@@ -67,22 +67,22 @@ Scheduling, quota and runs, with fakes for Claude, agy and Windows.
 
 | Step | What it builds and tests | Done when | Lines | ≈ % |
 |---|---|---|---|---|
-| 14 Usage readings | `engine\usage.py`: stream events, the statusline file, probe merges, age | v1's usage tests' cases pass | 4 | 4 |
-| 15 Claude's limits | `engine\quota.py`: pace line, night hours, own windows and caps, Right now, Run now | v1's pace and cap cases pass; Run now ends at the reset | 15 | 7 |
+| 14 Usage readings | `engine\usage.py`: stream events, the statusline file, probe merges, age | v1's usage tests' cases pass | 5 | 4 |
+| 15 Claude's limits | `engine\quota.py`: pace line, night hours, own windows and caps, Right now, Run now | v1's pace and cap cases pass; Run now ends at the reset | 17 | 7 |
 | 16 Other players' limits | `engine\quota.py`: Gemini's and other players' limits, fresh quota, groups | v1's player limit cases pass | 7 | 5 |
-| 17 The gates | `engine\decide.py`: pause, lock, spend zone, too close to the reset, the user active, wrap-up, ceiling, forced runs | each gate of SPEC 5.2 is one test named by its Q line | 0 | 7 |
-| 18 Windows and probes | `engine\decide.py`: probes, starting a window, chat probes, the keep-going second chance, Run now, players' decisions | v1's decide tests' cases pass | 20 | 7 |
-| 19 The user's activity | `engine\activity.py`: heartbeat, transcripts minus the app's own run folders (both prefixes while side by side), online, finding claude.exe | v2's run folders never count as the user's activity | 4 | 4 |
+| 17 The gates | `engine\decide.py`: pause, lock, spend zone, too close to the reset, the user active, wrap-up, ceiling, forced runs | each gate of SPEC 5.2 is one test named by its Q line | 12 | 7 |
+| 18 Windows and probes | `engine\decide.py`: probes, starting a window, chat probes, the keep-going second chance, Run now, players' decisions | v1's decide tests' cases pass | 8 | 7 |
+| 19 The user's activity | `engine\activity.py` and `engine\wsl.py`: heartbeat, transcripts minus the app's own run folders (both prefixes while side by side), WSL paths/scripts/stop, online, finding claude.exe | v2's run folders never count as the user's activity | 5 | 4 |
 | 20 Phase descriptors | `engine\phases.py`: the `Phase` type, the registry, the run spec (writable, protected, wrap-up writable, model, effort, rules), prompt rendering | a fake phase produces v1's protected list for the same item | 8 | 7 |
-| 21 The queue | `engine\queue.py`: bands, filters, holds, players assigned, holds by other players' limits; flows are fakes here | the band order of SPEC 5.3 and `--only`/`--target`/hold cases pass | 24 | 6 |
-| 22 The run watcher | `engine\watch.py`: wrap-up and kill rules, silent thinking, runaway, lost connection, PAUSE, the user | every wrap-up and kill reason is a test with a fake clock | 1 | 6 |
-| 23 A Claude run: its files | `engine\claude.py`: run settings (deny, allow, hooks, sandbox in Ubuntu), the gate file, the command line | the files for a step in Ubuntu match v1's for the same rules | 8 | 6 |
+| 21 The queue | `engine\queue.py`: bands, filters, holds, players assigned, holds by other players' limits; flows are fakes here | the band order of SPEC 5.3 and `--only`/`--target`/hold cases pass | 25 | 6 |
+| 22 The run watcher | `engine\watch.py`: wrap-up and kill rules, silent thinking, runaway, lost connection, PAUSE, the user | every wrap-up and kill reason is a test with a fake clock | 2 | 6 |
+| 23 A Claude run: its files | `engine\claude.py`: run settings (deny, allow, hooks, sandbox in Ubuntu), per-run gate/settings files, the command line | the files for a step in Ubuntu match v1's for the same rules | 8 | 6 |
 | 24 A Claude run: the process | `engine\claude.py`: the process, stream reader, current_run, logs, kill tree, Ubuntu login checks (fake claude script) | a fake run streams, wraps up and is killed as v1's tests expect | 7 | 7 |
-| 25 An agy (Gemini) run | `engine\agy.py`: its gate hook install, settings, IDLE_RUNNER, quota reading, log checks, files changed outside | v1's gemini_run and agy_gate cases pass with a fake agy | 13 | 7 |
-| 26 Shared starts | `engine\bases.py`: saving a base, forking it, keep-warm pings and their limits | v1's base cases pass | 10 | 5 |
-| 27 A pass, part 1 | `engine\trigger.py`: lock, recovery of lost runs, half-done approvals, pruning logs, the internet check, upkeep calls, plan, decide, probe | a pass with fakes logs v1's decisions for v1's cases | 6 | 7 |
-| 28 A pass, part 2 | `engine\trigger.py`: the run loop, records, chaining, STATUS.md, crash handling, `--dry-run`, `--status`, `--calibrate` | a crash outside a run writes its notice; a keep-going build chains | 7 | 6 |
-| 29 Hooks | `v2\hooks\`: gate.py, agy_gate.py, heartbeat.py, statusline.py, with their tests, writing to v2's data root | v1's gate tests' cases pass | 24 | 5 |
+| 25 An agy (Gemini) run | `engine\agy.py`: its gate hook install, settings, IDLE_RUNNER, quota reading, log checks, files changed outside | v1's gemini_run and agy_gate cases pass with a fake agy | 14 | 7 |
+| 26 Shared starts | `engine\bases.py`: saving a base, forking it, keep-warm pings and their limits | v1's base cases pass | 12 | 5 |
+| 27 A pass, part 1 | `engine\trigger.py`: lock, recovery of lost runs (`current_run.json` and `current_reply.json`), half-done approvals, pruning logs, the internet check, upkeep calls, plan, decide, probe | a pass with fakes logs v1's decisions for v1's cases | 7 | 7 |
+| 28 A pass, part 2 | `engine\trigger.py`: the run loop, records, chaining, STATUS.md, crash handling, `--dry-run`, `--status`, `--calibrate` | a crash outside a run writes its notice; a keep-going build chains | 8 | 6 |
+| 29 Hooks | `v2\hooks\`: gate.py, agy_gate.py, heartbeat.py, statusline.py, with their tests, resolving v2's data root via `--data`, `THINKERER_DATA` or `v2\local.toml` | v1's gate tests' cases pass | 24 | 5 |
 | 30 Engine API and Windows tasks | `engine\api.py` (queue, next chance, now, start a task, pass, pause, resume) and `engine\schedule.py` | `api.queue` equals the pass's queue for the same data; task XML matches v1's settings | 4 | 6 |
 
 ### G4. Stages, Needs you and replies (steps 31–34, about 25% of a window)
@@ -92,7 +92,7 @@ The registry every flow reports to, and the answers at once.
 | Step | What it builds and tests | Done when | Lines | ≈ % |
 |---|---|---|---|---|
 | 31 Stages and Needs you | `flows\registry.py`, `flows\needs.py`: the Flow protocol, urgency order, problems as stages, the completeness tests of SPEC 7 (with fake flows until each flow joins) | the registry test fails for a flow or a user-waiting stage left out | 9 | 6 |
-| 32 Replies | `engine\lanes.py` and `flows\reply.py`: the lane, its gates, the reply run and its parse, When, the app's note when a gate holds | every gate row of SPEC 5.6 is a test; the parse rejects a reply without Outcome and reads Rule: | 2 | 8 |
+| 32 Replies | `engine\lanes.py` and `flows\reply.py`: the lane (`current_reply.json`, stale `reply.lock` takeover, per-run gate files), its gates, the reply run (no shell, single try) and its parse, When, the app's note when a gate holds or a reply fails | every gate row of SPEC 5.6 is a test; the parse rejects a reply without Outcome and reads Rule: | 2 | 8 |
 | 33 Do it now, Resume, per-app activity | Do it now from a reply or its button, Resume's two choices, `app`/`work` on runs for Right now and Last done | Resume → Run now skips only the spend zone and the idle wait | 3 | 6 |
 | 34 Notifications | `engine\notify.py` (SPEC 5.9, F1): one Windows notification per new waiting stage, opening its place; quiet at night except a stuck step; the Settings switch; text passed to powershell.exe as data | a fake notifier gets one call per new stage, none at night but a stuck step's, none when switched off | 1 | 5 |
 
@@ -115,13 +115,13 @@ The phases of a piece of work, form to report.
 
 | Step | What it builds and tests | Done when | Lines | ≈ % |
 |---|---|---|---|---|
-| 41 What it becomes | `flows\form.py` and build environments (page, Windows program, Android app, emulator) | v1's buildenv cases pass | 20 | 6 |
-| 42 Plan and checks | `flows\build.py`: form, plan (drawing the map), plan check by the other family (E19), skipped checks recorded | a Claude plan gets a Gemini check, a strict one gets 'skipped' with its reason | 50 | 8 |
-| 43 The guide book | `flows\guide.py`: the guide phase, drafts, approval with the map, rule changes in the guide | an approved guide stays approved after a byte-identical migration | 9 | 7 |
-| 44 Briefs | `flows\build.py`: brief and brief check, groups, efforts, drafts, map code lines | a brief never spans function and Look steps | 3 | 7 |
+| 41 What it becomes | `flows\form.py` and build environments (page, Windows program, Android app, emulator) | v1's buildenv cases pass | 21 | 6 |
+| 42 Plan and checks | `flows\build.py`: form, plan (drawing the map), plan check by the other family (E19), skipped checks recorded | a Claude plan gets a Gemini check, a strict one gets 'skipped' with its reason | 48 | 8 |
+| 43 The guide book | `flows\guide.py`: the guide phase, drafts, approval with the map, rule changes in the guide | an approved guide stays approved after a byte-identical migration | 10 | 7 |
+| 44 Briefs | `flows\build.py`: brief and brief check, groups, efforts, drafts, map code lines | a brief never spans function and Look steps | 4 | 7 |
 | 45 Steps | `flows\build.py`: step (with the shared start), ticks, BLOCKED, `flows\investigate.py` and calls | a blocked step gets INVESTIGATE.md and a Needs-you stage | 22 | 8 |
-| 46 Unstuck and audits in work | unstuck by the other family, audits catch-up, the second check before the report | unstuck runs once per stuck step | 0 | 6 |
-| 47 Final check, fix and report | final check (other family), final fix, report, keep-going behaviour | a Claude-built app's final check goes to Gemini or is skipped, never to Claude | 2 | 7 |
+| 46 Unstuck and audits in work | unstuck by the other family, audits catch-up, the second check before the report | unstuck runs once per stuck step | 1 | 6 |
+| 47 Final check, fix and report | final check (other family), final fix, report, keep-going behaviour | a Claude-built app's final check goes to Gemini or is skipped, never to Claude | 3 | 7 |
 | 48 The manual | `flows\manual.py` | v1's manual cases pass | 10 | 5 |
 
 ### G7. Changes, looks and the map (steps 49–54, about 44% of a window)
@@ -153,15 +153,15 @@ Every page's data as JSON, and every action.
 
 | Step | What it builds and tests | Done when | Lines | ≈ % |
 |---|---|---|---|---|
-| 62 The server | `web\server.py`: routes, the shell, security headers, Origin and token, static files, the app file route, old URL redirects | v1's security cases pass (Origin null refused, paths refused) | 35 | 8 |
+| 62 The server | `web\server.py`: routes, the shell, security headers, Origin and token, static files, the app file route (pictures and attachment downloads only, never raw look/attachment HTML), `/manual/...` under `MANUAL_CSP`, `POST /api/attach/...`, old URL redirects | v1's security cases pass (Origin null refused, paths and look HTML refused) | 30 | 8 |
 | 63 Side panel and live | `web\live.py`, `views\side.py`: dial, week column, chips, Gemini, cost, Now, counts (E22) | counts and Needs you agree in one view | 23 | 6 |
 | 64 Home | `views\home.py`: the showpiece's data (D4, E28): tonight's sky with what ran, Right now and Next; ▶ Do it now on every Next row (D18, E29); Needs you cards; the apps of tonight; the idea box and the week's shelf | the fixture of every Needs-you case shows on Home; every Next row starts its own task | 5 | 7 |
 | 65 Ideas and an idea | `views\ideas.py`, `views\idea.py`, their actions (add, edit, decide) | an approved idea's page sends you to its app | 15 | 7 |
 | 66 Apps and an app: top and conversation | `views\apps.py`, `views\app.py`: covers, tiles and rows, Only what's being worked on, the + tile (D3, D14, D16: E27), Right now and Last done, the Conversation tab | every app in the fixture is on Apps once; the filter hides exactly the apps with nothing being done | 14 | 8 |
 | 67 An app: Work and Map tabs | the track, steps, guide book and manual, picker, design, hand-over, Earlier work, the map tab's data | each stage of the build flow shows on the Work tab | 53 | 9 |
 | 68 An app: About tab and the paperclip | About: audits, rules (D9), manual, cost, activity, requests and results; the 📎's panel of the app's files (D8: the one attachment place) | the 📎's panel lists every attachment of the app; adding and removing work | 21 | 6 |
-| 69 Settings and Activity | `views\settings.py` (with held back: E25), `views\activity.py` | every setting v1 had is settable | 40 | 8 |
-| 70 Actions on an app | messages (start a reply), map draft, undo, Leave it out, requests, hand-over, audits, pick, guide approval, answers | every action checks its input and target | 32 | 8 |
+| 69 Settings and Activity | `views\settings.py` (with held back: E25), `views\activity.py` | every setting v1 had is settable | 28 | 8 |
+| 70 Actions on an app | messages (start a reply), map draft, undo, Leave it out, requests, hand-over, audits, pick, guide approval, answers | every action checks its input and target | 31 | 8 |
 | 71 Take it back | every writing action goes through the journal; Take it back on messages, decisions, picks and answers, and its refusals (SPEC 5.10, E33) | each kind of action can be taken back before its run starts, and not after | 0 | 5 |
 
 ### G10. Pages in TypeScript (steps 72–80, about 62% of a window)
@@ -193,7 +193,7 @@ Last of the building: v1's data into v2's layout and back.
 
 | Step | What it builds and tests | Done when | Lines | ≈ % |
 |---|---|---|---|---|
-| 83 Reading v1 | `migrate\v1.py` and a fixture builder shaped like today's data (every case in the inventory's careful list) | the fixture has each careful case | 0 | 7 |
+| 83 Reading v1 | `migrate\v1.py` and a fixture builder shaped like today's data (every case in SPEC 9.4) | the fixture has each case of SPEC 9.4 | 0 | 7 |
 | 84 Facts | `migrate\facts.py` over both layouts (SPEC 9.4) | facts of the fixture match a hand-written expected file | 0 | 6 |
 | 85 Forward: check, resolve, copy | the checks, resolving apps (the dry-run table), copying whole | the dry run prints today's mapping as SPEC 9.2 lists it | 0 | 8 |
 | 86 Forward: move, rewrite, seed | moving per app, rewriting paths, dropping bases, old shapes converted, timelines seeded, app.json, gitignore, the commits | facts(v1) == facts(migrate(v1)) | 0 | 8 |
@@ -219,10 +219,10 @@ As for any app (V2-PROMPT 6.6): the user tries v2 on the copy, then picks.
 
 | Step | What it builds and tests | Done when | Lines | ≈ % |
 |---|---|---|---|---|
-| 97 Shadow passes | `shadow\`: the in-memory migration, a dry decision, pairing with v1's logs | a shadow pass writes only its record | 0 | 7 |
+| 97 Shadow passes | `shadow\`: metadata-only temporary migration (SPEC 10), a dry decision, skipping comparison while v1 holds `lock.json`, pairing with v1's logs | a shadow pass writes only its record and never touches v1's live files | 0 | 7 |
 | 98 Comparing decisions | the classifier of expected differences, `SHADOW.md`, `/activity#shadow` | each expected kind of difference of SPEC 10 has a test | 1 | 6 |
 | 99 A day side by side | install the shadow task; at least a day of v1's real decisions | a day with no unexpected difference | 0 | 3 |
-| 100 The switch and going back | scripts for the switch and for going back (tasks, hooks, shortcut, port, agy hook, migration), each with a dry run that shows every change first | both scripts' dry runs list every change; the user presses the switch | 0 | 7 |
+| 100 The switch and going back | scripts for the switch and for going back (tasks, `~/.claude/settings.json` hooks with `--data`, shortcut, port, both Windows and Ubuntu `~/.gemini/config/hooks.json`, migration), each with a dry run that shows every change first | both scripts' dry runs list every change; the user presses the switch | 0 | 7 |
 | 101 Done | `test_features.py` in fail mode, v2's README and CLAUDE.md, the final report | V2-PROMPT 8 holds | 0 | 5 |
 
 ### G15. Answering from your phone (steps 102–105, about 20% of a window)
@@ -232,8 +232,8 @@ SPEC 11.1 (F2). After the switch, because it acts on the real data and needs v2 
 | Step | What it builds and tests | Done when | Lines | ≈ % |
 |---|---|---|---|---|
 | 102 Needs you for the phone | `flows\phone.py`: `needs.json` in the meeting place after each change, only the questions and their choices | the snapshot matches Needs you; a strict app's stage carries nothing but its kind | 0 | 5 |
-| 103 Pairing | Settings → The phone: a one-time code and its QR picture, `state\phone\key`, Unpair | after Unpair, events signed with the old key are refused | 0 | 5 |
-| 104 Answers from the phone | the phone's events applied once each through `web.actions` with the same checks; refusals logged; "Answered from your phone" in the timeline | every refusal case of SPEC 11.1 is a test; an answer applied twice does nothing | 1 | 7 |
+| 103 Pairing | Settings → The phone: a one-time 256-bit code and its QR picture, `state\phone\key`, Unpair (deletes key and paired device) | after Unpair, events signed with the old key are refused | 0 | 5 |
+| 104 Answers from the phone | `flows.phone.sync` polling (in upkeep and server), canonical HMAC-SHA256 verification (`hmac.compare_digest`), applying events once each through `web.actions` with the same checks; refusals logged; "Answered from your phone" in the timeline | every refusal case of SPEC 11.1 is a test; an answer applied twice does nothing | 1 | 7 |
 | 105 The phone app's proposal | the phone app as v2's own idea: its proposal, written with the phone block's prompt, for the user to approve like any app | the proposal waits on the Ideas page | 0 | 3 |
 
 ## Appendix: which lines each step pins
@@ -253,24 +253,24 @@ not built.
 | 08 Work items | B037, B046, B048, F010–F011, F015, N007. Dropped with the user's yes, not built: B037, B048 |
 | 09 Plans and briefs | F012, F014 |
 | 10 Timelines and runs | B030, E17, E20–E21, K001, K017, K019, S024, V007–V009. Dropped with the user's yes, not built: B030 |
-| 11 State | — (no v1 line; see the step) |
+| 11 State | Q056–Q057, Q059, Q061 |
 | 12 Its own commits | E34, Z34 |
 | 13 The action journal | E33 |
-| 14 Usage readings | Q035–Q038 |
-| 15 Claude's limits | F003, Q022–Q026, Q052–Q053, Q055, Q067–Q068, Q083–Q084, Q092–Q093 |
+| 14 Usage readings | Q035–Q038, Q063 |
+| 15 Claude's limits | F003, Q022–Q026, Q052–Q055, Q060, Q067–Q068, Q083–Q084, Q092–Q093 |
 | 16 Other players' limits | G001–G002, G007, G013, G023–G025 |
-| 17 The gates | — (no v1 line; see the step) |
-| 18 Windows and probes | Q004–Q021, Q027–Q028 |
-| 19 The user's activity | Q043–Q044, Z12, Z19 |
+| 17 The gates | Q012–Q021, Q027–Q028 |
+| 18 Windows and probes | Q004–Q011 |
+| 19 The user's activity | Q043–Q044, Q047, Z12, Z19 |
 | 20 Phase descriptors | F004, F007–F008, R035–R036, S004, S010, S037 |
-| 21 The queue | G003–G006, G008–G012, G014–G017, G032, G034, G046–G047, K004, Q029, Q041, Q045–Q046, Q062, X037 |
-| 22 The run watcher | S025 |
+| 21 The queue | G003–G006, G008–G012, G014–G017, G032, G034, G046–G047, K004, Q029, Q039, Q041, Q045–Q046, Q062, X037 |
+| 22 The run watcher | S025, S029 |
 | 23 A Claude run: its files | R006, R019, R024, R028–R032 |
 | 24 A Claude run: the process | B027–B028, R025–R027, Z20–Z21 |
-| 25 An agy (Gemini) run | G026–G028, R020–R023, S012–S017 |
-| 26 Shared starts | R039–R040, R043–R050 |
-| 27 A pass, part 1 | S026, Z11, Z13–Z14, Z17, Z22 |
-| 28 A pass, part 2 | Z04–Z07, Z09, Z15–Z16 |
+| 25 An agy (Gemini) run | G026–G028, Q040, R020–R023, S012–S017 |
+| 26 Shared starts | Q064, R039–R041, R043–R050 |
+| 27 A pass, part 1 | S026, S030, Z11, Z13–Z14, Z17, Z22 |
+| 28 A pass, part 2 | Q058, Z04–Z07, Z09, Z15–Z16 |
 | 29 Hooks | A019–A020, Q032–Q034, R007–R018, R033–R034, S008, S011, S032, X038, Z18 |
 | 30 Engine API and Windows tasks | Z01–Z03, Z24 |
 | 31 Stages and Needs you | E14–E16, N005–N006, N008–N011. Dropped with the user's yes, not built: N005 |
@@ -283,13 +283,13 @@ not built.
 | 38 Rules | B025–B026, F001, K003, K021, R001, V001–V006, X002–X007, X010–X016, X018–X022, X025, X028–X034, X041, X047–X052, X054, X056, X066, X073 |
 | 39 Privacy and data rules | S001–S002, X001, X008–X009, X017, X023–X024, X026–X027, X036, X040, X053, X055 |
 | 40 A rule from the conversation | E31 |
-| 41 What it becomes | B001–B010, B041, B070, F013, R002–R005, S003, Z25–Z26 |
-| 42 Plan and checks | B022–B024, B029, B031, B033–B036, B038–B040, B042–B045, B047, B049–B053, B057–B058, B073, E19, G018–G022, G029–G031, G033, G035–G040, Q048–Q051, S028, X044–X046, X063 |
-| 43 The guide book | W010–W013, W015–W016, W028–W029, W031. Dropped with the user's yes, not built: W016 |
-| 44 Briefs | K020, R037–R038 |
+| 41 What it becomes | B001–B010, B041, B070, F013, R002–R005, S003, S031, Z25–Z26 |
+| 42 Plan and checks | B023–B024, B029, B031, B033–B036, B038–B040, B042–B045, B047, B049–B053, B057–B058, B073, E19, G018–G022, G030–G031, G033, G035–G040, Q048–Q051, S028, X044–X046, X063 |
+| 43 The guide book | S036, W010–W013, W015–W016, W028–W029, W031. Dropped with the user's yes, not built: W016 |
+| 44 Briefs | K020, R037–R038, S034 |
 | 45 Steps | B012, B016–B019, B032, B054–B055, C008–C010, C030, N001–N004, R042, R051–R053, S033, S035 |
-| 46 Unstuck and audits in work | — (no v1 line; see the step) |
-| 47 Final check, fix and report | B020–B021 |
+| 46 Unstuck and audits in work | G029 |
+| 47 Final check, fix and report | B020–B022 |
 | 48 The manual | W001–W008, W014, Z28 |
 | 49 The map | A027, F006, M001–M004, M007–M017, M037, M044, M053–M054, W009 |
 | 50 Map runs and the draft | E03, M025–M034, M049, M052, P010, S021–S023. Dropped with the user's yes, not built: M033 |
@@ -304,15 +304,15 @@ not built.
 | 59 Audits: checks and growth | A001, A003, A008–A011, A013–A015, A030–A031, Q030–Q031, Q042, Z36 |
 | 60 Add a folder | P028–P032, S018–S020 |
 | 61 Costs | K005–K016, X043 |
-| 62 The server | S029–S031, S034, S036, S040–S056, U001–U002, U004, U012–U015, U024–U025, U028, U030, Z23, Z31. Dropped with the user's yes, not built: S042, U012, U024 |
+| 62 The server | S040–S056, U001–U002, U004, U012–U015, U024–U025, U028, U030, Z23, Z31. Dropped with the user's yes, not built: S042, U012, U024 |
 | 63 Side panel and live | E22, F018, K022, K025, K027, Q072, Q074–Q076, Q082, Q086, Q090, Q096–Q100, U017–U022 |
 | 64 Home | E29, N012, U011, U016, U029 |
 | 65 Ideas and an idea | A032, G041, I013–I025 |
 | 66 Apps and an app: top and conversation | E27, P038–P040, P048, P050, P055–P057, U023, U026–U027, V010–V011 |
 | 67 An app: Work and Map tabs | B062–B069, B071–B072, B074–B079, I026–I029, L026, L028, L032–L035, M038–M039, M041–M042, M047–M048, M055–M056, M058, Q077–Q081, Q087, W019–W027, W030, W032–W033. Dropped with the user's yes, not built: B066 |
 | 68 An app: About tab and the paperclip | A029, A033–A036, T015–T018, T020–T021, T023–T025, X058–X062, X064–X065 |
-| 69 Settings and Activity | E25, G042–G045, I030, K018, K023–K024, K026, K028–K029, Q039–Q040, Q047, Q054, Q056–Q061, Q063–Q066, Q069–Q071, Q073, Q085, Q088–Q089, Q091, Q094–Q095, Q101–Q102, U003, Z32 |
-| 70 Actions on an app | C022–C023, C027, C029, M045–M046, M050–M051, P037, P041, P043, P045, P049, P054, P059–P060, R041, R054–R061, X067–X072, X074 |
+| 69 Settings and Activity | E25, G042–G045, I030, K018, K023–K024, K026, K028–K029, Q065–Q066, Q069–Q071, Q073, Q085, Q088–Q089, Q091, Q094–Q095, Q101–Q102, U003, Z32 |
+| 70 Actions on an app | C022–C023, C027, C029, M045–M046, M050–M051, P037, P041, P043, P045, P049, P054, P059–P060, R054–R061, X067–X072, X074 |
 | 71 Take it back | — (no v1 line; see the step) |
 | 72 Build and base | E07, Z33 |
 | 73 Side panel and Home | E28, F005, U005–U010. Dropped with the user's yes, not built: U005, U007 |
@@ -357,4 +357,9 @@ not built.
 - The migration round trip on the fixture and the real copy (steps 86–88).
 - A day side by side with no unexpected difference (step 99).
 - No module over 1,500 lines; the user approved the guide, the looks and the switch.
+
+## Checked by Gemini 4 Neon (2026-12-17)
+- Added `v2/local.toml` to `.gitignore` and `reply` config keys in step 01 so personal deny-list entries can't be committed.
+- Reassigned 32 misplaced engine/flow lines in the appendix (and updated their step line counts): moved `Q012–Q021, Q027–Q028` from step 18 to step 17 (matching step 17's "Done when"); moved `S029` (22), `S030` (27), `S031` (41), `S034` (44), `S036` (43) out of step 62; moved `Q056–Q057, Q059, Q061` (11), `Q063` (14), `Q054, Q060` (15), `Q047` (19), `Q039` (21), `Q040` (25), `Q064` (26), `Q058` (28) out of step 69; moved `R041` out of step 70 into step 26; moved `G029` (46) and `B022` (47) out of step 42.
+- Aligned steps 19, 23, 27, 29, 32, 62, 83, 97, 100, 103 and 104 with the SPEC.md fixes: added `engine\wsl.py` in step 19, per-run gate files and `current_reply.json` in steps 23/27/32, hook data-root resolution in step 29, safe `/manual/...` and `POST /api/attach/...` in step 62, replaced the missing "inventory's careful list" reference in step 83 with `SPEC 9.4`, replaced in-memory shadow migration in step 97 with metadata-only temp staging + `lock.json` skip, added Ubuntu `~/.gemini/config/hooks.json` in step 100, and added key deletion on Unpair and canonical HMAC-SHA256 + `flows.phone.sync` in steps 103–104.
 
