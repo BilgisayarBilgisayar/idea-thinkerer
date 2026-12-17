@@ -7,8 +7,8 @@ three looks of their own to pick from at the end, as every app does.
 **On 12-17 you answered every item of "Before you approve".** This version builds your answers in;
 the last section lists them.
 
-Gemini checks this guide, `FEATURES.md`, `SPEC.md` and `PLAN.md` next. Then you approve, or change
-what you want. No v2 code is written before that.
+Gemini has checked this guide, `FEATURES.md`, `SPEC.md` and `PLAN.md`, and Claude has reviewed its
+changes. Now you approve, or change what you want. No v2 code is written before that.
 
 ## What changes for you
 
