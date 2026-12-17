@@ -198,7 +198,7 @@ app recorded from 12-02 to 12-17: 115 runs, 4 approvals, 1 "ask for changes", no
 
 | | Proposal | Evidence | What you'd lose | Recommended |
 |---|---|---|---|---|
-| D1 | **Drop the Gemini plan review** (the opt-in card and its states). Since 12-16 the other side checks every plan anyway | Never used (`council.json` empty) | An extra Gemini review by the council script | Drop (14 lines) |
+| D1 | **Drop the old optional "Gemini review" card** (v1's "council"). You switch it on per idea, it sends the plan through the council script, and a run then revises the plan from Gemini's answer. **This is not the checking you set up on 12-16:** Gemini checking Claude's plans and briefs, and Claude checking Gemini's, stays, and v2 makes it stricter (never the writer's own model) | Never switched on (`council.json` is empty) | An optional extra review on top of the check every plan already gets | Drop (14 lines) |
 | D2 | **Ideas from Claude and Gemini go on a shelf** with "Propose this" and a "Give me ideas" button, instead of a weekly automatic suggestion. Agreed with you on 12-07, never built | Suggestions have never run | Nothing; it was agreed | Yes (3 lines) |
 | D3 | **Projects page: covers only** (no Rows or Tiles) | You use covers | Two views | Drop (1) |
 | D4 | **One Home look** instead of two | You use Tonight | The Loop | **Your choice:** recommended keep Tonight only (6) |

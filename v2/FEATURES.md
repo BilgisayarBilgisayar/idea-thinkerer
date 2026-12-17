@@ -42,7 +42,7 @@ gives each proposal its evidence, a picture where one helps, and a recommendatio
 
 | D | Proposal | Evidence of use | Lines |
 |---|---|---|---|
-| D1 | Drop the Gemini plan review (the "council"): the opt-in card, its states and the council_revise run. The plan check by the other model (since 2026-12-16) does the same job on every plan | `state\council.json` is empty; never run | 14 |
+| D1 | Drop the optional Gemini plan review (the "council"): the opt-in card, its states and the council_revise run. Not the cross-checks agreed on 2026-12-16: the other model's plan and brief checks stay (and get stricter, E19), and the plan check already does the council's job on every plan | `state\council.json` is empty; never run | 14 |
 | D2 | Claude's and Gemini's own ideas go on a shelf with "Propose this", plus a "Give me ideas" button, instead of a weekly automatic suggest run and automatic proposals of Gemini's lines (PRODUCT 3A, agreed on 12-07 and never built) | suggest has never run (held in `hold.json`) | 3 |
 | D3 | The Projects page's Rows and Tiles views go; covers stay | `projects_view` = covers | 1 |
 | D4 | One Home look instead of two: the user picks which (Tonight is the one in use) | `home_look` = tonight | 6 |
