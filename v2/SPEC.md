@@ -1075,3 +1075,6 @@ The idea thinkerer uses the block itself, after the switch (PLAN G15):
 
 ## Checked by Gemini 4 Neon (2026-12-17), reviewing 5e82f33
 - Hardened E36 (Privacy and Gemini switches in 8.2): tightening clamps open internet to `packages` (X007/X022), clears `allow_gemini` and drops any saved `base_session` (X054); switching while a run is active on the app is refused (409); loosening requires server-verified `confirmed: true` + stale hash `h` (never via phone or Take it back); work rules forms still refuse loosening a strict project (X066); and for folderless apps `gemini_allowed` checks `rules.json` and "Put it in a new folder" carries `privacy` and `allow_gemini` into `projects.toml` (and turning Strict off clears any work `rules.json` strict override).
+
+## Checked by Claude Opus 5.5 (2026-12-17), reviewing Gemini's check of 5e82f33
+- Nothing to change. The E36 hardening matches X006, X007, X022, X029, X033, X054 and X066, and the steps add up to 670%.
