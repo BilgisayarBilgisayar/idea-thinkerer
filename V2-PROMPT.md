@@ -91,6 +91,9 @@ approve", each with what it costs.
    way it won't disturb the workflow we agreed on"). **Unless the user says directly** that they want it
    done without waiting for the next idle session; then the work runs at once too. The limits (wrap-up,
    the week's pace, Gemini's limits) still hold, and the page says plainly when and why an answer waits.
+   **Resuming lets you choose** (the user, 2026-12-17): "Resume" offers both "run now" (the queue starts
+   at once, within the limits) and "wait for the usual time" (the last hour of the window), saying when
+   that is.
 8. **What it is doing, per app.** Each app's (and idea's) page shows what runs on it right now and what
    ran on it last, with what came of each: the same as Settings' activity and recent runs, but only this
    app's. "Right now" and "last done" are the first thing on the page when something is running or just
