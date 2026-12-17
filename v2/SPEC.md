@@ -1,0 +1,808 @@
+# Idea thinkerer v2: the design
+
+Written for the builders of v2 (Claude, who builds, and Gemini, who checks), and for the user where
+they want the detail behind `GUIDE.md`. It follows V2-PROMPT.md. `FEATURES.md` lists every behaviour v2
+keeps, changes or (with the user's yes) drops; this file says how v2 is shaped to do them. `PLAN.md`
+gives the order of the work.
+
+Where this file and a "keep" line in FEATURES.md seem to disagree, the line wins: v2 keeps what the
+user sees and does, and this file only reshapes the inside.
+
+**Before the user approves:** a choice marked *(D…)* or *(open)* follows the recommendation in
+GUIDE.md's "Before you approve". If the user decides otherwise, the brief for that group changes the
+part concerned. Nothing else in this design depends on those choices, unless the choice says so.
+
+## 1. What v2 is
+
+The same app with a cleaner shape. It spends Claude's and Gemini's unused quota on the user's ideas:
+an idea becomes a proposal, an approved proposal becomes an app with a page of its own, the app is
+planned, agreed in a guide book, built in Ubuntu's sandbox, given a look the user picks, checked by
+the other model and handed over into the user's folder. The user's own projects are audited, mapped
+and changed the same way.
+
+What is new in shape (V2-PROMPT 4):
+1. **The app is the unit.** One page, one folder (`projects\<name>\`), one map, one conversation,
+   and one hand-over path per app. An idea is only an idea until it is approved.
+2. **Flows report their stages.** Each flow (proposal, build, change, looks, requests, audits, map,
+   hand-over) says for each thing where it stands and whether it waits for the user. Needs you, the
+   app page's track, "Right now" and the queue are all built from those reports. None of them keeps
+   its own list of special cases.
+3. **Small modules.** No file is over about 1,500 lines. The engine, each flow, storage and the pages
+   are separate, and the pages talk to the engine only through one public API.
+4. **Answers at once, work in the idle session.** A message gets a short reply right away. The
+   work itself still waits for the agreed time, unless the user says plainly that they want it now.
+
+## 2. Languages
+
+*(open: GUIDE.md "Languages"; recommended A)*
+
+| Area | Language | Why |
+|---|---|---|
+| Engine, flows, storage, migration, server | Python 3.13, standard library only | v1's engine works and its tests are Python. Processes, files and Windows tasks are Python's strength. No packages, as now |
+| Pages | **A:** TypeScript in the browser. The server sends each page's data as JSON (a *view model*), and the page script draws it | The pages are where v1 grew largest (webui.py is 7,000 lines of HTML in Python strings). The map and Home's looks are already TypeScript. Typed view models catch mistakes that HTML strings hide |
+| Hooks | Python | As v1, small and tested |
+| Prompts | Markdown templates | As v1 |
+| Phone block | A Python reference version with tests. Kotlin is written by each app's own build steps | A reference that runs in tests, and the real phone code built for each app |
+
+**How TypeScript is built and tested.** Node and `tsc` exist only in Ubuntu (WSL), not on Windows.
+The compiled JavaScript is committed (`v2\web\static\`), as v1 does with `static\home\`, so running
+v2 needs no Node. A step that changes TypeScript compiles it in Ubuntu through a script file
+(`v2\web\build.sh`, run with `wsl.exe`; see CLAUDE.md on quoting) and runs `node --test` on
+`v2\web\tests\`.
+
+**The contract between the two languages.** Python tests build each page's view model from fixture
+data and write it to `v2\web\fixtures\<page>-<case>.json`. The TypeScript tests draw those same files
+and check what the user would see: texts, buttons, links. If a view model changes shape without its
+page changing too, the TypeScript tests fail. A test on each side checks that the fixture files and
+the view models' field lists are the same (`v2\web\fixtures\SHAPES.json`, written by Python).
+
+**Option B, if the user picks it:** the pages stay HTML written by Python, split into one module
+per page with a shared `html.py` for escaping and parts. The view models stay the same, and Python
+renders them instead of TypeScript. The picker, the map and Home's look still need their
+scripts, as in v1. PLAN.md's G10 then becomes "Python page modules", at about the same size.
+
+## 3. Data
+
+### 3.1 Where data lives
+
+v2 never writes in v1's folder. Its data has a root of its own, given by `THINKERER_DATA` or by
+`data_root` in `v2\local.toml` (git-ignored):
+- **While building:** `<worktree>\v2-data\`, a copy of the live data made by `copy-data`
+  (section 9.1). Tests use temporary folders, never `v2-data\`.
+- **Side by side:** v2 reads v1's live folders read-only and turns them into v2's layout *in
+  memory* for each shadow pass (section 10). It writes only its own shadow log.
+- **After the switch:** `C:\Projects\thinkerer-data\`, outside every git worktree, so no code
+  update and no commit can ever touch it. The code can move (from the worktree into the main
+  folder after the week); the data root stays where it is.
+
+### 3.2 The layout
+
+```
+<data>\
+  projects.toml                 the user's projects (format as v1; v2 adds nothing it can't read)
+  config.toml                   the user's own overrides of v2\config.default.toml (may be absent)
+  ideas\                        a local git repository, never pushed
+    inbox.md                    as v1
+    inbox.json                  the link from an idea line to its proposal and app (was state\inbox.json)
+    proposals\<stem>.md         proposals for new apps, until they are approved
+    attachments\<key>\          files given with an idea or a new-app proposal
+    timelines\<key>.jsonl       the conversation of an idea, until it becomes an app
+    about-me.md  app-principles.md  learned.md  taste.json
+    shelf.md                    ideas Claude or Gemini offer, waiting for "Propose this" (D2)
+  projects\                     a local git repository, never pushed
+    .gitignore                  code folders, caches, attachments, *.tmp (section 3.6)
+    <name>\                     one per app: built here, your folder, or the idea thinkerer itself
+      app.json                  who it is (section 3.3)
+      timeline.jsonl            its conversation, in time order (section 6)
+      MAP.md  .map\  CHANGE.md  its one map, the map's draft and history, the open change
+      proposals\<stem>.md       proposals about this app: its first proposal, offers, audit setups
+      work\<id>\                one per piece of work (was lab\<slug>\), same files as v1 inside
+      looks\<id>\               looks drawn for it, with pick.json
+      attachments\  requests.json  results.json  reports\  units.json  audit_check.json
+      copy.json  INTAKE.md  MANUAL.html  manual.json  manual_ask.json
+  copies\<name>\                the app's own copy of each app with a folder (git clones; as v1)
+  state\                        runtime data (as v1's state\, plus the files in 3.5)
+  logs\<date>\                  run logs, decisions, crash notes (as v1)
+```
+
+A request copy (v1's `lab\<name>-requests\`) becomes `projects\<name>\work\requests\`. It is still
+a fresh copy for each batch and is still marked `"requests": true`.
+
+`_claude`, the idea thinkerer itself, is an app like the others (`projects\_claude\`), with its map,
+audits and conversation. Work on it is done in Claude Code sessions, as now. It gets no copy and
+no self-update, until the user decides on NEXT-PLAN 7 *(open)*.
+
+### 3.3 Identity
+
+| Thing | Key | Where it is written |
+|---|---|---|
+| Idea | the exact inbox line (as v1). Its page and folders use `idea-<sha256(line.strip())[:10]>` (as v1) | `ideas\inbox.json`: `{line: {proposal, at, app}}` |
+| Proposal | its file stem (as v1: `unique_slug(slugify(line))`) | the file name; in `inbox.json`; in runs and attempts keys |
+| App | its name: letters, digits, `-` and `_`, unique without case (v1's rule for Take in) | the folder `projects\<name>\`, `app.json`, `projects.toml` once it has a folder |
+| Work | `<id>`: the stem of the proposal it came from (as v1's slug), unique within the app | `projects\<name>\work\<id>\item.json` `id`, `app` |
+| Run | v1's run id (`YYYYMMDD-HHMMSS-<kind>`) | runs.json, logs |
+
+`app.json`:
+
+```json
+{"name": "watch-companion", "title": "Watch Companion", "kind": "built_here",
+ "created": 1765000000.0, "from": ["movie-and-series-companion-app-linked-to-my-stremi"],
+ "folder": "C:\\Projects\\WatchCompanion", "picture": "film"}
+```
+
+`kind` is `built_here` (an app that started as an idea here), `your_folder` (added from a folder of
+the user's), or `itself` (`_claude`). `folder` is null until a built-here app has a folder.
+`projects.toml` stays the one place for a project's `path`, privacy and rules. `app.json` repeats
+`folder` only so that pages can show it without parsing TOML, and `store.apps` keeps the two in step.
+This is the only file v2 writes `path` to.
+
+**When an idea becomes an app** (the user approves a new-app proposal), `flows.proposal.approve`:
+1. picks the app's name from the proposal's title (`slugify`, made unique against both
+   `projects\` and `projects.toml`),
+2. makes `projects\<name>\` with `app.json`,
+3. moves the proposal into `projects\<name>\proposals\`, the idea's timeline into
+   `timeline.jsonl`, and its attachments into `attachments\`,
+4. writes `app` into `inbox.json`, and
+5. sets up `work\<stem>\` (v1's `lab.setup_item`).
+
+Steps 2–5 write to a temporary name first and rename at the end, so a crash leaves either the old
+state or the new one. The next pass finishes a half-done approval it finds (`approving` in
+`app.json`).
+
+**A proposal about an existing app** (an idea line marked `(project name)`, an offer from a change,
+an audit setup) is written straight into `projects\<name>\proposals\`. It never becomes an app of its
+own. Approving it sets up `work\<stem>\` in the same app.
+
+### 3.4 Formats kept as they are
+
+v2 reads and writes these exactly as v1 does (FEATURES F lines): proposals (fields and sections),
+`inbox.md`, `item.json` (plus `id` and `app`, minus `base_session` after the migration),
+`PROGRESS.md`, `PLAN.md` with `## Brief groups`, briefs and drafts, step reports with
+`## Calls I made`, `GUIDE.md` with `## Part:` sections, `.guide\state.json` and `design.json`,
+`MAP.md` (`maps.parse`/`render`), `.map\` (state, draft, snapshots, changes), `CHANGE.md`, `design\`
+and `looks.md`, `pick.json`, `taste.json`, `rules.json`, `players.json`, `form.json`,
+`requests.json`, `results.json`, `units.json`, `settings.json`, `runs.json` entries (plus the fields in
+3.5), `attempts.json` keys, `usage.json`, `gemini_usage.json`, `ubuntu.json`, the gate files and
+`projects.toml`.
+
+Files are written atomically (a `.tmp`, then a replace), and text keeps its own line endings
+(`store.files`). Hashes in `.guide\state.json` and `.map\draft.json` point at file bytes, so no
+code path re-renders `MAP.md` or `GUIDE.md` unless it means to change them.
+
+### 3.5 New files and fields
+
+| File | Format | Written by |
+|---|---|---|
+| `projects\<name>\app.json` | 3.3 | store.apps |
+| `timeline.jsonl` (app) and `ideas\timelines\<key>.jsonl` (idea) | one JSON object per line (section 6) | store.timeline, and nothing else |
+| `state\run_now.json` | `{"until": <reset epoch>, "at": <epoch>}`, written by "Resume → Run now" | web, through engine.api |
+| `state\reply.lock` | like `lock.json`, for the reply lane | engine.lanes |
+| `state\shadow\<date>.jsonl` | one record per shadow pass (section 10) | shadow |
+| runs.json entry: `app`, `work`, `phase`, `cost_key`, `lane` | the app and work it ran on, its phase, its cost type, `main` or `reply` | engine.trigger, from the task |
+| `current_run.json`: `app`, `work` | the same, for "Right now" | engine.claude, engine.agy |
+| `ideas\shelf.md` | `- line (from Claude, date)` bullets (D2) | flows.proposal |
+
+### 3.6 The two git repositories
+
+`ideas\` and `projects\` stay local git repositories, never pushed, as the user chose on 2026-12-10.
+The migration copies both with their `.git`, makes one commit in each ("Moved to v2's layout"),
+and adds `projects\.gitignore`:
+
+```
+*/work/*/app/
+*/work/*/repo/
+*/work/*/.build-env/
+*/work/*/.build-cache/
+*/work/requests/
+*/attachments/
+*/work/*/attachments/
+*.tmp
+```
+
+The code folders are git repositories of their own. The ignore rule keeps them out of `projects\`'s
+history, so `git add -A` never makes an embedded repository. Commits at the end of each work session
+go on as CLAUDE.md says. GUIDE.md offers having v2 commit on its own (idea F5).
+
+## 4. Modules
+
+All Python is in the package `v2\thinkerer\`, and every module is listed here. The numbers are the
+expected size: a module that grows past 1,500 lines is split before its step is done (a test fails
+any file over 1,500 lines). Modules talk through function calls with a `Context` argument; none
+reads paths or the config from a module-level global.
+
+### 4.1 Base
+
+| Module | What it does | ≈ lines |
+|---|---|---|
+| `__main__.py` | The command line: `pass` (v1's flags: `--dry-run`, `--force`, `--soon WHY`, `--only`, `--target`, `--projects`, `--model`, `--effort`, `--ubuntu`, `--test-wrap-up-after`, `--test-kill-after`, `--status`, `--calibrate`), `web`, `shortcut`, `schedule`, `copy-data`, `migrate`, `unmigrate`, `facts`, `shadow`. Every flag is checked the same way (FEATURES Z08) | 300 |
+| `context.py` | `Context`: data root, code root, config, settings, projects, a clock (tests pass a fixed one), the logger. Made once per pass and once per web request | 250 |
+| `config.py` | `v2\config.default.toml` (v1's `config.toml` values) merged with `<data>\config.toml`, then `settings.json`. Clamps every limit in one place (FEATURES finding 12). Defines `looks` for models and effort | 450 |
+
+### 4.2 Storage (`store\`)
+
+Storage knows files and formats, and nothing about flows. It never imports a flow.
+
+| Module | What it does | ≈ lines |
+|---|---|---|
+| `files.py` | Atomic write, `read_json` with a default, keeping line endings, `fresh(path, since)` (v1's "written by this run" test in one place), safe paths (inside the root, no `..`, no links), a small file lock | 300 |
+| `ideas.py` | The inbox (parse, add, edit before a proposal exists, remove), `inbox.json`, idea keys, proposals (fields, sections, the decision note), detecting decisions, `learned.md` | 650 |
+| `apps.py` | `app.json`, `projects.toml` (read, and edit one line and read it back, as `rules.set_project_value`), name rules, the list of apps with their kind and folder | 550 |
+| `work.py` | A work folder: `item.json`, `PROGRESS.md` (parse, tick, notes, question and answer), `PLAN.md` groups, briefs and drafts, step reports | 750 |
+| `timeline.py` | Appending to and reading a timeline (section 6) | 200 |
+| `runs.py` | The run record (one dataclass, made in one place), `runs.json`, `current_run.json`, attempts and **the one tries policy** (FEATURES E21) | 450 |
+| `state.py` | Lock, checks, last decision, `keep_going.json`, `run_now.json`, `hold.json`, `meta.json` alerts, settings | 400 |
+
+### 4.3 Engine (`engine\`)
+
+| Module | What it does | ≈ lines |
+|---|---|---|
+| `usage.py` | The usage reading: stream events, the statusline file, probes, merging, age | 300 |
+| `quota.py` | Pace line, night hours, own windows and their caps, Right now, Run now, other players' limits | 500 |
+| `decide.py` | The gates, as pure functions of a snapshot (section 5.2) | 500 |
+| `queue.py` | Asks every flow for its tasks, orders them (5.3), filters (`--only`, `--target`, hold), assigns players, holds what other players' limits stop | 450 |
+| `phases.py` | The `Phase` descriptor and the registry (5.4); builds a run's spec (writable, protected, wrap-up writable, rules, model, effort) from it | 450 |
+| `watch.py` | The run watcher shared by Claude and agy runs: wrap-up and kill rules, silent thinking, runaway, lost connection, PAUSE, the user | 350 |
+| `claude.py` | A Claude Code run: settings and gate files, the process, the stream reader, the transcript folder | 650 |
+| `agy.py` | An Antigravity (Gemini) run: its gate hook, its settings, its quota reading, its log checks | 500 |
+| `bases.py` | Shared starts (save a base, fork it for a group's steps) and keep-warm pings | 400 |
+| `activity.py` | The user's activity (heartbeat, transcripts, minus the app's own run folders), the internet check, finding `claude.exe` | 300 |
+| `trigger.py` | One pass: lock, recovery, upkeep, plan, decide, probe, run, chain, STATUS.md (5.1) | 650 |
+| `lanes.py` | The reply lane: its lock, one reply at a time, its limits (5.6) | 250 |
+| `api.py` | The engine's public face for the web: the queue as the pass sees it, the next chance, what runs now, start a task now, start a pass, pause and resume | 450 |
+| `schedule.py` | The Windows tasks (Z01–Z03) | 250 |
+| `status.py`, `calibrate.py` | STATUS.md; `--calibrate` from stored cost types | 300, 150 |
+
+### 4.4 Flows (`flows\`)
+
+Each flow owns its state, its tasks, its prompts and settle functions, and the user actions on it.
+v1 split each of these three ways, across lab.py, idle_runner.py and webui.py.
+
+| Module | What it does | ≈ lines |
+|---|---|---|
+| `registry.py` | The `Flow` protocol and the list of flows (section 7) | 200 |
+| `proposal.py` | Propose, revise, the shelf (D2), approve (3.3), reject, ask for changes, learning from decisions | 700 |
+| `build.py` | A work item's phases from form to report, as `Phase` entries | 1,200 |
+| `form.py` | What an app becomes (page, Windows program, Android app) and its build environment | 350 |
+| `guide.py` | The guide book: state, drafts, approval with the map, the rule-change answer | 450 |
+| `looks.py` | Three looks, the pick (with notes and combining), the design, its approval, project looks, the picker's data, taste notes | 750 |
+| `change.py` | The change run for work and for an app (one settle for both), options, undo, "Leave it out" for map changes, the rule change | 850 |
+| `requests.py` | Batches, the fresh copy, settle, try again and discard | 500 |
+| `handover.py` | The app's copies (ensure, refresh, the strict copy check), results, "Put it in a new folder", "Update my folder", "Leave it out", settling delivered results | 750 |
+| `audits.py` | Units, setup proposal, setup, refresh, verify, grown folders (add or leave), the two pins, audits in work folders | 850 |
+| `maps.py` | `MAP.md` parse, render and three-way merge, the draft, map runs, what changed | 750 |
+| `manual.py`, `taste.py` | The manual of an app; folding picks into the Taste section | 350, 200 |
+| `reply.py` | The reply run (5.6) | 400 |
+| `investigate.py` | Stuck steps, `INVESTIGATE.md`, "Calls I made" and "Reverse this" (D7) | 350 |
+| `rules.py` | Rules per app and per work: commands, internet, sites, tools, never-read, privacy | 500 |
+| `intake.py` | "Add a folder" (D16): name, checks, copy first, then `projects.toml` | 400 |
+| `needs.py` | Needs you, built from the registry (section 7) | 250 |
+
+### 4.5 Web (`web\`)
+
+| Module | What it does | ≈ lines |
+|---|---|---|
+| `server.py` | The HTTP server on 127.0.0.1 (8710; 8711 while side by side), routes, security headers, the Origin and token check, static files | 450 |
+| `views\side.py`, `home.py`, `ideas.py`, `apps.py`, `app.py`, `idea.py`, `settings.py`, `activity.py`, `picker.py`, `map.py` | One view model per page (section 8). Each is a pure function of `Context` and returns plain data | ≤ 600 each |
+| `actions.py`, `actions_app.py` | The POST actions: each checks its input, calls one flow or `engine.api`, and returns a notice | ≤ 900 each |
+| `live.py` | The live version number pages poll (8.4) | 150 |
+
+TypeScript, in `v2\web\src\`: `main.ts` (the router, fetching, notices), `side.ts`, `pages\*.ts`
+(one per page), `picker.ts`, `map\` (v1's map stage, rebuilt), `home\tonight.ts` (D4), `parts.ts`
+(shared bits: covers, moons, the message box). Compiled into `v2\web\static\`.
+
+### 4.6 The rest
+
+| Folder | What it holds |
+|---|---|
+| `v2\prompts\` | The prompt templates. v1's are the starting point: each is reread and kept where it is already the best answer, and every prompt gets the shared rules (FEATURES finding 7). The inline prompt texts in v1's idle_runner.py move into the templates of their flow |
+| `v2\hooks\` | `gate.py`, `agy_gate.py`, `heartbeat.py`, `statusline.py`. v1's are small and tested; copied with their tests, and pointed at v2's data root |
+| `v2\thinkerer\migrate\` | `v1.py` (reads v1's layout), `forward.py`, `reverse.py`, `facts.py`, `copy_data.py`, `seed.py` (timelines from v1 files) |
+| `v2\thinkerer\shadow\` | The side-by-side comparison (section 10) |
+| `v2\blocks\phone-sync\` | The phone block (section 11) |
+| `v2\tests\` | Python tests; `v2\web\tests\` TypeScript tests; `v2\checks\` scripts for things a test can't run headless |
+
+## 5. The engine
+
+### 5.1 A pass
+
+The same order as v1 (FEATURES Q and R lines; `cat` of v1's `trigger` in the inventory):
+
+1. Read the config and settings; `--status` writes STATUS.md and stops.
+2. Take the lock (stale if its process is dead or it is over 3 hours old), recover a lost run
+   (a `current_run.json` whose process is gone), finish a half-done approval (3.3), prune logs.
+3. No internet: log a skip and stop.
+4. Loop:
+   1. Re-read PAUSE and the settings.
+   2. Free upkeep (not paused): copies, audits for unfinished work, INVESTIGATE notes, delivered
+      results.
+   3. Ask the queue for tasks (5.3). Skip checks that can't run, record why, and plan again once.
+   4. Decide (5.2). A probe reads usage and loops. A run goes to its phase (5.4), records its
+      result, and loops until `max_runs_per_trigger`, a failure, or `--force`.
+5. Keep shared starts warm (not forced, not paused).
+6. Write STATUS.md, release the lock, chain a keep-going build that hit the run limit.
+
+The pass is one function, `trigger.run(ctx, args)`. Each numbered part is a function of its own,
+tested alone.
+
+### 5.2 The gates
+
+Kept exactly (FEATURES Q001–Q102), as pure functions of a snapshot: PAUSE, the lock, the
+spend zone (the last 60 minutes), too close to the reset (12 minutes), the user active (20 minutes),
+night hours, the wrap-up point (85%), the own-window cap, the weekly pace line to the ceiling (98%),
+"Right now", whole-project builds (outside the spend zone and the idle wait; may start a window only
+with the switch on), probes (only into a known window), chat probes every 30 minutes.
+
+Two additions, both from §4.7:
+- **Run now** (`state\run_now.json`, until the window's reset): every task skips the spend zone
+  and the idle wait, as whole-project builds do. Every other gate holds.
+- **The reply lane** (5.6) has gates of its own.
+
+### 5.3 The queue
+
+The same bands, in the same order, as v1 (FEATURES Q002 and the inventory's table):
+1. revise
+2. changes on work
+3. app changes or app looks
+4. requests
+5. manual
+6. taste
+7. propose (the user's own lines)
+8. audits, then maps
+9. builds (keep-going first, then by last run)
+10. propose (Gemini's lines; with D2, nothing is proposed automatically)
+11. audit verify
+12. (suggest: gone with D2)
+
+Each flow's `tasks(ctx)` returns `Task(kind, band, target, app, work, phase, cost, data)`, and the
+queue sorts by band. **"Do it now" uses the same queue** through `engine.api.queue(ctx)`, the
+same function the pass calls (FEATURES finding 10).
+
+### 5.4 Phases
+
+A phase is one kind of run on a work item. Each one is described once:
+
+```python
+@dataclass(frozen=True)
+class Phase:
+    name: str                       # "plan", "brief", "step", ...
+    flow: str                       # "build", "change", "looks", ...
+    due: Callable[[Work], bool]     # the planner's test: is this phase next for this work?
+    job: str | None                 # who does it (players' job: plan, brief, guide, change, map, form, step, report)
+    role: str                       # the models/effort key
+    cost: Callable[[Work, Config], float]
+    prompt: Callable[[Ctx, Work], str]
+    writable: Callable[[Work], list[str]]
+    wrap_up_writable: Callable[[Work], list[str]]
+    settle: Callable[[Ctx, Work, RunResult], Settled]
+    tries_key: Callable[[Work], str]
+    checks: str | None = None       # "plan" or "brief": the other family checks it (5.5)
+```
+
+The build flow lists its phases in order: form, plan, plan_check, guide, looks, design, brief,
+brief_check, step (with its shared start), unstuck, audits (catch-up), verify, final_check, final_fix,
+report. `phases.py` builds the run spec from the descriptor, so the protected list, the writable
+globs and the wrap-up list are made in one place. The phases that only served work started before
+2026-12-16 (outline, group, the item map run, the council and council_revise) are not carried over
+(D1, D6). The live data needs none of them: every work item has a `PLAN.md` with brief groups.
+
+`Settled` says `ok`, `note`, `stage` (the work's new stage) and the files kept. The run record is made
+from the task and the result in `store.runs.record()`, the only place a record is built. It stores
+`phase` and `cost_key`, so nothing ever reads a cost type from a title (E20).
+
+**The one tries policy** (E21). A try counts when a run finished but its settle says the job wasn't
+done, or when the run crashed. It doesn't count when the run was stopped by quota, wrap-up, PAUSE,
+the user, a lost connection, a lost run, a copy that didn't start, or a skipped check. After
+`max_attempts` (2) the task is no longer planned, and Needs you says so. This is v1's rule for
+builds, applied to everything. Proposals no longer count a quota cut, as v1 did.
+
+### 5.5 Players and checks
+
+Players and their limits are kept as in v1: claude, gemini, low and balanced, and per-idea and
+per-job choices. Privacy comes first, so a strict project never goes to Gemini. The agy_claude
+choices are hidden (D17). **The checker is always the other family** (E19):
+- Claude wrote it: Gemini checks it.
+- Gemini wrote it: Claude checks it.
+- The other family can't run: strict privacy, or Gemini over its weekly limit. Then the check is
+  skipped and recorded with the reason. A 5-hour limit is waited out, as v1 does.
+
+This applies to plan checks, brief checks, unstuck help and the final check. Final fix is always
+Claude, as in v1.
+
+### 5.6 Replies (§4.7)
+
+**What starts one.** The user sends a message on an idea's or an app's page (a wish, a reply to a
+question, a request, a change, a note). The web action:
+1. appends `{"who": "you", "kind": "message", ...}` to the timeline,
+2. records the wish where its flow expects it (`CHANGE.md` for a change, as v1),
+3. starts `python -m thinkerer pass --soon message --only reply --target <app or idea key>`,
+   detached, and returns at once.
+
+**The lane.** Replies run in a lane of their own, beside the main pass, with `state\reply.lock`.
+They can run while a build step runs, but only one reply at a time. A reply that finds the lane
+busy waits for it, up to 10 minutes.
+
+| Gate | For a reply |
+|---|---|
+| PAUSE | waits; the page says "paused, it answers when you resume" |
+| The spend zone, the idle wait, the 15-minute schedule | skipped |
+| The wrap-up point, the own-window cap, the weekly pace line, the ceiling | hold |
+| Too close to the reset (12 minutes) | holds |
+| No 5-hour window running | waits, unless "Builds may start a new window" is on |
+| Gemini's limits | hold for a reply that would go to Gemini (replies go to Claude by default) |
+| At most `replies.per_window` (10) replies in one window | holds, so a long conversation can't spend the window |
+
+When a gate holds, the timeline gets a short note from the app (not a model): "I'll answer at
+22:41: the week's pace line holds runs until then." That is E11.
+
+**The run.** Model and effort come from `models.reply` and `effort.reply` (Opus, medium). It costs
+about 2% (`costs.reply`, an estimate). It reads the timeline's latest entries, the app's or idea's
+stage summary from the registry, and the text the message refers to (the part of the map, the step,
+the request). It may write only `reply.md` in a temporary folder:
+
+```markdown
+What I understood: <one or two sentences>
+What will happen: <what the next idle session will do with it>
+Outcome: confirm | question
+Do it now: yes | no
+```
+
+`Do it now: yes` only when the user's own words say they want it done without waiting (for
+example "do it now", "don't wait", "right away"). The prompt gives examples of both kinds, and a
+test checks the parse.
+
+**After the run**, `flows.reply.settle`:
+- appends the reply to the timeline, and adds **When** from the engine: the next chance for that
+  task, from the queue and the gates ("in the next idle session, between 22:41 and 23:29").
+- `Outcome: question`: the change or request is marked as asking (`waits_for: user`). Its run waits
+  for the user's answer, so a change run isn't spent on an unclear wish, and Needs you shows it.
+- `Do it now: yes`, or the user presses **Do it now instead** under a reply: starts the work's next
+  task with `--force --only <kind> --target <app>`, within the limits, as v1's "Do it now" does.
+  The timeline says "Doing it now, as you asked."
+- "That's not what I meant" puts a reply box under it. The user's next message starts another reply.
+
+The work itself (the change run, the request, the revision) still runs in the next idle session.
+The reply changes no file except the timeline and the asking mark.
+
+### 5.7 Resume (§4.7)
+
+Pressing Resume (while PAUSE exists) opens two choices, each saying when:
+- **Run now**: deletes PAUSE, writes `state\run_now.json` with `until` = the current window's
+  reset, and starts a pass (`--soon ui`). Until then, passes skip the spend zone and the idle
+  wait (5.2). With no window running, it says "Runs start when a window starts", and
+  `run_now.json` lasts until the next reset after that.
+- **Wait for the usual time**: deletes PAUSE and says when the next chance is.
+
+### 5.8 Recovery and safety
+
+Kept from v1: lost runs recorded at the next pass, never a failed try; a crash inside a run is a
+failed record and one try; a crash outside a run writes its traceback and a STATUS.md notice; the
+gate hook, deny rules, never-read lists, the sandbox in Ubuntu, wrap-up and kill on quota, runs that
+never ask questions, and Order 66 (the user's tool kills every agent; v2's runs recover like after a
+shutdown). Upkeep and approvals that write several files finish what a crash left half done.
+
+## 6. Timelines (§4.10)
+
+Every idea and every app has a timeline: an append-only file, one JSON object per line.
+
+```json
+{"seq": 41, "at": 1766005140.2, "who": "you", "kind": "message", "work": "a-new-look-for-watch-companion",
+ "text": "Can the poster wall also show what is downloading?", "files": ["attachments/x.png"]}
+{"seq": 42, "at": 1766005180.9, "who": "claude", "kind": "reply", "outcome": "confirm",
+ "understood": "...", "will": "...", "when": "in the next idle session, 22:41–23:29", "run": "20261217-215940-reply"}
+```
+
+`who` is `you`, `claude`, `gemini` or `app` (notes from the app itself). `kind` is one of: message,
+reply, proposal, decision, plan, check, guide, looks, pick, design, step, question, answer, change,
+request, result, report, handover, note. `ref` points at a file in the app's folder when there is one,
+and the page links to it. `seq` is the line number. Writing takes the file lock, appends one
+line and flushes. Only `store.timeline.append` writes timelines, and each flow calls it when its
+stage changes.
+
+The conversation is the timeline in file order, which is time order. It never depends on file dates
+(the v1 bug this settles). The migration seeds each timeline from v1's files, using v1's conversation
+logic, sorted by time (9.3).
+
+## 7. Stages and Needs you (§4.9)
+
+Every flow implements:
+
+```python
+class Flow(Protocol):
+    name: str
+    def things(self, ctx) -> Iterable[Thing]: ...           # what it tracks: ideas, works, apps, requests...
+    def stage(self, ctx, thing) -> Stage: ...
+    def tasks(self, ctx) -> list[Task]: ...
+
+@dataclass
+class Stage:
+    name: str                       # "guide_unapproved", "looks_pick", "blocked", ...
+    waits_for: Literal["user", "app", "done"]
+    ask: str | None                 # for "user": what is asked, in plain words
+    link: str | None                # for "user": the page and anchor where it is answered
+    urgency: int                    # for "user": the order in Needs you
+    since: float                    # when it started waiting
+    app: str | None
+```
+
+**Needs you** is every `Stage` with `waits_for == "user"`, from every registered flow, sorted by
+urgency, then oldest first:
+
+| Urgency | Stage |
+|---|---|
+| 1 | A step is blocked and asks a question; a problem that stops all runs (no `claude.exe`, the activity hook broken, Ubuntu not ready when builds need it, the last run failed to start) |
+| 2 | A change or request asks first (including a bigger change's offer, and a reply that asked) |
+| 3 | A guide book to approve; what an app becomes to pick |
+| 4 | Looks to pick; a design to approve; "try the app" |
+| 5 | A proposal to decide (and audit units to approve) |
+| 6 | Finished work waiting for the user's folder; failed requests; a stuck copy; a task that failed twice |
+| 7 | Folders that have grown into units (with "Add them" and "Leave them") |
+
+Pages show the same stages: the app page's track and its status line, the Apps covers, the
+menu counts. So a thing can't be "waiting" on one page and missing from another (v1 encoded it eight
+times).
+
+**The tests that keep it whole** (E14):
+- Every flow module is in the registry.
+- Every stage a flow can return with `waits_for == "user"` (each flow lists its stage names) has an
+  `ask` and a `link`. The link opens a page and tab that exist, at the place where the action is.
+- Each of v1's Needs-you cases, and each case v1 missed (FEATURES finding 4), has a fixture that
+  must appear in the list.
+- A thing whose stage is `done` never appears. For example, a finished app leaves the list once
+  its work is in the user's folder.
+
+## 8. Pages
+
+### 8.1 The menu and pages
+
+The menu has **Home · Ideas · Apps · Settings**. Activity is reached from "Now" in the side panel
+(D15), and there is one page per app (D14).
+
+| Page | URL | What it shows |
+|---|---|---|
+| Home | `/` | The sky of tonight's hours (D4: Tonight), Right now and Last done, Needs you, Next (the queue, no buttons: D18), the new idea box |
+| Ideas | `/ideas` | New-app proposals waiting, being revised, next to be written, waiting to be written, the shelf (D2), rejected (folded) |
+| An idea | `/idea/<key or stem>` | Before approval: the proposal with its rough map, Before you decide, the decision; the conversation (folded); its track (idea, proposal, approved). After approval it sends you on to the app's page |
+| Apps | `/apps` | Being worked on (covers with steps), Your apps (smaller covers), "Add a folder" (D16) |
+| An app | `/app/<name>` | The cover, Right now / Last done, and four tabs (8.2) |
+| Settings | `/settings` | Claude's budget, Right now, Gemini and its limits, who does each job, About you, what it learned, appearance, held back, a link to the manual (D10) |
+| Activity | `/activity` | What runs now, the scheduler's last checks, cost, Gemini, recent runs |
+
+v1's URLs (`/work/<slug>`, `/project/<name>`, `/idea/<idea-key>`) redirect to their new place, so
+links in old notes still work. The file viewer is gone (D13). Every file opens where it belongs,
+through `GET /app/<name>/file/<path>`, which serves only files of that app's folder from a short
+list of kinds (Markdown, HTML pages it drew, pictures) and refuses everything else.
+
+### 8.2 An app's page
+
+The top shows the cover (name, line, chips, "Open in VS Code" and "Open folder" when it has a folder).
+Then come Right now and Last done (§4.8), shown while something runs on this app or ran in the
+last 6 hours. These are filtered from `runs.json` and `current_run.json` by `app`.
+
+| Tab | Holds |
+|---|---|
+| **Conversation** (default) | The timeline, the message box (📎 for files, D8), the reply's buttons. On the side: the work on this app (now and earlier) and what waits for the user's folder |
+| **Map** | The one map (look: Board, until the user picks *(open)*), the draft with Save and Discard, What changed with Undo and Leave it out |
+| **Work: <title>** | The current work. It has a track (proposal, plan, guide book, looks, design, steps, final check, your folder), the steps with commands and calls folded, the guide book and manual, the look picker when it's time to pick, the design, the hand-over buttons, and Earlier work. The tab is absent when nothing is being done |
+| **About** | Audits (units, Check now, grown folders), rules (D9), files and attachments (D8), the manual, cost so far, activity on this app, requests and results history |
+
+### 8.3 The look picker (§4.3)
+
+The picker shows one look at a time, in a large frame (not full screen), with ‹ › buttons and the left
+and right arrow keys. Each look's screens are tabs above the frame, and the up and down keys step
+through them. A strip of the three looks sits under the frame, the one shown is marked, and a tick
+marks the ones chosen. On the side, for the shown look: its name and what it is, "Use it in my
+pick", the box for likes and dislikes, then (when two or more are ticked) "how to combine them", and
+the pick button. The pictures are v1's (`shots.design_shots`: desktop and phone for each screen). A
+note that asks for a function goes through the change flow before the design run (E18).
+
+### 8.4 How pages work
+
+- `GET /<page>` returns a small HTML shell (the side panel's frame, the token, `main.js`).
+  `GET /api/view/<page>?...` returns the view model. `POST /api/act` takes
+  `{action, target, fields}` and returns `{notice, view}` or an error text.
+- **Live:** every page polls `GET /api/live` every 10 seconds. It returns a version number made
+  from the times of the files that pages show (state, timelines, the work items' records). When the
+  number changes, the page fetches its view again. The side panel and its counts come with every
+  view (E22). This one mechanism replaces v1's three.
+- **Security** (kept: FEATURES S lines): the server binds 127.0.0.1 only and accepts Host
+  127.0.0.1 or localhost. Posts need the right Origin (`null` is refused) and the page's token. Pages
+  send `Referrer-Policy: same-origin` and a strict content policy (scripts from the app only).
+  Every path from a request is checked by `store.files.safe`. Uploads go only to an attachments
+  folder, with names cleaned and sizes capped as in v1.
+- **Text from files is data.** View models carry plain text and the page sets it as text, never as
+  HTML. Markdown a run wrote (proposals, guides, reports) is rendered by one small Markdown-to-DOM
+  function that allows only headings, lists, emphasis, code and links to the app's own pages.
+
+## 9. The migration
+
+### 9.1 The copy for building (`copy-data`)
+
+`python -m thinkerer copy-data --from C:\Projects\_claude --to <worktree>\v2-data` copies `ideas\`,
+`projects\`, `lab\`, `state\`, `logs\` and `projects.toml`. It can be run again, and each run
+replaces the copy. It:
+- opens the source read-only, and never writes there.
+- skips `copies\` unless `--with-copies` is given; skips `.mat` and `.gcf` files, everything a
+  project's `never_read` or `extra_deny` names, and every folder of a strict project's work and copy.
+- skips virtual environments, `node_modules`, `.build-cache`, `lock.json`, `current_run.json`,
+  `gate.json`, the run-settings files and `*.tmp`.
+- writes a list of what it copied and skipped to `v2-data\COPIED.md`.
+
+### 9.2 Forward (`migrate`)
+
+`python -m thinkerer migrate --from <v1 root> --to <data root> [--dry-run]` builds v2's layout in
+an empty data root. It never changes the v1 root.
+1. **Check:** PAUSE exists, no lock, no `current_run.json`, v1's tasks disabled (at the switch);
+   an empty target. Otherwise it stops and says why.
+2. **Resolve apps.** For every project in `projects.toml`, every finished built-here item and every
+   approved item, decide its app name explicitly. Use `item.json` `project`, then `home` matched
+   with a toml `path`, then the proposal's `Project:` field. Matching by words is used only to
+   suggest a name, never to decide one. `--dry-run` prints this table and stops. The switch shows
+   it to the user before anything is written. Today's data gives:
+   `movie-and-series-companion-app-linked-to-my-stremi` → `watch-companion`, `improve-my-piano-practice-…`
+   → `piano-practice`, `a-new-look-for-watch-companion` → `watch-companion`, `improve-giramirli-…` →
+   `gramirli`, `audit-setup-<x>` → `<x>`, and `fea-teaching-sandbox` → a new app `fea-teaching-sandbox`.
+   An approved item with no project becomes an app of its own. A proposal still waiting stays in
+   `ideas\proposals\`.
+3. **Copy whole:** `ideas\` and `projects\` with their `.git`, `copies\` (git clones, whole),
+   `logs\`, `state\`, `projects.toml`. Each `lab\<slug>\` goes to `projects\<app>\work\<slug>\` and
+   `lab\<name>-requests\` to `projects\<name>\work\requests\`, whole, `.git` included. Bytes are kept
+   exactly as they are (CRLF), so hashes in `.guide\state.json` and `.map\draft.json` still hold.
+4. **Move per app:** proposals about an app go into `projects\<app>\proposals\`. Picked looks
+   (`projects\<name>\looks\` stays; the `ideas\looks\` fallback moves there, D6). Attachments go
+   with their proposal.
+5. **Rewrite:** absolute paths into the old root, in `item.json`, `runs.json`, `results.json` and
+   the run logs' records. A user's folder path stays as it is. `item.json` gets `id` and `app`, and
+   loses `base_session` (a base can't be resumed from a new folder; the next step starts fresh). Old
+   shapes are converted once (D6): `.guide\state.json`'s `change`/`attached` go to `.map\state.json`,
+   `ideas\looks` moves, and the old cost titles get their `cost_key`. `state\inbox.json` goes to
+   `ideas\inbox.json` with every key exactly as it was, and each entry gets `app`. `state\council.json`
+   is dropped (it is empty; D1).
+6. **Seed** each timeline from v1's files with v1's conversation logic (`runner\conversation.py`,
+   reimplemented in `migrate\seed.py`). Old discussion files (`.guide\change-*.md`,
+   `GUIDE-CHANGE.md`) become timeline entries here, so v2 never reads those files (D6).
+7. **Write** `app.json` for each app and `projects\.gitignore`, then commit inside `ideas\` and
+   `projects\`.
+8. **Check facts** (9.4). If the facts differ, the target is left for inspection and the migration
+   reports failure.
+
+### 9.3 Reverse (`unmigrate`)
+
+`python -m thinkerer unmigrate --from <data root> --to <empty folder>` builds v1's layout from v2's,
+for going back after days of use:
+- work goes back to `lab\<id>\`, and app proposals go back to `ideas\proposals\`.
+- `inbox.json` goes back to `state\`, paths are rewritten back, and `app.json` and timelines are
+  left out.
+
+What only v2 has is lost in reverse, and the command prints it: replies and app notes in
+timelines, `run_now.json`, the shelf. Going back means v1's folder as it was at the switch, plus what
+the reverse brings over from v2's week. The user chooses whether to bring it.
+
+### 9.4 Facts
+
+`facts.py` reads either layout and returns the same structure of plain values:
+- ideas (lines, in order),
+- proposals (stem, status, priority, origin, inbox line, project),
+- apps (name, folder, privacy, kind),
+- work (id, app, state, ticked steps, guide approved, design state and picks, form choice, final
+  check, result),
+- maps (path and SHA-256 of the bytes),
+- conversations (the count and texts of the user's own messages, the questions and answers),
+- looks (pick.json contents), taste entries, attempts, settings,
+- run totals (count, cost, and count per kind).
+
+The test (E23) is `facts(v1) == facts(migrate(v1)) == facts(unmigrate(migrate(v1)))`. It runs
+on a fixture made to look like today's data (every case in the inventory's "careful" list) and,
+by hand with `v2\checks\migrate_copy.py`, on `v2-data\`. A second test opens every view model
+after the migration and checks that each idea, app, plan, conversation and look in the facts appears
+on a page (V2-PROMPT 8).
+
+### 9.5 Things outside the data root
+
+| What | v1 | v2 |
+|---|---|---|
+| Activity hooks in `~/.claude/settings.json` | point at `runner\hooks\` | the switch points them at `v2\hooks\`, writing to v2's `state\` (the switch shows the change first; going back restores it) |
+| Scheduled tasks | "Claude idle scheduler" and "(wake)" | "Idea thinkerer" and "Idea thinkerer (wake)"; v1's are disabled at the switch, not deleted |
+| Desktop shortcut | "Idea thinkerer" (v1) | renamed "Idea thinkerer v1"; a new "Idea thinkerer" for v2 |
+| Port | 8710 | 8711 while side by side, 8710 after the switch |
+| Transcript folders | runs in `lab\` are skipped as activity by the `-claude-lab-` prefix | runs in `<data>\projects\` are skipped by the data root's prefix (`C--Projects--thinkerer-data-`); while side by side v2 skips v1's prefix too |
+| `~/.gemini/config/hooks.json` | the `idea-thinkerer-gate` entry | the same entry name, pointed at v2's hook at the switch |
+| Base conversations | resumed from the lab folder's transcripts | dropped at the migration; the next step makes a new one |
+
+## 10. Side by side
+
+For at least a day of real decisions before the switch (V2-PROMPT 6.7):
+- A scheduled task, "Idea thinkerer v2 (shadow)", runs `python -m thinkerer shadow` every 15
+  minutes, 2 minutes after v1's task. It reads v1's live folders read-only, migrates them in memory
+  (9.2 without writing), and makes v2's decision as `--dry-run` would. It starts no run and no probe,
+  and writes only `v2-data\state\shadow\<date>.jsonl`.
+- Each record pairs v2's decision with v1's `state\last_decision.json` and the matching line of
+  `logs\<date>\decisions.log` (by time). It records the action (run, probe, skip, warm), the task
+  (kind, target, phase), the reasons, and v2's queue.
+- **Expected differences** are classified by rule: a reply lane decision (v1 has none), Run now,
+  a task v1 plans that v2 dropped (suggest, council, outline; D1, D2, D6), the other-family check
+  instead of a same-family fallback (E19), the tries policy for proposals (E21), and the queue
+  seen with the projects (finding 10). Everything else is **unexpected**.
+- A page on v2's server, `/activity#shadow`, and `v2-data\SHADOW.md` list each day: how many
+  passes, how many matched, each difference with both decisions side by side. The switch is offered
+  only after a day with no unexpected difference (V2-PROMPT 8).
+
+## 11. The phone block (§4.5)
+
+`v2\blocks\phone-sync\` is a building block any app's plan can use. It is a template and prompt
+text, not a service: each app builds its own phone side in its build steps.
+
+**How it works.** Phone and computer meet in a folder both can reach (the *meeting place*). Each
+device appends its own events to its own journal there, and reads everyone else's:
+
+```
+<meeting place>\<app>\
+  devices\<device-id>.jsonl      one per device, only that device writes it
+  snapshots\<device-id>.json     optional: a device's state at a sequence number, to start from
+```
+
+An event: `{"id": "<ULID>", "device": "<id>", "seq": 17, "at": "2026-12-18T09:14:03Z", "type":
+"watched", "data": {...}}`.
+- The id is unique.
+- Applying an event is idempotent: each device keeps the set of ids it has applied.
+- Events are applied in (`at`, `device`, `seq`) order.
+- Each app defines a reducer, `apply(state, event) -> state`, and what to do when two devices
+  change the same thing. The default is that the last writer wins per field, and the app can do
+  better.
+
+The computer catches up when it wakes (`app-principles.md` item 3), and the phone works with no
+connection at all.
+
+**The meeting place** is the user's choice, per app:
+- **Syncthing** (recommended): no account and no cloud, the folder syncs directly between the
+  devices. The official Android app was discontinued; the maintained fork (Syncthing-Fork) is the
+  one to install.
+- A cloud drive folder the user already uses, as the alternative.
+
+**What v2 ships:**
+- `README.md`, the design above.
+- `prompt.md`, the text a plan and its briefs include when an app uses the block.
+- `reference\journal.py` and `reference\reducer.py`, a Python version that the computer side of a
+  Python app can use as it is.
+- `tests\` (two devices, duplicates, out-of-order files, a half-written last line, clock skew).
+- `kotlin-notes.md`, what the Android side must do the same way (file names, ids, order).
+
+Watch Companion's phone side is the first user. It comes as a request on its page after v2 runs,
+and is not part of v2's build.
+
+## 12. Tests
+
+- **Every keep line has a test that names its ID** in the test's docstring (`"""Q014: ..."""`).
+  `v2\tests\test_features.py` reads FEATURES.md and fails for any keep or change line (and any E or
+  Z line that isn't marked "check script") that no test names. A drop line the user approved is
+  ignored.
+- Tests run headless, cost no quota and use only the standard library: `python -m unittest discover -s
+  v2\tests`. Claude and agy are replaced by fake scripts that print a recorded stream (as v1's
+  tests do), and Windows tasks and the browser are replaced by fakes behind small interfaces.
+- `v2\web\tests\` run with `node --test` in Ubuntu on the fixtures (section 2).
+- `test_sizes.py` fails any Python or TypeScript file over 1,500 lines.
+- `test_privacy.py` fails if a tracked file has a `C:\Users\<name>` path, an email address, or a
+  name from a deny list kept outside the repository (`v2\local.toml`).
+- v1's tests are the behaviour reference. v2's tests are written new, from the FEATURES lines, and
+  may reuse v1's fixtures and fakes where they fit.
+
+## 13. Security and privacy
+
+- **What leaves the PC:** only Claude Code and Antigravity runs, as in v1. The council script is
+  gone (D1). The phone block syncs only through the user's own Syncthing or drive, never through v2.
+- **Runs:** v1's gate, deny rules, never-read lists, `extra_deny`, strict privacy (never to Gemini,
+  and the copy check), the Ubuntu sandbox with its network rule, `IDLE_RUNNER=1` for agy, no
+  questions, wrap-up and kill. Every run's writable globs come from its phase descriptor and are
+  absolute paths inside its work folder or app folder.
+- **Pages:** section 8.4. The server never runs a command a page names: the "Do it now"
+  buttons start `thinkerer pass` with a kind and a target that are checked against the queue.
+- **The repository is public:** nothing under the data root is ever in it; `v2-data\` and
+  `v2\local.toml` are git-ignored; every diff is scanned before a commit (V2-PROMPT 9).
+
+## 14. Not in v2
+
+- A local model as a third player (NEXT-PLAN 6.11) *(open; recommended later)*. The player
+  interface (a runner, limits, a gate) is shaped so it can be added as one module.
+- The idea thinkerer's self-update (NEXT-PLAN 7) *(open; recommended later)*.
+- Watch Companion's phone side (a request on its page once v2 runs).
+- Windows notifications, approving from the phone, undo for decisions, search: offered in GUIDE.md
+  with their costs, built only if the user asks.

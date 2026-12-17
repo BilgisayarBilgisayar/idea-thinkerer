@@ -21,6 +21,9 @@ checks/phase2-testrepo/
 checks/phase2-evidence-lab-item/
 checks/phase3-auditrepo/
 
+# v2's copy of the live data (V2-PROMPT.md section 2; made by v2's copy script, rerunnable)
+v2-data/
+
 # The pages' TypeScript tools (runner\web: npm install, then npm run build)
 node_modules/
 .claude/worktrees/

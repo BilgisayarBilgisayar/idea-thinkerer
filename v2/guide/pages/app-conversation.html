@@ -1,0 +1,196 @@
+<!doctype html><html><head><meta charset=utf-8><title>Watch Companion</title><style>
+:root{--bg:#131D33;--side:#0E1629;--card:#192540;--card2:#1F2C4A;--text:#E8ECF4;--mist:#9AA6BE;
+--dim:#6E7B95;--lamp:#F2C46D;--tide:#7FCFC6;--bad:#FF968B;--line:#2A3858}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 "Segoe UI Variable Text","Segoe UI",sans-serif}
+.serif{font-family:Sitka,"Sitka Text",Georgia,serif}
+a{color:var(--tide);text-decoration:underline;text-underline-offset:2px}
+.frame{display:flex;gap:28px;padding:14px 28px 28px 14px;min-height:100vh}
+.side{width:278px;flex:none;background:var(--side);border-radius:26px;padding:18px 18px 20px;align-self:flex-start}
+.brand{display:flex;align-items:center;gap:10px;margin:4px 2px 18px}
+.bulb{width:34px;height:34px;border-radius:10px;background:var(--lamp);display:grid;place-items:center}
+.brand b{font:italic 600 20px Sitka,Georgia,serif}
+.menu a{display:flex;justify-content:space-between;align-items:center;color:var(--text);text-decoration:none;
+padding:9px 12px;border-radius:14px;margin:2px 0}
+.menu a.on{background:var(--card2)}
+.count{background:var(--lamp);color:#1b1b1b;border-radius:999px;font-size:12px;font-weight:700;min-width:22px;height:22px;display:grid;place-items:center;padding:0 6px}
+.hr{height:1px;background:var(--line);margin:16px 0}
+.row{display:flex;justify-content:space-between;align-items:baseline}
+.big{font:600 26px Sitka,Georgia,serif}
+.small{font-size:13px;color:var(--mist)}
+.tiny{font-size:12px;color:var(--dim)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip{border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-size:12px;color:var(--mist)}
+.chip.lamp{border-color:var(--lamp);color:var(--lamp)}
+.chip.tide{border-color:var(--tide);color:var(--tide)}
+.chip.bad{border-color:var(--bad);color:var(--bad)}
+.week div{display:flex;gap:12px;font-size:13px;line-height:20px}
+.week .p{width:52px;color:var(--mist);font-family:Sitka,Georgia,serif}
+.week .pace .p,.week .pace span{color:var(--lamp);font-weight:600}
+.week .open .p,.week .open span{color:var(--tide)}
+.week .used .p,.week .used span{color:var(--text);font-weight:600}
+.now{margin-top:6px}
+.btn{display:inline-block;border-radius:999px;padding:8px 16px;font-size:14px;font-weight:600;border:1px solid var(--line);color:var(--text);background:transparent;text-decoration:none}
+.btn.main{background:var(--lamp);color:#1b1b1b;border-color:var(--lamp)}
+.btn.tide{border-color:var(--tide);color:var(--tide)}
+.btn.sm{padding:5px 12px;font-size:13px}
+.page{flex:1;min-width:0}
+h1{font:600 50px/1.1 Sitka,Georgia,serif;margin:10px 0 18px}
+h2{font:600 24px Sitka,Georgia,serif;margin:0 0 12px}
+h3{font:600 18px Sitka,Georgia,serif;margin:0 0 8px}
+.card{background:var(--card);border-radius:22px;padding:18px 20px}
+.card2{background:var(--card2);border-radius:16px;padding:12px 14px}
+.grid3{display:grid;grid-template-columns:1fr 1.25fr 1fr;gap:24px}
+.col{border-top:2px solid var(--line);padding-top:14px}
+.col.lamp{border-color:var(--lamp)}.col.tide{border-color:var(--tide)}
+.ask{display:flex;gap:12px;align-items:flex-start;background:var(--card);border-radius:16px;padding:12px 14px;margin-bottom:10px;border-left:4px solid var(--lamp)}
+.ask.urgent{border-left-color:var(--bad)}
+.ask .what{flex:1}
+.ask .app{font-size:12px;color:var(--mist)}
+.dot{width:12px;height:12px;border-radius:50%;flex:none;margin-top:5px}
+.list div{display:flex;gap:12px;padding:6px 0;font-size:14px}
+.list .t{width:44px;color:var(--mist);flex:none}
+.input{border:1px solid var(--line);border-radius:22px;padding:14px 16px;color:var(--dim);font:italic 16px Sitka,Georgia,serif;display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--card)}
+.sky{position:relative;height:150px;border-radius:22px;overflow:hidden;
+background:linear-gradient(90deg,#3c5b8f 0%,#40639a 35%,#7a6a8f 52%,#c77d55 56%,#1a2440 60%,#0b1226 100%);margin-bottom:22px}
+.sky .win{position:absolute;left:37%;right:25%;top:26px;height:96px;border:1.5px dashed rgba(255,255,255,.5);border-bottom:0;border-radius:6px 6px 0 0}
+.sky .zone{position:absolute;left:55%;width:6%;top:46px;bottom:28px;background:linear-gradient(#7FCFC6aa,#7FCFC622)}
+.sky .nowline{position:absolute;left:53%;top:0;bottom:28px;width:2px;background:var(--lamp)}
+.sky .lbl{position:absolute;background:#0E1629cc;border-radius:8px;padding:2px 8px;font-size:12px;font-weight:600}
+.sky .axis{position:absolute;left:0;right:0;bottom:0;height:28px;background:#0E1629aa;display:flex;justify-content:space-around;font-size:12px;color:var(--mist);align-items:center}
+.dock{display:flex;gap:4px;background:var(--card);border-radius:999px;padding:4px;font-size:13px}
+.dock span{padding:5px 12px;border-radius:999px;color:var(--mist)}
+.dock span.on{background:var(--card2);color:var(--text)}
+.head{display:flex;justify-content:space-between;align-items:center}
+.cover{border-radius:26px;padding:26px 30px;position:relative;overflow:hidden;color:#fff}
+.cover h1{color:#fff;margin:4px 0 8px}
+.cover .line{font:17px/1.5 Sitka,Georgia,serif;max-width:640px;opacity:.95}
+.cover .art{position:absolute;right:30px;top:22px;opacity:.95}
+.cover .chip{border-color:rgba(255,255,255,.55);color:#fff}
+.cobalt{background:#2F4FD8}.tangerine{background:#E0702E}.mint{background:#1A9E7E}.grape{background:#7448C8}
+.sun{background:#E9B321;color:#1b1b1b}.pink{background:#E05A8C}.sky2{background:#3D8FD6}.lime{background:#86B52B}
+.tabs{display:inline-flex;gap:4px;background:var(--card);border-radius:999px;padding:4px;margin:18px 0}
+.tabs span{padding:8px 16px;border-radius:999px;color:var(--mist);font-size:14px}
+.tabs span.on{background:var(--card2);color:var(--text)}
+.strip{display:flex;gap:14px;align-items:stretch;margin-top:18px}
+.strip .card2{flex:1;border-left:4px solid var(--tide)}
+.strip .card2.run{border-left-color:var(--lamp)}
+.msg{max-width:640px;border-radius:18px;padding:12px 16px;margin-bottom:12px;font:16px/1.5 Sitka,Georgia,serif}
+.msg .who{font:12px "Segoe UI Variable Text","Segoe UI",sans-serif;color:var(--mist);margin-bottom:4px}
+.msg.you{background:#2F4FD8;margin-left:auto}
+.msg.you .who{color:#cfd8ff}
+.msg.claude{background:var(--card)}
+.msg.reply{border:1.5px solid var(--lamp)}
+.tag{display:inline-block;background:#F2C46D33;color:var(--lamp);border-radius:8px;padding:1px 8px;font:600 13px "Segoe UI Variable Text","Segoe UI",sans-serif;margin:6px 0 2px}
+.two{display:grid;grid-template-columns:1fr 330px;gap:24px;align-items:start}
+.steps div{display:flex;gap:10px;padding:5px 0;font-size:14px;align-items:center}
+.tick{width:18px;height:18px;border-radius:50%;border:1.5px solid var(--dim);flex:none;display:grid;place-items:center;font-size:11px}
+.tick.done{background:var(--tide);border-color:var(--tide);color:#0E1629}
+.tick.nowx{border-color:var(--lamp);box-shadow:0 0 0 3px #F2C46D44}
+.track{display:flex;justify-content:space-between;margin:8px 0 20px;position:relative}
+.track:before{content:"";position:absolute;left:20px;right:20px;top:11px;height:1px;background:var(--line)}
+.track > div{text-align:center;position:relative;font-size:13px;width:110px}
+.moon{width:24px;height:24px;border-radius:50%;margin:0 auto 6px;border:1.5px solid var(--mist);background:var(--bg)}
+.moon.full{background:#F5E3B0;border-color:#F5E3B0}
+.moon.half{background:linear-gradient(90deg,var(--bg) 50%,#F5E3B0 50%)}
+.moon.cur{box-shadow:0 0 0 5px #F2C46D33;border-color:var(--lamp)}
+.track .cur{color:var(--lamp);font-weight:600}
+.cov{border-radius:22px;aspect-ratio:4/5;padding:16px;position:relative;overflow:hidden;color:#fff;display:flex;flex-direction:column;justify-content:flex-end}
+.cov h3{color:#fff;font-size:22px;margin:0 0 4px}
+.cov .s{font-size:13px;opacity:.92}
+.cov .ic{position:absolute;right:-10px;top:-6px;opacity:.35}
+.covers{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin-bottom:26px}
+.covers.small{grid-template-columns:repeat(6,1fr)}
+.covers.small .cov{aspect-ratio:1/1}
+.covers.small .cov h3{font-size:17px}
+.covers.three{grid-template-columns:repeat(3,1fr)}
+.covers.three .cov{aspect-ratio:4/3}
+.dots{display:flex;gap:3px;margin-top:8px;flex-wrap:wrap}
+.dots i{width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.35)}
+.dots i.d{background:#fff}
+.badge{position:absolute;left:14px;top:14px;background:var(--lamp);color:#1b1b1b;border-radius:999px;font-size:12px;font-weight:700;padding:3px 10px}
+.mapbox{display:flex;gap:16px;align-items:center;margin:8px 0 18px}
+.part{border-radius:16px;padding:12px;flex:1;min-width:0;font-size:13px;color:#fff}
+.part b{display:block;font:600 16px Sitka,Georgia,serif;margin-bottom:2px}
+.arrow{color:var(--mist);font-size:20px}
+.fold{border-top:1px solid var(--line);padding:10px 0;color:var(--mist);font-size:14px}
+.picker{display:grid;grid-template-columns:1fr 330px;gap:22px}
+.stage{background:var(--card);border-radius:22px;padding:18px;position:relative}
+.shot{border-radius:14px;overflow:hidden;height:470px;background:#1a120c;position:relative}
+.nav{position:absolute;top:50%;width:46px;height:46px;border-radius:50%;background:#0E1629dd;display:grid;place-items:center;font-size:24px;color:var(--text);transform:translateY(-50%)}
+.thumbs{display:flex;gap:12px;margin-top:14px}
+.thumb{flex:1;height:84px;border-radius:12px;border:2px solid transparent;overflow:hidden;position:relative}
+.thumb.on{border-color:var(--lamp)}
+.thumb span{position:absolute;left:8px;bottom:6px;font-size:12px;background:#0E1629cc;border-radius:6px;padding:1px 6px}
+.box{border:1px solid var(--line);border-radius:14px;padding:10px 12px;color:var(--dim);font:italic 14px Sitka,Georgia,serif;min-height:70px;background:var(--card2)}
+.check{display:flex;gap:10px;align-items:center;font-size:14px;margin:10px 0}
+.sq{width:20px;height:20px;border-radius:6px;border:1.5px solid var(--mist);display:grid;place-items:center;font-size:13px}
+.sq.on{background:var(--lamp);border-color:var(--lamp);color:#1b1b1b}
+.pop{background:var(--card2);border-radius:18px;padding:14px;margin-top:12px;border:1px solid var(--lamp)}
+.opt{background:var(--card);border-radius:14px;padding:10px 12px;margin-top:8px}
+.opt b{display:block}
+</style></head><body><div class=frame><aside class=side>
+<div class=brand><div class=bulb><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1b1b1b" stroke-width="1.8"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg></div><b>Idea thinkerer</b></div>
+<nav class=menu><a class="">Home<span class=count>4</span></a><a class="">Ideas<span class=count>1</span></a><a class="on">Apps</a><a class="">Settings</a></nav>
+<div class=hr></div>
+<div class=row><span class=small>5-hour window</span><span class=big>46%</span></div>
+<div style="text-align:center"><svg width="180" height="170" viewBox="0 0 180 170">
+<circle cx="90" cy="85" r="66" fill="none" stroke="#1F2C4A" stroke-width="10"/>
+<path d="M 90 19 A 66 66 0 0 1 151 110" fill="none" stroke="#33467a" stroke-width="10"/>
+<path d="M 41 41 A 66 66 0 0 1 75 21" fill="none" stroke="#F2C46D" stroke-width="3" stroke-dasharray="4 4"/>
+<path d="M 75 21 A 66 66 0 0 1 98 19" fill="none" stroke="#F2C46D" stroke-width="4"/>
+<circle cx="47" cy="37" r="5" fill="#F2C46D"/>
+<text x="90" y="92" text-anchor="middle" font-family="Sitka" font-size="26" fill="#E8ECF4">22:06</text>
+<text x="90" y="110" text-anchor="middle" font-size="11" fill="#9AA6BE">Monday</text>
+<text x="90" y="12" text-anchor="middle" font-size="9" fill="#6E7B95">00</text>
+<text x="90" y="166" text-anchor="middle" font-size="9" fill="#6E7B95">12</text>
+</svg></div>
+<div class=small>Resets at <b style="color:var(--text)">23:41</b>. Idle runs may start from 22:41, up to 85%.</div>
+<div class=hr></div>
+<div class=row><span class=small>This week</span><span class=big>41%</span></div>
+<div class=week style="margin-top:6px"><div><span class=p>98%</span><span class=small>Thu 23:00</span></div><div><span class=p>⋮</span><span></span></div><div><span class=p>47%</span><span class=small>Tue 04:01</span></div><div><span class=p>46%</span><span class=small>Tue 02:20</span></div><div><span class=p>45%</span><span class=small>Tue 00:40</span></div><div><span class=p>44%</span><span class=small>Tue 23:00</span></div><div class=pace><span class=p>43%</span><span>22:59, the pace line</span></div><div class=open><span class=p>42%</span><span>open now</span></div><div class=used><span class=p>41%</span><span>used</span></div></div>
+<div class=chips><span class=chip>Day: Max</span><span class=chip>Night: Max</span><span class=chip>May start a window</span></div>
+<div class=small style="margin-top:8px">Gemini: 12% of its week · Cost this week $31</div>
+<div class=hr></div>
+<div class=now><div class=row><b>Now</b><span class="btn sm">Pause</span></div><div class=small><b style="color:var(--text)">Watch Companion</b> · Look step 03 · 6 min</div><div class=tiny>writing the poster wall's tests</div><div class=tiny style="margin-top:6px"><a>All activity</a></div></div>
+</aside><main class=page><div class="cover cobalt"><div class=art><svg width="150" height="150" viewBox="0 0 64 64" fill="none" stroke="#fff" stroke-width="3"><rect x="6" y="10" width="52" height="44" rx="5"/><path d="M6 20h52M6 44h52M13 15h6M25 15h6M37 15h6M49 15h4M13 49h6M25 49h6M37 49h6"/><path d="M27 26l12 6-12 6z" fill="#F2C46D" stroke="none"/></svg></div><a style="color:#fff">Apps</a>
+<h1>Watch Companion</h1><div class=line>Your films and series from Stremio, picks from what you liked, and
+downloads on campus Wi-Fi.</div>
+<div class=chips><span class=chip>Built here, Dec 7</span><span class=chip>In your Projects folder</span>
+<span class=chip>Python</span></div>
+<div style="margin-top:14px;display:flex;gap:10px"><span class=btn style="background:#fff;color:#1b1b1b">Open in VS Code</span>
+<span class=btn style="border-color:#fff;color:#fff">Open folder</span></div></div>
+<div class=strip><div class="card2 run"><span class=small>Right now</span><br><b>Look step 03 of 05: the poster
+wall</b> · 6 min · writing its tests</div>
+<div class=card2><span class=small>Last done</span><br><b>Look step 02</b> at 21:40 · tested · 3% of the window
+· <a>its report</a></div></div>
+<div class=tabs><span class="on">Conversation</span><span class="">Map</span><span class="">Work: a new look</span><span class="">About</span></div>
+<div class=two><div>
+<div class="msg claude"><div class=who>Claude · Dec 16, 14:02</div>Drew three looks for the new look: Tungsten,
+Poster wall and Manga panels. Pick on the Work tab.</div>
+<div class="msg you"><div class=who>You · Dec 16, 18:40</div>Look 1 with look 2's poster wall. Real posters,
+please, not the drawn ones.</div>
+<div class="msg claude"><div class=who>Claude · Dec 16, 19:31</div><span class=tag>What I understood</span><br>
+Tungsten's colours with the poster wall, and real posters. Real posters need a function, so I added step 06
+(fetch and keep posters) before the Look steps.</div>
+<div class="msg you"><div class=who>You · today, 21:58</div>Can the poster wall also show what is downloading
+right now?</div>
+<div class="msg claude reply"><div class=who>Claude · today, 21:59 · answered right away</div>
+<span class=tag>What I understood</span><br>A small "downloading" mark on a poster while its file comes in.
+<br><span class=tag>What will happen</span><br>I'll add it to Look step 04. Nothing built changes.
+<br><span class=tag>When</span><br>In the next idle session, between 22:41 and 23:29. Nothing has changed yet.
+<div style="display:flex;gap:8px;margin-top:10px;font-family:'Segoe UI'"><span class="btn sm main">Do it now
+instead</span><span class="btn sm">That's not what I meant</span></div></div>
+<div class=input style="margin-top:18px"><span>Tell Claude… (a wish, a problem, a question)</span>
+<span style="display:flex;gap:10px;align-items:center;font-style:normal"><span>📎</span>
+<span class="btn main">Send</span></span></div>
+<div class=tiny style="margin-top:6px">Claude answers at once to confirm or ask. The work waits for the next idle
+session, unless you write that you want it now.</div>
+</div><div>
+<div class=card><h3>Work on this app</h3>
+<div class=list><div><span class="chip lamp">now</span><span><b>A new look</b> · Look step 3 of 5</span></div>
+<div><span class="chip">Dec 13</span><span>Request: the queue skips films with no subtitles · done</span></div>
+<div><span class="chip">Dec 2–7</span><span>Built here, 34 steps</span></div></div></div>
+<div class=card style="margin-top:16px"><h3>Waiting for your folder</h3><div class=small>Nothing yet. When the
+new look is finished, <b>Update my folder</b> appears here.</div></div>
+</div></div></main></div></body></html>
