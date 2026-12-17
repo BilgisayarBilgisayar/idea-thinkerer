@@ -82,12 +82,15 @@ approve", each with what it costs.
    inventory, propose what to drop, merge or hide, by how often the user really uses it (`state\runs.json`,
    the decisions in `state\`, what their pages show) and by how much it adds to what they must read or
    decide. Fewer pages, fewer buttons, one place for each thing. The user still says yes to each drop.
-7. **Your messages are answered right away.** The user doesn't want to wait for the hourly window, or to
-   ask Claude Code what is going on. When they write on an idea's or app's page (a wish, a reply, a
-   request, a change) and there is quota under the limits, the answer runs at once: it skips "the last
-   hour of the window" and the 15-minute check, and the page shows it working and then the answer.
-   Builds still wait for idle quota; only answering the user is immediate. The limits (wrap-up, the week's
-   pace, Gemini's limits) still hold, and the page says plainly when and why an answer has to wait.
+7. **Your messages are answered right away, but only to confirm or ask.** The user doesn't want to wait
+   for the hourly window, or to ask Claude Code what is going on. When they write on an idea's or app's
+   page (a wish, a reply, a request, a change) and there is quota under the limits, a short answer runs at
+   once, skipping "the last hour of the window" and the 15-minute check: **a confirmation** (what Claude
+   understood, and what will happen and when) **or a question** about what is unclear. Nothing is changed
+   or built by it: the work itself waits for the next idle session, as agreed (the user, 2026-12-17: "that
+   way it won't disturb the workflow we agreed on"). **Unless the user says directly** that they want it
+   done without waiting for the next idle session; then the work runs at once too. The limits (wrap-up,
+   the week's pace, Gemini's limits) still hold, and the page says plainly when and why an answer waits.
 8. **What it is doing, per app.** Each app's (and idea's) page shows what runs on it right now and what
    ran on it last, with what came of each: the same as Settings' activity and recent runs, but only this
    app's. "Right now" and "last done" are the first thing on the page when something is running or just
