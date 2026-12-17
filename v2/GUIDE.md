@@ -33,7 +33,23 @@ changes. Now you approve, or change what you want. No v2 code is written before 
 
 At the top of an app's page you see **Right now** (what runs on this app) and **Last done** (what ran
 last, and what came of it). The tabs are **Conversation**, **Map**, **Work: <what is being
-done>** and **About** (audits, rules, manual, cost, activity).
+done>** and **About** (audits, privacy and Gemini, rules, cost, activity). The manual opens from the
+Map tab, since it's written from the map. There is no Requests or Proposals tab: a request is a
+message, and an approved proposal isn't shown again.
+
+**What you can change about an app, from its page:**
+- **Strict privacy** on or off, and for a strict app **Let Gemini work on it too**. Stricter applies
+  at once; looser asks you to confirm and says what changes. Claude can suggest stricter, never
+  looser. The files it never reads stay never read either way.
+- Its rules (internet, sites, commands, tools, files never read), from About or by saying it in
+  the conversation.
+- Its folder, with Put it in a new folder, and its map, requests, changes and attachments.
+
+**What stays outside the app:** the limits every app has (only its own folder, no Windows programs,
+never the idea thinkerer's own files, nothing published), and a project's own deny rules
+(`extra_deny` in `projects.toml` and the project's `.claude\settings.json`), which protect files
+like Building_Acc's sensor data. Renaming an app or removing it from the idea
+thinkerer isn't on the page either; that stays a hand edit, as in v1.
 
 **Attachments have one place per app:** the paperclip with eyes beside the message box, with the
 number of files on it. It opens the app's files, where you add one with a note, open one or remove
@@ -105,6 +121,10 @@ built. v1 has a fix for this; v2 can't get it wrong.
 As you asked, Board and Rooms now work the same way and keep their own colours:
 - **How it works is Board's.** Parts are laid out left to right in the order things flow, with
   labelled arrows between them. You can drag a part, and **Go inside** opens it.
+- **Looser, with live arrows.** Parts are no longer packed in a stiff row: each sits at its own
+  height with room around it, and the map looks the same every time you open it. Arrows are curves
+  that bend around parts, follow a part while you drag it, and carry a faint dot in the direction
+  things flow. (The pictures above still show the old, tighter layout.)
 - **Every block shows its moon,** inner blocks too, as Rooms did.
 - **Board colours** are bright. **Rooms colours** are calm and easier to read. You switch on the dock
   at the bottom.

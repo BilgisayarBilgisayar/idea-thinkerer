@@ -686,10 +686,24 @@ last 6 hours. These are filtered from `runs.json` and `current_run.json` by `app
 | Tab | Holds |
 |---|---|
 | **Conversation** (default) | The timeline, the message box, the reply's buttons (Do it now instead, That's not what I meant, Make this a rule), Take it back on what can still be taken back (5.10). On the side: the work on this app (now and earlier) and what waits for the user's folder |
-| **Map** | The one map (8.5), the draft with Save and Discard, What changed with Undo and Leave it out |
+| **Map** | The one map (8.5), the draft with Save and Discard, What changed with Undo and Leave it out, and **the manual**, which is written from this map (W005): "Read the manual" opens it here |
 | **Work: <title>** | The current work. It has a track (proposal, plan, guide book, looks, design, steps, final check, your folder), the steps with commands and calls folded, the guide book and manual, the look picker when it's time to pick, the design, the hand-over buttons, and Earlier work. The tab is absent when nothing is being done |
-| **About** | Audits (units, Check now, grown folders), rules (D9: also made from the conversation, E31), the manual, cost so far, activity on this app, requests and results history |
+| **About** | Audits (units, Check now, grown folders), **Privacy and Gemini** (E36), rules (D9: also made from the conversation, E31), cost so far, activity on this app, requests and results history |
 
+
+There is no Requests tab and no Proposals tab (the user, 2026-12-17). A request is a message in the
+conversation; its result comes back there with Leave it out, and the history is under About. An
+approved proposal is not shown again: the work it started is.
+
+**Privacy and Gemini (E36).** About shows "Strict" on or off and, while strict, "Let Gemini work
+on it too". Making it stricter applies at once. Making it looser shows a confirmation that names
+what changes ("Gemini will read this app's plans and code", "data files come back into the app's
+copy") and applies only when pressed. Only this button loosens: a rule from a reply or a rule-change
+card still can't (X029, X033). Never-read files and the app's deny rules stay as they are either
+way. An app with a folder writes `privacy` and `allow_gemini` in `projects.toml` (one line each,
+read back, through `store.apps`); one without a folder writes its current work's `rules.json`. The
+copy is refreshed for the new data rules (X035) before the next run, and the change goes in the
+rules' history and the timeline.
 
 **Attachments have one place per app (D8):** the 📎 beside the message box, drawn as a small paperclip
 with eyes, with a count of the app's files (`projects\<name>\attachments\` and each
@@ -742,6 +756,15 @@ The user's decision of 2026-12-17: one way of working, in two colour sets, plus 
   left to right in the order things flow, with labelled arrows between parts. You can drag a part
   (the board keeps it there), click it to read about it, and press "Go inside" to open its board.
   Parts outside this board that it works with stand at the edges as dashed outlines.
+- **A looser layout, live arrows** (the user, 2026-12-17: Board "looks so rigid and smushed
+  together"). The flow still reads left to right, but parts are not set in a strict grid: each
+  stands at its own height, with generous room between parts (at least a part's width across and
+  half its height up and down), so the board breathes. The scatter is seeded by the part's id, so the
+  same map draws the same way on every visit, and a part the user dragged stays where they put it.
+  Arrows are curves, not straight rails: each leaves and enters on the sides that face each other,
+  bends around parts in its way, and is redrawn live while a part is dragged. Its label sits on the
+  curve. A faint dot travels along each arrow in the direction things flow (still for reduced
+  motion). Parts never overlap, and the board grows or pans to fit rather than squeezing them.
 - **Every block shows its status moon**, inner blocks too (Rooms already did this; Board showed
   inner blocks as plain chips). An inner block that holds more says "+N inside".
 - **Two colour sets** on the dock: **Board colours** (bright covers in each part's own colour) and

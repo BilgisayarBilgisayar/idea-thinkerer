@@ -28,7 +28,7 @@ and requests, A audits, T attachments, V conversation, N Needs you, U pages, K c
 safety and recovery, X rules and privacy, F data formats. Z is behaviour with no v1 test, and E is
 what's new in v2.
 
-Counts: 832 tested behaviours, plus 36 with no test (Z) and 35 new in v2 (E). Of the 832,
+Counts: 832 tested behaviours, plus 36 with no test (Z) and 36 new in v2 (E). Of the 832,
 732 are keep, 88 are change and 12 are drop. Of the changes, 31 come from section
 4 and 57 follow the user's answers of 2026-12-17. Every drop has the user's yes.
 
@@ -92,7 +92,7 @@ keep line.
 | E23 | The migration turns v1's data into v2's layout and back again. A test checks that the facts are the same both ways (SPEC.md 9) | V2-PROMPT 6, 8 |
 | E24 | Side by side: v2 makes its decisions on a fresh copy of the live data without running anything, and compares them with v1's decision log (SPEC.md 10) | V2-PROMPT 6.7 |
 | E25 | Settings lists the work held back on purpose (`state\hold.json`) with each reason, so it is clear why something isn't running | §4.6 |
-| E26 | The map has one way of working, in two colour sets. It works as Board does: each level is laid out left to right in the order things flow, with labelled arrows between parts, parts you can drag, Go inside, and outside parts at the edges. Every block, inner ones too, shows its status moon. The colour sets are Board's (bright covers) and Rooms' (calm and tinted, easier to read). Mind palace stays as a third look, unchanged for now. Night sky goes | O1 (the user, 2026-12-17) |
+| E26 | The map has one way of working, in two colour sets. It works as Board does: each level is laid out left to right in the order things flow, with labelled arrows between parts, parts you can drag, Go inside, and outside parts at the edges. Every block, inner ones too, shows its status moon. The colour sets are Board's (bright covers) and Rooms' (calm and tinted, easier to read). Mind palace stays as a third look, unchanged for now. Night sky goes. The layout is looser (each part at its own height, room between parts, the same every visit) and the arrows are live curves that bend around parts and follow a dragged part | O1 (the user, 2026-12-17) |
 | E27 | The Apps page has "Only what's being worked on" at the top, which hides the apps nothing is being done on; Covers, Tiles and Rows (D3); and a big "+" tile among the apps that adds a folder (D16) | D3, D14, D16 |
 | E28 | Home in Tonight, as a showpiece. Tonight's sky carries what ran, what runs now and what comes next on its timeline. Needs you is a row of cards in each app's colours, then the apps of tonight and the idea box. Its final look is picked with v2's looks (PLAN G13) | D4 |
 | E29 | "Do it now" (▶) on every row of Home's Next, and on the thing's own page. It starts that task, whatever its place in the queue, with v1's checks (R057–R059) | D18 |
@@ -102,6 +102,7 @@ keep line.
 | E33 | "Take it back" on a message, an approval, a rejection, a look pick or an answer, for as long as the work it caused has not started. The message leaves the timeline and every file the action wrote is put back as it was. Once a run has started from it, the button goes and the page says why | F3 |
 | E34 | v2 commits `ideas\` and `projects\` itself after each action and each run that changes them, one commit each, never pushed or amended. Each commit is a finished action, so every earlier version stays whole in the history. An app's own folder is still changed only by "Update my folder", which commits there first | F5 |
 | E35 | Answering from the phone. The PC writes Needs you to the phone block's meeting place; the phone app shows it and writes the user's answers (approve, ask for changes, reject, answer a question, pick a look, a message) to its journal. The PC applies each one with the same checks as the page's button, and only if it carries the pairing key's signature. The phone app itself is built by v2 like any app, after the switch | F2 |
+| E36 | Privacy and Gemini from the app's page: About has "Strict" on or off and, for a strict app, "Let Gemini work on it too". Stricter takes effect at once; loosening asks the user to confirm and says what changes (Gemini reads its plans and code; data files come back into the app's copy). Only the user's button loosens: Claude's suggestions still only tighten (X029, X033). The app's never-read files and deny rules stay whatever the switch says. An app with a folder writes `privacy` and `allow_gemini` in projects.toml; one without a folder writes its work's rules.json | the user, 2026-12-17 |
 
 ## Behaviours by area
 

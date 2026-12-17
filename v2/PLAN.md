@@ -96,7 +96,7 @@ The registry every flow reports to, and the answers at once.
 | 33 Do it now, Resume, per-app activity | Do it now from a reply or its button, Resume's two choices, `app`/`work` on runs for Right now and Last done | Resume → Run now skips only the spend zone and the idle wait | 3 | 6 |
 | 34 Notifications | `engine\notify.py` (SPEC 5.9, F1): one Windows notification per new waiting stage, opening its place; quiet at night except a stuck step; the Settings switch; text passed to powershell.exe as data | a fake notifier gets one call per new stage, none at night but a stuck step's, none when switched off | 1 | 5 |
 
-### G5. Ideas and rules (steps 35–40, about 40% of a window)
+### G5. Ideas and rules (steps 35–40, about 42% of a window)
 
 From an idea line to an approved app; the rules every run follows.
 
@@ -107,7 +107,7 @@ From an idea line to an approved app; the rules every run follows.
 | 37 The shelf and taste | The shelf with Propose this and Give me ideas, filled by the weekly suggestion run (D2, E30), `flows\taste.py` | a week's run fills the shelf; nothing is proposed without Propose this; a hold on suggestions holds it | 9 | 6 |
 | 38 Rules | `flows\rules.py`: commands, internet, sites, tools, privacy, per work and per app, history, apply to all work, exec rules in prompts | v1's rules tests' cases pass; Apply to all work writes the rule once | 49 | 9 |
 | 39 Privacy and data rules | `flows\rules.py`: never-read, extra_deny, data patterns, strict privacy, deny rules for runs | a strict app's data never appears in any run's allowed paths | 14 | 6 |
-| 40 A rule from the conversation | the reply's Rule: line, Make this a rule, saving it through `flows\rules.py` with its history (D9, E31) | a rule made from a message shows under About and in the next run's rules | 1 | 4 |
+| 40 A rule from the conversation, and the privacy switches | the reply's Rule: line, Make this a rule, saving it through `flows\rules.py` with its history (D9, E31); About's Strict and Let Gemini switches (E36): stricter at once, looser only after the confirmation, the copy refreshed for the new data rules | a rule made from a message shows under About and in the next run's rules | 2 | 6 |
 
 ### G6. Build (steps 41–48, about 54% of a window)
 
@@ -176,7 +176,7 @@ Drawn from the view models; tests on the fixtures (SPEC 2).
 | 75 Apps and the conversation | `pages\apps.ts` (covers, tiles, rows, the filter, the + tile), `pages\app.ts` Conversation (Make this a rule, Take it back, the 📎 with its panel) | the reply's buttons and the message box work on fixtures | 0 | 8 |
 | 76 Work tab and picker | the Work tab and `picker.ts` (one look at a time, keys, ticks: E05) | the picker steps with arrow keys and keeps each note | 0 | 7 |
 | 77 The map stage | `map\*.ts`: the stage, travel inside parts, editing and the draft | v1's mapstage cases pass on the new stage | 10 | 8 |
-| 78 The map's look | one look that works as Board does, with a moon on every block, in Board's and Rooms' colours; Mind palace carried over (SPEC 8.5, O1, E26) | both colour sets draw every fixture map alike but for colours; a saved rooms or sky look shows the default | 1 | 7 |
+| 78 The map's look | one look that works as Board does, with a moon on every block, in Board's and Rooms' colours; the looser seeded layout and live curved arrows (SPEC 8.5); Mind palace carried over (SPEC 8.5, O1, E26) | both colour sets draw every fixture map alike but for colours; no two parts overlap and the spacing minimum holds on every fixture; the same map lays out the same twice; dragging a part redraws its arrows; a saved rooms or sky look shows the default | 1 | 7 |
 | 79 About, Settings, Activity | the About tab, `settings.ts`, `activity.ts` | every Settings choice posts | 0 | 6 |
 | 80 Phone width and appearance | phone layout, day and night appearance, Not connected | pages fit 390 px wide | 0 | 5 |
 
@@ -282,7 +282,7 @@ not built.
 | 37 The shelf and taste | E30, L009–L014, L038, S027 |
 | 38 Rules | B025–B026, F001, K003, K021, R001, V001–V006, X002–X007, X010–X016, X018–X022, X025, X028–X034, X041, X047–X052, X054, X056, X066, X073 |
 | 39 Privacy and data rules | S001–S002, X001, X008–X009, X017, X023–X024, X026–X027, X036, X040, X053, X055 |
-| 40 A rule from the conversation | E31 |
+| 40 A rule from the conversation, and the privacy switches | E31, E36 |
 | 41 What it becomes | B001–B010, B041, B070, F013, R002–R005, S003, S031, Z25–Z26 |
 | 42 Plan and checks | B023–B024, B029, B031, B033–B036, B038–B040, B042–B045, B047, B049–B053, B057–B058, B073, E19, G018–G022, G030–G031, G033, G035–G040, Q048–Q051, S028, X044–X046, X063 |
 | 43 The guide book | S036, W010–W013, W015–W016, W028–W029, W031. Dropped with the user's yes, not built: W016 |
