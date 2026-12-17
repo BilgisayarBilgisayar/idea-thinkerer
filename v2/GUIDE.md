@@ -241,3 +241,6 @@ press **Update my folder**, and their git history keeps the version before.
 
 ## Checked by Gemini 4 Neon (2026-12-17)
 - Clarified under "Answer from your phone" that strict-privacy apps show only a notice on the phone and are answered on the PC, matching `SPEC.md` 11.1 and `PLAN.md` step 102.
+
+## Checked by Claude Opus 5.5 (2026-12-17), reviewing Gemini's check
+- Nothing to change. The phone line matches SPEC 11.1 and PLAN step 102; the user's answers are untouched.

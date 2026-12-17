@@ -1132,3 +1132,6 @@ list says otherwise. "v2" says what v2 does.
 - Ten lines marked `keep` contradicted the agreed 2026-12-17 decisions or §4 changes (`R059` D18, `G006` D1/D6, `I006` D2, `C010` D7, `T022` D8, `U010` D4, `U014` §4.1/D13, `U028` §4.4/§4.9, `X063` D1, `X068` D9); marked each `change (...)` and updated the summary counts (732 keep, 88 change, 12 drop) and the D-table line counts to match.
 - Finding 1 still called NEXT-PLAN 7 an open decision in GUIDE.md; updated to reflect the user's O2 decision of 2026-12-17.
 - Finding 14 said v2 writes only `projects.toml`, which contradicted `X032` (`keep`, where an existing work override in `rules.json` must also update so `X005` doesn't shadow it); updated to validate all lines first and write `projects.toml` and any matching `rules.json` overrides atomically.
+
+## Checked by Claude Opus 5.5 (2026-12-17), reviewing Gemini's check
+- Nothing to change. Recounted from the table: 832 tested lines are 732 keep, 88 change and 12 drop (31 from section 4, 57 from the answers); each D row's line count matches its tags; the user's answers are untouched.

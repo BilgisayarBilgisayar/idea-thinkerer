@@ -473,7 +473,7 @@ When a gate holds, the timeline gets a short note from the app (not a model): "I
 about 2% (`costs.reply`, an estimate). It reads the timeline's latest entries, the app's or idea's
 stage summary from the registry, and the text the message refers to (the part of the map, the step,
 the request). It runs with **no shell/commands**, respects the app's `never_read`, `extra_deny` and
-strict-privacy rules (strict apps never go to Gemini), and may write only `reply.md` in a temporary
+strict-privacy rules (a strict app's reply stays on Claude, as 5.5 says), and may write only `reply.md` in a temporary
 folder:
 
 ```markdown
@@ -673,9 +673,9 @@ links in old notes still work. The file viewer is gone (D13). Every file opens w
 - **Markdown** documents (proposals, guides, reports, plans) travel as plain text in view models and
   render through the safe Markdown-to-DOM renderer (8.4).
 - **App manuals** (`MANUAL.html`, and the app's own manual) are served only on their dedicated
-  `/manual/<app>` (and `/manual/thinkerer`) route inside a sandboxed iframe under v1's strict
-  `MANUAL_CSP` (`default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'`),
-  never raw HTML pages from looks or attachments.
+  `/manual/<app>` (and `/manual/thinkerer`) route inside a sandboxed iframe under v1's
+  `webui.MANUAL_CSP`, copied whole (it also sets `frame-ancestors 'self'`, `base-uri 'none'` and
+  `sandbox`), never raw HTML pages from looks or attachments.
 
 ### 8.2 An app's page
 
@@ -692,7 +692,8 @@ last 6 hours. These are filtered from `runs.json` and `current_run.json` by `app
 
 
 **Attachments have one place per app (D8):** the 📎 beside the message box, drawn as a small paperclip
-with eyes, with a count of the app's files (`projects\<name>\attachments\`). It opens a panel of the
+with eyes, with a count of the app's files (`projects\<name>\attachments\` and each
+`work\<id>\attachments\`). It opens a panel of the
 app's attached files: add one (with a note), open one, or remove one (files locked into an agreed
 plan stay locked, T023; work state tracks which names are pending or locked for active work, while
 attaching on an app with no active work starts a project change; finished work items themselves stay
@@ -790,10 +791,14 @@ an empty data root. It never changes the v1 root.
    `lab\<name>-requests\` to `projects\<name>\work\requests\`, whole, `.git` included. Bytes are kept
    exactly as they are (CRLF), so hashes in `.guide\state.json` and `.map\draft.json` still hold.
 4. **Move per app:** proposals about an app go into `projects\<app>\proposals\`. Picked looks
-   (`projects\<name>\looks\` stays; the `ideas\looks\` fallback moves there, D6). Attachments from
-   `ideas\attachments\<key>\` and `lab\<slug>\attachments\` for that app are merged into
-   `projects\<app>\attachments\` (renaming clashes, preserving `NOTES.md`), while waiting proposals'
-   attachments stay in `ideas\attachments\<key>\`.
+   (`projects\<name>\looks\` stays; the `ideas\looks\` fallback moves there, D6). Each
+   `lab\<slug>\attachments\` stays inside its work folder as it is (step 3 copies it whole), so the
+   names that `CHANGE.md`, `.map\` and the agreed plan use (T022, T023) still hold. An approved
+   idea's `ideas\attachments\<key>\` (v1 copied it into the work at setup and kept the original,
+   T014) goes to `projects\<app>\attachments\` by v1's merge (T010: a clash gets " (2)", both notes
+   lists kept); every file is recorded in `app.json` as `"attachments_from": {"<name now>":
+   ["<idea key>", "<name before>"]}`. A waiting proposal's attachments stay in
+   `ideas\attachments\<key>\`.
 5. **Rewrite:** absolute paths into the old root, in `item.json`, `runs.json`, `results.json` and
    the run logs' records. A user's folder path stays as it is. `item.json` gets `id` and `app`, and
    loses `base_session` (a base can't be resumed from a new folder; the next step starts fresh). Old
@@ -814,8 +819,10 @@ an empty data root. It never changes the v1 root.
 
 `python -m thinkerer unmigrate --from <data root> --to <empty folder>` builds v1's layout from v2's,
 for going back after days of use:
-- work goes back to `lab\<id>\`, app proposals go back to `ideas\proposals\`, app attachments go
-  back to `projects\<name>\attachments\` / `lab\<id>\attachments\`, and unproposed Gemini entries
+- work goes back to `lab\<id>\` (its `attachments\` with it), app proposals go back to
+  `ideas\proposals\`, the files `attachments_from` names go back to `ideas\attachments\<key>\` under
+  their old names, a project's other attachments stay in `projects\<name>\attachments\` (where v1
+  keeps a project's), and unproposed Gemini entries
   from `ideas\shelf.md` go back under `## Gemini's suggestions` in `ideas\inbox.md`.
 - `inbox.json` goes back to `state\`, paths are rewritten back, and `app.json` and timelines are
   left out.
@@ -833,7 +840,8 @@ the reverse brings over from v2's week. The user chooses whether to bring it.
 - work (id, app, state, ticked steps, guide approved, design state and picks, form choice, final
   check, result, `rules.json`, `players.json`),
 - maps (path and SHA-256 of the bytes),
-- attachments (names, sizes/hashes and notes per idea/app),
+- attachments (names, sizes/hashes and notes per idea, app and work; v2's read back to their idea
+  through `attachments_from`),
 - requests, results, audits (`units.json`, `audit_check.json`), and manuals (`MANUAL.html` hash, `manual_ask.json`),
 - conversations (the count and texts of the user's own messages, the questions and answers),
 - looks (pick.json contents), taste entries, attempts, `keep_going`, `hold`, settings,
@@ -1024,3 +1032,11 @@ The idea thinkerer uses the block itself, after the switch (PLAN G15):
 - Fixed migration and switch gaps in section 9: `copy-data` skips `agy-gate.json`, per-run gate/settings, `reply.lock`, `current_reply.json`, `state\phone\`; `migrate` supports `--from-copy`, checks `## Where it lives` (P034), merges app attachments into `projects\<app>\attachments\`, and migrates `## Gemini's suggestions` to `ideas\shelf.md`; expanded `facts.py` to cover attachments, requests, results, audits, rules, players, manuals, inbox links and decisions; fixed the wrong transcript prefix example (`C--Projects-thinkerer-data-projects-` computed dynamically) and added Ubuntu's `~/.gemini/config/hooks.json`.
 - Replaced impossible in-memory migration in section 10 with a metadata-only temporary staging folder and handled the race when v1 holds `lock.json` at shadow time.
 - Hardened section 11.1 (phone answers): specified canonical HMAC-SHA256 signing + `hmac.compare_digest`, added `data` for look picks, restricted strict-privacy apps to display-only notices answered on the PC, made Unpair delete the key, and specified `flows.phone.sync` polling.
+
+## Checked by Claude Opus 5.5 (2026-12-17), reviewing Gemini's check
+- Kept every change above except the ones below; each was checked against v1's code and FEATURES lines (X037 `allow_gemini`, S018 names, S049/S050/S052, `claude_run.transcript_folder`, the gate path passed as an argument).
+- 9.2 step 4 merged each `lab\<slug>\attachments\` into the app's folder, renaming clashes: that breaks the names `CHANGE.md`, `.map\` and the agreed plan refer to (T022, T023) and the layout's `work\<id>\` "same files as v1", and can't be reversed. Now work attachments stay in their work folder; only an approved idea's originals (T014) merge into `projects\<app>\attachments\`, recorded in `app.json` `attachments_from` so 9.3 and 9.4 can map them back.
+- 8.2 counted only `projects\<name>\attachments\` for the 📎, which would hide every work's files; it now counts both.
+- 8.1 quoted a shortened `MANUAL_CSP` that drops `frame-ancestors`, `base-uri` and `sandbox`; it now says to copy v1's whole.
+- 5.6 said strict apps "never go to Gemini", against 5.5 and X037 (`allow_gemini = true` opts in); it now points to 5.5.
+- 8.4's refusal of a post with no Origin is stricter than v1 (v1 lets it through on the token alone). Kept: v2's pages post with `fetch`, which always sends Origin.
