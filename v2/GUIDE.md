@@ -264,3 +264,6 @@ press **Update my folder**, and their git history keeps the version before.
 
 ## Checked by Claude Opus 5.5 (2026-12-17), reviewing Gemini's check
 - Nothing to change. The phone line matches SPEC 11.1 and PLAN step 102; the user's answers are untouched.
+
+## Checked by Gemini 4 Neon (2026-12-17), reviewing 5e82f33
+- Nothing to change. Matches SPEC.md and PLAN.md on the privacy/Gemini switches, tabs, Map-tab manual, and looser map with live arrows.

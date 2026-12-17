@@ -24,7 +24,7 @@ at most about 10% of a 5-hour window. The migration and the side-by-side run com
 is named by a test; its module sizes hold; its report is written and committed. The column "Done
 when" adds what is specific to the step.
 
-**Cost.** The steps add up to about 668% of a 5-hour window (about 6.7 full windows).
+**Cost.** The steps add up to about 670% of a 5-hour window (about 6.7 full windows).
 The 15 briefs add about 0.9 more, and their checks use Gemini's quota, not Claude's. The
 estimates follow v1's own (`[costs]`: a step 4–5%, a brief 5–6%) and will be measured as the work
 goes. Nothing here runs before the user approves the guide.
@@ -158,10 +158,10 @@ Every page's data as JSON, and every action.
 | 64 Home | `views\home.py`: the showpiece's data (D4, E28): tonight's sky with what ran, Right now and Next; ▶ Do it now on every Next row (D18, E29); Needs you cards; the apps of tonight; the idea box and the week's shelf | the fixture of every Needs-you case shows on Home; every Next row starts its own task | 5 | 7 |
 | 65 Ideas and an idea | `views\ideas.py`, `views\idea.py`, their actions (add, edit, decide) | an approved idea's page sends you to its app | 15 | 7 |
 | 66 Apps and an app: top and conversation | `views\apps.py`, `views\app.py`: covers, tiles and rows, Only what's being worked on, the + tile (D3, D14, D16: E27), Right now and Last done, the Conversation tab | every app in the fixture is on Apps once; the filter hides exactly the apps with nothing being done | 14 | 8 |
-| 67 An app: Work and Map tabs | the track, steps, guide book and manual, picker, design, hand-over, Earlier work, the map tab's data | each stage of the build flow shows on the Work tab | 53 | 9 |
-| 68 An app: About tab and the paperclip | About: audits, rules (D9), manual, cost, activity, requests and results; the 📎's panel of the app's files (D8: the one attachment place) | the 📎's panel lists every attachment of the app; adding and removing work | 21 | 6 |
+| 67 An app: Work and Map tabs | the track, steps, guide book and first visual manual, picker, design, hand-over, Earlier work, the map tab's data and "Read the manual" (opening the app's manual from Map) | each stage of the build flow shows on the Work tab | 53 | 9 |
+| 68 An app: About tab and the paperclip | About: audits, Privacy and Gemini switches (E36), rules (D9), cost, activity, requests and results; the 📎's panel of the app's files (D8: the one attachment place) | the 📎's panel lists every attachment of the app; adding and removing work | 21 | 6 |
 | 69 Settings and Activity | `views\settings.py` (with held back: E25), `views\activity.py` | every setting v1 had is settable | 28 | 8 |
-| 70 Actions on an app | messages (start a reply), map draft, undo, Leave it out, requests, hand-over, audits, pick, guide approval, answers | every action checks its input and target | 31 | 8 |
+| 70 Actions on an app | messages (start a reply), map draft, undo, Leave it out, requests, hand-over, audits, pick, guide approval, answers, Privacy and Gemini switches (E36: server-verified confirmation on loosening, 409 while a run is active) | every action checks its input and target | 31 | 8 |
 | 71 Take it back | every writing action goes through the journal; Take it back on messages, decisions, picks and answers, and its refusals (SPEC 5.10, E33) | each kind of action can be taken back before its run starts, and not after | 0 | 5 |
 
 ### G10. Pages in TypeScript (steps 72–80, about 62% of a window)
@@ -177,7 +177,7 @@ Drawn from the view models; tests on the fixtures (SPEC 2).
 | 76 Work tab and picker | the Work tab and `picker.ts` (one look at a time, keys, ticks: E05) | the picker steps with arrow keys and keeps each note | 0 | 7 |
 | 77 The map stage | `map\*.ts`: the stage, travel inside parts, editing and the draft | v1's mapstage cases pass on the new stage | 10 | 8 |
 | 78 The map's look | one look that works as Board does, with a moon on every block, in Board's and Rooms' colours; the looser seeded layout and live curved arrows (SPEC 8.5); Mind palace carried over (SPEC 8.5, O1, E26) | both colour sets draw every fixture map alike but for colours; no two parts overlap and the spacing minimum holds on every fixture; the same map lays out the same twice; dragging a part redraws its arrows; a saved rooms or sky look shows the default | 1 | 7 |
-| 79 About, Settings, Activity | the About tab, `settings.ts`, `activity.ts` | every Settings choice posts | 0 | 6 |
+| 79 About, Settings, Activity | the About tab (with Privacy and Gemini switches and loosening confirmation: E36), `settings.ts`, `activity.ts` | every Settings choice and About privacy switch posts | 0 | 6 |
 | 80 Phone width and appearance | phone layout, day and night appearance, Not connected | pages fit 390 px wide | 0 | 5 |
 
 ### G11. The phone block (steps 81–82, about 9% of a window)
@@ -366,3 +366,7 @@ not built.
 
 ## Checked by Claude Opus 5.5 (2026-12-17), reviewing Gemini's check
 - Nothing to change. Every FEATURES line is pinned by exactly one step in the appendix, and each step's Lines column equals its appendix count; the lines Gemini moved now sit with the step that builds them.
+
+## Checked by Gemini 4 Neon (2026-12-17), reviewing 5e82f33
+- Updated the step total in Cost from 668% to 670% (matching step 40's +2%).
+- Updated steps 67, 68, 70 and 79 so the Map tab's "Read the manual" and About's Privacy and Gemini switches (with server-verified loosening confirmation and 409 while running) are built in the view models, actions and TypeScript pages.

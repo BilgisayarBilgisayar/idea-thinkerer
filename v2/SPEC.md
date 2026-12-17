@@ -696,12 +696,21 @@ conversation; its result comes back there with Leave it out, and the history is 
 approved proposal is not shown again: the work it started is.
 
 **Privacy and Gemini (E36).** About shows "Strict" on or off and, while strict, "Let Gemini work
-on it too". Making it stricter applies at once. Making it looser shows a confirmation that names
-what changes ("Gemini will read this app's plans and code", "data files come back into the app's
-copy") and applies only when pressed. Only this button loosens: a rule from a reply or a rule-change
-card still can't (X029, X033). Never-read files and the app's deny rules stay as they are either
-way. An app with a folder writes `privacy` and `allow_gemini` in `projects.toml` (one line each,
-read back, through `store.apps`); one without a folder writes its current work's `rules.json`. The
+on it too". Making it stricter applies at once: turning Strict on clamps open internet to `packages`
+(X007, X022), turns `allow_gemini` off, and drops any saved `base_session` on active work (X054).
+Making it looser shows a confirmation that names what changes ("Gemini will read this app's plans
+and code", "data files come back into the app's copy") and requires server-verified confirmation
+(`confirmed: true`, stale hash `h`, session token) on `POST /api/act`, never just a browser popup.
+Switching privacy or Gemini is refused (409) while a run is actively running on that app (preventing
+a race with `copies.refresh` or an in-flight Gemini run), is never allowed from the phone (E35), and
+"Take it back" (5.10) cannot bypass confirmation to loosen privacy. Only this About switch loosens
+the app: the work rules form and rule-change cards/replies still cannot loosen a strict project
+(X006, X029, X033, X066). Never-read files and the app's deny rules stay as they are either way. An
+app with a folder writes `privacy` and `allow_gemini` in `projects.toml` (one line each, read back,
+through `store.apps`, clearing any `strict` override in current work's `rules.json` when turning
+Strict off so the change takes effect); one without a folder writes `privacy` and `allow_gemini` in
+its current work's `rules.json` (`players.gemini_allowed` checks `rules.json` when there is no
+`projects.toml` entry, and "Put it in a new folder" carries both keys into `projects.toml`). The
 copy is refreshed for the new data rules (X035) before the next run, and the change goes in the
 rules' history and the timeline.
 
@@ -1063,3 +1072,6 @@ The idea thinkerer uses the block itself, after the switch (PLAN G15):
 - 8.1 quoted a shortened `MANUAL_CSP` that drops `frame-ancestors`, `base-uri` and `sandbox`; it now says to copy v1's whole.
 - 5.6 said strict apps "never go to Gemini", against 5.5 and X037 (`allow_gemini = true` opts in); it now points to 5.5.
 - 8.4's refusal of a post with no Origin is stricter than v1 (v1 lets it through on the token alone). Kept: v2's pages post with `fetch`, which always sends Origin.
+
+## Checked by Gemini 4 Neon (2026-12-17), reviewing 5e82f33
+- Hardened E36 (Privacy and Gemini switches in 8.2): tightening clamps open internet to `packages` (X007/X022), clears `allow_gemini` and drops any saved `base_session` (X054); switching while a run is active on the app is refused (409); loosening requires server-verified `confirmed: true` + stale hash `h` (never via phone or Take it back); work rules forms still refuse loosening a strict project (X066); and for folderless apps `gemini_allowed` checks `rules.json` and "Put it in a new folder" carries `privacy` and `allow_gemini` into `projects.toml` (and turning Strict off clears any work `rules.json` strict override).

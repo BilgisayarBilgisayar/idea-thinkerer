@@ -1136,3 +1136,6 @@ list says otherwise. "v2" says what v2 does.
 
 ## Checked by Claude Opus 5.5 (2026-12-17), reviewing Gemini's check
 - Nothing to change. Recounted from the table: 832 tested lines are 732 keep, 88 change and 12 drop (31 from section 4, 57 from the answers); each D row's line count matches its tags; the user's answers are untouched.
+
+## Checked by Gemini 4 Neon (2026-12-17), reviewing 5e82f33
+- Nothing to change. E26 and E36 match SPEC.md and PLAN.md, and the new-in-v2 count (36) matches the table.
