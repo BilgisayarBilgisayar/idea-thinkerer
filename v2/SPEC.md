@@ -8,9 +8,10 @@ gives the order of the work.
 Where this file and a "keep" line in FEATURES.md seem to disagree, the line wins: v2 keeps what the
 user sees and does, and this file only reshapes the inside.
 
-**Before the user approves:** a choice marked *(D…)* or *(open)* follows the recommendation in
-GUIDE.md's "Before you approve". If the user decides otherwise, the brief for that group changes the
-part concerned. Nothing else in this design depends on those choices, unless the choice says so.
+**The user's answers.** The user answered GUIDE.md's "Before you approve" on 2026-12-17, and this file
+follows them: a choice marked *(D…)*, *(O…)* or *(F…)* is built as FEATURES.md's table and E lines say.
+D7, D10, D13 and D15 are still open. Until the user answers, they follow the recommendation; if the
+answer differs, the brief for that group changes the part concerned. Nothing else depends on them.
 
 ## 1. What v2 is
 
@@ -34,7 +35,8 @@ What is new in shape (V2-PROMPT 4):
 
 ## 2. Languages
 
-*(open: GUIDE.md "Languages"; recommended A)*
+*(L1: A, agreed on 2026-12-17. The user also allows other languages where one does a job clearly
+better.)*
 
 | Area | Language | Why |
 |---|---|---|
@@ -56,10 +58,10 @@ and check what the user would see: texts, buttons, links. If a view model change
 page changing too, the TypeScript tests fail. A test on each side checks that the fixture files and
 the view models' field lists are the same (`v2\web\fixtures\SHAPES.json`, written by Python).
 
-**Option B, if the user picks it:** the pages stay HTML written by Python, split into one module
-per page with a shared `html.py` for escaping and parts. The view models stay the same, and Python
-renders them instead of TypeScript. The picker, the map and Home's look still need their
-scripts, as in v1. PLAN.md's G10 then becomes "Python page modules", at about the same size.
+**Other languages.** A step may use another language where it does the job clearly better, and says
+why in its report. Its tools must already be on the PC or in Ubuntu: installing a new toolchain is
+a step the user approves first, as any new package would be. The phone app of E35 is Kotlin, built
+as v1 builds Android apps.
 
 ## 3. Data
 
@@ -88,7 +90,7 @@ v2 never writes in v1's folder. Its data has a root of its own, given by `THINKE
     attachments\<key>\          files given with an idea or a new-app proposal
     timelines\<key>.jsonl       the conversation of an idea, until it becomes an app
     about-me.md  app-principles.md  learned.md  taste.json
-    shelf.md                    ideas Claude or Gemini offer, waiting for "Propose this" (D2)
+    shelf.md                    ideas Claude or Gemini offer, weekly or on request (D2, E30)
   projects\                     a local git repository, never pushed
     .gitignore                  code folders, caches, attachments, *.tmp (section 3.6)
     <name>\                     one per app: built here, your folder, or the idea thinkerer itself
@@ -110,7 +112,7 @@ a fresh copy for each batch and is still marked `"requests": true`.
 
 `_claude`, the idea thinkerer itself, is an app like the others (`projects\_claude\`), with its map,
 audits and conversation. Work on it is done in Claude Code sessions, as now. It gets no copy and
-no self-update, until the user decides on NEXT-PLAN 7 *(open)*.
+no self-update yet (O2, agreed on 2026-12-17: self-update can come later as a request).
 
 ### 3.3 Identity
 
@@ -180,7 +182,10 @@ code path re-renders `MAP.md` or `GUIDE.md` unless it means to change them.
 | `state\shadow\<date>.jsonl` | one record per shadow pass (section 10) | shadow |
 | runs.json entry: `app`, `work`, `phase`, `cost_key`, `lane` | the app and work it ran on, its phase, its cost type, `main` or `reply` | engine.trigger, from the task |
 | `current_run.json`: `app`, `work` | the same, for "Right now" | engine.claude, engine.agy |
-| `ideas\shelf.md` | `- line (from Claude, date)` bullets (D2) | flows.proposal |
+| `ideas\shelf.md` | `- line (from Claude, date)` bullets (D2, E30) | flows.proposal |
+| `state\notified.json` | `{stage key: epoch}`: the waiting stages a notification was shown for (E32) | engine.notify |
+| `state\actions\<id>\` | one folder per user action: `action.json` (who, what, when, the task it queued) and a copy of every file it changed, as it was before (E33) | store.journal |
+| `state\phone\` | the pairing key (`key`, never shown again after pairing) and the last event applied per device (E35) | flows.phone |
 
 ### 3.6 The two git repositories
 
@@ -200,8 +205,16 @@ and adds `projects\.gitignore`:
 ```
 
 The code folders are git repositories of their own. The ignore rule keeps them out of `projects\`'s
-history, so `git add -A` never makes an embedded repository. Commits at the end of each work session
-go on as CLAUDE.md says. GUIDE.md offers having v2 commit on its own (idea F5).
+history, so `git add -A` never makes an embedded repository.
+
+**v2 commits on its own (F5, E34).** After each user action and each run that changes `ideas\` or
+`projects\`, `store.history.commit(ctx, repo, message)` runs `git add -A` and `git commit` in that
+repository, with a message that names the action or run ("Approved: personal trainer app", "Step 05
+of watch-companion: tested"). It never pushes, amends, rebases or deletes a commit, so every earlier
+version stays in the history. A commit is made only after the action has finished writing, so each
+commit is a whole, working state. A failed commit is logged and never blocks the action. The user's
+own app folders are not committed by this: they change only through "Update my folder", which
+commits there first, as v1 does.
 
 ## 4. Modules
 
@@ -231,6 +244,8 @@ Storage knows files and formats, and nothing about flows. It never imports a flo
 | `timeline.py` | Appending to and reading a timeline (section 6) | 200 |
 | `runs.py` | The run record (one dataclass, made in one place), `runs.json`, `current_run.json`, attempts and **the one tries policy** (FEATURES E21) | 450 |
 | `state.py` | Lock, checks, last decision, `keep_going.json`, `run_now.json`, `hold.json`, `meta.json` alerts, settings | 400 |
+| `history.py` | Commits in `ideas\` and `projects\` after each action and run (3.6, E34) | 150 |
+| `journal.py` | The action journal for "Take it back" (5.10, E33): record, check whether its work started, put back | 300 |
 
 ### 4.3 Engine (`engine\`)
 
@@ -248,6 +263,7 @@ Storage knows files and formats, and nothing about flows. It never imports a flo
 | `activity.py` | The user's activity (heartbeat, transcripts, minus the app's own run folders), the internet check, finding `claude.exe` | 300 |
 | `trigger.py` | One pass: lock, recovery, upkeep, plan, decide, probe, run, chain, STATUS.md (5.1) | 650 |
 | `lanes.py` | The reply lane: its lock, one reply at a time, its limits (5.6) | 250 |
+| `notify.py` | Windows notifications for new waiting stages (5.9, E32) | 200 |
 | `api.py` | The engine's public face for the web: the queue as the pass sees it, the next chance, what runs now, start a task now, start a pass, pause and resume | 450 |
 | `schedule.py` | The Windows tasks (Z01–Z03) | 250 |
 | `status.py`, `calibrate.py` | STATUS.md; `--calibrate` from stored cost types | 300, 150 |
@@ -260,7 +276,7 @@ v1 split each of these three ways, across lab.py, idle_runner.py and webui.py.
 | Module | What it does | ≈ lines |
 |---|---|---|
 | `registry.py` | The `Flow` protocol and the list of flows (section 7) | 200 |
-| `proposal.py` | Propose, revise, the shelf (D2), approve (3.3), reject, ask for changes, learning from decisions | 700 |
+| `proposal.py` | Propose, revise, the shelf and the weekly suggestion run (D2, E30), approve (3.3), reject, ask for changes, learning from decisions | 750 |
 | `build.py` | A work item's phases from form to report, as `Phase` entries | 1,200 |
 | `form.py` | What an app becomes (page, Windows program, Android app) and its build environment | 350 |
 | `guide.py` | The guide book: state, drafts, approval with the map, the rule-change answer | 450 |
@@ -273,9 +289,10 @@ v1 split each of these three ways, across lab.py, idle_runner.py and webui.py.
 | `manual.py`, `taste.py` | The manual of an app; folding picks into the Taste section | 350, 200 |
 | `reply.py` | The reply run (5.6) | 400 |
 | `investigate.py` | Stuck steps, `INVESTIGATE.md`, "Calls I made" and "Reverse this" (D7) | 350 |
-| `rules.py` | Rules per app and per work: commands, internet, sites, tools, never-read, privacy | 500 |
+| `rules.py` | Rules per app and per work: commands, internet, sites, tools, never-read, privacy; a rule made from the conversation (E31) | 550 |
 | `intake.py` | "Add a folder" (D16): name, checks, copy first, then `projects.toml` | 400 |
 | `needs.py` | Needs you, built from the registry (section 7) | 250 |
+| `phone.py` | Answering from the phone (11.1, E35): the Needs-you snapshot for the meeting place, pairing, applying the phone's answers | 450 |
 
 ### 4.5 Web (`web\`)
 
@@ -287,8 +304,9 @@ v1 split each of these three ways, across lab.py, idle_runner.py and webui.py.
 | `live.py` | The live version number pages poll (8.4) | 150 |
 
 TypeScript, in `v2\web\src\`: `main.ts` (the router, fetching, notices), `side.ts`, `pages\*.ts`
-(one per page), `picker.ts`, `map\` (v1's map stage, rebuilt), `home\tonight.ts` (D4), `parts.ts`
-(shared bits: covers, moons, the message box). Compiled into `v2\web\static\`.
+(one per page), `picker.ts`, `map\` (v1's map stage, rebuilt, with one map look in two colour sets and
+Mind palace: 8.5), `home\tonight.ts` (Home as a showpiece: D4, E28), `parts.ts` (shared bits: covers,
+moons, the message box). Compiled into `v2\web\static\`.
 
 ### 4.6 The rest
 
@@ -349,9 +367,9 @@ The same bands, in the same order, as v1 (FEATURES Q002 and the inventory's tabl
 7. propose (the user's own lines)
 8. audits, then maps
 9. builds (keep-going first, then by last run)
-10. propose (Gemini's lines; with D2, nothing is proposed automatically)
+10. (Gemini's lines go to the shelf, not to a proposal: D2)
 11. audit verify
-12. (suggest: gone with D2)
+12. suggest: once a week, and when the user presses "Give me ideas"; its ideas go to the shelf (E30)
 
 Each flow's `tasks(ctx)` returns `Task(kind, band, target, app, work, phase, cost, data)`, and the
 queue sorts by band. **"Do it now" uses the same queue** through `engine.api.queue(ctx)`, the
@@ -444,7 +462,13 @@ What I understood: <one or two sentences>
 What will happen: <what the next idle session will do with it>
 Outcome: confirm | question
 Do it now: yes | no
+Rule: <a lasting rule the message states, in one line> | none
 ```
+
+`Rule:` is filled only when the user's message states something that should hold for every later
+run on this app ("this app never uses the internet", "always write tests in pytest"). The page then
+shows **Make this a rule** under the reply. Pressing it saves the rule through `flows.rules`, as the
+Rules form would (with its history entry), and the rule shows under About (D9, E31).
 
 `Do it now: yes` only when the user's own words say they want it done without waiting (for
 example "do it now", "don't wait", "right away"). The prompt gives examples of both kinds, and a
@@ -463,6 +487,9 @@ test checks the parse.
 The work itself (the change run, the request, the revision) still runs in the next idle session.
 The reply changes no file except the timeline and the asking mark.
 
+Every message, and every reply's button, is a user action and can be taken back while its work has
+not started (5.10).
+
 ### 5.7 Resume (§4.7)
 
 Pressing Resume (while PAUSE exists) opens two choices, each saying when:
@@ -479,6 +506,33 @@ failed record and one try; a crash outside a run writes its traceback and a STAT
 gate hook, deny rules, never-read lists, the sandbox in Ubuntu, wrap-up and kill on quota, runs that
 never ask questions, and Order 66 (the user's tool kills every agent; v2's runs recover like after a
 shutdown). Upkeep and approvals that write several files finish what a crash left half done.
+
+### 5.9 Notifications (F1, E32)
+
+After each pass and each web action, `engine.notify.check(ctx)` compares the registry's waiting
+stages with `state\notified.json`. For each stage that is new, it shows one Windows notification:
+the app's name, what waits ("asks you something", "a look to pick"), and an **Open** button that
+opens the exact page and place. It uses Windows' own toast interface through `powershell.exe`
+(`Windows.UI.Notifications`), with the text passed as data, never pasted into the command, and
+needs no package. No notification in the night hours, except a stuck step's question, and none at
+all when Settings' "Notifications" switch is off. Tests use a fake notifier.
+
+### 5.10 Take it back (F3, E33)
+
+Every user action that writes (a message, approve, reject, ask for changes, a look pick, an answer
+to a stuck step, a guide approval, a map draft saved) goes through `store.journal.record`, which
+copies every file the action is about to change into `state\actions\<id>\` first, and notes the
+task the action queued (its kind and target).
+
+**Take it back** shows on the action (the message in the timeline, the decision on the proposal,
+the pick) while that task has not started: no run with that kind and target has begun since the
+action, and no later action built on it. Pressing it puts back every copied file as it was, removes
+the action's timeline entries, and deletes the journal folder. Once a run has started from it, the
+button goes and the page says "Its work began at 22:41; write what you want instead". There is no
+time limit. Journal folders of actions whose work began are deleted after 30 days.
+
+Taking back is refused when a file the action changed was changed again by something else since
+(the page says what changed it), so it never overwrites later work.
 
 ## 6. Timelines (§4.10)
 
@@ -555,22 +609,23 @@ times).
 ### 8.1 The menu and pages
 
 The menu has **Home · Ideas · Apps · Settings**. Activity is reached from "Now" in the side panel
-(D15), and there is one page per app (D14).
+(D15, still open), and there is one page per app (D14).
 
 | Page | URL | What it shows |
 |---|---|---|
-| Home | `/` | The sky of tonight's hours (D4: Tonight), Right now and Last done, Needs you, Next (the queue, no buttons: D18), the new idea box |
-| Ideas | `/ideas` | New-app proposals waiting, being revised, next to be written, waiting to be written, the shelf (D2), rejected (folded) |
+| Home | `/` | A showpiece in Tonight (D4, E28): tonight's sky with what ran, what runs now and Next on its timeline, each Next row with ▶ Do it now (D18, E29); Needs you as cards in each app's colours; the apps of tonight; the new idea box and this week's new ideas on the shelf |
+| Ideas | `/ideas` | New-app proposals waiting, being revised, next to be written, waiting to be written, the shelf with the week's ideas and "Give me ideas" (D2, E30), rejected (folded) |
 | An idea | `/idea/<key or stem>` | Before approval: the proposal with its rough map, Before you decide, the decision; the conversation (folded); its track (idea, proposal, approved). After approval it sends you on to the app's page |
-| Apps | `/apps` | Being worked on (covers with steps), Your apps (smaller covers), "Add a folder" (D16) |
-| An app | `/app/<name>` | The cover, Right now / Last done, and four tabs (8.2) |
-| Settings | `/settings` | Claude's budget, Right now, Gemini and its limits, who does each job, About you, what it learned, appearance, held back, a link to the manual (D10) |
+| Apps | `/apps` | "Only what's being worked on" and Covers, Tiles or Rows at the top (D3, E27); Being worked on (covers with steps); Your apps (smaller covers); a big "+" tile that adds a folder (D16) |
+| An app | `/app/<name>` | The cover, Right now / Last done, and five tabs (8.2) |
+| Settings | `/settings` | Claude's budget, Right now, Gemini and its limits, who does each job, About you, what it learned, appearance, notifications (E32), the phone (pairing: E35), held back, and a link to the manual (D10, still open) |
 | Activity | `/activity` | What runs now, the scheduler's last checks, cost, Gemini, recent runs |
 
 v1's URLs (`/work/<slug>`, `/project/<name>`, `/idea/<idea-key>`) redirect to their new place, so
-links in old notes still work. The file viewer is gone (D13). Every file opens where it belongs,
-through `GET /app/<name>/file/<path>`, which serves only files of that app's folder from a short
-list of kinds (Markdown, HTML pages it drew, pictures) and refuses everything else.
+links in old notes still work. The file viewer goes if the user agrees to D13 (still open). Every
+file opens where it belongs, through `GET /app/<name>/file/<path>`, which serves only files of that
+app's folder from a short list of kinds (Markdown, HTML pages it drew, pictures) and refuses
+everything else.
 
 ### 8.2 An app's page
 
@@ -580,10 +635,11 @@ last 6 hours. These are filtered from `runs.json` and `current_run.json` by `app
 
 | Tab | Holds |
 |---|---|
-| **Conversation** (default) | The timeline, the message box (📎 for files, D8), the reply's buttons. On the side: the work on this app (now and earlier) and what waits for the user's folder |
-| **Map** | The one map (look: Board, until the user picks *(open)*), the draft with Save and Discard, What changed with Undo and Leave it out |
+| **Conversation** (default) | The timeline, the message box with 📎, the reply's buttons (Do it now instead, That's not what I meant, Make this a rule), Take it back on what can still be taken back (5.10). On the side: the work on this app (now and earlier), what waits for the user's folder, and the attached files card (D8 withdrawn: as v1) |
+| **Map** | The one map (8.5), the draft with Save and Discard, What changed with Undo and Leave it out |
 | **Work: <title>** | The current work. It has a track (proposal, plan, guide book, looks, design, steps, final check, your folder), the steps with commands and calls folded, the guide book and manual, the look picker when it's time to pick, the design, the hand-over buttons, and Earlier work. The tab is absent when nothing is being done |
-| **About** | Audits (units, Check now, grown folders), rules (D9), files and attachments (D8), the manual, cost so far, activity on this app, requests and results history |
+| **Files** | As v1's Files tab (D8 withdrawn): the proposal, the plan, the guide, reports and design files, and the attachments with "Attach files", which opens the attachments page (`/app/<name>/attach`) |
+| **About** | Audits (units, Check now, grown folders), rules (D9: also made from the conversation, E31), the manual, cost so far, activity on this app, requests and results history |
 
 ### 8.3 The look picker (§4.3)
 
@@ -612,6 +668,23 @@ note that asks for a function goes through the change flow before the design run
 - **Text from files is data.** View models carry plain text and the page sets it as text, never as
   HTML. Markdown a run wrote (proposals, guides, reports) is rendered by one small Markdown-to-DOM
   function that allows only headings, lists, emphasis, code and links to the app's own pages.
+
+### 8.5 The map's look (O1, E26)
+
+The user's decision of 2026-12-17: one way of working, in two colour sets, plus Mind palace.
+- **How it works** is Board's (v1 `static\map\board.js`): each level of the map is a board laid out
+  left to right in the order things flow, with labelled arrows between parts. You can drag a part
+  (the board keeps it there), click it to read about it, and press "Go inside" to open its board.
+  Parts outside this board that it works with stand at the edges as dashed outlines.
+- **Every block shows its status moon**, inner blocks too (Rooms already did this; Board showed
+  inner blocks as plain chips). An inner block that holds more says "+N inside".
+- **Two colour sets** on the dock: **Board colours** (bright covers in each part's own colour) and
+  **Rooms colours** (calm: tinted cards with a coloured edge and serif text, easier to read). Only
+  colours and type differ; layout, arrows and actions are the same code.
+- **Mind palace** stays as a third look, carried over unchanged. The user wants to improve it later
+  and isn't sure how yet: a request on the idea thinkerer's page, when they are.
+- **Night sky** goes (never used).
+- The default is Board colours; a saved look that went (rooms, sky) shows the default.
 
 ## 9. The migration
 
@@ -719,7 +792,8 @@ For at least a day of real decisions before the switch (V2-PROMPT 6.7):
   `logs\<date>\decisions.log` (by time). It records the action (run, probe, skip, warm), the task
   (kind, target, phase), the reasons, and v2's queue.
 - **Expected differences** are classified by rule: a reply lane decision (v1 has none), Run now,
-  a task v1 plans that v2 dropped (suggest, council, outline; D1, D2, D6), the other-family check
+  a task v1 plans that v2 changed or dropped (council, Gemini's lines and suggestions going to the
+  shelf, outline; D1, D2, D6), a notification check (E32), the other-family check
   instead of a same-family fallback (E19), the tries policy for proposals (E21), and the queue
   seen with the projects (finding 10). Everything else is **unexpected**.
 - A page on v2's server, `/activity#shadow`, and `v2-data\SHADOW.md` list each day: how many
@@ -769,6 +843,25 @@ connection at all.
 Watch Companion's phone side is the first user. It comes as a request on its page after v2 runs,
 and is not part of v2's build.
 
+### 11.1 Answering from the phone (F2, E35)
+
+The idea thinkerer uses the block itself, after the switch (PLAN G15):
+- **The PC's side** (`flows\phone.py`). After each change to Needs you, it writes
+  `<meeting place>\idea-thinkerer\needs.json`: each waiting stage with its question, its choices
+  (the buttons the page would show) and small pictures for a look pick. Nothing else is written
+  there: no proposal text beyond the question, no file of a strict-privacy app, ever.
+- **The phone's answers** are events in its journal: `{"type": "answer", "stage": <key>, "action":
+  <one of the stage's choices>, "text": <optional>, "sig": <HMAC-SHA256 of the event with the pairing
+  key>}`. The PC applies each one once, through the same `web.actions` function and checks as the
+  page's button, as if pressed on the page. An event with a bad signature, an unknown device, a
+  stage that is no longer waiting, or an action the stage doesn't offer is refused and logged. The
+  page shows "Answered from your phone" in the timeline.
+- **Pairing.** Settings → The phone shows a one-time code (and its QR picture). The phone app reads
+  it once and keeps it; the PC keeps it in `state\phone\key`. "Unpair" makes a new key, so an old
+  phone's events are refused.
+- **The phone app** is built by v2 like any app, through its own proposal, guide book and the look
+  the user picks, using this block's prompt. Its cost is in its own guide book, not in PLAN.md.
+
 ## 12. Tests
 
 - **Every keep line has a test that names its ID** in the test's docstring (`"""Q014: ..."""`).
@@ -789,6 +882,12 @@ and is not part of v2's build.
 
 - **What leaves the PC:** only Claude Code and Antigravity runs, as in v1. The council script is
   gone (D1). The phone block syncs only through the user's own Syncthing or drive, never through v2.
+  Notifications are local to Windows.
+- **The meeting place is untrusted input** (11.1): the PC writes only the Needs-you snapshot there,
+  and applies an event only with a valid signature, from a paired device, for a stage still waiting
+  and an action it offers, through the same checks as a page action.
+- **Take it back** (5.10) restores only files its own journal copied, all inside the data root, and
+  never over a file changed since.
 - **Runs:** v1's gate, deny rules, never-read lists, `extra_deny`, strict privacy (never to Gemini,
   and the copy check), the Ubuntu sandbox with its network rule, `IDLE_RUNNER=1` for agy, no
   questions, wrap-up and kill. Every run's writable globs come from its phase descriptor and are
@@ -800,9 +899,9 @@ and is not part of v2's build.
 
 ## 14. Not in v2
 
-- A local model as a third player (NEXT-PLAN 6.11) *(open; recommended later)*. The player
+- A local model as a third player (NEXT-PLAN 6.11): later (O3, agreed on 2026-12-17). The player
   interface (a runner, limits, a gate) is shaped so it can be added as one module.
-- The idea thinkerer's self-update (NEXT-PLAN 7) *(open; recommended later)*.
+- The idea thinkerer's self-update (NEXT-PLAN 7): later (O2, agreed on 2026-12-17).
+- Search across ideas, apps and conversations (F4): later, when there are many more apps.
+- Improving Mind palace: later, as a request once the user knows how.
 - Watch Companion's phone side (a request on its page once v2 runs).
-- Windows notifications, approving from the phone, undo for decisions, search: offered in GUIDE.md
-  with their costs, built only if the user asks.

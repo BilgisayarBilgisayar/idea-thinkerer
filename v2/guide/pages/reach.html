@@ -1,0 +1,132 @@
+<!doctype html><html><head><meta charset=utf-8><style>
+:root{--bg:#131D33;--side:#0E1629;--card:#192540;--card2:#1F2C4A;--text:#E8ECF4;--mist:#9AA6BE;
+--dim:#6E7B95;--lamp:#F2C46D;--tide:#7FCFC6;--bad:#FF968B;--line:#2A3858}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 "Segoe UI Variable Text","Segoe UI",sans-serif}
+.serif{font-family:Sitka,"Sitka Text",Georgia,serif}
+a{color:var(--tide);text-decoration:underline;text-underline-offset:2px}
+.frame{display:flex;gap:28px;padding:14px 28px 28px 14px;min-height:100vh}
+.side{width:278px;flex:none;background:var(--side);border-radius:26px;padding:18px 18px 20px;align-self:flex-start}
+.brand{display:flex;align-items:center;gap:10px;margin:4px 2px 18px}
+.bulb{width:34px;height:34px;border-radius:10px;background:var(--lamp);display:grid;place-items:center}
+.brand b{font:italic 600 20px Sitka,Georgia,serif}
+.menu a{display:flex;justify-content:space-between;align-items:center;color:var(--text);text-decoration:none;
+padding:9px 12px;border-radius:14px;margin:2px 0}
+.menu a.on{background:var(--card2)}
+.count{background:var(--lamp);color:#1b1b1b;border-radius:999px;font-size:12px;font-weight:700;min-width:22px;height:22px;display:grid;place-items:center;padding:0 6px}
+.hr{height:1px;background:var(--line);margin:16px 0}
+.row{display:flex;justify-content:space-between;align-items:baseline}
+.big{font:600 26px Sitka,Georgia,serif}
+.small{font-size:13px;color:var(--mist)}
+.tiny{font-size:12px;color:var(--dim)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip{border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-size:12px;color:var(--mist)}
+.chip.lamp{border-color:var(--lamp);color:var(--lamp)}
+.chip.tide{border-color:var(--tide);color:var(--tide)}
+.chip.bad{border-color:var(--bad);color:var(--bad)}
+.week div{display:flex;gap:12px;font-size:13px;line-height:20px}
+.week .p{width:52px;color:var(--mist);font-family:Sitka,Georgia,serif}
+.week .pace .p,.week .pace span{color:var(--lamp);font-weight:600}
+.week .open .p,.week .open span{color:var(--tide)}
+.week .used .p,.week .used span{color:var(--text);font-weight:600}
+.now{margin-top:6px}
+.btn{display:inline-block;border-radius:999px;padding:8px 16px;font-size:14px;font-weight:600;border:1px solid var(--line);color:var(--text);background:transparent;text-decoration:none}
+.btn.main{background:var(--lamp);color:#1b1b1b;border-color:var(--lamp)}
+.btn.tide{border-color:var(--tide);color:var(--tide)}
+.btn.sm{padding:5px 12px;font-size:13px}
+.page{flex:1;min-width:0}
+h1{font:600 50px/1.1 Sitka,Georgia,serif;margin:10px 0 18px}
+h2{font:600 24px Sitka,Georgia,serif;margin:0 0 12px}
+h3{font:600 18px Sitka,Georgia,serif;margin:0 0 8px}
+.card{background:var(--card);border-radius:22px;padding:18px 20px}
+.card2{background:var(--card2);border-radius:16px;padding:12px 14px}
+.grid3{display:grid;grid-template-columns:1fr 1.25fr 1fr;gap:24px}
+.col{border-top:2px solid var(--line);padding-top:14px}
+.col.lamp{border-color:var(--lamp)}.col.tide{border-color:var(--tide)}
+.ask{display:flex;gap:12px;align-items:flex-start;background:var(--card);border-radius:16px;padding:12px 14px;margin-bottom:10px;border-left:4px solid var(--lamp)}
+.ask.urgent{border-left-color:var(--bad)}
+.ask .what{flex:1}
+.ask .app{font-size:12px;color:var(--mist)}
+.dot{width:12px;height:12px;border-radius:50%;flex:none;margin-top:5px}
+.list div{display:flex;gap:12px;padding:6px 0;font-size:14px}
+.list .t{width:44px;color:var(--mist);flex:none}
+.input{border:1px solid var(--line);border-radius:22px;padding:14px 16px;color:var(--dim);font:italic 16px Sitka,Georgia,serif;display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--card)}
+.sky{position:relative;height:150px;border-radius:22px;overflow:hidden;
+background:linear-gradient(90deg,#3c5b8f 0%,#40639a 35%,#7a6a8f 52%,#c77d55 56%,#1a2440 60%,#0b1226 100%);margin-bottom:22px}
+.sky .win{position:absolute;left:37%;right:25%;top:26px;height:96px;border:1.5px dashed rgba(255,255,255,.5);border-bottom:0;border-radius:6px 6px 0 0}
+.sky .zone{position:absolute;left:55%;width:6%;top:46px;bottom:28px;background:linear-gradient(#7FCFC6aa,#7FCFC622)}
+.sky .nowline{position:absolute;left:53%;top:0;bottom:28px;width:2px;background:var(--lamp)}
+.sky .lbl{position:absolute;background:#0E1629cc;border-radius:8px;padding:2px 8px;font-size:12px;font-weight:600}
+.sky .axis{position:absolute;left:0;right:0;bottom:0;height:28px;background:#0E1629aa;display:flex;justify-content:space-around;font-size:12px;color:var(--mist);align-items:center}
+.dock{display:flex;gap:4px;background:var(--card);border-radius:999px;padding:4px;font-size:13px}
+.dock span{padding:5px 12px;border-radius:999px;color:var(--mist)}
+.dock span.on{background:var(--card2);color:var(--text)}
+.head{display:flex;justify-content:space-between;align-items:center}
+.cover{border-radius:26px;padding:26px 30px;position:relative;overflow:hidden;color:#fff}
+.cover h1{color:#fff;margin:4px 0 8px}
+.cover .line{font:17px/1.5 Sitka,Georgia,serif;max-width:640px;opacity:.95}
+.cover .art{position:absolute;right:30px;top:22px;opacity:.95}
+.cover .chip{border-color:rgba(255,255,255,.55);color:#fff}
+.cobalt{background:#2F4FD8}.tangerine{background:#E0702E}.mint{background:#1A9E7E}.grape{background:#7448C8}
+.sun{background:#E9B321;color:#1b1b1b}.pink{background:#E05A8C}.sky2{background:#3D8FD6}.lime{background:#86B52B}
+.tabs{display:inline-flex;gap:4px;background:var(--card);border-radius:999px;padding:4px;margin:18px 0}
+.tabs span{padding:8px 16px;border-radius:999px;color:var(--mist);font-size:14px}
+.tabs span.on{background:var(--card2);color:var(--text)}
+.strip{display:flex;gap:14px;align-items:stretch;margin-top:18px}
+.strip .card2{flex:1;border-left:4px solid var(--tide)}
+.strip .card2.run{border-left-color:var(--lamp)}
+.msg{max-width:640px;border-radius:18px;padding:12px 16px;margin-bottom:12px;font:16px/1.5 Sitka,Georgia,serif}
+.msg .who{font:12px "Segoe UI Variable Text","Segoe UI",sans-serif;color:var(--mist);margin-bottom:4px}
+.msg.you{background:#2F4FD8;margin-left:auto}
+.msg.you .who{color:#cfd8ff}
+.msg.claude{background:var(--card)}
+.msg.reply{border:1.5px solid var(--lamp)}
+.tag{display:inline-block;background:#F2C46D33;color:var(--lamp);border-radius:8px;padding:1px 8px;font:600 13px "Segoe UI Variable Text","Segoe UI",sans-serif;margin:6px 0 2px}
+.two{display:grid;grid-template-columns:1fr 330px;gap:24px;align-items:start}
+.steps div{display:flex;gap:10px;padding:5px 0;font-size:14px;align-items:center}
+.tick{width:18px;height:18px;border-radius:50%;border:1.5px solid var(--dim);flex:none;display:grid;place-items:center;font-size:11px}
+.tick.done{background:var(--tide);border-color:var(--tide);color:#0E1629}
+.tick.nowx{border-color:var(--lamp);box-shadow:0 0 0 3px #F2C46D44}
+.track{display:flex;justify-content:space-between;margin:8px 0 20px;position:relative}
+.track:before{content:"";position:absolute;left:20px;right:20px;top:11px;height:1px;background:var(--line)}
+.track > div{text-align:center;position:relative;font-size:13px;width:110px}
+.moon{width:24px;height:24px;border-radius:50%;margin:0 auto 6px;border:1.5px solid var(--mist);background:var(--bg)}
+.moon.full{background:#F5E3B0;border-color:#F5E3B0}
+.moon.half{background:linear-gradient(90deg,var(--bg) 50%,#F5E3B0 50%)}
+.moon.cur{box-shadow:0 0 0 5px #F2C46D33;border-color:var(--lamp)}
+.track .cur{color:var(--lamp);font-weight:600}
+.cov{border-radius:22px;aspect-ratio:4/5;padding:16px;position:relative;overflow:hidden;color:#fff;display:flex;flex-direction:column;justify-content:flex-end}
+.cov h3{color:#fff;font-size:22px;margin:0 0 4px}
+.cov .s{font-size:13px;opacity:.92}
+.cov .ic{position:absolute;right:-10px;top:-6px;opacity:.35}
+.covers{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin-bottom:26px}
+.covers.small{grid-template-columns:repeat(6,1fr)}
+.covers.small .cov{aspect-ratio:1/1}
+.covers.small .cov h3{font-size:17px}
+.covers.three{grid-template-columns:repeat(3,1fr)}
+.covers.three .cov{aspect-ratio:4/3}
+.dots{display:flex;gap:3px;margin-top:8px;flex-wrap:wrap}
+.dots i{width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.35)}
+.dots i.d{background:#fff}
+.badge{position:absolute;left:14px;top:14px;background:var(--lamp);color:#1b1b1b;border-radius:999px;font-size:12px;font-weight:700;padding:3px 10px}
+.mapbox{display:flex;gap:16px;align-items:center;margin:8px 0 18px}
+.part{border-radius:16px;padding:12px;flex:1;min-width:0;font-size:13px;color:#fff}
+.part b{display:block;font:600 16px Sitka,Georgia,serif;margin-bottom:2px}
+.arrow{color:var(--mist);font-size:20px}
+.fold{border-top:1px solid var(--line);padding:10px 0;color:var(--mist);font-size:14px}
+.picker{display:grid;grid-template-columns:1fr 330px;gap:22px}
+.stage{background:var(--card);border-radius:22px;padding:18px;position:relative}
+.shot{border-radius:14px;overflow:hidden;height:470px;background:#1a120c;position:relative}
+.nav{position:absolute;top:50%;width:46px;height:46px;border-radius:50%;background:#0E1629dd;display:grid;place-items:center;font-size:24px;color:var(--text);transform:translateY(-50%)}
+.thumbs{display:flex;gap:12px;margin-top:14px}
+.thumb{flex:1;height:84px;border-radius:12px;border:2px solid transparent;overflow:hidden;position:relative}
+.thumb.on{border-color:var(--lamp)}
+.thumb span{position:absolute;left:8px;bottom:6px;font-size:12px;background:#0E1629cc;border-radius:6px;padding:1px 6px}
+.box{border:1px solid var(--line);border-radius:14px;padding:10px 12px;color:var(--dim);font:italic 14px Sitka,Georgia,serif;min-height:70px;background:var(--card2)}
+.check{display:flex;gap:10px;align-items:center;font-size:14px;margin:10px 0}
+.sq{width:20px;height:20px;border-radius:6px;border:1.5px solid var(--mist);display:grid;place-items:center;font-size:13px}
+.sq.on{background:var(--lamp);border-color:var(--lamp);color:#1b1b1b}
+.pop{background:var(--card2);border-radius:18px;padding:14px;margin-top:12px;border:1px solid var(--lamp)}
+.opt{background:var(--card);border-radius:14px;padding:10px 12px;margin-top:8px}
+.opt b{display:block}
+</style></head><body><div style='padding:28px;display:grid;grid-template-columns:1fr 1fr;gap:28px;align-items:center'><div><h2 style='font-size:30px'>A notification on the PC</h2><div class=serif style='font-size:16px;margin-bottom:18px;max-width:520px'>When something new needs you, Windows shows it once. Open takes you to the exact place to answer.</div><div style="width:380px;border-radius:12px;background:#202a3f;border:1px solid #3a4866;box-shadow:0 18px 50px #0009;padding:14px 16px;font-family:Segoe UI"><div style="display:flex;gap:10px;align-items:center;font-size:13px;color:var(--mist)"><div class=bulb style="width:22px;height:22px;border-radius:6px"></div>Idea thinkerer<span style="margin-left:auto">now</span></div><div style="font-weight:600;margin:10px 0 4px">FEA Teaching Sandbox asks you something</div><div class=small style="color:#cdd5e4">Step 09: a moment load on a node that only truss bars touch: refuse it, or flag it and go on?</div><div style="display:flex;gap:8px;margin-top:12px"><span class="btn sm main" style="flex:1;text-align:center;border-radius:8px">Open</span><span class="btn sm" style="flex:1;text-align:center;border-radius:8px">Later</span></div></div></div><div style='display:flex;gap:26px;align-items:center'><div style="width:340px;height:640px;border-radius:42px;border:10px solid #05070d;background:var(--bg);padding:22px 14px;box-shadow:0 20px 60px #0008;position:relative"><div style="width:90px;height:20px;border-radius:12px;background:#05070d;margin:-14px auto 14px"></div><div class=row style="margin-bottom:12px"><b style="font:600 22px Sitka,Georgia,serif">Needs you</b><span class=count>4</span></div><div style="background:var(--card);border-radius:16px;padding:12px;border-left:4px solid var(--bad)"><div class=tiny>FEA Teaching Sandbox · stuck · 2 h</div><div style="font:15px/1.4 Sitka,Georgia,serif;margin:4px 0 8px">Refuse a moment load on a truss-only node, or flag it and go on?</div><div style="display:flex;gap:6px"><span class="btn sm main" style="white-space:nowrap;padding:5px 11px;font-size:12.5px">Refuse it</span><span class="btn sm" style="white-space:nowrap;padding:5px 11px;font-size:12.5px">Flag, go on</span></div><div class=tiny style="margin-top:6px">or write an answer</div></div><div style="background:var(--card);border-radius:16px;padding:12px;margin-top:10px"><div class=tiny>Watch Companion · pick a look</div><div style="display:flex;gap:6px;margin-top:8px"><div style="flex:1;height:48px;border-radius:8px;background:linear-gradient(135deg,#3a2414,#0f0a07)"></div><div style="flex:1;height:48px;border-radius:8px;background:linear-gradient(135deg,#6b3d1c,#1a120c);outline:2px solid var(--lamp)"></div><div style="flex:1;height:48px;border-radius:8px;background:linear-gradient(135deg,#e8e2d6,#c0392b)"></div></div></div><div style="background:var(--card);border-radius:16px;padding:12px;margin-top:10px"><div class=tiny>Personal trainer app · proposal</div><div style="display:flex;gap:6px;margin-top:8px"><span class="btn sm main" style="white-space:nowrap;padding:5px 11px;font-size:12.5px">Approve</span><span class="btn sm" style="white-space:nowrap;padding:5px 11px;font-size:12.5px">Ask for changes</span></div></div><div class=tiny style="position:absolute;bottom:18px;left:0;right:0;text-align:center">synced 2 min ago · through your Syncthing folder</div></div><div><h2 style='font-size:30px'>Answer from your phone</h2><div class=serif style='font-size:16px'>The same Needs you list, on the phone. Your answer goes to the PC through the phone block, and the PC applies it with the same checks as a button on its page.</div></div></div></div></body></html>
