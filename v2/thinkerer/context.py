@@ -6,7 +6,6 @@ a fall-back onto the live data of v1.
 from __future__ import annotations
 
 import contextlib
-import json
 import logging
 import os
 import re
@@ -18,6 +17,7 @@ from typing import Any, Callable, Mapping
 
 from . import config as config_module
 from .store import apps, files
+from .store import state as state_store
 
 LOCK_KEY = re.compile(r"[A-Za-z0-9_.-]{1,160}")
 
@@ -99,15 +99,6 @@ def data_root(arg: str | None, env: Mapping[str, str], code: Path) -> Path:
     return check_data_root(chosen, code)
 
 
-def _read_json_dict(path: Path) -> dict[str, Any]:
-    # Step 11 moves this to store.state.
-    try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return value if isinstance(value, dict) else {}
-
-
 @dataclass
 class Context:
     data: Path            # the data root
@@ -158,5 +149,5 @@ class Context:
         code = Path(code).resolve() if code is not None else Path(__file__).resolve().parent.parent
         data = data_root(data_arg, os.environ if env is None else env, code)
         return cls(data=data, code=code, config=config_module.load(data, code),
-                   settings=_read_json_dict(data / "state" / "settings.json"),
+                   settings=state_store.settings(data / "state" / "settings.json"),
                    projects=apps.read_projects(data / "projects.toml"), clock=clock)
