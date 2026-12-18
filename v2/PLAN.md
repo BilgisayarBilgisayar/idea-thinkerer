@@ -116,7 +116,7 @@ The phases of a piece of work, form to report.
 | Step | What it builds and tests | Done when | Lines | ≈ % |
 |---|---|---|---|---|
 | 41 What it becomes | `flows\form.py` and build environments (page, Windows program, Android app, emulator) | v1's buildenv cases pass | 21 | 6 |
-| 42 Plan and checks | `flows\build.py`: form, plan (drawing the map), plan check by the other family (E19), skipped checks recorded | a Claude plan gets a Gemini check, a strict one gets 'skipped' with its reason | 48 | 8 |
+| 42 Plan and checks | `flows\build.py`: form, plan (drawing the map, and naming the app's language with its reason: E37), plan check by the other family (E19), skipped checks recorded | a Claude plan gets a Gemini check, a strict one gets 'skipped' with its reason; a plan without its language line is sent back | 49 | 8 |
 | 43 The guide book | `flows\guide.py`: the guide phase, drafts, approval with the map, rule changes in the guide | an approved guide stays approved after a byte-identical migration | 10 | 7 |
 | 44 Briefs | `flows\build.py`: brief and brief check, groups, efforts, drafts, map code lines | a brief never spans function and Look steps | 4 | 7 |
 | 45 Steps | `flows\build.py`: step (with the shared start), ticks, BLOCKED, `flows\investigate.py` and calls | a blocked step gets INVESTIGATE.md and a Needs-you stage | 22 | 8 |
@@ -284,7 +284,7 @@ not built.
 | 39 Privacy and data rules | S001–S002, X001, X008–X009, X017, X023–X024, X026–X027, X036, X040, X053, X055 |
 | 40 A rule from the conversation, and the privacy switches | E31, E36 |
 | 41 What it becomes | B001–B010, B041, B070, F013, R002–R005, S003, S031, Z25–Z26 |
-| 42 Plan and checks | B023–B024, B029, B031, B033–B036, B038–B040, B042–B045, B047, B049–B053, B057–B058, B073, E19, G018–G022, G030–G031, G033, G035–G040, Q048–Q051, S028, X044–X046, X063 |
+| 42 Plan and checks | B023–B024, B029, B031, B033–B036, B038–B040, B042–B045, B047, B049–B053, B057–B058, B073, E19, E37, G018–G022, G030–G031, G033, G035–G040, Q048–Q051, S028, X044–X046, X063 |
 | 43 The guide book | S036, W010–W013, W015–W016, W028–W029, W031. Dropped with the user's yes, not built: W016 |
 | 44 Briefs | K020, R037–R038, S034 |
 | 45 Steps | B012, B016–B019, B032, B054–B055, C008–C010, C030, N001–N004, R042, R051–R053, S033, S035 |

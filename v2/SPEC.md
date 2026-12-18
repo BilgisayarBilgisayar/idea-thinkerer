@@ -57,6 +57,14 @@ and check what the user would see: texts, buttons, links. If a view model change
 page changing too, the TypeScript tests fail. A test on each side checks that the fixture files and
 the view models' field lists are the same (`v2\web\fixtures\SHAPES.json`, written by Python).
 
+**The apps v2 builds** choose their own language (E37, the user's decision of 2026-12-18). The plan
+run writes one line under `## Language` in `PLAN.md`: the language and why. Rust where speed, real-time
+work or a single `.exe` matters (heavy computing, simulations, sound, and WebAssembly for heavy work in
+a page); Kotlin for Android; TypeScript for pages; Python or MATLAB for data work; Python for small
+tools. The plan check reads that line like the rest. A language whose tools aren't on the PC or in
+Ubuntu yet is named in the guide book's "Before you approve", and its first step installs them only
+after the user approves the guide. v2 itself stays in Python (the user, 2026-12-18).
+
 **Other languages.** A step may use another language where it does the job clearly better, and says
 why in its report. Its tools must already be on the PC or in Ubuntu: installing a new toolchain is
 a step the user approves first, as any new package would be. The phone app of E35 is Kotlin, built
