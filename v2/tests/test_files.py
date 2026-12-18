@@ -372,8 +372,16 @@ class Lock(unittest.TestCase):
         with temp_root() as root:
             p = root / "x.lock"
             got = []
+            def release():                 # on Windows the waiter may be reading it at that instant
+                for _ in range(200):
+                    try:
+                        p.unlink()
+                        return
+                    except PermissionError:
+                        time.sleep(0.01)
+
             with files.lock(p, stale_after=100):
-                threading.Timer(0.2, lambda: p.unlink()).start()
+                threading.Timer(0.2, release).start()
                 with files.lock(p, stale_after=100, timeout=5):
                     got.append(1)
             self.assertEqual(got, [1])

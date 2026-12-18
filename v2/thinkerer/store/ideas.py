@@ -1,4 +1,4 @@
-"""The inbox and the slugs of proposals (SPEC 3.3; G2 brief, step 04).
+"""The inbox, the slugs and the proposals (SPEC 3.3; G2 brief, steps 04 and 05).
 
 `inbox.md` is the user's file too: pure text functions here take and return strings, and the functions
 that read, change and write take `ctx.lock("inbox")` for the whole of it. Models: v1's `tasks.parse_inbox`,
@@ -11,7 +11,9 @@ import hashlib
 import re
 import shutil
 import unicodedata
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 from . import files
 
@@ -246,3 +248,262 @@ def taken_stems(ctx) -> set[str]:
         except OSError:
             pass
     return taken
+
+
+# ---- proposals (step 05) -------------------------------------------------------------------------
+# A proposal is a Markdown file the user edits too: read with files.read_doc, written with
+# files.write_doc, so CRLF and a BOM stay. The text functions are v1's (tasks.py, webui.py,
+# audits.parse_units, idle_runner), copied, with the BOM fix: "\ufeff# Title" is still the title.
+
+SETUP_KIND = "audit setup"
+USER_STATUSES = {"APPROVED", "REJECTED", "REVISE"}       # statuses only the user sets
+ACTIONS = {"APPROVED": "approved", "REJECTED": "rejected", "REVISE": "asked for changes",
+           "PROPOSED": "moved back to waiting"}
+FIELD_RE = re.compile(r"^[A-Z][A-Za-z ]{0,30}:(\s|$)")
+TITLE_RE = re.compile(r"^\ufeff?# (.+)$", re.MULTILINE)
+LEARNED_HEADER = ("# What idle runs learned from your decisions\n\n"
+                  "Idle runs append dated lines here when you approve, reject or ask to revise a proposal.\n"
+                  "Proposals read this file. You can edit or delete anything.\n\n")
+
+
+@dataclass(frozen=True)
+class Proposal:
+    name: str            # "x.md"
+    stem: str            # "x"
+    app: str | None      # the app whose proposals\ holds it; None in ideas\proposals\
+    title: str
+    status: str          # first word of Status, upper case; "?" when missing
+    origin: str
+    inbox_line: str      # quotes stripped
+    priority: int | None
+    kind: str            # "" or "audit setup"
+    project: str         # the Project: field (audit setups)
+
+
+def _field(text: str, name: str) -> str:
+    m = re.search(rf"^{name}:[ \t]*(.*)$", text, re.MULTILINE)
+    return m.group(1).strip() if m else ""
+
+
+def parse_proposal(name: str, text: str, app: str | None = None) -> Proposal:
+    title = TITLE_RE.search(text)
+    status = (_field(text, "Status").split() or ["?"])[0].upper()
+    priority = re.match(r"\d+", _field(text, "Priority"))
+    stem = name[:-3] if name.lower().endswith(".md") else name
+    return Proposal(name, stem, app, title.group(1).strip() if title else name, status,
+                    _field(text, "Origin"), _field(text, "Inbox line").strip('"'),
+                    int(priority.group()) if priority else None, _field(text, "Kind").lower(),
+                    _field(text, "Project"))
+
+
+def audit_units(text: str) -> list[str]:
+    """Scopes from the "## Audit units" section: bullets that start with a `backticked/path`."""
+    m = re.search(r"^## Audit units\s*\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL)
+    return re.findall(r"^\s*- `([^`]+)`", m.group(1), re.MULTILINE) if m else []
+
+
+def split_head(text: str) -> tuple[str, dict, str]:
+    """(title, fields, body): the "# title" line, the "Name: value" lines under it, and the rest
+    from the first "## " heading on."""
+    text = text.replace("\r\n", "\n").removeprefix(BOM)
+    m = re.search(r"^## ", text, re.MULTILINE)
+    head, body = (text[:m.start()], text[m.start():]) if m else (text, "")
+    title, fields = "", {}
+    for line in head.splitlines():
+        if line.startswith("# ") and not title:
+            title = line[2:].strip()
+        elif FIELD_RE.match(line):
+            key, _, value = line.partition(":")
+            fields[key.strip()] = value.strip()
+    return title, fields, body
+
+
+def set_field(text: str, name: str, value: str) -> str:
+    """Set the first "Name: value" line, or add one under the title (after a BOM, never before it)."""
+    if "\n" in value or "\r" in value:
+        raise IdeaError("A field holds one line.")
+    line = f"{name}: {value}".rstrip()
+    m = re.search(rf"^{re.escape(name)}:([^\r\n]*)", text, re.MULTILINE)
+    if m:
+        if m.group(1).strip() == value.strip():
+            return text
+        return text[:m.start()] + line + text[m.end():]
+    title = re.search(r"^\ufeff?# [^\r\n]*(\r?\n)?", text, re.MULTILINE)
+    if title is None:
+        return line + "\n" + text
+    nl = title.group(1) or "\n"
+    return text[:title.end()] + ("" if title.group(1) else nl) + line + nl + text[title.end():]
+
+
+def note_block(note: str, day: str, verb: str) -> str:
+    """A dated list item; later lines are indented so they stay part of it."""
+    lines = [line.strip() for line in note.strip().splitlines() if line.strip()]
+    return "\n".join([f"- {day}, {verb}: {lines[0]}"] + [f"  {line}" for line in lines[1:]])
+
+
+def decide(text: str, action: str, note: str, day: str) -> str:
+    """Set Status and add the user's note under "Your notes" (v1's decide_proposal, no priority)."""
+    if action not in ACTIONS:
+        raise IdeaError("Unknown decision.")
+    note = note.strip()
+    if len(note) > MAX_TEXT:
+        raise IdeaError(f"The note is too long (over {MAX_TEXT} characters).")
+    if action == "REVISE" and not note:
+        raise IdeaError("Write what should change: the revision works from your note.")
+    text = set_field(text, "Status", action)
+    if note:
+        text = append_to_section(text, "Your notes", note_block(note, day, ACTIONS[action]))
+    return text
+
+
+def set_priority(text: str, priority: int | None) -> str:
+    """Priority 1 (built first) to 99; None removes the line (and leaves the text alone if absent)."""
+    if priority is None:
+        return re.sub(r"^Priority:[^\r\n]*(\r?\n|$)", "", text, count=1, flags=re.MULTILINE)
+    if isinstance(priority, bool) or not isinstance(priority, int) or not 1 <= priority <= 99:
+        raise IdeaError("Priority is a whole number from 1 (built first) to 99.")
+    return set_field(text, "Priority", str(priority))
+
+
+# ---- finding and editing the files ---------------------------------------------------------------
+
+def _segment(name: str, what: str) -> str:
+    """`name` as one safe path segment, or IdeaError."""
+    if not isinstance(name, str) or not name or "/" in name or "\\" in name or name in (".", ".."):
+        raise IdeaError(f"Not a valid {what}.")
+    return name
+
+
+def _proposals_dir(ctx, app: str | None) -> Path:
+    if app is None:
+        return ctx.ideas / "proposals"
+    try:
+        return files.safe(ctx.projects_dir, _segment(app, "app name")) / "proposals"
+    except files.UnsafePath as err:
+        raise IdeaError("Not a valid app name.") from err
+
+
+def proposal_path(ctx, stem: str, app: str | None = None) -> Path:
+    """<proposals folder>\\<stem>.md; stem and app must each be one safe path segment."""
+    folder = _proposals_dir(ctx, app)
+    try:
+        return files.safe(folder, _segment(stem, "proposal name") + ".md")
+    except files.UnsafePath as err:
+        raise IdeaError("Not a valid proposal name.") from err
+
+
+def _read_folder(folder: Path, app: str | None) -> list[Proposal]:
+    found = []
+    try:
+        names = sorted(p.name for p in folder.iterdir()
+                       if p.is_file() and p.suffix.lower() == ".md" and not p.name.startswith("_"))
+    except OSError:
+        return []
+    for name in names:
+        text = files.read_text(folder / name)
+        if text is not None:
+            found.append(parse_proposal(name, text, app))
+    return found
+
+
+def load_proposals(ctx) -> list[Proposal]:
+    """ideas\\proposals\\*.md, then each app's proposals\\ (apps in name order); "_*" files skipped."""
+    found = _read_folder(ctx.ideas / "proposals", None)
+    try:
+        apps = sorted(p.name for p in ctx.projects_dir.iterdir() if p.is_dir())
+    except OSError:
+        apps = []
+    for app in apps:
+        found += _read_folder(ctx.projects_dir / app / "proposals", app)
+    return found
+
+
+def find_proposal(ctx, stem: str) -> Proposal | None:
+    return next((p for p in load_proposals(ctx) if p.stem == stem), None)
+
+
+def edit_proposal(ctx, stem: str, change: Callable[[str], str]) -> None:
+    """Read the proposal, apply `change` to its text (line ends as \\n) and write it back in the
+    file's own style, under the proposal's lock. Nothing is written when the text is unchanged."""
+    found = find_proposal(ctx, stem)
+    if found is None:
+        raise IdeaError("That proposal isn't there any more.")
+    path = proposal_path(ctx, stem, found.app)
+    try:
+        lock = ctx.lock(f"proposal-{stem}")
+    except ValueError:
+        raise IdeaError("That proposal's name can't be edited here.") from None
+    with lock:
+        try:
+            text, newline = files.read_doc(path)
+        except (OSError, UnicodeDecodeError):
+            raise IdeaError("That proposal isn't there any more.") from None
+        changed = change(text)
+        if changed != text:
+            files.write_doc(path, changed, newline)
+
+
+# ---- the user's decisions (state\proposals.json, state\decisions.json, learned.md) ----------------
+
+def is_test(p) -> bool:
+    """Throwaway test items (Origin: test ...) are never recorded as the user's decisions."""
+    return p.origin.lower().startswith("test")
+
+
+def teaches_nothing(p) -> bool:
+    """Decisions that say nothing about which ideas the user likes: test items and audit setups."""
+    return is_test(p) or p.kind == SETUP_KIND
+
+
+def detect_decisions(proposals, seen: dict, now: float) -> tuple[dict, list[dict]]:
+    """Compare statuses with the last scan. Returns the new 'seen' map and new decision records."""
+    new_seen, decisions = {}, []
+    for p in proposals:
+        old = seen.get(p.name, {})
+        entry = {"status": p.status, "since": old.get("since", now)}
+        if old.get("status") != p.status:
+            entry["since"] = now
+            if p.status in USER_STATUSES and not teaches_nothing(p):
+                decisions.append({"proposal": p.name, "title": p.title, "from": old.get("status"),
+                                  "to": p.status, "at": now, "learned": False})
+        new_seen[p.name] = entry
+    return new_seen, decisions
+
+
+# Only the main pass writes these, under the pass lock (step 11), so they take no ctx.lock.
+
+def load_seen(ctx) -> dict:
+    return files.read_json(ctx.state / "proposals.json", {})
+
+
+def save_seen(ctx, seen: dict) -> None:
+    files.write_json(ctx.state / "proposals.json", seen)
+
+
+def load_decisions(ctx) -> list[dict]:
+    return files.read_json(ctx.state / "decisions.json", [])
+
+
+def add_decisions(ctx, new: list[dict]) -> None:
+    if new:
+        files.write_json(ctx.state / "decisions.json", load_decisions(ctx) + list(new))
+
+
+def mark_learned(ctx, names) -> None:
+    """Set learned: true on the pending decisions of the proposals `names` (file names)."""
+    names, decisions = set(names), load_decisions(ctx)
+    hit = [d for d in decisions if isinstance(d, dict) and not d.get("learned") and d.get("proposal") in names]
+    for d in hit:
+        d["learned"] = True
+    if hit:
+        files.write_json(ctx.state / "decisions.json", decisions)
+
+
+def learned_path(ctx) -> Path:
+    return ctx.ideas / "learned.md"
+
+
+def ensure_learned(ctx) -> None:
+    """Write the header of learned.md when the file is missing. Runs append to it themselves."""
+    if not learned_path(ctx).exists():
+        files.write_text(learned_path(ctx), LEARNED_HEADER)
