@@ -32,3 +32,7 @@
 
 ## Left
 - Nothing for this step. Not committed. No contradiction with SPEC.md or v1.
+
+## Fixed in review
+
+- `update_settings` no longer overwrites a settings.json it can not read: the file is renamed to `settings.json.broken-<epoch>` first, as runs.json is (test `test_update_settings_keeps_a_broken_file_aside`).

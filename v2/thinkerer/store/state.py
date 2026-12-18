@@ -236,10 +236,23 @@ def settings(ctx_or_path: Context | Path) -> dict[str, Any]:
 
 def update_settings(ctx: Context, changes: dict[str, Any]) -> dict[str, Any]:
     """Merge `changes` key by key (a None value removes the key) and refresh `ctx.settings`. The caller
-    checks the values (`config.clamp`)."""
+    checks the values (`config.clamp`). A file that can't be read is never overwritten: it is renamed to
+    `settings.json.broken-<epoch>` first (as runs.json is)."""
     path = ctx.state / "settings.json"
     with ctx.lock("settings"):
-        data = _dict(path)
+        missing = object()
+        raw = files.read_json(path, missing) if path.exists() else {}
+        if isinstance(raw, dict):
+            data: dict[str, Any] = raw
+        else:
+            n = int(ctx.clock())
+            target = path.with_name(f"{path.name}.broken-{n}")
+            while target.exists():
+                n += 1
+                target = path.with_name(f"{path.name}.broken-{n}")
+            files.rename(path, target)
+            ctx.log.warning("settings.json could not be read; kept as %s and started anew", target.name)
+            data = {}
         for key, value in changes.items():
             if value is None:
                 data.pop(key, None)

@@ -137,6 +137,16 @@ class SettingsTests(Base):
         self.assertEqual(state.settings(path), {})
         self.assertFalse(state.may_start_windows({}))
 
+    def test_update_settings_keeps_a_broken_file_aside(self):
+        """No pinned line (review of step 11): a broken settings.json is renamed, never overwritten."""
+        path = self.ctx.state / "settings.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"{not json")
+        state.update_settings(self.ctx, {"a": 1})
+        kept = list(path.parent.glob("settings.json.broken-*"))
+        self.assertEqual(len(kept), 1)
+        self.assertEqual(kept[0].read_bytes(), b"{not json")
+
     def test_update_settings_merges_removes_and_refreshes(self):
         """No pinned line (step 11): keys merge, None removes one, and ctx.settings follows."""
         state.update_settings(self.ctx, {"start_windows": True, "own_window_cap": 40})
