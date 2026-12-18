@@ -5,6 +5,7 @@ a fall-back onto the live data of v1.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -13,7 +14,7 @@ import time
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Mapping
+from typing import Any, Callable, Mapping
 
 from . import config as config_module
 from .store import files
@@ -98,7 +99,7 @@ def data_root(arg: str | None, env: Mapping[str, str], code: Path) -> Path:
     return check_data_root(chosen, code)
 
 
-def _read_json_dict(path: Path) -> dict:
+def _read_json_dict(path: Path) -> dict[str, Any]:
     # Step 11 moves this to store.state.
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
@@ -107,7 +108,7 @@ def _read_json_dict(path: Path) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def _read_projects(path: Path) -> dict:
+def _read_projects(path: Path) -> dict[str, Any]:
     # Step 06 moves this to store.apps.
     try:
         with open(path, "rb") as f:
@@ -121,9 +122,9 @@ def _read_projects(path: Path) -> dict:
 class Context:
     data: Path            # the data root
     code: Path            # v2\
-    config: dict          # config.load(...)
-    settings: dict        # <data>\state\settings.json, {} if missing or broken
-    projects: dict        # the [projects] table of <data>\projects.toml, {} if missing or broken
+    config: dict[str, Any]          # config.load(...)
+    settings: dict[str, Any]        # <data>\state\settings.json, {} if missing or broken
+    projects: dict[str, Any]        # the [projects] table of <data>\projects.toml, {} if missing or broken
     clock: Callable[[], float] = time.time
     log: logging.Logger = field(default_factory=lambda: logging.getLogger("thinkerer"))
 
@@ -147,7 +148,7 @@ class Context:
     def copies(self) -> Path:
         return self.data / "copies"
 
-    def lock(self, key: str, *, timeout: float = 10.0, stale_after: float = 600.0):
+    def lock(self, key: str, *, timeout: float = 10.0, stale_after: float = 600.0) -> contextlib.AbstractContextManager[None]:
         """A small lock for one read-modify-write, kept in <data>\\state\\locks\\<key>.lock (SPEC 5.6).
 
         Not re-entrant. A bad key raises ValueError at once."""

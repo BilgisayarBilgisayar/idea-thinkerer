@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import argparse
+import io
 import math
 import sys
+from typing import cast
 
 from . import config
 
@@ -151,7 +153,7 @@ def run_copy_data(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         try:
-            stream.reconfigure(encoding="utf-8", errors="replace")
+            cast(io.TextIOWrapper, stream).reconfigure(encoding="utf-8", errors="replace")
         except (AttributeError, ValueError):
             pass
     parser = build_parser()

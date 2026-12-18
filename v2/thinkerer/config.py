@@ -9,7 +9,9 @@ from __future__ import annotations
 import copy
 import math
 import tomllib
+from collections.abc import Container
 from pathlib import Path
+from typing import Any
 
 CAP_MIN = 10        # a window cap or weekly ceiling is any whole number from here (v1)
 CAP_TOP = 97        # "100%": runs still wrap up here, so they end cleanly before the limit
@@ -68,15 +70,15 @@ def _limits() -> dict[tuple[str, str], str]:
 LIMITS: dict[tuple[str, str], str] = _limits()
 
 
-class Config(dict):
+class Config(dict[str, Any]):
     """The merged config. `.problems` lists what was wrong with the user's file, one line each."""
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.problems: list[str] = []
 
 
-def whole(value, low: int, high: int) -> int | None:
+def whole(value: Any, low: int, high: int) -> int | None:
     """value as a whole number in [low, high], or None (bools and fractions are refused).
     v1's parser: 80, "80", "80%" and 80.0 are all 80."""
     if isinstance(value, bool):
@@ -91,7 +93,7 @@ def whole(value, low: int, high: int) -> int | None:
     return value if isinstance(value, int) and low <= value <= high else None
 
 
-def _number(value, low, high=None):
+def _number(value: Any, low: float, high: float | None = None) -> int | float | None:
     """value if it is a finite number (not a bool) in [low, high]."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
@@ -102,7 +104,7 @@ def _number(value, low, high=None):
     return value
 
 
-def _count(value, low: int):
+def _count(value: Any, low: int) -> int | None:
     """value as a whole number >= low (an integral float becomes an int); strings are refused."""
     if isinstance(value, str):
         return None
@@ -112,11 +114,11 @@ def _count(value, low: int):
     return int(got)
 
 
-def _choice(value, options):
+def _choice(value: Any, options: Container[str]) -> str | None:
     return value if isinstance(value, str) and value in options else None
 
 
-def clamp(kind: str, value):
+def clamp(kind: str, value: Any) -> Any:
     """What `value` becomes under the rule `kind`, or None when it isn't acceptable (the caller then
     uses the default). Numeric kinds refuse bools and non-finite numbers."""
     if kind == "window_cap":
@@ -153,7 +155,7 @@ def clamp(kind: str, value):
     return None
 
 
-def _read_toml(path: Path):
+def _read_toml(path: Path) -> tuple[dict[str, Any] | None, str | None]:
     """(dict, None) from a TOML file, (None, None) if it isn't there, (None, reason) if it is broken."""
     try:
         with open(path, "rb") as f:
@@ -164,7 +166,7 @@ def _read_toml(path: Path):
         return None, f"{type(err).__name__}: {err}"
 
 
-def _show(value) -> str:
+def _show(value: Any) -> str:
     return repr(value) if isinstance(value, str) else str(value)
 
 
@@ -191,7 +193,7 @@ def load(data: Path | None, code: Path) -> Config:
     return cfg
 
 
-def _merge_section(cfg: Config, section: str, table: dict) -> None:
+def _merge_section(cfg: Config, section: str, table: dict[str, Any]) -> None:
     for key, value in table.items():
         if (section, key) in DROPPED:
             cfg.problems.append(f"`[{section}] {key}` is no longer used (D1, D6)")

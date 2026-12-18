@@ -1023,6 +1023,10 @@ The idea thinkerer uses the block itself, after the switch (PLAN G15):
   tests do), and Windows tasks and the browser are replaced by fakes behind small interfaces.
 - `v2\web\tests\` run with `node --test` in Ubuntu on the fixtures (section 2).
 - `test_sizes.py` fails any Python or TypeScript file over 1,500 lines.
+- `test_types.py` runs `mypy --strict` (`v2\mypy.ini`) over `v2\thinkerer\` (the user's choice of
+  2026-12-18): every function is annotated, and a wrong field, type or missing `None` case fails before
+  any test runs. mypy is a development tool only, installed for the user; the app needs nothing but
+  the standard library. TypeScript gets the same from `tsc --strict` (section 2).
 - `test_privacy.py` fails if a tracked file has a concrete `C:\Users\<name>` path (ignoring doc
   placeholders like `<name>`), an email address, or a name from an optional deny list kept outside
   the repository (`v2\local.toml`; the built-in checks still run when `local.toml` is absent).

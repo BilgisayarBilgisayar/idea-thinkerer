@@ -15,6 +15,11 @@ timelines, run records and tries, the runtime state, v2's own commits, and the a
 G1's rules hold unchanged (`G1-brief.md`, "Rules for every step of G1": read first, where, tests
 first, imports in tests, line IDs, no module-level paths, report and commit). In addition:
 
+- **Typed (from step 06 on).** `v2\thinkerer\` passes `mypy --strict` (`v2\mypy.ini`, run by
+  `test_types.py` with the other tests; the user's choice of 2026-12-18). Annotate every function as you
+  write it; `ctx` is `Context`, imported under `if TYPE_CHECKING:`. JSON values may be `Any`; a value read
+  from a file is narrowed with `isinstance` before it is returned as a precise type. No `# type: ignore`
+  without its error code and a reason. mypy is installed for the user; install nothing else.
 - **v2's layout only.** `store\` reads and writes v2's layout (SPEC 3.2): `projects\<name>\work\<id>\`,
   `ideas\inbox.json`, timelines. `v2-data\` is still in v1's layout until the migration (step 88), so
   nothing in G2 runs against it, and no step reads the user's real ideas, proposals or projects for

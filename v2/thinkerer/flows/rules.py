@@ -76,7 +76,7 @@ def is_data(path: str, patterns: list[str]) -> bool:
     return False
 
 
-def _glob(pat: str) -> re.Pattern:
+def _glob(pat: str) -> re.Pattern[str]:
     out, i = [], 0
     while i < len(pat):
         if pat.startswith("**/", i):

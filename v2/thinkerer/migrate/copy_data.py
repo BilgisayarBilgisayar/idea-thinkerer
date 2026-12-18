@@ -14,7 +14,8 @@ import time
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from collections.abc import Iterable
+from typing import Any, Callable
 
 from ..context import BadDataRoot, check_data_root
 from ..flows import rules
@@ -52,9 +53,9 @@ class Skip:
 @dataclass
 class Result:
     to: Path
-    rows: dict = field(default_factory=dict)       # top name -> [files, bytes]
-    skips: list = field(default_factory=list)
-    notes: list = field(default_factory=list)
+    rows: dict[str, list[int]] = field(default_factory=dict)       # top name -> [files, bytes]
+    skips: list[Skip] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
 
     @property
     def files(self) -> int:
@@ -76,8 +77,12 @@ class Result:
 class Scope:
     """Data patterns that hold under one folder of the source, with the sub-folders (app, repo)
     whose contents they also hold for as if the sub-folder were the root."""
-    patterns: list = field(default_factory=list)   # (pattern, label)
-    subs: set = field(default_factory=set)
+    patterns: list[tuple[str, str]] = field(default_factory=list)   # (pattern, label)
+    subs: set[str] = field(default_factory=set)
+
+
+Parts = tuple[str, ...]                          # a path as its parts, relative to the copy
+Active = tuple[tuple[Parts, Scope], ...]       # the scopes that hold where the copy is now
 
 
 def human(n: float) -> str:
@@ -88,17 +93,17 @@ def human(n: float) -> str:
     return str(n)
 
 
-def _key(parts) -> tuple[str, ...]:
+def _key(parts: Iterable[str]) -> tuple[str, ...]:
     return tuple(os.path.normcase(p) for p in parts)
 
 
-def _norm(path) -> str:
+def _norm(path: object) -> str:
     return os.path.normcase(os.path.normpath(str(path))) if str(path).strip() else ""
 
 
 def remove_tree(path: Path) -> None:
     """Remove a folder, even the read-only files git keeps in .git\\objects (as v1's copies.remove_tree)."""
-    def writable(func, name, _exc) -> None:
+    def writable(func: Callable[[str], Any], name: str, _exc: BaseException) -> None:
         os.chmod(name, stat.S_IWRITE)
         func(name)
 
@@ -144,7 +149,7 @@ def check(source: Path, to: Path, code: Path, clock: Callable[[], float]) -> tup
 
 # ---------- what to leave out ----------
 
-def read_projects(source: Path) -> dict:
+def read_projects(source: Path) -> dict[str, dict[str, Any]]:
     path = source / "projects.toml"
     if not path.is_file():
         return {}
@@ -159,7 +164,7 @@ def read_projects(source: Path) -> dict:
     return {str(k): v for k, v in table.items() if isinstance(v, dict)}
 
 
-def project_patterns(name: str, entry: dict) -> list[tuple[str, str]]:
+def project_patterns(name: str, entry: dict[str, Any]) -> list[tuple[str, str]]:
     """The project's data rules as v1's lab.project_deny_rules gathers them (extra_deny and the
     folder's .claude\\settings.json permissions.deny, read only), plus the never_read of its
     .claude_audits\\config.json, as (pattern, label)."""
@@ -185,8 +190,8 @@ class Plan:
 
     def __init__(self, source: Path, with_copies: bool) -> None:
         self.projects = read_projects(source)
-        self.strict: dict[tuple, str] = {}       # folder (relative, normcased parts) -> reason
-        self.scopes: dict[tuple, Scope] = {}
+        self.strict: dict[Parts, str] = {}       # folder (relative, normcased parts) -> reason
+        self.scopes: dict[Parts, Scope] = {}
         patterns = {n: project_patterns(n, e) for n, e in self.projects.items()}
         for name, entry in self.projects.items():
             if entry.get("privacy") == "strict":
@@ -206,22 +211,23 @@ class Plan:
             own = own if isinstance(own, dict) else {}
             owner = self.owner(item)
             requests = next((n for n in self.projects if _key([item_dir.name]) == _key([n + "-requests"])), None)
+            target = owner or requests
             if own.get("privacy") == "strict":
                 self.strict[_key(base)] = "strict work item (its rules.json)"
-            elif (owner or requests) and self.projects[owner or requests].get("privacy") == "strict":
-                self.strict[_key(base)] = f"strict project {owner or requests}"
+            elif target and self.projects[target].get("privacy") == "strict":
+                self.strict[_key(base)] = f"strict project {target}"
             mine = [(p, f"data rule {p} of this work item") for p in rules.data_patterns(
                 rules.pattern_rules([x for x in own.get("never_read", []) if isinstance(x, str)])
                 if isinstance(own.get("never_read"), list) else [])]
             self.add(base, (patterns[owner] if owner else []) + mine, subs=("app", "repo"))
 
-    def add(self, base: tuple, patterns: list, subs: tuple = ()) -> None:
+    def add(self, base: Parts, patterns: list[tuple[str, str]], subs: Parts = ()) -> None:
         if patterns:
             scope = self.scopes.setdefault(_key(base), Scope())
             scope.patterns += patterns
             scope.subs |= {_key([s])[0] for s in subs}
 
-    def owner(self, item: dict) -> str | None:
+    def owner(self, item: dict[str, Any]) -> str | None:
         """The project an item.json names, by `project` (name or folder) or by `home` (its folder)."""
         for name, entry in self.projects.items():
             path = _norm(entry.get("path") or "")
@@ -238,10 +244,10 @@ class Copier:
     def __init__(self, plan: Plan, dest: Path, result: Result) -> None:
         self.plan, self.dest, self.result = plan, dest, result
 
-    def skip(self, section: str, parts: tuple, reason: str, folder: bool = False, count: int = 1) -> None:
+    def skip(self, section: str, parts: Parts, reason: str, folder: bool = False, count: int = 1) -> None:
         self.result.skips.append(Skip(section, parts, reason, folder, count))
 
-    def copy_dir(self, src: Path, parts: tuple, active: tuple) -> None:
+    def copy_dir(self, src: Path, parts: Parts, active: Active) -> None:
         dst = self.dest.joinpath(*parts)
         os.makedirs(dst, exist_ok=True)
         with os.scandir(src) as it:
@@ -259,7 +265,7 @@ class Copier:
         st = os.stat(src)
         os.utime(dst, ns=(st.st_atime_ns, st.st_mtime_ns))
 
-    def dir_entry(self, e: os.DirEntry, parts: tuple, active: tuple) -> None:
+    def dir_entry(self, e: os.DirEntry[str], parts: Parts, active: Active) -> None:
         key = _key(parts)
         low = e.name.casefold()
         why = self.plan.strict.get(key)
@@ -276,7 +282,7 @@ class Copier:
             return self.copy_dir(Path(e.path), parts, active + ((key, scope),) if scope else active)
         self.skip(RUNTIME, parts, reason, True, count_files(e.path))
 
-    def file_entry(self, e: os.DirEntry, parts: tuple, active: tuple) -> None:
+    def file_entry(self, e: os.DirEntry[str], parts: Parts, active: Active) -> None:
         found = self.left_out(e.name, parts, active)
         if found:
             return self.skip(found[0], parts, found[1])
@@ -285,7 +291,7 @@ class Copier:
         row[0] += 1
         row[1] += e.stat().st_size
 
-    def left_out(self, name: str, parts: tuple, active: tuple) -> tuple[str, str] | None:
+    def left_out(self, name: str, parts: Parts, active: Active) -> tuple[str, str] | None:
         low = name.lower()
         in_git = ".git" in _key(parts[:-1])
         if low.endswith(".tmp"):
@@ -322,7 +328,7 @@ def describe(result: Result, with_copies: bool, clock: Callable[[], float]) -> s
         out.append(f"| {name if name == 'projects.toml' else name + chr(92)} | {n} | {human(size)} |")
     out += [f"| Total | {result.files} | {human(result.size)} |", "", "## Left out"]
     for section, heading in HEADINGS:
-        groups: dict = {}
+        groups: dict[tuple[Parts, str], list[Parts]] = {}
         lines = []
         for s in result.skips:
             if s.section != section:

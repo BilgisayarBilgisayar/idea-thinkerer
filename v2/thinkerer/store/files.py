@@ -12,7 +12,11 @@ import json
 import os
 import secrets
 import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
+
+StrPath = str | os.PathLike[str]     # what the functions below take for a file or folder
 
 
 class UnsafePath(ValueError):
@@ -22,7 +26,7 @@ class UnsafePath(ValueError):
 class Locked(RuntimeError):
     """The lock is held by someone else; `holder` is its record, when it could be read."""
 
-    def __init__(self, path, holder=None):
+    def __init__(self, path: StrPath, holder: dict[str, Any] | None = None) -> None:
         self.path = Path(path)
         self.holder = holder
         super().__init__(f"{self.path} is locked" + (f" by {holder}" if holder else ""))
@@ -30,7 +34,7 @@ class Locked(RuntimeError):
 
 # ---- reading -----------------------------------------------------------------------------------
 
-def read_text(path, default: str | None = None) -> str | None:
+def read_text(path: StrPath, default: str | None = None) -> str | None:
     """The file's text (UTF-8, newlines as they are), or `default` when it isn't there."""
     try:
         return Path(path).read_bytes().decode("utf-8")
@@ -38,7 +42,7 @@ def read_text(path, default: str | None = None) -> str | None:
         return default
 
 
-def read_json(path, default):
+def read_json(path: StrPath, default: Any) -> Any:
     """The parsed JSON, or a deep copy of `default` when the file is missing, empty, broken, not
     UTF-8, or (for a dict or list `default`) of another type. Never raises for those."""
     try:
@@ -50,7 +54,7 @@ def read_json(path, default):
     return value
 
 
-def read_doc(path) -> tuple[str, str]:
+def read_doc(path: StrPath) -> tuple[str, str]:
     """(text with \\n line ends, the file's own line end), so a save keeps the file's style."""
     raw = Path(path).read_bytes().decode("utf-8")
     return raw.replace("\r\n", "\n"), "\r\n" if "\r\n" in raw else "\n"
@@ -58,7 +62,7 @@ def read_doc(path) -> tuple[str, str]:
 
 # ---- writing -----------------------------------------------------------------------------------
 
-def write_bytes(path, data: bytes) -> None:
+def write_bytes(path: StrPath, data: bytes) -> None:
     """Write a file atomically: a temporary file beside it, fsync, then os.replace onto it."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -81,21 +85,21 @@ def write_bytes(path, data: bytes) -> None:
             tmp.unlink()
 
 
-def write_text(path, text: str) -> None:
+def write_text(path: StrPath, text: str) -> None:
     """UTF-8, verbatim: no newline conversion (hashes of saved files depend on exact bytes)."""
     write_bytes(path, text.encode("utf-8"))
 
 
-def write_json(path, data) -> None:
+def write_json(path: StrPath, data: Any) -> None:
     write_text(path, json.dumps(data, indent=1, ensure_ascii=False))
 
 
-def write_doc(path, text: str, newline: str = "\n") -> None:
+def write_doc(path: StrPath, text: str, newline: str = "\n") -> None:
     """Write `text` with every line end made `newline` (a CRLF file stays CRLF, an LF file LF)."""
     write_text(path, text.replace("\r\n", "\n").replace("\n", newline))
 
 
-def fresh(path, since: float, *, nonempty: bool = False, slack: float = 1.0) -> bool:
+def fresh(path: StrPath, since: float, *, nonempty: bool = False, slack: float = 1.0) -> bool:
     """True when `path` is a file written at or after `since` (less `slack`), and not empty if asked."""
     try:
         path = Path(path)
@@ -117,7 +121,7 @@ def _key(path: Path) -> tuple[str, ...]:
     return tuple(os.path.normcase(part) for part in path.parts)
 
 
-def safe(root, rel) -> Path:
+def safe(root: StrPath, rel: StrPath) -> Path:
     """`root / rel`, or UnsafePath when rel could leave root, hits a link, or is a Windows oddity."""
     text = str(rel)
     if not text.strip():
@@ -182,13 +186,13 @@ def pid_alive(pid: int) -> bool:
     return True
 
 
-def _record(path: Path):
+def _record(path: Path) -> dict[str, Any] | None:
     """The lock's record as a dict, or None when it can't be read as one."""
     value = read_json(path, None)
     return value if isinstance(value, dict) else None
 
 
-def _is_stale(path: Path, stale_after: float, clock) -> bool:
+def _is_stale(path: Path, stale_after: float, clock: Callable[[], float]) -> bool:
     record = _record(path)
     pid, started = (record or {}).get("pid"), (record or {}).get("started")
     if isinstance(pid, int) and isinstance(started, (int, float)) \
@@ -200,7 +204,7 @@ def _is_stale(path: Path, stale_after: float, clock) -> bool:
         return False
 
 
-def _try_create(path: Path, token: str, clock) -> bool:
+def _try_create(path: Path, token: str, clock: Callable[[], float]) -> bool:
     try:
         fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     except FileExistsError:
@@ -235,7 +239,8 @@ def _take_over(path: Path) -> bool:
 
 
 @contextlib.contextmanager
-def lock(path, *, stale_after: float, timeout: float = 10.0, clock=time.time):
+def lock(path: StrPath, *, stale_after: float, timeout: float = 10.0,
+         clock: Callable[[], float] = time.time) -> Iterator[None]:
     """Hold the lock file `path`; Locked if someone else holds it past `timeout` (0: at once).
 
     A lock is taken over when its process is dead, or it is older than `stale_after`. On exit the

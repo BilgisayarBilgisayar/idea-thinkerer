@@ -34,3 +34,6 @@ v2/local.toml
 # The pages' TypeScript tools (runner\web: npm install, then npm run build)
 node_modules/
 .claude/worktrees/
+
+# mypy's cache: it holds absolute paths of this PC
+.mypy_cache/

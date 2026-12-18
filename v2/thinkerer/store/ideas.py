@@ -13,9 +13,13 @@ import shutil
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from collections.abc import Container, Iterable
+from typing import TYPE_CHECKING, Any, Callable
 
 from . import files
+
+if TYPE_CHECKING:
+    from ..context import Context
 
 INBOX_SECTION = "Your ideas"
 MAX_TEXT = 8000                      # the longest idea, note or answer accepted (v1's)
@@ -30,7 +34,7 @@ class IdeaError(Exception):
 
 # ---- the text of inbox.md ----------------------------------------------------------------------
 
-def inbox_path(ctx) -> Path:
+def inbox_path(ctx: Context) -> Path:
     return ctx.ideas / "inbox.md"
 
 
@@ -57,7 +61,7 @@ def parse_inbox(text: str) -> list[str]:
     return found
 
 
-def load_inbox(ctx) -> list[str]:
+def load_inbox(ctx: Context) -> list[str]:
     text = files.read_text(inbox_path(ctx))
     return parse_inbox(text) if text is not None else []
 
@@ -90,7 +94,7 @@ def append_to_section(text: str, heading: str, block: str) -> str:
     return bom + text[:start] + text[start:end].rstrip("\n") + "\n" + block + "\n" + ("\n" + rest if rest else "")
 
 
-def _idea_line(idea: str, app: str, apps) -> str:
+def _idea_line(idea: str, app: str, apps: Container[str]) -> str:
     """The one-line form of an idea, with the app marker v1 writes: (project `name`)."""
     idea = " ".join(idea.split())
     if not idea:
@@ -105,7 +109,7 @@ def _idea_line(idea: str, app: str, apps) -> str:
     return idea
 
 
-def add_idea(text: str, idea: str, app: str = "", apps=()) -> str:
+def add_idea(text: str, idea: str, app: str = "", apps: Container[str] = ()) -> str:
     """Add "- idea" at the end of the "## Your ideas" section of inbox.md's text."""
     idea = _idea_line(idea, app, apps)
     if idea in parse_inbox(text):
@@ -113,7 +117,7 @@ def add_idea(text: str, idea: str, app: str = "", apps=()) -> str:
     return append_to_section(text, INBOX_SECTION, f"- {idea}")
 
 
-def change_idea(text: str, old: str, new: str, app: str = "", apps=()) -> str:
+def change_idea(text: str, old: str, new: str, app: str = "", apps: Container[str] = ()) -> str:
     """Change an idea's line, or remove it when `new` is empty. Only the first "- old" bullet under
     "## Your ideas" counts."""
     bom, body = _split_bom(text)
@@ -141,16 +145,17 @@ def change_idea(text: str, old: str, new: str, app: str = "", apps=()) -> str:
 
 # ---- links to proposals (inbox.json) -----------------------------------------------------------
 
-def _links_path(ctx) -> Path:
+def _links_path(ctx: Context) -> Path:
     return ctx.ideas / "inbox.json"
 
 
-def links(ctx) -> dict:
+def links(ctx: Context) -> dict[str, Any]:
     """{line: {"proposal": "<stem>.md", "at": epoch, "app": name | None}}; {} if missing or broken."""
-    return files.read_json(_links_path(ctx), {})
+    value = files.read_json(_links_path(ctx), {})
+    return value if isinstance(value, dict) else {}
 
 
-def link(ctx, line: str, *, proposal: str | None = None, app: str | None = None) -> None:
+def link(ctx: Context, line: str, *, proposal: str | None = None, app: str | None = None) -> None:
     """Record that `line` became `proposal`, or belongs to `app`.
 
     Setting a proposal sets `at` to now; a call with only `app` keeps the proposal and `at`."""
@@ -177,7 +182,7 @@ def _move_if_free(src: Path, dst: Path) -> None:
         shutil.move(str(src), str(dst))
 
 
-def edit_idea(ctx, key: str, new: str, app: str = "", apps=None) -> str | None:
+def edit_idea(ctx: Context, key: str, new: str, app: str = "", apps: Container[str] | None = None) -> str | None:
     """Change (or, with `new` empty, remove) the inbox idea whose key is `key`.
 
     Only an idea not written up yet: a line that is missing or linked to a proposal is refused.
@@ -224,7 +229,7 @@ def unique_slug(slug: str, taken: set[str]) -> str:
     return name
 
 
-def taken_stems(ctx) -> set[str]:
+def taken_stems(ctx: Context) -> set[str]:
     """Every "x.md" used by a proposal (ideas\\proposals\\ and each app's proposals\\) or a work folder
     of an app (not the requests copy), so a stem names one thing across the data root."""
     taken: set[str] = set()
@@ -302,7 +307,7 @@ def audit_units(text: str) -> list[str]:
     return re.findall(r"^\s*- `([^`]+)`", m.group(1), re.MULTILINE) if m else []
 
 
-def split_head(text: str) -> tuple[str, dict, str]:
+def split_head(text: str) -> tuple[str, dict[str, str], str]:
     """(title, fields, body): the "# title" line, the "Name: value" lines under it, and the rest
     from the first "## " heading on."""
     text = text.replace("\r\n", "\n").removeprefix(BOM)
@@ -374,7 +379,7 @@ def _segment(name: str, what: str) -> str:
     return name
 
 
-def _proposals_dir(ctx, app: str | None) -> Path:
+def _proposals_dir(ctx: Context, app: str | None) -> Path:
     if app is None:
         return ctx.ideas / "proposals"
     try:
@@ -383,7 +388,7 @@ def _proposals_dir(ctx, app: str | None) -> Path:
         raise IdeaError("Not a valid app name.") from err
 
 
-def proposal_path(ctx, stem: str, app: str | None = None) -> Path:
+def proposal_path(ctx: Context, stem: str, app: str | None = None) -> Path:
     """<proposals folder>\\<stem>.md; stem and app must each be one safe path segment."""
     folder = _proposals_dir(ctx, app)
     try:
@@ -406,7 +411,7 @@ def _read_folder(folder: Path, app: str | None) -> list[Proposal]:
     return found
 
 
-def load_proposals(ctx) -> list[Proposal]:
+def load_proposals(ctx: Context) -> list[Proposal]:
     """ideas\\proposals\\*.md, then each app's proposals\\ (apps in name order); "_*" files skipped."""
     found = _read_folder(ctx.ideas / "proposals", None)
     try:
@@ -418,11 +423,11 @@ def load_proposals(ctx) -> list[Proposal]:
     return found
 
 
-def find_proposal(ctx, stem: str) -> Proposal | None:
+def find_proposal(ctx: Context, stem: str) -> Proposal | None:
     return next((p for p in load_proposals(ctx) if p.stem == stem), None)
 
 
-def edit_proposal(ctx, stem: str, change: Callable[[str], str]) -> None:
+def edit_proposal(ctx: Context, stem: str, change: Callable[[str], str]) -> None:
     """Read the proposal, apply `change` to its text (line ends as \\n) and write it back in the
     file's own style, under the proposal's lock. Nothing is written when the text is unchanged."""
     found = find_proposal(ctx, stem)
@@ -445,17 +450,18 @@ def edit_proposal(ctx, stem: str, change: Callable[[str], str]) -> None:
 
 # ---- the user's decisions (state\proposals.json, state\decisions.json, learned.md) ----------------
 
-def is_test(p) -> bool:
+def is_test(p: Proposal) -> bool:
     """Throwaway test items (Origin: test ...) are never recorded as the user's decisions."""
     return p.origin.lower().startswith("test")
 
 
-def teaches_nothing(p) -> bool:
+def teaches_nothing(p: Proposal) -> bool:
     """Decisions that say nothing about which ideas the user likes: test items and audit setups."""
     return is_test(p) or p.kind == SETUP_KIND
 
 
-def detect_decisions(proposals, seen: dict, now: float) -> tuple[dict, list[dict]]:
+def detect_decisions(proposals: Iterable[Proposal], seen: dict[str, Any],
+                     now: float) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Compare statuses with the last scan. Returns the new 'seen' map and new decision records."""
     new_seen, decisions = {}, []
     for p in proposals:
@@ -472,24 +478,26 @@ def detect_decisions(proposals, seen: dict, now: float) -> tuple[dict, list[dict
 
 # Only the main pass writes these, under the pass lock (step 11), so they take no ctx.lock.
 
-def load_seen(ctx) -> dict:
-    return files.read_json(ctx.state / "proposals.json", {})
+def load_seen(ctx: Context) -> dict[str, Any]:
+    value = files.read_json(ctx.state / "proposals.json", {})
+    return value if isinstance(value, dict) else {}
 
 
-def save_seen(ctx, seen: dict) -> None:
+def save_seen(ctx: Context, seen: dict[str, Any]) -> None:
     files.write_json(ctx.state / "proposals.json", seen)
 
 
-def load_decisions(ctx) -> list[dict]:
-    return files.read_json(ctx.state / "decisions.json", [])
+def load_decisions(ctx: Context) -> list[dict[str, Any]]:
+    value = files.read_json(ctx.state / "decisions.json", [])
+    return value if isinstance(value, list) else []
 
 
-def add_decisions(ctx, new: list[dict]) -> None:
+def add_decisions(ctx: Context, new: list[dict[str, Any]]) -> None:
     if new:
         files.write_json(ctx.state / "decisions.json", load_decisions(ctx) + list(new))
 
 
-def mark_learned(ctx, names) -> None:
+def mark_learned(ctx: Context, names: Iterable[str]) -> None:
     """Set learned: true on the pending decisions of the proposals `names` (file names)."""
     names, decisions = set(names), load_decisions(ctx)
     hit = [d for d in decisions if isinstance(d, dict) and not d.get("learned") and d.get("proposal") in names]
@@ -499,11 +507,11 @@ def mark_learned(ctx, names) -> None:
         files.write_json(ctx.state / "decisions.json", decisions)
 
 
-def learned_path(ctx) -> Path:
+def learned_path(ctx: Context) -> Path:
     return ctx.ideas / "learned.md"
 
 
-def ensure_learned(ctx) -> None:
+def ensure_learned(ctx: Context) -> None:
     """Write the header of learned.md when the file is missing. Runs append to it themselves."""
     if not learned_path(ctx).exists():
         files.write_text(learned_path(ctx), LEARNED_HEADER)

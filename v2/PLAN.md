@@ -14,6 +14,10 @@ at most about 10% of a 5-hour window. The migration and the side-by-side run com
    has a step, assigned by its area and the v1 function it lives in.
 3. **Green.** All of v2's tests pass (`python -m unittest discover -s v2\tests`, and from G10 on
    `node --test` in Ubuntu). No file is over 1,500 lines. Tests are headless and cost no quota.
+   From step 06 on, `v2\thinkerer\` also passes `mypy --strict` (`v2\mypy.ini`, run by
+   `test_types.py`): the user's choice of 2026-12-18, so mistakes in the shape of the code are caught
+   by a check that costs no tokens. mypy is the one development tool installed (`pip install --user`);
+   the app itself still uses only the standard library.
 4. **Report and commit.** `v2\steps\NN-report.md` says what was built, what v1 code was reused and
    why, and anything left. The diff is scanned for private data, then committed as one commit on
    branch `v2` and pushed.
