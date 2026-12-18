@@ -828,7 +828,10 @@ class JournalError(Exception)
 
 - **Recording** (`action`): holds `ctx.lock("journal")` for the whole `with action(...):` block (strict
   lock hierarchy: `journal` → file locks → `git-*`, so concurrent actions and `take_back` never race
-  and never deadlock). It makes `state\actions\<id>\` (`id` = `YYYYMMDD-HHMMSS-<kind>-<4 hex>`), checks
+  and never deadlock). `files.lock` isn't re-entrant, so actions never nest: an action's body never
+  opens another `action(...)` or calls `take_back` (a test shows a nested one raises `files.Locked`
+  after its timeout instead of hanging), and a web action that meets `Locked` says the app is busy and
+  to try again (step 70). It makes `state\actions\<id>\` (`id` = `YYYYMMDD-HHMMSS-<kind>-<4 hex>`), checks
   every declared path with `files.safe(ctx.data, rel)`, and copies what exists of each into `before\`
   (checking every walked file/folder with `files.safe` — never following symlinks or junctions — and
   **skipping timeline files** `projects\*\timeline.jsonl` and `ideas\timelines\*.jsonl`, which are
@@ -933,3 +936,12 @@ once its run started or a file changed since; all tests pass.
 - Step 11 (`store\state.py`): added `ctx.lock("checks")` to `record_check`/`record_end`, `ctx.lock("keep-going")` to both `keep_going` and `want_keep_going`, and `ctx.lock("run-now")` to `set_run_now`/`pin_run_now`/`clear_run_now` (preventing concurrent-lane and Pause races); accepted `ctx_or_path` in `settings()` so `Context.load` can call it before `ctx` exists, with `None` removing keys in `update_settings` (Q091); used `ctx.clock()` in `pass_lock`/`lock_holder`; and clarified `add_alert`'s timestamp prefix.
 - Step 12 (`store\history.py`): validated `repo in REPOS`, dropped `.git` paths and nonexistent untracked paths before `git add -A -- <paths>` (preventing exit 128 on an untracked missing path), added `"Update"` fallback for an empty message, and scoped the forbidden-verb ast scan to non-docstring string constants.
 - Step 13 (`store\journal.py`): held `ctx.lock("journal")` across the whole `action()` block and `prune()`; excluded timeline files from `before`/`after` hashing even inside declared app folders so replies never trip "file changed since" (preserving Call 8), ran `timeline.remove` before removing `created_dirs` (unlinking empty timelines in created dirs), and included touched timelines in `history.commit`; validated `action_id` and all walked/restored paths with `files.safe` (no symlinks/junctions) and refused unexpected extra files under declared folders; matched overlapping paths by whole normalized parts; checked `files.pid_alive` on `current_reply.json` and `started >= act.at` on `current_run.json`; and pruned crash-orphaned action folders without `action.json`.
+
+## Reviewed by Claude (2026-12-18)
+- Gemini's changes hold. Checked against Python: `tomllib.loads` refuses a leading BOM, and a file
+  opened `"ab"` can't be read, so the BOM handling of step 06 and `append_line`'s `"a+b"` are needed.
+  Checked against the code: step 02's scan flags `files.write_text` too (03-report.md), so step 04
+  narrows it.
+- Step 13 now holds `ctx.lock("journal")` across the whole action, and `files.lock` isn't re-entrant:
+  it now says actions never nest (a nested one raises `Locked` after its timeout, with a test), and a
+  web action that meets `Locked` says the app is busy.
