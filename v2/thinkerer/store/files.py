@@ -98,6 +98,27 @@ def rename(src: StrPath, dst: StrPath) -> None:
     _replace(src, dst)
 
 
+def append_line(path: StrPath, line: str) -> None:
+    """Append one line (and its newline) to a file, creating it and its folders; flushed and fsynced.
+
+    `line` must hold no `\\n` or `\\r` (ValueError). If the file's last byte isn't a newline (a line torn by
+    a crash), a newline is written first so the torn line stays on its own. The caller holds its own lock."""
+    if "\n" in line or "\r" in line:
+        raise ValueError("a line must not hold a line break")
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a+b") as f:
+        f.seek(0, os.SEEK_END)
+        prefix = b""
+        if f.tell() > 0:
+            f.seek(-1, os.SEEK_END)
+            if f.read(1) != b"\n":
+                prefix = b"\n"
+        f.write(prefix + line.encode("utf-8") + b"\n")     # in append mode every write lands at the end
+        f.flush()
+        os.fsync(f.fileno())
+
+
 def write_text(path: StrPath, text: str) -> None:
     """UTF-8, verbatim: no newline conversion (hashes of saved files depend on exact bytes)."""
     write_bytes(path, text.encode("utf-8"))

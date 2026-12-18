@@ -1,0 +1,372 @@
+"""Run records, tries and the runs in flight (SPEC 3.5, 5.4, 5.6; G2 brief, step 10).
+
+`record()` is the only place a run record is made: it checks every field, so a cost type is never read from a
+title again (E20). `runs.json` is a JSON list kept for good; `attempts.json` counts failed tries under the one
+policy of SPEC 5.4 (E21); `current_run.json` and `current_reply.json` say what runs right now, one per lane.
+Models: v1's `idle_runner.task_key`, `cost_key`, `crash_record` and `recover_lost_run`'s record, and the stops of
+`claude_run` and `gemini_run`. Every write goes through `store.files`.
+"""
+from __future__ import annotations
+
+import json
+import re
+import time
+from dataclasses import dataclass, field, fields
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from . import files
+
+if TYPE_CHECKING:
+    from ..context import Context
+
+LOST = "killed: the run stopped unexpectedly (the PC shut down or lost power, or the runner crashed)"
+RUNAWAY = "killed: runaway:"
+UNREACHED = ("error: the run never reached Claude", "error: the run never reached Gemini")
+DISCONNECTED = ("error: the connection to Claude was lost", "error: the connection to Gemini was lost")
+AGY_FAILED = ("error: agy refused an action", "error: agy returned an empty response", "error: agy ended with",
+              "killed: agy's sandbox, mode or rules didn't start (checked in its log)",
+              "error: agy changed files outside its list")
+QUOTA_WORDS = re.compile(r"quota|exhaust|429|rate.?limit", re.I)
+EXTRA_COST_KEYS = ("base", "warm", "probe")
+# config.default.toml's [costs] keys but brief_per_extra_step, plus the extras; a test checks the file.
+COST_KEYS: frozenset[str] = frozenset({
+    "propose", "revise", "suggest", "plan", "brief", "check", "taste", "guide", "change", "step", "report",
+    "final_fix", "unstuck", "audit", "audit_setup", "audit_verify", "map", "manual", "form", "looks",
+    "design", "reply", *EXTRA_COST_KEYS})
+LANES = ("main", "reply")
+STOPS = ("finished", "wrap-up: ", "killed: ", "error: ")
+ID_RE = re.compile(r"\d{8}-\d{6}-[a-z_]+(-crash)?")
+VERDICTS = ("clear", "count", "keep")
+
+
+def _number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+@dataclass(frozen=True)
+class RunRecord:
+    """One run, as `runs.json` keeps it. Made by `record()` (or `crash_record`, `lost_record`); a bad field
+    raises ValueError, so no record with a wrong stop, lane or cost type can be built or stored."""
+    id: str                          # YYYYMMDD-HHMMSS-<kind>, v1's run id
+    kind: str                        # a task kind, "reply", "probe", "warm" or "base"
+    title: str
+    target: str                      # what --target names: proposal stem, idea line, app or work
+    app: str | None
+    work: str | None
+    phase: str | None
+    cost_key: str                    # E20
+    lane: str                        # "main" or "reply"
+    ok: bool
+    note: str
+    stop: str
+    started: float
+    ended: float
+    usage_before: float | None = None
+    usage_after: float | None = None
+    cost_usd: float | None = None
+    model: str | None = None
+    effort: str | None = None
+    player: str = "claude"
+    log: str | None = None
+    extra: dict[str, Any] = field(default_factory=dict)   # v1's other fields: sandbox_enabled, denials, ...
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.id, str) or not ID_RE.fullmatch(self.id):
+            raise ValueError(f"bad run id: {self.id!r}")
+        if not isinstance(self.kind, str) or not self.kind:
+            raise ValueError("a run record needs a kind")
+        if self.lane not in LANES:
+            raise ValueError(f"bad lane: {self.lane!r}")
+        if not isinstance(self.stop, str) or not self.stop.startswith(STOPS):
+            raise ValueError(f"bad stop: {self.stop!r}")
+        if self.cost_key not in COST_KEYS:
+            raise ValueError(f"unknown cost key: {self.cost_key!r}")
+        if not isinstance(self.ok, bool):
+            raise ValueError("ok is true or false")
+        for name in ("started", "ended"):
+            if not _number(getattr(self, name)):
+                raise ValueError(f"{name} is a time")
+        core = {f.name for f in fields(self)}
+        clash = sorted(core & set(self.extra))
+        if clash:
+            raise ValueError(f"extra holds core fields: {clash}")
+
+    def to_json(self) -> dict[str, Any]:
+        """Flat, with v1's field names, `target`, `app`, `work`, `phase`, `cost_key` and `lane` added."""
+        out = {f.name: getattr(self, f.name) for f in fields(self) if f.name != "extra"}
+        return {**out, **self.extra}
+
+
+_CORE = {"id", "kind", "title", "cost_key", "lane", "ok", "note", "stop", "started", "ended"}
+
+
+def record(**given: Any) -> RunRecord:
+    """The only place a run record is made. Core fields by name; any other keyword (v1's `sandbox_enabled`,
+    `denials`, `reply`, ...) goes to `extra`. `target` defaults to "", `note` to "". ValueError when a field is
+    missing or breaks the rules of `RunRecord`."""
+    values = dict(given)
+    missing = sorted(n for n in _CORE - {"note"} if n not in values)
+    if missing:
+        raise ValueError(f"a run record needs {missing}")
+    values.setdefault("note", "")
+    values.setdefault("target", "")
+    for name in ("app", "work", "phase"):
+        values.setdefault(name, None)
+    core = {f.name for f in fields(RunRecord)} - {"extra"}
+    extra = dict(values.pop("extra", None) or {})
+    for name in [n for n in values if n not in core]:
+        extra[name] = values.pop(name)
+    return RunRecord(**values, extra=extra)
+
+
+def _stamp(now: float, kind: str, crash: bool = False) -> str:
+    slug = re.sub(r"[^a-z_]", "_", kind.lower()) or "run"
+    return time.strftime("%Y%m%d-%H%M%S", time.localtime(now)) + f"-{slug}" + ("-crash" if crash else "")
+
+
+def crash_record(*, kind: str, title: str, target: str, app: str | None, work: str | None, phase: str | None,
+                 cost_key: str, lane: str, error: BaseException, trace_path: str | Path | None,
+                 now: float) -> RunRecord:
+    """A run that raised instead of finishing (v1's crash_record). The traceback is the caller's to save."""
+    what = f"{type(error).__name__}: {error}"
+    return record(id=_stamp(now, kind, True), kind=kind, title=title, target=target, app=app, work=work,
+                  phase=phase, cost_key=cost_key, lane=lane, ok=False, note=f"crashed: {what}",
+                  stop=f"error: {what}", started=now, ended=now,
+                  log=None if trace_path is None else str(trace_path))
+
+
+def lost_record(current: dict[str, Any], ended: float) -> RunRecord:
+    """S030's record for a run whose runner vanished, built from the leftover current file. Never raises for a
+    missing or odd field: a bad id is made up, an unknown cost type falls back to `step`."""
+    kind = current.get("kind")
+    kind = kind if isinstance(kind, str) and kind else "run"
+    raw_start = current.get("started")
+    started = float(raw_start) if isinstance(raw_start, (int, float)) and not isinstance(raw_start, bool) \
+        else ended
+    run_id = current.get("run_id")
+    if not isinstance(run_id, str) or not ID_RE.fullmatch(run_id):
+        run_id = _stamp(started, kind)
+    title = current.get("title")
+    title = title if isinstance(title, str) else ""
+    key = current.get("cost_key")
+    if not isinstance(key, str) or key not in COST_KEYS:
+        key = legacy_cost_key({"kind": kind, "title": title})
+        if key not in COST_KEYS:
+            key = "step"
+
+    def text(name: str, *alt: str) -> str | None:
+        for n in (name, *alt):
+            value = current.get(n)
+            if isinstance(value, str) and value:
+                return value
+        return None
+
+    return record(id=run_id, kind=kind, title=title, target=text("target") or "", app=text("app"),
+                  work=text("work", "slug"), phase=text("phase"), cost_key=key,
+                  lane="reply" if kind == "reply" else "main", ok=False, note="stopped unexpectedly",
+                  stop=LOST, started=started, ended=max(ended, started), log=text("log"), model=text("model"))
+
+
+# ---- runs.json ---------------------------------------------------------------------------------
+
+def runs_path(ctx: Context) -> Path:
+    return ctx.state / "runs.json"
+
+
+def _stored(ctx: Context) -> list[Any] | None:
+    """The list in runs.json; [] when there is none; None when the file is there but isn't a list."""
+    path = runs_path(ctx)
+    if not path.exists():
+        return []
+    text = files.read_text(path)
+    if text is None:
+        return None
+    if not text.strip():
+        return []
+    try:
+        value = json.loads(text)
+    except ValueError:
+        return None
+    return value if isinstance(value, list) else None
+
+
+def _set_aside(ctx: Context) -> None:
+    path = runs_path(ctx)
+    n = int(ctx.clock())
+    target = path.with_name(f"{path.name}.broken-{n}")
+    while target.exists():
+        n += 1
+        target = path.with_name(f"{path.name}.broken-{n}")
+    files.rename(path, target)
+    ctx.log.warning("runs.json could not be read; kept as %s and started a new list", target.name)
+
+
+def append(ctx: Context, *records: RunRecord) -> None:
+    """Add records to runs.json under `ctx.lock("runs")`. A file that can't be read is never overwritten: it is
+    renamed to `runs.json.broken-<epoch>` first and the list starts empty."""
+    with ctx.lock("runs"):
+        stored = _stored(ctx)
+        if stored is None:
+            _set_aside(ctx)
+            stored = []
+        files.write_json(runs_path(ctx), [*stored, *(r.to_json() for r in records)])
+
+
+def load(ctx: Context) -> list[dict[str, Any]]:
+    """Every record of runs.json (the dicts; [] when the file is missing or broken)."""
+    return [r for r in (_stored(ctx) or []) if isinstance(r, dict)]
+
+
+def legacy_cost_key(r: dict[str, Any]) -> str:
+    """v1's `cost_key`, word for word: which cost a v1 record belongs to, read from its title (K001, K017)."""
+    kind = r.get("kind", "")
+    if kind == "execute":
+        title = r.get("title", "")
+        return ("plan" if title.endswith("plan the steps")
+                else "outline" if title.endswith(("outline the plan", "detail the plan"))   # the old name
+                else "brief" if re.search(r"brief for steps? \d+(-\d+)?$", title)
+                else "base" if re.search(r"shared start for steps? \d+(-\d+)?$", title)
+                else "warm" if re.search(r"shared start for steps? \d+(-\d+)? warm$", title)
+                else "group" if title.endswith("group the steps for their briefs")
+                else "council_revise" if title.endswith("revise the plan from Gemini's review")
+                else "guide" if title.endswith("write the guide book")
+                else "form" if title.endswith("say what it should become")
+                else "change" if title.endswith(("answer your change", "answer your guide change",
+                                                 "change the plan to match the guide"))   # the two old runs
+                else "looks" if title.endswith("design three looks")
+                else "design" if title.endswith("write the design from the look you picked")
+                else "audit" if title.endswith("write and update the audits")
+                else "audit_verify" if title.endswith("check the audits against the code")
+                else "map" if title.endswith("draw the map")
+                else "check" if title.endswith("check the plan")
+                or re.search(r"check the brief for steps from \d+$", title)
+                else "report" if title.endswith("final report") else "step")
+    mapped = {"audit_propose": "propose", "project_change": "change", "requests": "step",
+              "project_looks": "looks"}.get(kind, kind)               # "taste" is its own
+    return str(mapped)
+
+
+def cost_key(r: dict[str, Any]) -> str:
+    """The stored cost type; v1's title reading only for a record that has none (until the migration)."""
+    stored = r.get("cost_key")
+    if isinstance(stored, str) and stored:
+        return stored
+    return legacy_cost_key(r)
+
+
+# ---- tries -------------------------------------------------------------------------------------
+
+def tries_key(kind: str, *, line: str | None = None, proposal: str | None = None, work: str | None = None,
+              phase: str | None = None, step: int = 0, app: str | None = None, key: str | None = None) -> str:
+    """The attempts key of a task (S024; v1's `task_key`, unchanged so attempts.json migrates as it is)."""
+    if kind == "propose":
+        return f"propose:{line}"
+    if kind == "revise":
+        return f"revise:{proposal}"
+    if kind == "suggest":
+        return "suggest:"
+    if kind == "execute":
+        return f"execute:{work}:{phase}:{step}"
+    if kind in ("project_change", "requests", "project_looks"):   # a new change, or a new try, counts afresh
+        return f"{kind}:{app}:{key}"
+    return f"{kind}:{app or ''}"
+
+
+def try_verdict(ok: bool, stop: str, *, crashed: bool = False, did_not_start: bool = False) -> str:
+    """Does a run count as a failed try? "clear" (it worked: drop the count), "count" or "keep" (SPEC 5.4).
+
+    Order: ok, did_not_start, crashed, then the stop: a run that finished without doing the job, a runaway
+    and one of agy's own failures (not a quota stop) count; everything else, a cut by quota, the reset, PAUSE
+    or the user, a lost connection, `LOST`, a wrap-up, keeps the count as it was."""
+    if ok:
+        return "clear"
+    if did_not_start:
+        return "keep"
+    if crashed:
+        return "count"
+    if stop.startswith("finished") or stop.startswith(RUNAWAY):
+        return "count"
+    if stop.startswith(AGY_FAILED) and not QUOTA_WORDS.search(stop):
+        return "count"
+    return "keep"
+
+
+def _attempts_path(ctx: Context) -> Path:
+    return ctx.state / "attempts.json"
+
+
+def attempts(ctx: Context) -> dict[str, int]:
+    """attempts.json as {key: failed tries}; {} when missing or broken."""
+    value = files.read_json(_attempts_path(ctx), {})
+    return {k: v for k, v in value.items()
+            if isinstance(k, str) and isinstance(v, int) and not isinstance(v, bool)}
+
+
+def note_try(ctx: Context, key: str, verdict: str) -> int:
+    """Apply a `try_verdict` to `key` under `ctx.lock("attempts")`; returns the count now (0 after "clear")."""
+    if verdict not in VERDICTS:
+        raise ValueError(f"bad verdict: {verdict!r}")
+    with ctx.lock("attempts"):
+        counts = attempts(ctx)
+        if verdict == "keep":
+            return counts.get(key, 0)
+        if verdict == "clear":
+            if key not in counts:
+                return 0
+            del counts[key]
+        else:
+            counts[key] = counts.get(key, 0) + 1
+        files.write_json(_attempts_path(ctx), counts)
+        return counts.get(key, 0)
+
+
+def set_tries(ctx: Context, key: str, n: int) -> None:
+    """Set a key's count (the flows' own rules: S033's maximum, the unstuck run's `max - 1`); 0 or less clears."""
+    if isinstance(n, bool) or not isinstance(n, int):
+        raise ValueError("tries are a whole number")
+    with ctx.lock("attempts"):
+        counts = attempts(ctx)
+        if n > 0:
+            counts[key] = n
+        else:
+            counts.pop(key, None)
+        files.write_json(_attempts_path(ctx), counts)
+
+
+def exhausted(ctx: Context, key: str, max_attempts: int) -> bool:
+    """True when the key has used all its tries: the queue stops planning it and Needs you says so."""
+    return attempts(ctx).get(key, 0) >= max_attempts
+
+
+# ---- the runs in flight ------------------------------------------------------------------------
+
+def current_path(ctx: Context, lane: str) -> Path:
+    """`state\\current_run.json` for the main lane, `state\\current_reply.json` for the reply lane."""
+    if lane not in LANES:
+        raise ValueError(f"bad lane: {lane!r}")
+    return ctx.state / ("current_run.json" if lane == "main" else "current_reply.json")
+
+
+def write_current(ctx: Context, lane: str, data: dict[str, Any]) -> None:
+    """v1's fields (`pid`, `run_id`, `kind`, `title`, `work`, `phase`, `step`, `brief`, `log`, `started`,
+    `model`) plus `app`, `target`, `cost_key` and `lane`; the lane's own file only."""
+    if not isinstance(data, dict):
+        raise ValueError("the current run is a dict")
+    files.write_json(current_path(ctx, lane), data)
+
+
+def read_current(ctx: Context, lane: str) -> dict[str, Any] | None:
+    value = files.read_json(current_path(ctx, lane), None)
+    return value if isinstance(value, dict) else None
+
+
+def clear_current(ctx: Context, lane: str, run_id: str) -> None:
+    """Remove the lane's file, but only if it still names `run_id` (a newer run's file stays)."""
+    path = current_path(ctx, lane)
+    cur = read_current(ctx, lane)
+    if cur is not None and cur.get("run_id") == run_id:
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass

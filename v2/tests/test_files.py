@@ -525,6 +525,37 @@ class Lock(unittest.TestCase):
             self.assertEqual(os.listdir(root), [])
 
 
+class AppendLine(unittest.TestCase):
+    """files.append_line (step 10)."""
+
+    def test_creates_folders_and_adds_lines(self):
+        """E17: the parent folders are made; each line ends with a newline, UTF-8."""
+        with temp_root() as root:
+            target = root / "a" / "b" / "t.jsonl"
+            files.append_line(target, "one")
+            files.append_line(target, "two \u00e7")
+            self.assertEqual(target.read_bytes(), "one\ntwo \u00e7\n".encode("utf-8"))
+
+    def test_a_line_break_is_refused(self):
+        """E17: a line holds no \\n or \\r, and nothing is written."""
+        with temp_root() as root:
+            for bad in ("a\nb", "a\rb", "a\r\nb", "\n"):
+                with self.assertRaises(ValueError):
+                    files.append_line(root / "t.txt", bad)
+            self.assertFalse((root / "t.txt").exists())
+
+    def test_a_torn_last_line_stays_on_its_own_line(self):
+        """E17: a file that doesn't end with a newline gets one first."""
+        with temp_root() as root:
+            target = root / "t.txt"
+            target.write_bytes(b"whole\ntorn")
+            files.append_line(target, "next")
+            self.assertEqual(target.read_bytes(), b"whole\ntorn\nnext\n")
+            target.write_bytes(b"")
+            files.append_line(target, "first")
+            self.assertEqual(target.read_bytes(), b"first\n")
+
+
 class OnlyFilesWrites(unittest.TestCase):
     """Done when: store\\files.py is the only module that writes files itself."""
 
