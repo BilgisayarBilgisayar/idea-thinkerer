@@ -72,17 +72,30 @@ def write_bytes(path: StrPath, data: bytes) -> None:
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
-        for attempt in range(5):
-            try:
-                os.replace(tmp, path)
-                return
-            except OSError:
-                if attempt == 4:
-                    raise
-                time.sleep(0.05)       # on Windows a reader may hold the target for a moment
+        _replace(tmp, path)
     finally:
         with contextlib.suppress(OSError):
             tmp.unlink()
+
+
+def _replace(src: Path, dst: Path) -> None:
+    for attempt in range(5):
+        try:
+            os.replace(src, dst)
+            return
+        except OSError:
+            if attempt == 4:
+                raise
+            time.sleep(0.05)           # on Windows a reader may hold the target for a moment
+
+
+def rename(src: StrPath, dst: StrPath) -> None:
+    """Move a file onto `dst` (replacing one there), with the retry of `write_bytes`: 5 tries, 50 ms
+    apart. The parent of `dst` must exist (FileNotFoundError at once if not)."""
+    src, dst = Path(src), Path(dst)
+    if not dst.parent.is_dir():
+        raise FileNotFoundError(f"no folder for {dst}")
+    _replace(src, dst)
 
 
 def write_text(path: StrPath, text: str) -> None:

@@ -2,7 +2,8 @@
 
 First part: `item.json`, `PROGRESS.md` and the list of work. Models: v1's `tasks.py` (`Step`, `Progress`,
 `parse_progress`), `lab.py` (`load_item`, `save_item`, `append_note`, `tick_finished_step`, `step_title`,
-`workdir`, the loading half of `load_items`) and `webui.answer_question`. Step 09 adds plans and briefs.
+`workdir`, the loading half of `load_items`) and `webui.answer_question`. Step 09 (the end of the file) adds
+plans and briefs: `parse_groups`, the brief files, `md_sections` and the calls a step report lists.
 
 Storage only: the flow states (guide, design, change, form, final check, checks due) are added by the
 flows, so `Work` has no field for them. Every write goes through `store.files`. A function that changes a
@@ -170,7 +171,7 @@ def tick_finished_step(work_dir: Path, step: int, since: float) -> bool:
     """Tick step NN's box when its run finished the step but left the box empty: the line already
     ends in "done <date>" and steps\\NN-report.md was written during the run (`since`). Then the
     step counts as done instead of costing an Opus retry (2026-12-05: step 11 of the movie build)."""
-    progress_path, report = work_dir / PROGRESS, work_dir / "steps" / f"{step:02d}-report.md"
+    progress_path, report = work_dir / PROGRESS, report_path(work_dir, step)
     if not (progress_path.exists() and files.fresh(report, since)):
         return False
     text, newline = files.read_doc(progress_path)
@@ -273,3 +274,188 @@ def all_work(ctx: "Context") -> list[Work]:
                 continue
             out.append(_build(app.name, folder.name, folder, item))
     return sorted(out, key=lambda w: (w.app, w.id))
+
+
+# ---- plans and briefs (step 09) -----------------------------------------------------------------
+
+GROUP_RE = re.compile(r"^\s*[-*]\s*\**\s*Steps?\s+(\d+)(?:\s*(?:-|–|—|to)\s*(\d+))?", re.IGNORECASE)
+EFFORT_RE = re.compile(r"\(\s*effort\s*:?\s*(low|medium|high|xhigh|max)\s*\)", re.IGNORECASE)
+GROUPS_SECTION_RE = re.compile(r"^## Brief groups\s*\n(.*?)(?=^## |\Z)", re.MULTILINE | re.DOTALL)
+BRIEF_RE = re.compile(r"^(\d+)(?:-(\d+))?-brief\.md$")
+REPORT_RE = re.compile(r"^(\d+)-report\.md$")
+
+
+def parse_groups(plan_text: str) -> tuple[tuple[int, int], ...] | None:
+    """PLAN.md's "## Brief groups": lines like "- Steps 03–05: why" or "- Step 06: why". None if the
+    section is missing, () if it is empty. Overlapping or backwards ranges are dropped."""
+    m = GROUPS_SECTION_RE.search(_clean(plan_text))
+    if not m:
+        return None
+    groups: list[tuple[int, int]] = []
+    for line in m.group(1).splitlines():
+        g = GROUP_RE.match(line)
+        if not g:
+            continue
+        a = int(g.group(1))
+        b = int(g.group(2)) if g.group(2) else a
+        if b >= a and all(b < x or a > y for x, y in groups):
+            groups.append((a, b))
+    return tuple(sorted(groups))
+
+
+def group_effort(plan_text: str, step: int) -> str | None:
+    """The effort for the brief of `step`'s group, if its "## Brief groups" line names one:
+    "- Steps 26–32 (effort: medium): why". None: the [effort] brief setting applies."""
+    m = GROUPS_SECTION_RE.search(_clean(plan_text))
+    for line in m.group(1).splitlines() if m else []:
+        g = GROUP_RE.match(line)
+        if g and int(g.group(1)) <= step <= int(g.group(2) or g.group(1)):
+            e = EFFORT_RE.search(line)
+            return e.group(1).lower() if e else None
+    return None
+
+
+def group_of(groups: tuple[tuple[int, int], ...], n: int) -> tuple[int, int]:
+    """The steps that share a brief with step n: its group from PLAN.md, or just n."""
+    return next(((a, b) for a, b in groups if a <= n <= b), (n, n))
+
+
+def brief_cost(costs: dict[str, Any], size: int) -> float:
+    """What a brief for `size` steps costs, in percent of a window."""
+    return float(costs["brief"] + costs["brief_per_extra_step"] * (size - 1))
+
+
+def brief_first(name: str) -> int:
+    """The first step a brief covers, from its name (steps\\NN-brief.md, NN-MM-brief.md); 0 if none."""
+    m = re.match(r"(\d+)(?:-\d+)?-brief\.md$", name or "")
+    return int(m.group(1)) if m else 0
+
+
+def brief_path(work_dir: Path, first: int, last: int | None = None) -> Path:
+    """steps\\NN-brief.md (one step) or steps\\NN-MM-brief.md (a group sharing one brief)."""
+    name = f"{first:02d}-brief.md" if last in (None, first) else f"{first:02d}-{last:02d}-brief.md"
+    return work_dir / "steps" / name
+
+
+def draft_path(brief: Path) -> Path:
+    """Where a brief cut short by quota waits for the next brief run to finish it."""
+    return brief.with_name(brief.name[:-len(".md")] + ".draft.md")
+
+
+def report_path(work_dir: Path, step: int) -> Path:
+    return work_dir / "steps" / f"{step:02d}-report.md"
+
+
+def settle_brief(brief: Path, draft: Path, ok: bool, written: bool) -> None:
+    """After a brief run: a finished brief replaces its draft. A brief cut short by quota becomes the
+    draft the next brief run finishes, so its work isn't lost. Anything else half-written is removed,
+    since step runs would follow it."""
+    if ok:
+        draft.unlink(missing_ok=True)
+    elif brief.exists():
+        if written:
+            files.rename(brief, draft)
+        else:
+            brief.unlink()
+
+
+def briefs_written(work_dir: Path) -> dict[int, str]:
+    """{step: name of the brief file covering it}, from the non-empty briefs in steps\\."""
+    found: dict[int, str] = {}
+    steps = work_dir / "steps"
+    for path in sorted(steps.glob("*-brief.md")) if steps.is_dir() else []:
+        m = BRIEF_RE.match(path.name)
+        if m and path.stat().st_size > 0:
+            first = int(m.group(1))
+            last = int(m.group(2)) if m.group(2) else first
+            for n in range(first, max(first, last) + 1):
+                found[n] = path.name
+    return found
+
+
+def steps_of_brief(work_dir: Path, brief: str) -> list[int]:
+    """The unticked steps that follow the brief file `brief` (NN-MM-brief.md)."""
+    text = files.read_text(work_dir / PROGRESS)
+    steps = parse_progress(text).steps if text is not None else []
+    covered = briefs_written(work_dir)
+    return [s.n for s in steps if not s.done and covered.get(s.n) == brief]
+
+
+def md_sections(text: str) -> list[tuple[str, str]]:
+    """(heading, body) of each "## " section of a Markdown file, in order."""
+    parts = re.split(r"^## +(.*?)\s*$", _clean(text), flags=re.MULTILINE)
+    return [(parts[i], parts[i + 1].strip()) for i in range(1, len(parts) - 1, 2)]
+
+
+# ---- the calls a step made on its own ------------------------------------------------------------
+
+CALLS_HEADING_RE = re.compile(r"^#{2,4}[ \t]*Calls I made[ \t]*:?[ \t]*$", re.IGNORECASE | re.MULTILINE)
+NEXT_HEADING_RE = re.compile(r"^#{1,4} ", re.MULTILINE)
+BULLET_RE = re.compile(r"^\s*[-*]\s+(.*)$")
+INSTEAD_RE = re.compile(r"\s+instead of\s+", re.IGNORECASE)
+NONE_RE = re.compile(r"^\W*(none|no calls?|nothing)\b\W*", re.IGNORECASE)
+MAX_CALLS = 12                       # a report with more lists the first ones only
+
+
+@dataclass
+class Call:
+    step: int
+    n: int                           # its place in the report, from 1
+    text: str                        # the line as written
+    chose: str
+    other: str                       # "" when the line doesn't say "instead of"
+    why: str
+
+    @property
+    def key(self) -> str:
+        return f"{self.step:02d}.{self.n}"
+
+
+def _calls_section(report: str) -> str:
+    m = CALLS_HEADING_RE.search(report)
+    if not m:
+        return ""
+    rest = report[m.end():]
+    end = NEXT_HEADING_RE.search(rest)
+    return rest[:end.start()] if end else rest
+
+
+def calls(report: str, step: int = 0) -> list[Call]:
+    """The calls in one step report (`## Calls I made`), in order. "None" and an empty section give []."""
+    lines: list[str] = []
+    for raw in _calls_section(_clean(report)).splitlines():
+        b = BULLET_RE.match(raw)
+        if b:
+            lines.append(b.group(1).strip())
+        elif raw.strip() and lines:                  # a line that goes on from the one above
+            lines[-1] += " " + raw.strip()
+    out: list[Call] = []
+    for text in lines:
+        if not text or NONE_RE.fullmatch(text) or (NONE_RE.match(text) and len(text) < 40):
+            continue
+        parts = INSTEAD_RE.split(text, maxsplit=1)
+        chose, other, why = text, "", ""
+        if len(parts) == 2:
+            chose, rest = parts
+            other, _, why = rest.partition(": ")
+        out.append(Call(step, len(out) + 1, text, chose.strip(), other.strip().rstrip("."), why.strip()))
+        if len(out) >= MAX_CALLS:
+            break
+    return out
+
+
+def calls_of(work_dir: Path) -> list[Call]:
+    """Every call in a work item's step reports (steps\\NN-report.md), by step."""
+    folder = work_dir / "steps"
+    reports: list[tuple[int, Path]] = []
+    for f in folder.glob("*-report.md") if folder.is_dir() else []:
+        m = REPORT_RE.match(f.name)
+        if m:
+            reports.append((int(m.group(1)), f))
+    out: list[Call] = []
+    for step, f in sorted(reports):
+        try:
+            out += calls(f.read_bytes().decode("utf-8", errors="replace"), step)
+        except OSError:
+            continue
+    return out

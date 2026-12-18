@@ -96,6 +96,48 @@ class AtomicWrite(unittest.TestCase):
         for name in seen:
             self.assertTrue(name.startswith("a.txt.") and name.endswith(".tmp"), name)
 
+    def test_rename_moves_and_replaces(self):
+        """Z30: rename moves a file onto another, replacing it."""
+        with temp_root() as root:
+            (root / "a").write_bytes(b"new")
+            (root / "b").write_bytes(b"old")
+            files.rename(root / "a", root / "b")
+            self.assertEqual((root / "b").read_bytes(), b"new")
+            self.assertFalse((root / "a").exists())
+
+    def test_rename_retries_then_gives_up(self):
+        """Z30: rename retries a failing os.replace (twice, then works; five times, raises)."""
+        real = os.replace
+        calls = []
+
+        def flaky(src, dst):
+            calls.append(1)
+            if len(calls) <= 2:
+                raise PermissionError("busy")
+            return real(src, dst)
+
+        with temp_root() as root:
+            (root / "a").write_bytes(b"x")
+            with mock.patch("os.replace", side_effect=flaky), mock.patch("time.sleep"):
+                files.rename(root / "a", root / "b")
+            self.assertEqual((len(calls), (root / "b").read_bytes()), (3, b"x"))
+            (root / "c").write_bytes(b"y")
+            with mock.patch("os.replace", side_effect=PermissionError("busy")) as rep, \
+                    mock.patch("time.sleep"):
+                with self.assertRaises(PermissionError):
+                    files.rename(root / "c", root / "d")
+            self.assertEqual(rep.call_count, 5)
+            self.assertTrue((root / "c").exists())
+
+    def test_rename_needs_the_parent_of_dst(self):
+        """Z30: rename never creates folders: a missing parent is FileNotFoundError at once."""
+        with temp_root() as root:
+            (root / "a").write_bytes(b"x")
+            with mock.patch("os.replace") as rep:
+                with self.assertRaises(FileNotFoundError):
+                    files.rename(root / "a", root / "no" / "b")
+            rep.assert_not_called()
+
     def test_write_json_format(self):
         """Z30: write_json uses indent=1 and keeps non-ASCII text."""
         with temp_root() as root:
