@@ -470,7 +470,9 @@ class OnlyFilesWrites(unittest.TestCase):
             attr = func.attr if isinstance(func, ast.Attribute) else None
             plain = func.id if isinstance(func, ast.Name) else None
             if attr in ("write_text", "write_bytes"):
-                found.append(f"{name}:{node.lineno} {attr}")
+                # a call on the store.files module itself (imported as `files`) is the one writer
+                if not (isinstance(func.value, ast.Name) and func.value.id == "files"):
+                    found.append(f"{name}:{node.lineno} {attr}")
             elif attr == "replace" and isinstance(func.value, ast.Name) and func.value.id == "os":
                 found.append(f"{name}:{node.lineno} os.replace")
             elif plain == "open" or attr == "open":
@@ -506,6 +508,14 @@ class OnlyFilesWrites(unittest.TestCase):
         tree = ast.parse("import os\nos.replace(a, b)\nopen(p, 'w')\nopen(p, mode='ab')\n"
                          "q.write_text('x')\nq.write_bytes(b'')\nq.open('x')\nopen(p)\nopen(p, 'rb')\n")
         self.assertEqual(len(self.problems(tree, "t")), 6)
+
+    def test_the_scan_allows_the_files_module_only(self):
+        """Step 04 narrowed the scan: files.write_text/write_bytes pass, any other receiver is caught."""
+        tree = ast.parse("files.write_text(p, 'x')\nfiles.write_bytes(p, b'')\n")
+        self.assertEqual(self.problems(tree, "t"), [])
+        tree = ast.parse("self.files.write_text(p, 'x')\nfile.write_text('x')\nother.write_bytes(b'')\n"
+                         "Path(p).write_text('x')\n")
+        self.assertEqual(len(self.problems(tree, "t")), 4)
 
 
 if __name__ == "__main__":

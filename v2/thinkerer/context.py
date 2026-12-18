@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import time
 import tomllib
 from dataclasses import dataclass, field
@@ -15,6 +16,9 @@ from pathlib import Path
 from typing import Callable, Mapping
 
 from . import config as config_module
+from .store import files
+
+LOCK_KEY = re.compile(r"[A-Za-z0-9_.-]{1,160}")
 
 V1_FOLDERS = ("ideas", "projects", "lab", "state", "logs", "copies", "runner")   # v1's, under a v1 root
 NO_ROOT = "No data folder: give --data, set THINKERER_DATA, or put data_root in v2\\local.toml"
@@ -142,6 +146,20 @@ class Context:
     @property
     def copies(self) -> Path:
         return self.data / "copies"
+
+    def lock(self, key: str, *, timeout: float = 10.0, stale_after: float = 600.0):
+        """A small lock for one read-modify-write, kept in <data>\\state\\locks\\<key>.lock (SPEC 5.6).
+
+        Not re-entrant. A bad key raises ValueError at once."""
+        if not LOCK_KEY.fullmatch(key) or key.startswith("."):
+            raise ValueError(f"bad lock key: {key!r}")
+        locks = self.state / "locks"
+        locks.mkdir(parents=True, exist_ok=True)     # first, so safe() sees one real folder (no race)
+        try:
+            path = files.safe(locks, f"{key}.lock")
+        except files.UnsafePath as err:
+            raise ValueError(f"bad lock key: {key!r} ({err})") from err
+        return files.lock(path, stale_after=stale_after, timeout=timeout, clock=self.clock)
 
     @classmethod
     def load(cls, data_arg: str | None = None, *, env: Mapping[str, str] | None = None,
