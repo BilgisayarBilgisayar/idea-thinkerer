@@ -33,3 +33,14 @@
 
 ## Left
 - Nothing for this step. Not committed.
+
+## Fixed in review (Claude, 2026-12-18)
+Step 04's two-thread `link` test found two bugs in step 02's `files.lock` (the commit of step 04 went out
+with this test failing; this commit fixes it):
+- An unreadable lock (a file just created, not yet written) was judged by its mtime against the injected
+  clock; with a test's fixed clock it looked stale and a held lock was taken over. The mtime is now
+  compared with the real clock.
+- On Windows, releasing failed for an instant when a waiter was reading the lock file, and the error was
+  swallowed, leaving the lock with a live PID until every waiter timed out. The release now retries
+  (`_release`, up to about a second). `test_files` pins it; the old mtime test now ages the file instead.
+The whole suite then passed 38 runs in a row.

@@ -194,8 +194,8 @@ def _is_stale(path: Path, stale_after: float, clock) -> bool:
     if isinstance(pid, int) and isinstance(started, (int, float)) \
             and not isinstance(pid, bool) and not isinstance(started, bool):
         return not pid_alive(pid) or clock() - started > stale_after
-    try:
-        return clock() - path.stat().st_mtime > stale_after
+    try:                       # a file's mtime is real time, so compare it with the real clock, never
+        return time.time() - path.stat().st_mtime > stale_after    # an injected one (step 04's review)
     except OSError:
         return False
 
@@ -255,7 +255,35 @@ def lock(path, *, stale_after: float, timeout: float = 10.0, clock=time.time):
     try:
         yield
     finally:
-        record = _record(path)
-        if record is not None and record.get("token") == token:
-            with contextlib.suppress(OSError):
-                path.unlink()
+        _release(path, token)
+
+
+def _release(path: Path, token: str, tries: int = 100) -> None:
+    """Remove the lock file if it is still ours. On Windows a waiter reading the file at that moment
+    makes the read or the delete fail for an instant: retry then, or the lock would be left behind
+    with a live PID and block every waiter until its timeout (found in step 04's review)."""
+    for _ in range(tries):
+        try:
+            raw = path.read_bytes()
+        except FileNotFoundError:
+            return
+        except PermissionError:
+            time.sleep(0.01)
+            continue
+        except OSError:
+            return
+        try:
+            record = json.loads(raw.decode("utf-8"))
+        except ValueError:
+            return
+        if not (isinstance(record, dict) and record.get("token") == token):
+            return
+        try:
+            path.unlink()
+            return
+        except FileNotFoundError:
+            return
+        except PermissionError:
+            time.sleep(0.01)
+        except OSError:
+            return

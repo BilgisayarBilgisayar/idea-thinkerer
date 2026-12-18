@@ -408,15 +408,34 @@ class Lock(unittest.TestCase):
                     pass
             self.assertTrue(p.exists())
 
+    def test_release_retries_a_delete_windows_refuses_for_an_instant(self):
+        """A waiter reading the lock file as it is released mustn't leave the lock behind."""
+        with temp_root() as root:
+            p = root / "x.lock"
+            real_unlink, calls = Path.unlink, []
+
+            def flaky_unlink(self, *a, **k):
+                calls.append(self)
+                if len(calls) == 1:
+                    raise PermissionError("in use")
+                return real_unlink(self, *a, **k)
+
+            with mock.patch.object(Path, "unlink", flaky_unlink):
+                with files.lock(p, stale_after=100, timeout=0):
+                    pass
+            self.assertFalse(p.exists())
+            self.assertEqual(len(calls), 2)
+
     def test_unreadable_lock_goes_by_mtime(self):
         with temp_root() as root:
             p = root / "x.lock"
             p.write_text("garbage", encoding="utf-8")
-            mtime = p.stat().st_mtime
-            with self.assertRaises(Locked):
-                with files.lock(p, stale_after=100, timeout=0, clock=fixed_clock(mtime + 10)):
+            with self.assertRaises(Locked):        # fresh by its mtime, whatever the injected clock says
+                with files.lock(p, stale_after=100, timeout=0, clock=fixed_clock(time.time() + 10_000)):
                     pass
-            with files.lock(p, stale_after=100, timeout=0, clock=fixed_clock(mtime + 1000)):
+            old = time.time() - 1000
+            os.utime(p, (old, old))
+            with files.lock(p, stale_after=100, timeout=0, clock=fixed_clock(0)):
                 pass
             self.assertFalse(p.exists())
 
