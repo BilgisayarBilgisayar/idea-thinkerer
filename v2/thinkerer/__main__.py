@@ -23,7 +23,7 @@ FORCE_MESSAGE = ("--model, --effort, --only, --projects, --target, --ubuntu and 
                  "need --force or --dry-run")
 
 # Commands not built yet: the step that builds them. They exit 3, so a scheduled task fails loudly.
-BUILT_IN_STEP = {"pass": "28", "web": "62", "shortcut": "62", "schedule": "30", "copy-data": "03",
+BUILT_IN_STEP = {"pass": "28", "web": "62", "shortcut": "62", "schedule": "30",
                  "migrate": "85-86", "unmigrate": "87", "facts": "84", "shadow": "97"}
 
 
@@ -114,8 +114,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--args", help="the arguments the task passes to the pass command")
 
     p = add("copy-data", "copy v1's live data into a data folder to build and test against")
-    p.add_argument("--from", dest="source", metavar="DIR", help="v1's folder")
-    p.add_argument("--to", metavar="DIR", help="the new data folder")
+    p.add_argument("--from", dest="source", metavar="DIR", required=True, help="v1's folder")
+    p.add_argument("--to", metavar="DIR", required=True, help="the new data folder (missing, empty, or an "
+                   "earlier copy; each run replaces it)")
     p.add_argument("--with-copies", action="store_true", help="also copy the app's copies of projects")
 
     p = add("migrate", "move v1's data into v2's layout")
@@ -135,6 +136,18 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def run_copy_data(args: argparse.Namespace) -> int:
+    from pathlib import Path
+    from .migrate import copy_data
+    try:
+        result = copy_data.run(Path(args.source), Path(args.to), with_copies=args.with_copies)
+    except copy_data.CopyRefused as err:
+        print(f"copy-data: {err}", file=sys.stderr)
+        return 1
+    print(f"copy-data: {result.summary()}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -147,6 +160,8 @@ def main(argv: list[str] | None = None) -> int:
         error = check_pass(args)
         if error:
             parser.error(error)          # prints the usage and exits with code 2
+    if args.command == "copy-data":
+        return run_copy_data(args)
     print(f"{args.command} is built in step {BUILT_IN_STEP[args.command]}", file=sys.stderr)
     return 3
 

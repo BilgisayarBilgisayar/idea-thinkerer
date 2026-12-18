@@ -134,7 +134,7 @@ class ForceOrDryRunTests(unittest.TestCase):
 
 class NotBuiltTests(unittest.TestCase):
     CASES = [(["pass"], "28"), (["web"], "62"), (["shortcut"], "62"), (["schedule", "show"], "30"),
-             (["copy-data"], "03"), (["migrate"], "85"), (["unmigrate"], "87"), (["facts", "."], "84"),
+             (["migrate"], "85"), (["unmigrate"], "87"), (["facts", "."], "84"),
              (["shadow"], "97")]
 
     def test_a_command_not_built_exits_3_and_writes_nothing(self):
@@ -153,6 +153,17 @@ class NotBuiltTests(unittest.TestCase):
                         self.assertEqual(list(cwd.iterdir()), [])
             finally:
                 os.chdir(old)
+
+    def test_copy_data_is_built_and_needs_from_and_to(self):
+        """Step 03: copy-data needs --from and --to (exit 2 without), and no longer exits 3."""
+        for argv in (["copy-data"], ["copy-data", "--from", "x"], ["copy-data", "--to", "x"]):
+            with self.subTest(argv=argv):
+                self.assertEqual(run(*argv)[0], 2)
+        with support.temp_root() as cwd:
+            code, out, err = run("copy-data", "--from", str(cwd / "nope"), "--to", str(cwd / "to"))
+            self.assertEqual((code, out), (1, ""))
+            self.assertNotIn("built in step", err)
+            self.assertEqual(list(cwd.iterdir()), [])
 
     def test_a_refused_command_line_writes_nothing(self):
         """A refused command line and --help write no file."""
