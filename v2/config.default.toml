@@ -1,0 +1,172 @@
+# v2's defaults (SPEC.md 4.1). <data>\config.toml is merged over these key by key; a key it leaves out
+# keeps its value here. Every key has a rule in thinkerer\config.py (LIMITS): a value that breaks it
+# falls back to this one. Percentages are of a whole window (0-100). Carried over from v1's config.
+
+[quota]
+spend_zone_minutes = 60            # runs start only this close to the 5-hour reset
+min_minutes_left = 12              # no new run with less time than this before the reset
+wrap_up_minutes_before_reset = 10
+kill_minutes_before_reset = 3
+wrap_up_at = 85                    # 5-hour used %: runs stop working and save progress
+hard_stop_at = 88                  # 5-hour used %: the run is killed; the ceiling is 90
+weekly_ceiling = 98                # the weekly pace line rises evenly to this, reached at the reset, or
+                                   # as the night begins if the reset falls in your night hours (the
+                                   # Home page's "This week" card can switch it to 90)
+user_idle_minutes = 20
+probe_max_age_minutes = 15
+chat_probe_minutes = 30            # while you use Claude Code, a tiny Haiku request reads your usage
+                                   # this often, also while idle runs are paused (0 = off)
+own_window_cap = 30                  # in a 5-hour window idle runs started themselves (whole-project
+                                     # builds, when the UI switch allows it), stop at this %
+weekly_pace = true                 # keep weekly usage under the pace line (off while "the whole week" is on)
+period = "day"                     # "day" or "night": whose choice applies now (set from Settings, not here)
+
+[runs]
+max_run_minutes = 45
+wrap_up_grace_minutes = 5
+max_runs_per_trigger = 3
+max_active_items = 2                # 2026-12-16: the piano build and the Gemini planning trial take turns
+max_open_proposals = 5
+claude_suggestions_per_week = 1
+max_alternatives_per_step = 2
+max_attempts = 2                   # failed tries per task before it is listed under "Needs you"
+run_on_battery = true              # false: the scheduled task only starts on AC power
+keep_logs_days = 30                # logs\<date>\ folders older than this are deleted
+base_conversation = true           # the steps of a brief group start as copies of one short run that
+                                   # read the brief and its files, so they share its cache
+base_idle_minutes = 55             # a base unused this long is rebuilt (the cache keeps it 60 minutes)
+base_keep_warm_hours = 4           # while its group waits (pace line, your use), a tiny copy renews
+                                   # its cache before it expires, for up to this long after its last step
+max_thinking_tokens = 60000        # a run that thinks this long in one go without writing or reading
+                                   # anything is stopped and counts as a failed try (a runaway; 60k
+                                   # Opus thinking tokens is about 7% of a window)
+apps_home = 'C:\Projects'          # a finished new app is copied here, into a folder of its own, with a
+                                   # CLAUDE.md for the chat that gets it running ("" = leave it in lab\)
+
+# Approved work runs in three phases (your choice of 2026-12-04):
+#   1. plan:  sees the whole project, writes the step outline (PLAN.md, PROGRESS.md)
+#   2. brief: before each step, details just that step for the coder (steps\NN-brief.md)
+#   3. step:  writes the code from the brief
+[models]
+proposal = "opus"
+plan = "opus"                      # 1. the whole-project outline
+brief = "opus"                     # 2. one step's instructions
+guide = "opus"                     # the guide book
+change = "opus"                    # answering your change: a map you saved, a wish, files (SPEC 5.8)
+manual = "opus"                    # an app's manual, when you ask for it (NEXT-PLAN 4)
+form = "opus"                      # what a new app should become (page / Windows / Android), before its plan
+execute = "sonnet"                 # 3. the code
+execute_retry = "opus"             # a step that failed once is retried on this model
+check = "opus"                     # Claude checking a plan or brief Gemini wrote (2026-12-16)
+taste = "opus"                     # learning your taste from the looks you picked, into about-me.md
+map = "opus"                       # drawing a map (v1 default; its config.toml left it out)
+looks = "opus"                     # one setting for an item's looks and a project's looks (v1 fell back to opus)
+reply = "opus"                     # answering your message in a conversation (SPEC 5.6)
+audit = "sonnet"
+probe = "haiku"
+
+[effort]                           # low, medium, high, xhigh, max
+proposal = "high"
+plan = "xhigh"                     # your choice of 2026-12-03: plan very carefully
+brief = "high"                     # one step only, so less thinking is needed
+guide = "high"
+change = "high"
+manual = "high"
+form = "medium"
+execute = "high"
+audit = "medium"
+check = "high"                     # reading and fixing, not writing: the other side checks
+taste = "medium"
+map = "high"
+looks = "high"                     # an item's and a project's looks (v1 fell back to high)
+reply = "medium"                   # answering your message in a conversation
+
+[costs]                            # estimates in % of a 5-hour window; checked with --calibrate on 2026-12-10
+propose = 4
+revise = 3
+suggest = 4
+plan = 8                           # first run on approved work: the steps (PROGRESS.md) and their outline (PLAN.md)
+brief = 5                          # the brief for one step (measured 3-6%, 8 single-step briefs by 12-05)
+brief_per_extra_step = 1.5         # ...plus this for each further step in a group (measured 12-10, night runs:
+                                   # 8% for 3 steps, 13% for 6, 16% for 5, 14% for 7)
+check = 3                          # the other model checks a plan or brief and fixes it in place (a guess, to measure)
+taste = 2                          # one short edit of about-me.md's Taste section (a guess, to measure)
+guide = 10                         # the guide book and the first visual manual, written after the plan (the guide
+                                   # alone measured 4% twice; the manual adds a long page: a guess, to measure)
+change = 6                         # answering your change, and applying it when it's straightforward (SPEC 5.8;
+                                   # one run, about what each of the two guide-change runs cost; to measure)
+step = 4                           # a step without its own "(about N% of a window)" estimate (33 Sonnet
+                                   # steps by 12-10: mean 3.4%, most 8%)
+report = 3                         # last run on approved work: REPORT.md
+final_fix = 5                      # Claude answering Gemini's final check and fixing findings (NEXT-PLAN 6.3)
+unstuck = 4                        # second opinion on a stuck step (NEXT-PLAN 6.3)
+audit = 3                          # refreshing a project's stale audits (also a build's catch-up run, plus
+                                   # audit_verify for each audit it writes new)
+audit_setup = 10                   # writing a project's first audits after you approve the units
+audit_verify = 3                   # checking one audit against its code (SPEC 5.8; a first guess, to measure)
+map = 5                            # drawing a map: a project's from its audits, or an item planned before maps
+manual = 8                         # an app's manual: one long page from its map and audits (a first guess: about
+                                   # 30k tokens written on Opus; to measure)
+form = 3                           # Claude's opinion on what a new app should become, before its plan
+                                   # (NEXT-PLAN 4b; a first guess, to measure)
+looks = 20                         # three looks for an item or a project (the v1 value)
+design = 6                         # building the picked design
+reply = 2                          # one answer in a conversation (SPEC 5.6; a first guess, to measure)
+
+[change]                           # SPEC 5.8: the change run (PRODUCT.md 3C)
+ask_above = 75                     # it asks you first if the change would cost more than this, in % of a
+                                   # 5-hour window: about 10% of a week (1% of a week was 7-8% of a window,
+                                   # from the decisions logs of 12-02 to 12-10)
+
+[requests]                         # SPEC 5.8, part 5: what you ask for on a project's page
+small_up_to = 6                    # a request this size or smaller (% of a 5-hour window) is done by itself;
+                                   # a bigger one comes back as a short proposal for you to approve
+per_run = 4                        # one request run takes at most this many waiting requests on a project,
+max_cost = 12                      # ...and at most this much work in all (at least one request)
+
+[audits]                           # SPEC 5.8: audits during builds and the second check (2026-12-11)
+verify_days = 30                   # your projects: an audit whose code changed is checked again at most this often
+verify_units_per_run = 4           # audits one build run writes new or checks, at most
+
+[ubuntu]                           # SPEC 6, "Build steps inside Ubuntu"
+distro = "Ubuntu-24.04"
+build_steps = true                 # build steps run in Ubuntu's sandbox and may run commands (tests,
+                                   # installs, the app); turned on 2026-12-10 after the trial step
+
+[players]                          # who does each job (NEXT-PLAN 6.5): "claude", "gemini", "low" (Gemini
+                                   # when Claude's quota is low) or "balanced" (whichever of the two is
+                                   # further behind its pace line, 6.10). Settings and each idea's page can
+                                   # override. Never Gemini for a strict-privacy project unless
+                                   # projects.toml says allow_gemini = true for it.
+                                   # 2026-12-16: all Claude while the Gemini planning trial runs (6.12):
+                                   # only the trial idea uses Gemini (its own players.json).
+plan = "claude"                    # plan, outline, revising from Gemini's review, brief groups (Neon)
+brief = "claude"                   # (Neon)
+guide = "claude"                   # the guide book and the looks (Neon)
+change = "claude"                  # answering your changes (Neon)
+map = "claude"                     # (Neon)
+form = "claude"                    # (Neon)
+step = "claude"                    # build steps (Hydrogen, Neon on a retry; on Gemini a step starts fresh)
+report = "claude"                  # (Hydrogen)
+
+[gemini_models]                    # agy's models; [gemini_effort] picks the level (gemini-4-neon-medium)
+thinking = "gemini-4-neon"         # Claude's Opus jobs
+steps = "gemini-4-hydrogen"        # Claude's Sonnet jobs: steps (a retry moves up to thinking, as Sonnet to Opus), the report
+check = "gemini-4-neon"            # the final check and stuck-step second opinion (NEXT-PLAN 6.3)
+
+[gemini_effort]                    # lighter than Claude's xhigh so Gemini's weekly quota lasts for building
+plan = "high"
+brief = "high"                     # 2026-12-16: a brief is the base the code stands on (trial, NEXT-PLAN 6.12)
+guide = "medium"
+change = "medium"
+map = "medium"
+form = "medium"
+step = "high"                      # 2026-12-16: the same effort as Claude's steps ([effort] execute)
+report = "low"
+final_check_full = "high"
+final_check_light = "medium"
+unstuck = "medium"
+check = "high"                     # Gemini checking what Claude wrote (v1's players.DEFAULT_GEMINI_EFFORT)
+
+[replies]                          # SPEC 5.6: answers in a conversation, which obey the quota gates
+per_window = 10                    # at most this many in one 5-hour window

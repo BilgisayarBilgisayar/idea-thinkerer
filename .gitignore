@@ -24,6 +24,13 @@ checks/phase3-auditrepo/
 # v2's copy of the live data (V2-PROMPT.md section 2; made by v2's copy script, rerunnable)
 v2-data/
 
+# copy-data's working and leftover folders beside it (step 03), which hold the same private data
+v2-data.partial/
+v2-data.old/
+
+# v2's own settings on this PC: the data root and the private deny list (SPEC.md 3.1, 12)
+v2/local.toml
+
 # The pages' TypeScript tools (runner\web: npm install, then npm run build)
 node_modules/
 .claude/worktrees/
