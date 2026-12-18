@@ -82,21 +82,23 @@ is reported in the message when no other root is given).
 ### `context.py`
 
 ```python
+def check_data_root(path: Path, code: Path) -> Path      # resolves and checks; reused by copy-data
 def data_root(arg: str | None, env: Mapping[str, str], code: Path) -> Path
 ```
 
 The order: `--data` (`arg`), then `THINKERER_DATA`, then `data_root` in `<code>\local.toml`. There is
 **no default**: with none set it raises `NoDataRoot` with the message "No data folder: give --data,
-set THINKERER_DATA, or put data_root in v2\local.toml". The result is resolved (`Path.resolve()`).
+set THINKERER_DATA, or put data_root in v2\local.toml". The result (and `code`) is resolved
+(`Path.resolve()`), and containment is compared by whole path parts (case ignored on Windows).
 
-It refuses (raises `BadDataRoot`, saying why) a root that:
+`check_data_root` refuses (raises `BadDataRoot`, saying why) a root that:
 - is the code root (`v2\`), is inside it, or contains it;
 - is a v1 root: a folder holding `runner\idle_runner.py` (that is `C:\Projects\_claude`, and also the
   worktree's own root);
-- is one of v1's data folders, directly under a v1 root: `ideas`, `projects`, `lab`, `state`, `logs`,
-  `copies`, or inside one of them.
+- is one of v1's data or code folders, directly under a v1 root: `ideas`, `projects`, `lab`, `state`,
+  `logs`, `copies`, `runner`, or inside one of them.
 
-`<worktree>\v2-data` passes: it is under a v1 root but not one of its data folders.
+`<worktree>\v2-data` passes: it is under a v1 root but not one of those folders.
 
 ```python
 @dataclass
@@ -112,7 +114,8 @@ class Context:
     # paths: ideas, projects_dir, state, logs, copies (properties under data)
 
     @classmethod
-    def load(cls, data_arg=None, *, env=os.environ, code=None, clock=time.time) -> "Context"
+    def load(cls, data_arg=None, *, env: Mapping[str, str] | None = None, code=None,
+             clock=time.time) -> "Context"   # env defaults to os.environ at call time
 ```
 
 `settings` and `projects` are read here with small private readers (`json`, `tomllib`; a missing or
@@ -124,12 +127,15 @@ the `thinkerer` package.
 
 ```python
 def load(data: Path | None, code: Path) -> Config     # Config is a dict subclass with .problems: list[str]
+def whole(value, low: int, high: int) -> int | None   # v1's whole-number parser (reused by Settings for 10–100)
 def clamp(kind: str, value) -> int | float | str | bool | None
 LIMITS: dict[tuple[str, str], str]                     # (section, key) -> kind
 ```
 
 - `load` reads `<code>\config.default.toml`, then merges `<data>\config.toml` over it (if present) as
   v1's `config._merge` does: section by section, key by key; a missing key keeps its default (Z29).
+  If a known section in `<data>\config.toml` is not a table (e.g. `quota = 5`), keep the default
+  section and add a problem line.
 - Every merged value goes through `clamp(LIMITS[section, key], value)`. A value that fails falls back
   to the default and adds a line to `.problems` ("`[runs] max_attempts = 0` is out of range; using
   2"). Unknown sections and keys are kept and also noted in `.problems`; `costs.outline`,
@@ -138,16 +144,20 @@ LIMITS: dict[tuple[str, str], str]                     # (section, key) -> kind
 - **One rule per kind of limit** (finding 12). `clamp` is the only code in v2 that decides whether a
   limit's value is acceptable; step 15's settings overlay (Right now, day and night, players' limits)
   calls it too, and is added to this module then as `with_settings(cfg, settings, now)` (SPEC 4.1).
+  All numeric kinds reject `bool` (`isinstance(v, bool)`) and non-finite floats (`math.isfinite`).
   The kinds:
 
   | Kind | Accepts | Becomes | Pins (tested in step 15) |
   |---|---|---|---|
-  | `window_cap` | a whole number 10–100 (also `"80"`, `"80%"`, `80.0`; never a bool or `55.5`) | `min(v, 97)` | Q025, Q052, Q053, Q084 |
+  | `window_cap` | a whole number 10–100 (also `"80"`, `"80%"`, `80.0`; never a bool or `55.5`) | `min(v, 97)` (Settings saves raw `whole(v, 10, 100)` so 100 stays ticked: Q083) | Q025, Q052, Q053, Q084 |
   | `week_ceiling` | a whole number 10–98, same forms | itself; 99 and up are refused | Q023, Q092, Q093 |
-  | `percent` | a number 0–99 (`wrap_up_at`, `hard_stop_at`, `ask_above` up to 1000) | itself | — |
+  | `percent` | a number 0–99 (`wrap_up_at`, `hard_stop_at`) | itself | — |
+  | `window_percent` | a number 0–1000 (`change.ask_above`) | itself | — |
   | `minutes`, `hours`, `days` | a number ≥ 0 | itself | — |
-  | `count` | a whole number ≥ 0 (`max_attempts`, `max_runs_per_trigger`, `per_window` ≥ 1) | itself | — |
+  | `count` | a whole number ≥ 0 | itself | — |
+  | `positive_count` | a whole number ≥ 1 (`max_attempts`, `max_runs_per_trigger`, `max_active_items`, `requests.per_run`, `audits.verify_units_per_run`, `replies.per_window`) | itself | — |
   | `cost` | a number ≥ 0 | itself | — |
+  | `period` | `day`, `night` (`quota.period`) | itself | — |
   | `model` | `haiku`, `sonnet`, `opus`, or a string starting `claude-` | itself | — |
   | `effort` | `low`, `medium`, `high`, `xhigh`, `max` | itself | — |
   | `player` | `claude`, `gemini`, `low`, `balanced`, `agy_claude`, `agy_claude_low` (the last two hidden: D17) | itself | — |
@@ -171,7 +181,8 @@ Every section and key of v1's `runner\config.py` `DEFAULTS`, with the values of 
 where they say why a value is what it is. Then:
 - **Left out:** `costs.outline`, `costs.group`, `costs.council_revise` (D1, D6).
 - **Added:** `models.looks = "opus"`, `effort.looks = "high"` (finding 6: one `looks` setting for item
-  and project looks; v1's fallback for both was Opus, high); `models.reply = "opus"`,
+  and project looks; v1's fallback for both was Opus, high); `gemini_effort.check = "high"` (from v1's
+  `players.DEFAULT_GEMINI_EFFORT`, so user overrides aren't flagged as unknown); `models.reply = "opus"`,
   `effort.reply = "medium"`, `costs.reply = 2`, and a section `[replies] per_window = 10` (SPEC 5.6).
 - `costs.looks = 20` and `costs.design = 6` as v1's `DEFAULTS` (v1's `tasks.py` fallback of 8 for looks
   never applied, since the default exists).
@@ -184,7 +195,7 @@ ROOT` accepted by every command that reads data:
 
 | Command | Options | Built in |
 |---|---|---|
-| `pass` | `--dry-run`, `--force`, `--status`, `--soon [WHY]` (WHY: `now` (the default when no value), `ui`, `chain`, `wake`), `--calibrate`, and with `--force` or `--dry-run`: `--model`, `--effort`, `--only KIND`, `--target NAME`, `--projects FILE`, `--ubuntu`, `--test-wrap-up-after S`, `--test-kill-after S` | step 28 |
+| `pass` | `--dry-run`, `--force`, `--status`, `--soon [WHY]` (WHY: `now` (the default when no value), `ui`, `chain`, `wake`, `message`), `--calibrate`, and with `--force` or `--dry-run` (plus the reply-lane form below): `--model`, `--effort`, `--only KIND`, `--target NAME`, `--projects FILE`, `--ubuntu`, `--test-wrap-up-after S`, `--test-kill-after S` | step 28 |
 | `web` | `--port` (8711 while side by side; default 8711 until step 100), `--no-browser` | step 62 |
 | `shortcut` | — | step 62 |
 | `schedule` | `install`, `uninstall`, `show`, `start`; `--name`, `--args` | step 30 |
@@ -198,16 +209,19 @@ ROOT` accepted by every command that reads data:
   words (v1's texts where they fit).
 - **Checked one way** (Z08, finding 16): one table, `NEEDS_FORCE_OR_DRY_RUN`, names `--model`,
   `--effort`, `--only`, `--target`, `--projects`, `--ubuntu` and both `--test-*` options. One function
-  checks it. The message is v1's with `--ubuntu` added: "--model, --effort, --only, --projects,
-  --target, --ubuntu and the --test options need --force or --dry-run", through `parser.error` (exit
-  code 2). The same function checks: `--only` is one of `TASK_KINDS`; `--effort` is an `effort`;
-  `--model` a `model` (both through `config.clamp`); `--test-*` are numbers > 0; `--status` and
-  `--calibrate` go with nothing but `--data`.
-- `TASK_KINDS` in `__main__.py`: v1's 14 kinds with their names unchanged, so "Do it now" and the
-  side-by-side comparison keep matching: `revise`, `execute`, `project_change`, `project_looks`,
-  `requests`, `manual`, `taste`, `propose`, `audit`, `audit_propose`, `audit_setup`, `map`,
-  `audit_verify`, `suggest`. The `--only` help lists all of them (finding 16). Step 21 adds a test that
-  every kind the queue makes is in this list.
+  checks it. The one non-forced exception is the reply lane (SPEC 5.6):
+  `pass --soon message --only reply --target NAME` (with no other flag from `NEEDS_FORCE_OR_DRY_RUN`),
+  because replies still obey the quota gates and must not pass `--force`. Every other use without
+  `--force` or `--dry-run` fails with v1's message (`--ubuntu` added): "--model, --effort, --only,
+  --projects, --target, --ubuntu and the --test options need --force or --dry-run", through
+  `parser.error` (exit code 2). The same function checks: `--only` is one of `TASK_KINDS` or `"reply"`;
+  `--effort` is an `effort`; `--model` a `model` (both through `config.clamp`); `--test-*` are numbers
+  > 0; `--status` and `--calibrate` go with nothing but `--data`.
+- `TASK_KINDS` in `__main__.py`: v1's 14 main-queue kinds with their names unchanged, so "Do it now"
+  and the side-by-side comparison keep matching: `revise`, `execute`, `project_change`,
+  `project_looks`, `requests`, `manual`, `taste`, `propose`, `audit`, `audit_propose`, `audit_setup`,
+  `map`, `audit_verify`, `suggest`. The `--only` help lists all 14 plus `reply` (finding 16). Step 21
+  adds a test that every kind the main queue makes is in `TASK_KINDS`.
 - A command whose step hasn't come yet prints "`<command>` is built in step NN" to stderr and exits 3.
 - `main(argv=None) -> int`; `if __name__ == "__main__": sys.exit(main())`. stdout is reconfigured to
   UTF-8 as v1 does. Nothing is written anywhere by `--help` or a refused command line.
@@ -216,47 +230,54 @@ ROOT` accepted by every command that reads data:
 
 - **`test_sizes.py` (E06):** every `.py` and `.ts` file under `v2\` (skipping `__pycache__`,
   `node_modules`, `web\static\`) has at most 1,500 lines. The failure names each file and its count.
-- **`test_privacy.py`** (SPEC 12): every file git tracks in the repository, plus untracked files that
-  aren't ignored (`git ls-files` and `git ls-files --others --exclude-standard`), read as text (binary
-  files, by a NUL byte in the first 8 KB, are skipped), must not hold:
+- **`test_privacy.py`** (SPEC 12): every existing file git tracks in the repository, plus untracked
+  files that aren't ignored (`git ls-files` and `git ls-files --others --exclude-standard`, skipping
+  paths deleted in the working tree), read as text (binary files, by a NUL byte in the first 8 KB,
+  are skipped), must not hold:
   - a concrete Windows user folder: `X:\Users\<name>` or `X:/Users/<name>`, and the WSL forms
-    `/mnt/c/Users/<name>` and `/c/Users/<name>`, where `<name>` is not `Public`, `Default`, `All Users`,
-    `you`, `me`, or a placeholder (starting `<`, `%`, `$` or `{`);
-  - an email address, except `noreply@anthropic.com` and anything `@example.com`/`.org`;
+    `/mnt/<drive>/Users/<name>` and `/<drive>/Users/<name>`, where `<name>` is not `Public`,
+    `Default`, `All Users`, `you`, `me`, or a placeholder (starting `<`, `%`, `$` or `{`);
+  - an email address with a dotted domain (so git's local `idle-runner@localhost` and `t@localhost`
+    in v1's code aren't flagged), except `noreply@anthropic.com` and anything `@example.com`/`.org`;
   - any word from `[privacy] deny` in `v2\local.toml`, case ignored, when that file exists.
 
   The failure names the file and line number but **never prints the matched text** (the test's output
-  may be pasted somewhere). It skips when git isn't available. Today's repository passes:
-  `C:\Users\Public`, `C:\Users\you` and `/c/Users/me` are the only user folders it names, and it holds
-  no email address.
+  may be pasted somewhere). Its own unit tests build synthetic bad strings dynamically (e.g.
+  `"C:\\Us" + "ers\\alice"`) so the test file never triggers itself. It skips when git isn't
+  available. Today's repository passes: `C:\Users\Public`, `C:\Users\you` and `/c/Users/me` are the
+  only user folders it names, and it holds no real email address.
 - **`test_features.py`**, in report mode until step 101:
   - parses every table row of `v2\FEATURES.md` whose first cell is a line ID (`[A-Z]\d{3}`, `E\d\d`,
     `Z\d\d`), with its status (the last cell; E lines have none and count as "change"). IDs are unique.
-  - collects the IDs named in the docstrings of test classes and methods under `v2\tests\` (parsed
-    with `ast`, so a comment or string elsewhere doesn't count).
+  - collects the IDs named in the docstrings of test classes and methods under `v2\tests\` and check
+    scripts under `v2\checks\` (parsed with `ast`, so a comment or string elsewhere doesn't count).
   - **report mode** (`FAIL_MODE = False` at the top of the file): prints how many keep and change lines
     are named, and the IDs not yet named, and passes. Step 101 sets `FAIL_MODE = True`, and then every
-    keep, change, E and Z line that isn't a drop must be named (a status marked "check script" is
-    named by a file under `v2\checks\` instead).
+    keep, change, E and Z line that isn't a drop must be named by a test in `v2\tests\` or a check
+    script in `v2\checks\`.
   - **always failing, from now on:** an ID named in a test that isn't in FEATURES.md (a typo), and a
-    keep or change line that `v2\PLAN.md`'s appendix doesn't give to exactly one step (ranges like
-    `Q012–Q021` expanded; the "Dropped with the user's yes" parts don't count as given).
+    keep or change line (or non-drop E/Z line) that `v2\PLAN.md`'s appendix doesn't give to exactly one
+    step (matching 2- or 3-digit step numbers `01`–`105`, expanding ranges like `Q012–Q021`, taking only
+    the text before `Dropped with the user's yes`, and ignoring lines marked `drop` in FEATURES.md).
 
 ### Tests of step 01
 
 - `test_main`: `--help` lists all nine commands; each flag of
   `NEEDS_FORCE_OR_DRY_RUN` alone exits 2 with v1's message, and passes with `--force` and with
-  `--dry-run` (Z08); `--ubuntu` alone is refused (Z08, finding 16); `--only nonsense` and `--once` are
-  refused; a command not built yet exits 3 and writes no file; `.gitignore` (Z35).
+  `--dry-run` (Z08); `--soon message --only reply --target x` passes without `--force`/`--dry-run`
+  (SPEC 5.6), while `--only reply` without `--soon message` or with extra manual flags still requires
+  `--force`/`--dry-run`; `--ubuntu` alone is refused (Z08, finding 16); `--only nonsense` and `--once`
+  are refused; a command not built yet exits 3 and writes no file; `.gitignore` (Z35).
 - `test_context`: the order of `--data`, `THINKERER_DATA`, `local.toml`; no root at all; each refused
   root (code root, a fake v1 root made in a temporary folder with `runner\idle_runner.py`, its
-  `state\`, a folder inside its `ideas\`); `<fake v1 root>\v2-data` accepted; missing and broken
-  `settings.json`/`projects.toml` give `{}`.
+  `state\`, its `runner\`, a folder inside its `ideas\`); `<fake v1 root>\v2-data` accepted; missing
+  and broken `settings.json`/`projects.toml` give `{}`.
 - `test_config`: a missing user `config.toml` gives the defaults; a user file with one key changes
-  only that key (Z29); a broken TOML file is one problem and the defaults hold; every `clamp` kind
-  with good and bad values (bools, `55.5`, `"80%"`, 101, -1); `window_cap` 100 → 97; `week_ceiling` 99
-  refused; `hard_stop_at` below `wrap_up_at` is raised; `LIMITS` and `config.default.toml` have the
-  same keys; the dropped cost keys are noted, not used.
+  only that key (Z29); a broken TOML file is one problem and the defaults hold; a non-table section
+  (`quota = 5`) keeps its default section with a problem; every `clamp` kind with good and bad values
+  (bools, `nan`, `inf`, `55.5`, `"80%"`, 101, 0, -1); `window_cap` 100 → 97; `week_ceiling` 99 refused;
+  `hard_stop_at` below `wrap_up_at` is raised; `LIMITS` and `config.default.toml` have the same keys;
+  the dropped cost keys are noted, not used.
 
 **Done when** (PLAN): `python -m thinkerer --help` lists every command; `v2/local.toml` is
 git-ignored; a bad flag combination exits with v1's message; the three meta tests run and pass (the
@@ -271,10 +292,10 @@ the rest of `thinkerer`; everything else that reads or writes a file goes throug
 def read_text(path, default: str | None = None) -> str | None        # UTF-8; default if missing
 def read_json(path, default)                                           # see below
 def read_doc(path) -> tuple[str, str]                                  # (text with \n, "\r\n" or "\n")
-def write_text(path, text: str, newline: str = "\n") -> None           # atomic
+def write_text(path, text: str) -> None                                # atomic; verbatim UTF-8 (no newline conversion)
 def write_bytes(path, data: bytes) -> None                             # atomic
 def write_json(path, data) -> None                                     # atomic; indent=1, ensure_ascii=False, as v1
-def write_doc(path, text: str, newline: str) -> None                   # = write_text with the file's own newline
+def write_doc(path, text: str, newline: str = "\n") -> None            # normalizes line endings to newline, calls write_text
 def fresh(path, since: float, *, nonempty: bool = False, slack: float = 1.0) -> bool
 def safe(root, rel) -> Path                                            # raises UnsafePath
 def pid_alive(pid: int) -> bool
@@ -289,11 +310,12 @@ def lock(path, *, stale_after: float, timeout: float = 10.0, clock=time.time)
   the target: retry up to 5 times, 50 ms apart, then raise. The temporary file is removed on any
   failure. v1's `common.write_text` and `webui.write_doc` are the model; both are folded into this.
 - **Line endings (F019):** `read_doc` returns the text with `\n` only and the file's own newline
-  (`"\r\n"` if the file holds any `\r\n`, else `"\n"`), as v1's `webui.read_doc`. `write_doc` writes
-  every `\n` as that newline, with `newline=""` so Python adds nothing, so a CRLF file stays CRLF with
-  no bare `\n` left, and an LF file stays LF. A UTF-8 BOM is kept as it was. `write_text` itself never
-  converts: what it is given is what lands on disk (bytes kept exactly matter for the hashes in
-  `.guide\state.json` and `.map\draft.json`, SPEC 3.4).
+  (`"\r\n"` if the file holds any `\r\n`, else `"\n"`), as v1's `webui.read_doc`. `write_text` encodes
+  `text` as UTF-8 and calls `write_bytes`, never converting line endings (bytes kept exactly matter for
+  the hashes in `.guide\state.json` and `.map\draft.json`, SPEC 3.4). `write_doc` normalizes
+  `text.replace("\r\n", "\n").replace("\n", newline)` and calls `write_text`, so a CRLF file stays CRLF
+  with no bare `\n` and no `\r\r\n`, and an LF file stays LF. A UTF-8 BOM is kept as it was (plain
+  `"utf-8"` preserves `\ufeff`).
 - **`read_json(path, default)`:** the parsed value, or a deep copy of `default` when the file is
   missing, isn't valid JSON, isn't UTF-8, or (when `default` is a dict or a list) parses to another
   type. It never raises for those. (v1 returned a wrong-typed value as it was, and callers checked.)
@@ -301,22 +323,28 @@ def lock(path, *, stale_after: float, timeout: float = 10.0, clock=time.time)
   `nonempty` its size is above 0. One place for v1's several copies (`idle_runner.settle_form`,
   `settle_looks`' inner `fresh`, `lab.py` 308 and 577).
 - **`safe(root, rel)`:** the path `root / rel`, refused (`UnsafePath`, with a short reason) when `rel`
-  is absolute, has a drive or a UNC prefix, contains a `..` part, contains `:` (alternate data
-  streams), is empty, or when any existing part from `root` down to it is a symbolic link or a
-  junction (`Path.is_junction()`), or when the resolved result isn't inside the resolved `root`
-  (compared by whole path parts, case ignored on Windows: finding 15's lesson). The target itself need
-  not exist.
+  is empty, resolves to `root` itself (e.g. `.`), is absolute or rooted (has any `anchor` — catches
+  drives, UNC prefixes, and leading `/` or `\`, since `Path("\\foo").is_absolute()` is `False` on
+  Windows), contains a `..` part, contains `:` (alternate data streams) or `\x00`, has any part whose
+  stem is a Windows reserved device name (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`,
+  case-insensitive), or when after resolving `root` any existing component under `root` down to the
+  target is a symbolic link or a junction (`Path.is_junction()`), or when the resolved result isn't
+  strictly inside the resolved `root` (compared by whole path parts, case ignored on Windows: finding
+  15's lesson). The target itself need not exist.
 - **`pid_alive`:** v1's `idle_runner.pid_alive` on Windows (OpenProcess with
   `PROCESS_QUERY_LIMITED_INFORMATION`, then `GetExitCodeProcess` == 259); elsewhere `os.kill(pid, 0)`.
   `pid <= 0` is never alive.
-- **`lock(path, stale_after=...)`:** create `path` with `O_CREAT | O_EXCL` holding
-  `{"pid", "started"}`. If it exists and its holder is stale (dead PID, `started` older than
-  `stale_after`, or unreadable and older than `stale_after` by mtime), take it over by renaming it to
-  a unique `<name>.<pid>.stale` (only one taker's rename can succeed) and trying again; then delete
-  the renamed file. Otherwise wait in 100 ms steps up to `timeout` and raise `Locked` with the holder.
-  On exit it removes `path` only if it still holds this process's own record. This is the small
+- **`lock(path, stale_after=...)`:** creates `path.parent`, then creates `path` with `O_CREAT | O_EXCL`
+  holding `{"pid", "started", "token"}` (using `clock()` and a random per-acquisition token). If it
+  exists and its holder is stale (dead PID, `started` older than `stale_after`, or unreadable and older
+  than `stale_after` by mtime), take it over by renaming it to a unique `<name>.<pid>.<random>.stale`
+  (only one taker's rename can succeed; ignore `FileNotFoundError`/`PermissionError` and retry if
+  another contender won) and trying again; then delete the renamed file. Otherwise, if `timeout <= 0`,
+  raise `Locked` at once; else wait in 100 ms steps up to `timeout` and raise `Locked` with the holder.
+  On exit it removes `path` only if its record still carries this acquisition's `token` (so neither
+  another process nor another thread in the same process loses a lock it took over). This is the small
   general lock (`runs.json`, `usage.json`, `attempts.json`, the git commits of step 12, `reply.lock`);
-  step 11 builds the pass's `lock.json` on it with v1's 3-hour rule.
+  step 11 builds the pass's `lock.json` on it with v1's 3-hour rule and `timeout=0`.
 
 ### Tests of step 02
 
@@ -324,16 +352,18 @@ def lock(path, *, stale_after: float, timeout: float = 10.0, clock=time.time)
   old file byte for byte and no `.tmp` behind; two writes in a row never leave a `.tmp`; a write
   creates missing parent folders; `os.replace` failing twice then succeeding still writes.
 - F019: a CRLF file read with `read_doc`, edited and written with `write_doc` is CRLF throughout, with
-  no bare `\n`; an LF file stays LF; a BOM survives; `write_text` keeps bytes exactly.
+  no bare `\n` and no `\r\r\n`; an LF file stays LF; a BOM survives; `write_text` keeps bytes exactly.
 - `read_json`: missing, empty, broken, non-UTF-8, and wrong type each give the default, and changing
   the returned default doesn't change the caller's.
 - `fresh`: older, newer, within the slack, empty with `nonempty`.
-- `safe`: `..`, absolute, `C:x`, `\\server\share`, `a:b`, a symbolic link inside the root pointing out
-  (skipped where the test can't make links), a sibling `root-old` (refused for `root\..\root-old`, and
-  `safe(root-old, ...)` isn't confused with `root`), a good nested path.
-- `lock`: taken and released; held by this live process and waited on until `timeout`; a dead PID's
-  lock taken over; an old lock taken over (fixed clock); release doesn't remove a lock another holder
-  took over.
+- `safe`: `..`, `.`, empty, absolute, `\foo`, `/foo`, `C:x`, `\\server\share`, `a:b`, `a\x00b`, `nul`,
+  `CON.txt`, a symbolic link inside the root pointing out (skipped where the test can't make links), a
+  sibling `root-old` (refused for `root\..\root-old`, and `safe(root-old, ...)` isn't confused with
+  `root`), a good nested path.
+- `lock`: taken and released (including when `path.parent` didn't exist); held by this live process and
+  waited on until `timeout` (and `timeout=0` fails immediately); a dead PID's lock taken over; an old
+  lock taken over (fixed clock); release doesn't remove a lock another holder took over (even with the
+  same PID).
 
 **Done when** (PLAN): a crash mid-write (simulated) leaves the old file; CRLF survives an edit; all
 tests pass; `store\files.py` is the only place in `v2\thinkerer\` that calls `os.replace`,
@@ -351,9 +381,10 @@ plus the first two functions of `v2\thinkerer\flows\rules.py` (and `flows\__init
 
 ### What it copies
 
-`ideas\`, `projects\` (both with their `.git`), `lab\`, `state\`, `logs\` and `projects.toml`, from
-`--from` into `--to`, bytes and modification times kept (`shutil.copy2`). `copies\` only with
-`--with-copies`. Nothing else at the top (not `runner\`, not v1's `config.toml`, not `PAUSE`).
+`ideas\`, `projects\` (both with their `.git`), `lab\`, `state\`, `logs\` and `projects.toml` (any
+optional folder or `projects.toml` missing in `--from` is simply skipped), from `--from` into `--to`,
+bytes and modification times kept (`shutil.copy2`). `copies\` only with `--with-copies`. Nothing else
+at the top (not `runner\`, not v1's `config.toml`, not `PAUSE`).
 
 ### What it skips
 
@@ -365,20 +396,24 @@ plus the first two functions of `v2\thinkerer\flows\rules.py` (and `flows\__init
   `agy-gate.json`, `gate-*.json`, `settings-*.json`, `run-settings.json`, `agy-run-settings.json`,
   and the whole `phone\` folder. (These names are matched in `state\` and its subfolders, wherever v1
   puts them.)
-- **Per project** (each entry of `projects.toml`'s `[projects]`): its data rules are gathered as v1's
-  `lab.project_deny_rules` does (`extra_deny`, plus the `permissions.deny` of the user's folder's
-  `.claude\settings.json`, read only, and skipped if the folder is gone), plus the `never_read` of the
-  folder's `.claude_audits\config.json` turned into rules as v1's `rules.pattern_rules` does. They are
-  turned into patterns with `rules.data_patterns` and matched with `rules.is_data` against each file's
-  path relative to: `projects\<name>\`, `copies\<name>\`, and each `lab\<slug>\` whose `item.json`
-  names that project (relative to the work folder and to its `app\` and `repo\` folders, so rooted
-  patterns hold for the code too).
-- **Per work item:** the `never_read` list of `lab\<slug>\rules.json`, the same way, inside that work
-  folder.
-- **A strict project** (`privacy = "strict"`): every `lab\<slug>\` whose `item.json` names it, its
-  `lab\<name>-requests\`, its `copies\<name>\` (even with `--with-copies`), and its
-  `projects\<name>\attachments\`. Its `projects\<name>\` otherwise is copied (map, conversation,
-  requests, results: the app's own notes), with the data rules above applied.
+- **Per project** (each entry of `projects.toml`'s `[projects]`, matched case-insensitively on Windows
+  by project name or normalized `path`): its data rules are gathered as v1's `lab.project_deny_rules`
+  does (`extra_deny`, plus the `permissions.deny` of the user's folder's `.claude\settings.json`, read
+  only, and skipped if the folder is gone), plus the `never_read` of the folder's
+  `.claude_audits\config.json` turned into rules as v1's `rules.pattern_rules` does. They are turned
+  into patterns with `rules.data_patterns` and matched with `rules.is_data` against each file's path
+  relative to: `projects\<name>\`, `copies\<name>\`, and each `lab\<slug>\` whose `item.json` names
+  that project (`project` field, or `home` matching the project's `path`), relative to the work folder
+  and to its `app\` and `repo\` folders so rooted patterns hold for the code too.
+- **Per work item:** the `rules.never_read` list of `lab\<slug>\rules.json` (v1 stores it under the
+  nested `"rules"` dict: `{"rules": {"never_read": [...], "privacy": "..."}}`), matched the same way
+  relative to the work folder and to its `app\` and `repo\` folders. A work item whose `rules.json`
+  sets `rules.privacy == "strict"` is also skipped whole (same as a strict project's work).
+- **A strict project** (`privacy = "strict"`): every `lab\<slug>\` whose `item.json` names it (by
+  `project` or by `home` matching its `path`), its `lab\<name>-requests\`, its `copies\<name>\` (even
+  with `--with-copies`), and its `projects\<name>\attachments\`. Its `projects\<name>\` otherwise is
+  copied (map, conversation, requests, results: the app's own notes), with the data rules above
+  applied.
 
 `flows\rules.py` gets v1's `rules.pattern_rules`, `rules.data_patterns`, `rules.is_data` and `_glob`,
 copied as they are (they are already the best answer and have v1 tests: `test_rules`, the cases of
@@ -391,19 +426,21 @@ function's tests come with it, as v1's cases.
    - `--from` looks like a v1 root: it holds `ideas\` and `runner\idle_runner.py`. Tests make such a
      fake root in a temporary folder.
    - `--to` is not `--from`, not inside it except as `<from>\v2-data` (never one of its data folders),
-     and `--from` is not inside `--to`. `--to` passes `context.data_root`'s refusals (it becomes a data
+     and `--from` is not inside `--to`. `--to` passes `context.check_data_root` (it becomes a data
      root).
    - `--to` is missing, empty, or an earlier copy (it holds `COPIED.md`). Anything else is refused,
      so a typo can't empty a real folder.
    - v1 isn't in a pass: `<from>\state\lock.json` with a live PID younger than 3 hours refuses ("v1
      is running a pass; try again when it ends"). The copy should be a quiet moment's.
-2. **Copy** into `<to>.partial` (removed first if a crash left one). The source is only read: no
-   `open` for writing, no `git` command, no `chmod` in it.
-3. **Finish:** write `PAUSE` in the copy ("made by copy-data: v2 never runs live work on this copy";
-   dry runs only), write `COPIED.md`, then remove the old `--to` (read-only files, as git keeps in
-   `.git\objects`, are made writable first, as v1's `copies.remove_tree`) and rename `<to>.partial`
-   to `--to`. A crash leaves the old copy or a `.partial`, never half of the new copy under the real
-   name.
+2. **Copy** into `<to>.partial` (removing any leftover `<to>.partial` or `<to>.old` from an earlier
+   crash first). The source is only read: no `open` for writing, no `git` command, no `chmod` in it.
+3. **Finish:** write `PAUSE` in `<to>.partial` ("made by copy-data: v2 never runs live work on this
+   copy"; dry runs only) and write `COPIED.md`, then swap safely: if `--to` exists, rename `--to` to
+   `<to>.old` first (if a file in `--to` is locked on Windows, this fails before anything is deleted),
+   rename `<to>.partial` to `--to` (renaming `<to>.old` back to `--to` if that fails), and only then
+   remove `<to>.old` (making read-only files such as `.git\objects` writable first, as v1's
+   `copies.remove_tree`). A crash or locked file leaves the old copy whole or a `.partial`/`.old`,
+   never half of either copy under `--to`.
 
 ### `COPIED.md`
 
@@ -473,7 +510,9 @@ is never written and every skip rule holds; all tests pass.
 3. The clamp rules keep v1's numbers (keep lines Q023, Q025, Q052, Q053, Q084, Q092, Q093); finding 12
    is met by one named rule per kind, not by changing the numbers. Values from `config.toml` are now
    checked too (v1 used them unchecked).
-4. `TASK_KINDS` keeps v1's 14 kind names, so the side-by-side comparison (SPEC 10) pairs kinds by name.
+4. `TASK_KINDS` keeps v1's 14 main-queue kind names, so the side-by-side comparison (SPEC 10) pairs
+   kinds by name; `--only` also accepts `reply` (and `--soon` accepts `message`, exempt from
+   `--force`/`--dry-run` when paired with `--only reply --target`) for SPEC 5.6's reply lane.
 5. `read_json` returns the default for a wrong type, unlike v1; every caller in v1 checked the type
    anyway.
 6. The temporary file of an atomic write has a unique name (v1 used `<name>.tmp`, which two writers
@@ -484,3 +523,11 @@ is never written and every skip rule holds; all tests pass.
 8. `rules.data_patterns`, `is_data`, `pattern_rules` and `_glob` move into `flows\rules.py` in step 03,
    copied from v1, so that copy-data and the later rules use one definition.
 9. Commands not built yet exit with code 3, so a scheduled task pointed at v2 too early fails loudly.
+
+## Checked by Gemini 4 Neon (2026-12-18)
+- Step 01 `__main__.py` contradicted SPEC 5.6 (`pass --soon message --only reply --target ...` without `--force`): added `message` to `--soon`, accepted `reply` in `--only` alongside v1's 14 `TASK_KINDS`, exempted `--soon message --only reply --target NAME` (with no other manual-only flags) from `NEEDS_FORCE_OR_DRY_RUN`, and added a test case.
+- Step 01 `config.py` `clamp(kind, value)` couldn't enforce two ranges under one kind and omitted `[quota] period` and `gemini_effort.check`: split out `window_percent` (0–1000 for `change.ask_above`) and `positive_count` (≥ 1), added `period` (`day`/`night`), added `gemini_effort.check = "high"` (from v1 `players.DEFAULT_GEMINI_EFFORT`), rejected `bool` and non-finite floats across all numeric kinds, handled non-table section values safely, and exposed `whole()` so Settings (step 69) can still store `100` for Q083 while `window_cap` clamps runtime config to 97.
+- Step 01 `context.py`: added `runner` to the refused subfolders of a v1 root, exposed `check_data_root` for `copy-data` to reuse (comparing resolved paths by whole parts, case-insensitive on Windows), and defaulted `env` to `None` (reading `os.environ` at call time).
+- Step 01 meta tests: `test_privacy.py` now requires a dotted domain for emails (so v1's tracked `idle-runner@localhost`/`t@localhost` don't fail), checks any drive letter in WSL paths, skips unstaged deletions, and builds synthetic test strings dynamically so it doesn't fail on itself; `test_features.py` collects IDs from both `v2\tests\` and `v2\checks\` (no `"check script"` tag exists in `FEATURES.md`), matches 2- or 3-digit step numbers (`01`–`105`, so step `104`/`E35` isn't missed), and reads only the text before `Dropped with the user's yes` while ignoring `drop` rows.
+- Step 02 `store\files.py`: fixed the `write_text`/`write_doc` contradiction (`write_text(path, text)` now takes no `newline` and writes verbatim UTF-8 bytes; `write_doc` normalizes `\r\n`/`\n` before calling `write_text` so no bare `\n` or `\r\r\n` can occur); hardened `safe(root, rel)` to refuse `.`, drive-less rooted paths (`\foo`, `/foo`), `\x00`, and Windows reserved names (`CON`, `NUL`, etc.), checking links under resolved `root`; hardened `lock` to create `path.parent`, use a per-acquisition `token` (checked on release) and unique `.stale` rename, and support `timeout=0`.
+- Step 03 `copy-data`: fixed `lab\<slug>\rules.json` path (v1 nests `never_read` and `privacy` under `"rules"`, matched relative to `app\`/`repo\` too, and `rules.privacy == "strict"` skips the work item whole); matched strict/project work by both `item.json`'s `project` and `home`, case-insensitively on Windows; tolerated missing optional top-level folders or `projects.toml`; and replaced delete-then-rename with a crash-safe rename-to-`.old`, rename-`.partial`-into-place (rolling back on failure), then delete-`.old` swap.
