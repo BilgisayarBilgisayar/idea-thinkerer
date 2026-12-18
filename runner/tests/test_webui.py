@@ -494,6 +494,18 @@ class HttpTests(unittest.TestCase):
             path = location
         self.fail(f"too many redirects from {path}")
 
+    def test_the_banana_stays_on_every_page_until_restart(self):
+        """Issue #2: no banana, then one lucky second, then a banana on every page (SPEC.md 5.12)."""
+        self.assertNotIn("\U0001F34C", self.get("/"))
+        try:
+            webui.banana.roll(lambda: 0.0)
+            for path in ("/", "/idea/throwaway-test-idea"):
+                page = self.get(path)
+                self.assertEqual(page.count("\U0001F34C"), 1, path)
+                self.assertTrue(page.endswith("</body></html>"), path)
+        finally:
+            webui.banana._here.clear()
+
     def test_pages_let_the_browser_send_their_origin(self):
         """With "no-referrer", browsers post forms with "Origin: null", which is refused (this broke
         the Approve button on 2026-12-03)."""
