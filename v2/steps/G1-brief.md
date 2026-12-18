@@ -58,13 +58,17 @@ v2\tests\test_sizes.py  test_privacy.py  test_features.py
 Add, next to the existing `v2-data/` line:
 
 ```
+# copy-data's working and leftover folders beside it (step 03), which hold the same private data
+v2-data.partial/
+v2-data.old/
+
 # v2's own settings on this PC: the data root and the private deny list (SPEC.md 3.1, 12)
 v2/local.toml
 ```
 
 `test_main.GitignoreTests` (Z35) runs `git check-ignore -q` from the repository root for `ideas/x`,
-`projects/x`, `projects.toml`, `state/x`, `logs/x`, `lab/x`, `copies/x`, `v2-data/x` and
-`v2/local.toml`, and expects each to be ignored. It skips (not fails) when git or the repository
+`projects/x`, `projects.toml`, `state/x`, `logs/x`, `lab/x`, `copies/x`, `v2-data/x`,
+`v2-data.partial/x`, `v2-data.old/x` and `v2/local.toml`, and expects each to be ignored. It skips (not fails) when git or the repository
 isn't there.
 
 ### `v2\local.toml` (never committed; read only)
@@ -432,8 +436,8 @@ function's tests come with it, as v1's cases.
      so a typo can't empty a real folder.
    - v1 isn't in a pass: `<from>\state\lock.json` with a live PID younger than 3 hours refuses ("v1
      is running a pass; try again when it ends"). The copy should be a quiet moment's.
-2. **Copy** into `<to>.partial` (removing any leftover `<to>.partial` or `<to>.old` from an earlier
-   crash first). The source is only read: no `open` for writing, no `git` command, no `chmod` in it.
+2. **Copy** into `<to>.partial` (first, if a crash left `--to` missing and `<to>.old` holding
+   `COPIED.md`, rename `<to>.old` back to `--to`; then remove any leftover `<to>.partial` or `<to>.old`). The source is only read: no `open` for writing, no `git` command, no `chmod` in it.
 3. **Finish:** write `PAUSE` in `<to>.partial` ("made by copy-data: v2 never runs live work on this
    copy"; dry runs only) and write `COPIED.md`, then swap safely: if `--to` exists, rename `--to` to
    `<to>.old` first (if a file in `--to` is locked on Windows, this fails before anything is deleted),
@@ -531,3 +535,11 @@ is never written and every skip rule holds; all tests pass.
 - Step 01 meta tests: `test_privacy.py` now requires a dotted domain for emails (so v1's tracked `idle-runner@localhost`/`t@localhost` don't fail), checks any drive letter in WSL paths, skips unstaged deletions, and builds synthetic test strings dynamically so it doesn't fail on itself; `test_features.py` collects IDs from both `v2\tests\` and `v2\checks\` (no `"check script"` tag exists in `FEATURES.md`), matches 2- or 3-digit step numbers (`01`–`105`, so step `104`/`E35` isn't missed), and reads only the text before `Dropped with the user's yes` while ignoring `drop` rows.
 - Step 02 `store\files.py`: fixed the `write_text`/`write_doc` contradiction (`write_text(path, text)` now takes no `newline` and writes verbatim UTF-8 bytes; `write_doc` normalizes `\r\n`/`\n` before calling `write_text` so no bare `\n` or `\r\r\n` can occur); hardened `safe(root, rel)` to refuse `.`, drive-less rooted paths (`\foo`, `/foo`), `\x00`, and Windows reserved names (`CON`, `NUL`, etc.), checking links under resolved `root`; hardened `lock` to create `path.parent`, use a per-acquisition `token` (checked on release) and unique `.stale` rename, and support `timeout=0`.
 - Step 03 `copy-data`: fixed `lab\<slug>\rules.json` path (v1 nests `never_read` and `privacy` under `"rules"`, matched relative to `app\`/`repo\` too, and `rules.privacy == "strict"` skips the work item whole); matched strict/project work by both `item.json`'s `project` and `home`, case-insensitively on Windows; tolerated missing optional top-level folders or `projects.toml`; and replaced delete-then-rename with a crash-safe rename-to-`.old`, rename-`.partial`-into-place (rolling back on failure), then delete-`.old` swap.
+
+## Reviewed by Claude (2026-12-18)
+- Gemini's changes hold against v1 (`rules.json` nests under `"rules"`, `gemini_effort.check` is in
+  `players.DEFAULT_GEMINI_EFFORT` but not in `config.DEFAULTS`) and SPEC 5.6 (the reply lane's command).
+- `<to>.partial` and `<to>.old` sit beside `v2-data\` in the worktree and weren't git-ignored, so a
+  crashed copy could be committed: step 01 adds `v2-data.partial/` and `v2-data.old/` to `.gitignore`.
+- The crash-safe swap could still lose the earlier copy: a crash between the two renames leaves only
+  `<to>.old`, which the next run removed first. It now renames `<to>.old` back when `--to` is missing.
