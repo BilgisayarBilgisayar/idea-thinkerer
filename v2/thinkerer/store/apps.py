@@ -106,6 +106,19 @@ def _may_exist(name: str) -> bool:
     return valid_name(name) or name == SELF
 
 
+def project_section(projects: dict[str, Any], name: str) -> tuple[str, dict[str, Any]] | None:
+    """(the spelling projects.toml uses, its section) for `name`, matched without regard to case as Windows
+    does for folders (the toml's spelling is the authority); None when there is no such table."""
+    section = projects.get(name)
+    if isinstance(section, dict):
+        return name, section
+    low = name.lower()
+    for spelled, section in projects.items():
+        if spelled.lower() == low and isinstance(section, dict):
+            return spelled, section
+    return None
+
+
 def _dirs(path: Path) -> list[str]:
     try:
         return [p.name for p in path.iterdir() if p.is_dir()]
@@ -195,8 +208,8 @@ def load_app(ctx: "Context", name: str) -> App | None:
     data = _read_app_json(ctx, name)
     if data is None:
         return None
-    project = read_projects(ctx).get(name)
-    return _build(name, data, project if isinstance(project, dict) else None)
+    found = project_section(read_projects(ctx), name)
+    return _build(found[0] if found else name, data, found[1] if found else None)
 
 
 def save_app(ctx: "Context", data: dict[str, Any]) -> None:
@@ -212,6 +225,9 @@ def save_app(ctx: "Context", data: dict[str, Any]) -> None:
         raise AppError("The app's folder isn't a path projects.toml can hold.")
     path = app_dir(ctx, name) / "app.json"
     with ctx.lock(f"app-{name}"):
+        for other in _dirs(ctx.projects_dir):
+            if other != name and other.lower() == name.lower():
+                raise AppError(f"{name} would overwrite the app {other} (a name that differs only in case).")
         files.write_json(path, data)
 
 
@@ -229,12 +245,16 @@ def apps(ctx: "Context", *, sync: bool = True) -> list[App]:
     """Every app, sorted by name: each `projects\\<name>\\app.json` and each `[projects.<name>]`.
     projects.toml's `path` wins over app.json's `folder`, and with `sync` the app.json is corrected."""
     projects = read_projects(ctx)
-    names = {n for n in _dirs(ctx.projects_dir) if (ctx.projects_dir / n / "app.json").is_file()}
-    names |= {n for n, v in projects.items() if isinstance(v, dict)}
+    names: dict[str, str] = {}                       # lower case -> the spelling (projects.toml's wins)
+    for n in _dirs(ctx.projects_dir):
+        if (ctx.projects_dir / n / "app.json").is_file():
+            names.setdefault(n.lower(), n)
+    for n, v in projects.items():
+        if isinstance(v, dict):
+            names[n.lower()] = n
     out: list[App] = []
-    for name in sorted(names, key=lambda n: (n.lower(), n)):
-        project = projects.get(name)
-        project = project if isinstance(project, dict) else None
+    for name in sorted(names.values(), key=lambda n: (n.lower(), n)):
+        project = projects[name] if isinstance(projects.get(name), dict) else None
         data = _read_app_json(ctx, name)
         app = _build(name, data, project)
         if app is None:
@@ -305,55 +325,70 @@ def set_project_value(ctx: "Context", name: str, key: str, value: Any) -> None:
     file is missing, the project isn't in it, or the result doesn't come out right."""
     _check_key(key)
     with ctx.lock("projects-toml"):
-        raw, nl, bom = _read_file(ctx)
-        lines = raw.replace("\r\n", "\n").split("\n")
-        n = re.escape(name)
-        header = re.compile(rf"^\s*\[\s*projects\s*\.\s*(?:{n}|\"{n}\"|'{n}')\s*\]\s*(#.*)?$")
-        start = next((i for i, x in enumerate(lines) if header.match(x)), None)
-        if start is None:
-            raise AppError(f"{name} isn't in projects.toml.")
-        end = next((i for i in range(start + 1, len(lines)) if re.match(r"^\s*\[", lines[i])), len(lines))
-        new = f"{key} = {toml_value(value)}"
-        at = next((i for i in range(start + 1, end) if re.match(rf"^\s*{re.escape(key)}\s*=", lines[i])), None)
-        if at is None:
-            keys = [i for i in range(start + 1, end) if re.match(r"^\s*[A-Za-z0-9_-]+\s*=", lines[i])]
-            lines.insert((keys[-1] if keys else start) + 1, new)
-        else:
-            stop = at
-            if re.match(r"^[^=]*=\s*\[", lines[at]):          # an array may go on over several lines
-                while stop < end - 1 and "]" not in lines[stop]:
-                    stop += 1
-            old = lines[at]
-            comment = ""
-            if stop == at and "#" in old:                      # keep its comment, if it's really one
-                head, _, tail = old.partition("#")
-                try:
-                    tomllib.loads(head)
-                    comment = " " * max(1, len(head) - len(new)) + "#" + tail
-                except tomllib.TOMLDecodeError:
-                    pass
-            lines[at:stop + 1] = [new + comment]
-        text = nl.join(lines)
-        unsafe = AppError("projects.toml couldn't be changed safely, so nothing was changed. Change it by "
-                          "hand, or apply the change to this idea only.")
-        try:
-            before, after = tomllib.loads(raw), tomllib.loads(text)
-            section = before["projects"][name]
-            if not isinstance(section, dict):
-                raise unsafe
-            section[key] = _expected(value)
-        except (tomllib.TOMLDecodeError, KeyError, TypeError):
-            raise unsafe from None
-        if after != before:
+        _set_value(ctx, name, key, value)
+
+
+def _set_value(ctx: "Context", name: str, key: str, value: Any) -> None:
+    """`set_project_value` with the `projects-toml` lock already held by the caller."""
+    raw, nl, bom = _read_file(ctx)
+    lines = raw.replace("\r\n", "\n").split("\n")
+    n = re.escape(name)
+    header = re.compile(rf"^\s*\[\s*projects\s*\.\s*(?:{n}|\"{n}\"|'{n}')\s*\]\s*(#.*)?$")
+    start = next((i for i, x in enumerate(lines) if header.match(x)), None)
+    if start is None:
+        raise AppError(f"{name} isn't in projects.toml.")
+    end = next((i for i in range(start + 1, len(lines)) if re.match(r"^\s*\[", lines[i])), len(lines))
+    new = f"{key} = {toml_value(value)}"
+    at = next((i for i in range(start + 1, end) if re.match(rf"^\s*{re.escape(key)}\s*=", lines[i])), None)
+    if at is None:
+        keys = [i for i in range(start + 1, end) if re.match(r"^\s*[A-Za-z0-9_-]+\s*=", lines[i])]
+        last = keys[-1] if keys else start
+        if keys and re.match(r"^[^=]*=\s*\[", lines[last]):     # the last key's array may go on over lines
+            while last < end - 1 and "]" not in lines[last]:
+                last += 1
+        lines.insert(last + 1, new)
+    else:
+        stop = at
+        if re.match(r"^[^=]*=\s*\[", lines[at]):          # an array may go on over several lines
+            while stop < end - 1 and "]" not in lines[stop]:
+                stop += 1
+        old = lines[at]
+        comment = ""
+        if stop == at and "#" in old:                      # keep its comment, if it's really one
+            head, _, tail = old.partition("#")
+            try:
+                tomllib.loads(head)
+                comment = " " * max(1, len(head) - len(new)) + "#" + tail
+            except tomllib.TOMLDecodeError:
+                pass
+        lines[at:stop + 1] = [new + comment]
+    text = nl.join(lines)
+    unsafe = AppError("projects.toml couldn't be changed safely, so nothing was changed. Change it by "
+                      "hand, or apply the change to this idea only.")
+    try:
+        before, after = tomllib.loads(raw), tomllib.loads(text)
+        section = before["projects"][name]
+        if not isinstance(section, dict):
             raise unsafe
-        _write_file(ctx, text, bom)
+        section[key] = _expected(value)
+    except (tomllib.TOMLDecodeError, KeyError, TypeError):
+        raise unsafe from None
+    if after != before:
+        raise unsafe
+    _write_file(ctx, text, bom)
+
+
+def _parts(folder: str) -> tuple[str, ...]:
+    try:
+        resolved = Path(folder).resolve()
+    except (OSError, RuntimeError, ValueError):       # a path that can't be resolved is compared as written
+        resolved = Path(os.path.abspath(folder))
+    return tuple(os.path.normcase(p) for p in resolved.parts)
 
 
 def _same_place(a: str, b: str) -> bool:
     """Two folders compared by whole resolved path parts, case ignored on Windows."""
-    pa = tuple(os.path.normcase(p) for p in Path(a).resolve().parts)
-    pb = tuple(os.path.normcase(p) for p in Path(b).resolve().parts)
-    return pa == pb
+    return _parts(a) == _parts(b)
 
 
 def _check_folder(ctx: "Context", folder: Any, own: str | None) -> str:
@@ -380,10 +415,10 @@ def add_project(ctx: "Context", name: str, fields: dict[str, Any], comment: str)
         raise AppError("Give the project a name of letters, digits, - and _ (up to 64), like my-app.")
     for key in fields:
         _check_key(key)
-    if "path" in fields:
-        _check_folder(ctx, fields["path"], name)
     one_line = " ".join(re.sub(r"[\r\n\x00]+", " ", comment).split())
     with ctx.lock("projects-toml"):
+        if "path" in fields:                            # inside the lock: two adds can't both pass it
+            _check_folder(ctx, fields["path"], name)
         try:
             raw, nl, bom = _read_file(ctx)
         except AppError:
@@ -416,6 +451,8 @@ def add_project(ctx: "Context", name: str, fields: dict[str, Any], comment: str)
 def set_folder(ctx: "Context", name: str, folder: str) -> None:
     """Point a registered project at `folder`: projects.toml's `path` first, then `"folder"` in app.json
     if there is one (its other keys stay); AppError for a bad folder or another project's."""
-    folder = _check_folder(ctx, folder, name)
-    set_project_value(ctx, name, "path", folder)
+    _check_key("path")
+    with ctx.lock("projects-toml"):                     # the check and the write under one lock
+        folder = _check_folder(ctx, folder, name)
+        _set_value(ctx, name, "path", folder)
     _sync_folder(ctx, name, folder)

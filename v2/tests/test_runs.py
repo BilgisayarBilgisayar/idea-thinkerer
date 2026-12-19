@@ -363,5 +363,72 @@ class LostRecordTests(Base):
         self.assertEqual(r.started, NOW)
 
 
+class G2Fixes(Base):
+    """The G2 group check's findings on store\\runs.py (v2\\steps\\G2-check.md)."""
+
+    def test_m5_a_time_that_is_not_a_finite_number_is_refused(self):
+        """M5, E21: NaN, infinity and times past the year 3000 can't be stored as a run's time."""
+        for bad in (float("nan"), float("inf"), float("-inf")):
+            with self.assertRaises(ValueError):
+                make(started=bad)
+            with self.assertRaises(ValueError):
+                make(ended=bad)
+        runs.append(self.ctx, make())
+        text = (self.ctx.state / "runs.json").read_text(encoding="utf-8")
+        self.assertNotIn("NaN", text)
+
+    def test_m5_crash_recovery_never_raises_on_odd_times(self):
+        """M5, S030: a leftover current file with NaN, Infinity or 1e20 still becomes a record."""
+        for odd in (float("nan"), float("inf"), 1e20, -5, True, "soon", None):
+            with self.subTest(repr(odd)):
+                rec = runs.lost_record({"kind": "execute", "started": odd}, NOW)
+                self.assertEqual(rec.stop, runs.LOST)
+                self.assertEqual(rec.started, NOW)
+                self.assertEqual(rec.ended, NOW)
+        rec = runs.lost_record({"kind": "execute", "started": NOW}, float("nan"))      # a bad caller clock too
+        self.assertTrue(rec.ended >= rec.started)
+        json.dumps(rec.to_json(), allow_nan=False)
+
+    def test_s5_a_lost_run_keeps_the_lane_its_file_names(self):
+        """S5, S030: current_reply.json's own lane wins; without one, the kind decides as before."""
+        self.assertEqual(runs.lost_record({"kind": "execute", "lane": "reply"}, NOW).lane, "reply")
+        self.assertEqual(runs.lost_record({"kind": "reply"}, NOW).lane, "reply")
+        self.assertEqual(runs.lost_record({"kind": "execute"}, NOW).lane, "main")
+        self.assertEqual(runs.lost_record({"kind": "execute", "lane": "side"}, NOW).lane, "main")
+
+    def test_s6_a_title_that_is_not_text_does_not_crash_the_cost_key(self):
+        """S6, E20: a v1 record with title None, a number or a list reads as a step."""
+        for odd in (None, 5, ["x"], {}):
+            self.assertEqual(runs.legacy_cost_key({"kind": "execute", "title": odd}), "step")
+        self.assertEqual(runs.cost_key({"kind": "execute"}), "step")
+
+    def test_s7_a_key_is_never_made_of_missing_fields(self):
+        """S7, S024: a kind's own fields are needed; "None" never ends up in a key."""
+        for kind, args in (("propose", {}), ("revise", {}), ("execute", {}), ("execute", {"work": "a"}),
+                           ("execute", {"phase": "plan"}), ("project_change", {"app": "p"}),
+                           ("requests", {"key": "k"}), ("project_looks", {}), ("propose", {"line": ""})):
+            with self.assertRaises(ValueError, msg=f"{kind} {args}"):
+                runs.tries_key(kind, **args)
+
+    def test_s8_clearing_the_current_file_retries_what_windows_refuses_for_an_instant(self):
+        """S8, S034: a PermissionError on the delete is retried; the file ends up gone."""
+        from unittest import mock
+        runs.write_current(self.ctx, "main", {"run_id": "r1", "kind": "execute"})
+        path = runs.current_path(self.ctx, "main")
+        real = Path.unlink
+        calls: list[int] = []
+
+        def flaky(self: Path, missing_ok: bool = False) -> None:
+            if self == path and len(calls) < 2:
+                calls.append(1)
+                raise PermissionError("a reader has it")
+            real(self, missing_ok=missing_ok)
+
+        with mock.patch.object(Path, "unlink", flaky):
+            runs.clear_current(self.ctx, "main", "r1")
+        self.assertEqual(len(calls), 2)
+        self.assertFalse(path.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -7,16 +7,17 @@ that read, change and write take `ctx.lock("inbox")` for the whole of it. Models
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import json
 import re
-import shutil
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from collections.abc import Container, Iterable
 from typing import TYPE_CHECKING, Any, Callable
 
-from . import files
+from . import files, timeline
 
 if TYPE_CHECKING:
     from ..context import Context
@@ -24,6 +25,8 @@ if TYPE_CHECKING:
 INBOX_SECTION = "Your ideas"
 MAX_TEXT = 8000                      # the longest idea, note or answer accepted (v1's)
 BOM = "﻿"
+BROKEN_LINKS = ("The list of ideas already written up (inbox.json) can't be read, so I won't change an idea "
+                "until it is looked at.")
 LINKED = ("Only an idea not written up yet can be changed here. "
           "Ask for changes on its proposal instead.")
 
@@ -155,12 +158,36 @@ def links(ctx: Context) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+def _stored_links(ctx: Context) -> dict[str, Any] | None:
+    """inbox.json's dict; {} when there is none (or it is empty); None when it is there but can't be read."""
+    path = _links_path(ctx)
+    if not path.exists():
+        return {}
+    try:
+        raw = path.read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    if not raw.strip():
+        return {}
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
 def link(ctx: Context, line: str, *, proposal: str | None = None, app: str | None = None) -> None:
     """Record that `line` became `proposal`, or belongs to `app`.
 
-    Setting a proposal sets `at` to now; a call with only `app` keeps the proposal and `at`."""
+    Setting a proposal sets `at` to now; a call with only `app` keeps the proposal and `at`. A file that
+    can't be read is never overwritten: it is renamed to `inbox.json.broken-<epoch>` first (as runs.json is)."""
     with ctx.lock("inbox"):
-        data = links(ctx)
+        stored = _stored_links(ctx)
+        if stored is None:
+            target = files.set_aside(_links_path(ctx), ctx.clock)
+            ctx.log.warning("inbox.json could not be read; kept as %s and started anew", target.name)
+            stored = {}
+        data = stored
         entry = data.get(line) if isinstance(data.get(line), dict) else None
         if entry is None:
             if proposal is None:
@@ -176,17 +203,12 @@ def link(ctx: Context, line: str, *, proposal: str | None = None, app: str | Non
         files.write_json(_links_path(ctx), data)
 
 
-def _move_if_free(src: Path, dst: Path) -> None:
-    if src.exists() and not dst.exists():
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(src), str(dst))
-
-
 def edit_idea(ctx: Context, key: str, new: str, app: str = "", apps: Container[str] | None = None) -> str | None:
     """Change (or, with `new` empty, remove) the inbox idea whose key is `key`.
 
     Only an idea not written up yet: a line that is missing or linked to a proposal is refused.
     Returns the new line, or None when removed. Attachments and the timeline follow the new key."""
+    from . import attachments        # here: attachments imports this module
     apps = ctx.projects if apps is None else apps
     with ctx.lock("inbox"):
         path = inbox_path(ctx)
@@ -194,19 +216,33 @@ def edit_idea(ctx: Context, key: str, new: str, app: str = "", apps: Container[s
             text, newline = files.read_doc(path)
         except (OSError, UnicodeDecodeError):
             raise IdeaError(LINKED) from None
+        stored = _stored_links(ctx)
+        if stored is None:
+            raise IdeaError(BROKEN_LINKS)
         line = next((l for l in parse_inbox(text) if idea_key(l) == key), None)
-        if line is None or links(ctx).get(line):
+        if line is None or stored.get(line):
             raise IdeaError(LINKED)
         changed = change_idea(text, line, new, app, apps)
-        if changed != text:
-            files.write_doc(path, changed, newline)
         if not " ".join(new.split()):
+            if changed != text:
+                files.write_doc(path, changed, newline)
             return None
         result = _idea_line(new, app, apps)
         new_key = idea_key(result)
-        if new_key != key:
-            _move_if_free(ctx.ideas / "attachments" / key, ctx.ideas / "attachments" / new_key)
-            _move_if_free(ctx.ideas / "timelines" / f"{key}.jsonl", ctx.ideas / "timelines" / f"{new_key}.jsonl")
+        moved: list[Callable[[], bool]] = []                 # how to undo each move, if a later step fails
+        try:
+            if new_key != key:
+                if attachments.move_idea_folder(ctx, key, new_key):
+                    moved.append(lambda: attachments.move_idea_folder(ctx, new_key, key))
+                if timeline.move_idea(ctx, key, new_key):
+                    moved.append(lambda: timeline.move_idea(ctx, new_key, key))
+            if changed != text:
+                files.write_doc(path, changed, newline)
+        except BaseException:
+            for undo in reversed(moved):
+                with contextlib.suppress(Exception):
+                    undo()
+            raise
         return result
 
 
@@ -327,17 +363,18 @@ def set_field(text: str, name: str, value: str) -> str:
     """Set the first "Name: value" line, or add one under the title (after a BOM, never before it)."""
     if "\n" in value or "\r" in value:
         raise IdeaError("A field holds one line.")
+    bom, text = _split_bom(text)                      # a field on the first line is still found, and the BOM stays first
     line = f"{name}: {value}".rstrip()
     m = re.search(rf"^{re.escape(name)}:([^\r\n]*)", text, re.MULTILINE)
     if m:
         if m.group(1).strip() == value.strip():
-            return text
-        return text[:m.start()] + line + text[m.end():]
-    title = re.search(r"^\ufeff?# [^\r\n]*(\r?\n)?", text, re.MULTILINE)
+            return bom + text
+        return bom + text[:m.start()] + line + text[m.end():]
+    title = re.search(r"^# [^\r\n]*(\r?\n)?", text, re.MULTILINE)
     if title is None:
-        return line + "\n" + text
+        return bom + line + "\n" + text
     nl = title.group(1) or "\n"
-    return text[:title.end()] + ("" if title.group(1) else nl) + line + nl + text[title.end():]
+    return bom + text[:title.end()] + ("" if title.group(1) else nl) + line + nl + text[title.end():]
 
 
 def note_block(note: str, day: str, verb: str) -> str:

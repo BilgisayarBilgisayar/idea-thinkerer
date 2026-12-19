@@ -9,6 +9,7 @@ import contextlib
 import copy
 import ctypes
 import json
+import math
 import os
 import secrets
 import time
@@ -89,6 +90,22 @@ def _replace(src: Path, dst: Path) -> None:
             time.sleep(0.05)           # on Windows a reader may hold the target for a moment
 
 
+def unlink(path: StrPath) -> None:
+    """Delete a file, with the retry of `write_bytes` for what Windows refuses for an instant (5 tries, 50 ms
+    apart); a file that is already gone is fine."""
+    path = Path(path)
+    for attempt in range(5):
+        try:
+            path.unlink()
+            return
+        except FileNotFoundError:
+            return
+        except PermissionError:
+            if attempt == 4:
+                raise
+            time.sleep(0.05)
+
+
 def rename(src: StrPath, dst: StrPath) -> None:
     """Move a file onto `dst` (replacing one there), with the retry of `write_bytes`: 5 tries, 50 ms
     apart. The parent of `dst` must exist (FileNotFoundError at once if not)."""
@@ -96,6 +113,19 @@ def rename(src: StrPath, dst: StrPath) -> None:
     if not dst.parent.is_dir():
         raise FileNotFoundError(f"no folder for {dst}")
     _replace(src, dst)
+
+
+def set_aside(path: StrPath, clock: Callable[[], float]) -> Path:
+    """Rename a file that can't be read to `<name>.broken-<epoch>` (a free name; `clock` gives the epoch), so
+    that the next write never destroys it. Returns the new path."""
+    path = Path(path)
+    n = int(clock())
+    target = path.with_name(f"{path.name}.broken-{n}")
+    while target.exists():
+        n += 1
+        target = path.with_name(f"{path.name}.broken-{n}")
+    rename(path, target)
+    return target
 
 
 def append_line(path: StrPath, line: str) -> None:
@@ -134,7 +164,8 @@ def write_doc(path: StrPath, text: str, newline: str = "\n") -> None:
 
 
 def fresh(path: StrPath, since: float, *, nonempty: bool = False, slack: float = 1.0) -> bool:
-    """True when `path` is a file written at or after `since` (less `slack`), and not empty if asked."""
+    """True when `path` is a file written at or after `since` (less `slack`), and not empty if asked. `since` is
+    a real time (`time.time()` when the run started), never an injected clock: file times are the OS's."""
     try:
         path = Path(path)
         if not path.is_file():
@@ -142,7 +173,7 @@ def fresh(path: StrPath, since: float, *, nonempty: bool = False, slack: float =
         info = path.stat()
     except OSError:
         return False
-    return info.st_mtime >= since - slack and (not nonempty or info.st_size > 0)
+    return info.st_mtime >= since - slack and (not nonempty or info.st_size > 0)    # real time: see above
 
 
 # ---- safe paths --------------------------------------------------------------------------------
@@ -230,7 +261,7 @@ def _is_stale(path: Path, stale_after: float, clock: Callable[[], float]) -> boo
     record = _record(path)
     pid, started = (record or {}).get("pid"), (record or {}).get("started")
     if isinstance(pid, int) and isinstance(started, (int, float)) \
-            and not isinstance(pid, bool) and not isinstance(started, bool):
+            and not isinstance(pid, bool) and not isinstance(started, bool) and math.isfinite(started):
         return not pid_alive(pid) or clock() - started > stale_after
     try:                       # a file's mtime is real time, so compare it with the real clock, never
         return time.time() - path.stat().st_mtime > stale_after    # an injected one (step 04's review)
@@ -274,8 +305,9 @@ def _take_over(path: Path) -> bool:
 
 @contextlib.contextmanager
 def lock(path: StrPath, *, stale_after: float, timeout: float = 10.0,
-         clock: Callable[[], float] = time.time) -> Iterator[None]:
-    """Hold the lock file `path`; Locked if someone else holds it past `timeout` (0: at once).
+         clock: Callable[[], float] = time.time) -> Iterator[str]:
+    """Hold the lock file `path`; Locked if someone else holds it past `timeout` (0: at once). Yields this
+    acquisition's token, the one the lock file carries while it is ours.
 
     A lock is taken over when its process is dead, or it is older than `stale_after`. On exit the
     file is removed only if it still carries this acquisition's token."""
@@ -292,7 +324,7 @@ def lock(path: StrPath, *, stale_after: float, timeout: float = 10.0,
             raise Locked(path, _record(path))
         time.sleep(min(0.1, max(deadline - time.monotonic(), 0.001)))
     try:
-        yield
+        yield token
     finally:
         _release(path, token)
 

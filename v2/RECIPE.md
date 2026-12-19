@@ -1,13 +1,11 @@
 # The build recipe
 
-**Status: draft (2026-12-19).** The user read the first draft in full, and this version adds:
-- their two points: which family writes (2.2), and checks for strict apps (2.3);
-- Claude's final check of the whole.
+**Version 1.1 (2026-12-19).** The user approved version 1.0 on 2026-12-19, after Gemini's check and Claude's
+review. Version 1.1 adds the first two checks that section 11 made from the catch log (section 17). Each brief
+names the version it follows (4.2).
 
 Lines marked **New** are not yet in SPEC.md, PLAN.md or FEATURES.md. Everything else restates what is
-already agreed, with the place it was agreed. The user has answered the open points
-(section 14). Gemini checks this file next (13.2), and then the user approves it. Until then
-nothing here takes effect.
+already agreed, with the place it was agreed.
 
 This is how an idea becomes a working app: who does what, in what order, what each step must pass,
 and what happens when something goes wrong. It is **one recipe for two uses**:
@@ -452,6 +450,7 @@ pass:
 | `test_privacy`: no user name, email address, user folder path or deny-listed word | private data in a public repository |
 | `test_features`: report mode, strict at the end (V2-PROMPT 8) | a promised behaviour that no test names |
 | `OnlyFilesWrites`: only `store\files.py` writes files | writes that skip atomic saves, locks and line endings |
+| `test_clocks`: a file's `st_mtime` is compared only with `time.time()` (version 1.1, from the catch log) | an injected clock judging real file times |
 | From G10 on: `tsc --strict` and `node --test` in Ubuntu | the same, for the pages (SPEC 2, 12) |
 
 Before every commit, the conductor also scans the diff for private data.
@@ -643,6 +642,8 @@ says "n/a". The checker checks that none is missing.
 1. **Broken input:**
    - What happens when a file is missing, empty or unreadable, or its JSON or TOML is broken?
    - A broken file is set aside, never overwritten (as `runs.json` and `settings.json` are).
+   - A number read from a file may be NaN, Infinity, a bool or far out of range (Python's `json` reads `NaN`
+     and `Infinity`). Which values are accepted, and what happens to the rest? (Added from the catch log, 11.)
 2. **Outside input:** what does a hostile or huge input do? For example, a 2 GB file, a name with
    `..` in it, or a page with a script.
 3. **Limits:** is each limit "less than" or "at most"? In which unit?
@@ -784,7 +785,7 @@ Every group check reads the log. Every few groups, the conductor sums it up for 
 - each family's record as builder and as checker.
 
 That last item is the evidence for the "low" and "balanced" defaults (2.2). The whole summary is the
-evidence for changing this recipe (section 13). The log so far is in section 16.
+evidence for changing this recipe (section 13). The log is `v2\steps\CATCHES.md` (section 16).
 
 ---
 
@@ -909,17 +910,10 @@ how the app carries the recipe out: phases, records, players.
 
 ---
 
-## 16. The catch log so far (from G2)
+## 16. The catch log so far
 
-| Date | Step | What was wrong | Built by | Caught by | Cost to fix |
-|---|---|---|---|---|---|
-| 2026-12-18 | 02 | A lock that had just been made was judged stale by the test's fixed clock | Claude | unit test (a new two-thread test in step 04) | a fix in review |
-| 2026-12-18 | 02 | On Windows, releasing a lock failed for an instant and left it held | Claude | unit test (the same) | a fix in review |
-| 2026-12-18 | 04 | A step was committed and pushed with a failing test | Claude | conductor (the next run) | one fix commit; commits now wait for green |
-| 2026-12-18 | 04 | A test's own cleanup hit the same Windows race | Claude | unit test (flaky) | a fix in the test |
-| 2026-12-18 | 01–05 | About 125 type mistakes, once the type check was switched on | Claude | type check | one annotation pass, no change in behaviour |
-| 2026-12-18 | 11 | A broken settings file would have been overwritten and lost | Claude | conductor (reading the step's calls) | a fix and its test |
-| 2026-12-19 | E38 | The group check was put after the brief, not before it | Claude | conductor (writing this file) | a fix in SPEC 5.4 |
+The log started here, with the lines from building G2. Since 2026-12-19 it is `v2\steps\CATCHES.md`: those
+lines, then the G2 group check's findings and what came of them.
 
 ---
 
@@ -934,6 +928,8 @@ how the app carries the recipe out: phases, records, players.
 | 2026-12-19 | The user's review: roles for either family (2.2); strict apps checked (2.3) | Gemini writes when Claude is short; whatever is private is kept from every model alike |
 | 2026-12-19 | Claude's final check: the parts marked New in sections 3 to 11 | gaps found while reading the whole as one build |
 | 2026-12-19 | The user's answers to section 14: all as recommended, except that the look and the design stay last (14.2) | the user would rather try the app before its look is drawn |
+| 2026-12-19 | **Version 1.0:** approved by the user | after Gemini's check and Claude's review |
+| 2026-12-19 | **Version 1.1**, under section 11: the gate `test_clocks.py` (a file's time only against the real clock), and NaN, Infinity and out-of-range numbers in silent question 1 | catch log: the clock mistake three times (step 02, G2 M8, S13); bad numbers twice (G2 M5, S9) |
 
 ## Checked by Gemini Neon (2026-12-19)
 - Fixed contradiction between 2.2 ("waits for that quota") and 7.5 ("owed") and the `low`-default deadlock: 5-hour waits still wait (SPEC 5.5), while a spent weekly limit for *either* family (not only Gemini) skips the check and marks it owed; clarified that user-disabled checks (2.3) are skipped, not owed, and an owed plan check is noted in the guide book.

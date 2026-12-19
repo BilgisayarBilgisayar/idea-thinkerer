@@ -1,0 +1,57 @@
+# The catch log
+
+Every mistake found, one line each (RECIPE 10). Every group check reads it; the conductor sums it up every few
+groups. **Built by** says the family and, where it matters, the model: every planner, builder and conductor run up
+to the G2 fix ran on Sonnet, including the planning work that RECIPE 2.1 gives to the strong model (Opus). From the
+G2 fix review on, planning, checking and fixing run on Opus.
+
+| Date | Step | What was wrong | Built by | Caught by | Cost to fix |
+|---|---|---|---|---|---|
+| 2026-12-18 | 02 | A lock that had just been made was judged stale by the test's fixed clock | Claude (Sonnet) | unit test (a new two-thread test in step 04) | a fix in review |
+| 2026-12-18 | 02 | On Windows, releasing a lock failed for an instant and left it held | Claude (Sonnet) | unit test (the same) | a fix in review |
+| 2026-12-18 | 04 | A step was committed and pushed with a failing test | Claude (Sonnet) | conductor (the next run) | one fix commit; commits now wait for green |
+| 2026-12-18 | 04 | A test's own cleanup hit the same Windows race | Claude (Sonnet) | unit test (flaky) | a fix in the test |
+| 2026-12-18 | 01–05 | About 125 type mistakes, once the type check was switched on | Claude (Sonnet) | type check | one annotation pass, no change in behaviour |
+| 2026-12-18 | 11 | A broken settings file would have been overwritten and lost | Claude (Sonnet) | conductor (reading the step's calls) | a fix and its test |
+| 2026-12-19 | E38 | The group check was put after the brief, not before it | Claude (Sonnet) | conductor (writing RECIPE.md) | a fix in SPEC 5.4 |
+| 2026-12-19 | 06 | M1: adding a key after a multi-line array put it inside the array, so no key could be added to a strict project | Claude (Sonnet) | group check | a fix and two tests |
+| 2026-12-19 | 06 | M2 (safety): `projects\x\` and `[projects.X]` were two apps, and the folder's spelling lost `privacy = "strict"` | Claude (Sonnet) | group check | a fix and a test |
+| 2026-12-19 | 06 | M3 (safety): saving `foo` overwrote the app `Foo` on Windows | Claude (Sonnet) | group check | a fix and a test |
+| 2026-12-19 | 10 | M4 (safety): a timeline's app or idea could be several path segments | Claude (Sonnet) | group check | a fix and a test |
+| 2026-12-19 | 10 | M5: NaN, Infinity or 1e20 as a time crashed crash recovery and reached runs.json | Claude (Sonnet) | group check | a fix and two tests |
+| 2026-12-19 | 13 | M6 (safety): a tampered timeline entry was found only after files were already deleted | Claude (Sonnet) | group check | a fix and a test |
+| 2026-12-19 | 13 | M7 (safety): a folder where a deleted file had been was missed, and the backup was copied into it | Claude (Sonnet) | group check | a fix and two tests |
+| 2026-12-19 | 13 | M8: prune compared folder times with the injected clock, deleted backups of unreadable records, and crashed on a link | Claude (Sonnet) | group check | a fix, three tests and a gate (`test_clocks.py`) |
+| 2026-12-19 | 13 | M9: two actions in one clock tick could swap order or share an id | Claude (Sonnet) | group check | a fix and a test |
+| 2026-12-19 | 13 | M10: an empty timeline was deleted outside its lock, so a reply could be lost | Claude (Sonnet) | group check | a fix and a test |
+| 2026-12-19 | 04 | M11: editing an idea rewrote the inbox, then moved its files without their locks or retries | Claude (Sonnet) | group check | a fix and two tests |
+| 2026-12-19 | 06 | S1: two registrations of one folder could both pass the check (outside the lock) | Claude (Sonnet) | group check | a fix and two tests |
+| 2026-12-19 | 04, 07 | S2: a broken inbox.json or attachments index.json was overwritten | Claude (Sonnet) | group check | a fix and three tests |
+| 2026-12-19 | 05 | S3: set_field put a field before the BOM | Claude (Sonnet) | group check | a fix and a test |
+| 2026-12-19 | 07 | S4: merge copied links, and a failing move could lose track of files | Claude (Sonnet) | group check | a fix and three tests |
+| 2026-12-19 | 10 | S5: a lost run's lane ignored the current file's own | Claude (Sonnet) | group check | a fix and a test |
+| 2026-12-19 | 10 | S6: a title that isn't text crashed legacy_cost_key | Claude (Sonnet) | group check | a fix and a test |
+| 2026-12-19 | 10 | S7: tries_key made keys of "None" for missing fields | Claude (Sonnet) | group check | a fix and a test |
+| 2026-12-19 | 10, 13 | S8: deletes without Windows retries; a restore that a crash could leave half-written | Claude (Sonnet) | group check | a fix and three tests |
+| 2026-12-19 | 11 | S9: note_task could overwrite a lock taken over from it; `started = Infinity` looked live forever | Claude (Sonnet) | group check | a fix and three tests |
+| 2026-12-19 | 11 | S10: one target string was read letter by letter | Claude (Sonnet) | group check | a fix and a test |
+| 2026-12-19 | 13 | S11: `Projects/x/timeline.jsonl` didn't map to app x | Claude (Sonnet) | group check | a fix and a test |
+| 2026-12-19 | 10 | S12: removing an entry rewrote other lines' bytes | Claude (Sonnet) | group check | a fix and a test |
+| 2026-12-19 | 08, 11 | S13: thread tests claimed the real clock but used the fixed one, which hid M8 | Claude (Sonnet) | group check | seven tests changed |
+| 2026-12-19 | 07 | A merge would follow an attachment that is itself a junction | Claude (Sonnet) | fixer's own review | a fix and a test |
+| 2026-12-19 | 13 | Take it back could raise halfway on an odd timeline file in a created folder | Claude (Sonnet) | fixer's own review | a fix |
+| 2026-12-19 | G2 fix | The first M7 fix flagged a folder the action itself had made | Claude (Sonnet) | unit test | a fix before the commit |
+
+The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
+
+## Summary so far (2026-12-19)
+
+- **What catches things:** the group check found 24 (11 must, 13 should) that the builders' own tests and the
+  conductor's reading of reports missed. The type check found about 125 when it was switched on, and none since.
+  The privacy scan and the size gate have found nothing yet.
+- **What got through to the user, or into use:** nothing. v2 hasn't run on real data.
+- **Kinds that repeat:** Windows (case, brief refusals), broken files, locks not held across a check and its
+  write, clocks against file times. The first three were already silent questions when G2's brief was written
+  without them; the last became a gate (RECIPE 17, version 1.1).
+- **Each family's record:** Claude (Sonnet) built G1–G2; Gemini checked. Nothing yet to compare.
+

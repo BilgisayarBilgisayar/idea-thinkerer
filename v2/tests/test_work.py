@@ -239,6 +239,7 @@ class Items(Base):
             work.update_item(self.ctx, "a", "w", {"app": "b"})
 
     def test_updates_from_threads_are_not_lost(self) -> None:
+        self.ctx.clock = time.time  # a real clock: locks read file times (G2 check S13)
         self.make("a", "w", {"n": 0})
 
         def bump(key: str) -> None:

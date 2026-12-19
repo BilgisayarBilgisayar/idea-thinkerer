@@ -420,5 +420,107 @@ class ListApps(unittest.TestCase):
             self.assertTrue(files.read_text(data / "projects.toml"))
 
 
+STRICT = (
+    "[projects.strict_app]\n"
+    'path = "C:\\\\Projects\\\\StrictApp"\n'
+    'privacy = "strict"\n'
+    "extra_deny = [\n"
+    '  "Read(**/*.mat)",\n'
+    '  "Read(/raw_data/**)"\n'
+    "]\n"
+)
+
+
+class G2Fixes(unittest.TestCase):
+    """The G2 group check's findings on store\\apps.py (v2\\steps\\G2-check.md)."""
+
+    def test_m1_a_key_is_added_after_a_last_key_that_is_a_multi_line_array(self):
+        """M1, F002: add_key after a section whose last key is a multi-line array, not inside the array."""
+        with support.temp_root() as base:
+            ctx = make_ctx(base, STRICT)
+            apps.set_project_value(ctx, "strict_app", "allow_gemini", True)
+            apps.set_project_value(ctx, "strict_app", "tools", ["matlab"])
+            section = project(ctx, "strict_app")
+            self.assertIs(section["allow_gemini"], True)
+            self.assertEqual(section["tools"], ["matlab"])
+            self.assertEqual(section["extra_deny"], ["Read(**/*.mat)", "Read(/raw_data/**)"])
+
+    def test_m1_the_next_section_is_not_swallowed_when_the_array_is_last_in_the_file(self):
+        """M1: with another section after it, the new key still lands in its own section."""
+        with support.temp_root() as base:
+            ctx = make_ctx(base, STRICT + "\n[projects.other]\npath = \"C:\\\\o\"\n")
+            apps.set_project_value(ctx, "strict_app", "allow_gemini", True)
+            self.assertIs(project(ctx, "strict_app")["allow_gemini"], True)
+            self.assertEqual(project(ctx, "other"), {"path": "C:\\o"})
+
+    def test_m2_one_app_in_two_spellings_is_one_app_and_stays_strict(self):
+        """M2: projects\\strict_app\\ and [projects.Strict_App] are one app, with projects.toml's spelling and privacy."""
+        with support.temp_root() as base:
+            ctx = make_ctx(base, STRICT.replace("strict_app", "Strict_App"))
+            make_app(ctx, "strict_app")
+            listed = apps.apps(ctx, sync=False)
+            self.assertEqual([(a.name, a.privacy, a.registered) for a in listed], [("Strict_App", "strict", True)])
+            for spelling in ("strict_app", "Strict_App", "STRICT_APP"):
+                loaded = apps.load_app(ctx, spelling)
+                self.assertIsNotNone(loaded, spelling)
+                assert loaded is not None
+                self.assertEqual((loaded.name, loaded.privacy), ("Strict_App", "strict"), spelling)
+
+    def test_m3_saving_an_app_whose_name_differs_only_in_case_is_refused(self):
+        """M3: save_app never overwrites another app's app.json through a case-only difference."""
+        with support.temp_root() as base:
+            ctx = make_ctx(base)
+            make_app(ctx, "Foo", title="Original")
+            with self.assertRaises(AppError):
+                apps.save_app(ctx, {"name": "foo", "title": "Overwritten", "kind": "built_here"})
+            self.assertEqual(json.loads((ctx.projects_dir / "Foo" / "app.json").read_text("utf-8"))["title"],
+                             "Original")
+            apps.save_app(ctx, {"name": "Foo", "title": "Same spelling is fine", "kind": "built_here"})
+            self.assertEqual(apps.load_app(ctx, "Foo").title, "Same spelling is fine")   # type: ignore[union-attr]
+
+    def test_s1_two_adds_of_one_folder_under_two_names_register_it_once(self):
+        """S1: the folder check and the write are under one lock, so only one of two racing adds gets in."""
+        import threading
+        with support.temp_root() as base:
+            ctx = make_ctx(base, TOML)
+            ctx.clock = lambda: __import__("time").time()          # real time: the threads really race
+            results: list[str] = []
+            barrier = threading.Barrier(2)
+
+            def add(name: str) -> None:
+                barrier.wait()
+                try:
+                    apps.add_project(ctx, name, {"path": str(base / "same")}, "c")
+                    results.append("ok")
+                except AppError:
+                    results.append("refused")
+
+            threads = [threading.Thread(target=add, args=(n,)) for n in ("one", "two")]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+            self.assertEqual(sorted(results), ["ok", "refused"])
+
+    def test_s1_an_unresolvable_registered_path_does_not_crash_the_check(self):
+        """S1: a registered path that Path.resolve fails on (a symlink loop: OSError or RuntimeError) is
+        compared as written, not a crash."""
+        from unittest import mock
+        real = Path.resolve
+
+        def resolve(self: Path, *a: Any, **k: Any) -> Path:
+            if "loopy" in str(self):
+                raise RuntimeError("Symlink loop")
+            return real(self, *a, **k)
+
+        with support.temp_root() as base:
+            ctx = make_ctx(base, TOML + '\n[projects.weird]\npath = "C:\\\\loopy"\n')
+            with mock.patch.object(Path, "resolve", resolve):
+                apps.add_project(ctx, "fresh", {"path": str(base / "fresh")}, "c")
+                with self.assertRaises(AppError):
+                    apps.add_project(ctx, "again", {"path": "C:\\loopy"}, "c")      # the same text: found
+            self.assertIn("fresh", apps.read_projects(ctx))
+
+
 if __name__ == "__main__":
     unittest.main()

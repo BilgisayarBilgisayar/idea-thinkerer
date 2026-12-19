@@ -73,6 +73,7 @@ class ChecksTests(Base):
 
     def test_two_lanes_writing_checks_keep_both_fields(self):
         """Q056, Q057: record_check and record_end from two threads lose nothing."""
+        self.ctx.clock = time.time  # a real clock: locks read file times (G2 check S13)
         def a():
             for i in range(30):
                 state.record_check(self.ctx, "ui", float(i))
@@ -157,6 +158,7 @@ class SettingsTests(Base):
 
     def test_update_settings_from_two_threads_keeps_both_keys(self):
         """No pinned line (step 11): two writers at once lose no key."""
+        self.ctx.clock = time.time  # a real clock: locks read file times (G2 check S13)
         def put(key):
             for i in range(25):
                 state.update_settings(self.ctx, {key: i})
@@ -318,6 +320,7 @@ class MetaTests(Base):
 
     def test_alerts_from_two_threads_all_land(self):
         """No pinned line (step 11): two writers of meta.json lose nothing."""
+        self.ctx.clock = time.time  # a real clock: locks read file times (G2 check S13)
         def put(tag):
             for i in range(10):
                 state.add_alert(self.ctx, f"{tag}{i}", NOW)
@@ -346,6 +349,37 @@ class DecisionTests(Base):
         self.assertEqual(state.last_decision(self.ctx)["at"], 7.0)
         (self.st / "last_decision.json").write_text("[]", encoding="utf-8")
         self.assertIsNone(state.last_decision(self.ctx))
+
+
+class G2Fixes(Base):
+    """The G2 group check's findings on store\\state.py and files.lock (v2\\steps\\G2-check.md)."""
+
+    def test_s9_note_task_does_not_overwrite_a_lock_taken_over_from_it(self):
+        """S9, S034: the same pid but another token means the lock changed hands: the record is left alone."""
+        with state.pass_lock(self.ctx):
+            other = {"pid": os.getpid(), "started": NOW, "token": "someone-elses"}
+            (self.st / "lock.json").write_text(json.dumps(other), encoding="utf-8")
+            state.note_task(self.ctx, "Mine", app="a")
+            self.assertEqual(jread(self.st / "lock.json"), other)
+
+    def test_s9_a_started_that_is_not_finite_is_not_a_live_holder_and_not_forever_fresh(self):
+        """S9, S034: Infinity or NaN as `started` is no holder, and the lock is taken over once its file is old."""
+        for odd in (float("inf"), float("nan")):
+            with self.subTest(repr(odd)):
+                (self.st / "lock.json").write_text(json.dumps({"pid": os.getpid(), "started": odd}),
+                                                   encoding="utf-8")
+                self.assertIsNone(state.lock_holder(self.ctx))
+                old = time.time() - 4 * 3600
+                os.utime(self.st / "lock.json", (old, old))
+                with state.pass_lock(self.ctx):
+                    self.assertEqual(jread(self.st / "lock.json")["pid"], os.getpid())
+
+    def test_s10_one_string_is_not_a_collection_of_targets(self):
+        """S10, Q053: hold_reason refuses a bare string instead of reading its letters as targets."""
+        with self.assertRaises(TypeError):
+            state.hold_reason({"execute:watch-companion": "wait"}, "execute", "watch-companion")   # type: ignore[arg-type]
+        self.assertEqual(state.hold_reason({"execute:watch-companion": "wait"}, "execute", ["watch-companion"]),
+                         "wait")
 
 
 if __name__ == "__main__":

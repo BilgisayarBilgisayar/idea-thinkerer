@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -144,6 +145,7 @@ class Uploads(Base):
         self.assertFalse(self.folder.exists())                                  # nothing half-saved
 
     def test_two_threads_keep_every_attachment(self) -> None:
+        self.ctx.clock = time.time  # a real clock: locks read file times (G2 check S13)
         def add(prefix: str) -> None:
             for i in range(6):
                 attachments.add_files(self.ctx, self.folder, [(f"{prefix}{i}.txt", b"x")], prefix)
@@ -387,6 +389,7 @@ class Merging(Base):
 
     def test_opposite_merges_at_once_do_not_deadlock(self) -> None:
         c = self.ctx
+        c.clock = time.time  # a real clock: locks read file times (G2 check S13)
         other = self.folder.parent / "other"
         attachments.add_files(c, self.folder, [("a.txt", b"a")], "n")
         attachments.add_files(c, other, [("b.txt", b"b")], "n")
@@ -428,6 +431,99 @@ class Locks(Base):
         self.assertNotEqual(key, attachments.lock_key(self.ctx, attachments.folder(self.ctx, app="a")))
         attachments.add_files(self.ctx, self.folder, [("a.txt", b"a")], "n")
         self.assertEqual(list((self.ctx.state / "locks").glob("*.lock")), [])      # released
+
+
+class G2Fixes(Base):
+    """The G2 group check's findings on store\\attachments.py (v2\\steps\\G2-check.md)."""
+
+    def test_s2_a_broken_index_is_set_aside_by_every_write_and_never_overwritten(self) -> None:
+        """S2, T010: add_files, set_note, remove and copy_source keep an unreadable index.json as index.json.broken-N."""
+        c = self.ctx
+        attachments.add_files(c, self.folder, [("a.txt", b"a")], "first")
+        for n, write in enumerate((
+                lambda: attachments.add_files(c, self.folder, [("b.txt", b"b")], "second"),
+                lambda: attachments.set_note(c, self.folder, "a.txt", "new"),
+                lambda: attachments.remove(c, self.folder, "a.txt"),
+                lambda: attachments.copy_source(c, self.folder, self.make_source() / "sub", "f", []))):
+            with self.subTest(n):
+                for stale in self.folder.glob("index.json.broken-*"):
+                    stale.unlink()
+                (self.folder / "index.json").write_text("{broken", encoding="utf-8")
+                write()
+                kept = list(self.folder.glob("index.json.broken-*"))
+                self.assertEqual([p.read_text(encoding="utf-8") for p in kept], ["{broken"])
+
+    def test_s4_a_link_inside_a_merged_folder_is_not_copied(self) -> None:
+        """S4, T010: merge leaves links and junctions out, as copy_source does, so Take it back can still walk the app."""
+        c = self.ctx
+        src = self.make_source() / "sub"
+        outside = self.tmp / "secret-place"
+        outside.mkdir()
+        (outside / "x.txt").write_text("outside", encoding="utf-8")
+        attachments.copy_source(c, self.folder, src, "a folder", [])
+        copied = self.folder / "sub"
+        try:
+            os.symlink(outside, copied / "lnk", target_is_directory=True)
+        except (OSError, NotImplementedError):
+            if os.name != "nt" or subprocess.run(["cmd", "/c", "mklink", "/J", str(copied / "lnk"), str(outside)],
+                                                 capture_output=True).returncode != 0:
+                self.skipTest("can't make a link or a junction here")
+        dest = attachments.folder(c, app="shop")
+        attachments.merge(c, self.folder, dest, move=False)
+        self.assertTrue((dest / "sub" / "b.py").is_file())
+        self.assertFalse(os.path.lexists(dest / "sub" / "lnk"))
+        self.assertTrue((outside / "x.txt").is_file())
+
+    def test_s4_an_attachment_that_is_itself_a_link_is_not_followed(self) -> None:
+        """S4, T010: a junction or link put where an attachment was is skipped by merge, not copied out of."""
+        c = self.ctx
+        outside = self.tmp / "elsewhere"
+        outside.mkdir()
+        (outside / "x.txt").write_text("outside", encoding="utf-8")
+        attachments.add_files(c, self.folder, [("a.txt", b"a")], "n")
+        files.write_json(self.folder / "index.json",
+                         attachments.load(self.folder) + [{"name": "lnk", "kind": "folder", "note": ""}])
+        try:
+            os.symlink(outside, self.folder / "lnk", target_is_directory=True)
+        except (OSError, NotImplementedError):
+            if os.name != "nt" or subprocess.run(["cmd", "/c", "mklink", "/J", str(self.folder / "lnk"),
+                                                  str(outside)], capture_output=True).returncode != 0:
+                self.skipTest("can't make a link or a junction here")
+        dest = attachments.folder(c, app="shop")
+        self.assertEqual(attachments.merge(c, self.folder, dest, move=False), ["a.txt"])
+        self.assertFalse(os.path.lexists(dest / "lnk"))
+
+    def test_s4_a_failing_move_loses_nothing_and_records_nothing_half_done(self) -> None:
+        """S4, T010: if the copy of the second file fails, the first is not moved away and neither list changes."""
+        from unittest import mock
+        c = self.ctx
+        dest = self.folder.parent / "p"
+        attachments.add_files(c, self.folder, [("a.txt", b"a"), ("b.txt", b"b")], "n")
+        real = attachments.shutil.copy2
+
+        def copy2(src, dst, **kw):
+            if str(src).endswith("b.txt"):
+                raise OSError("disk full")
+            return real(src, dst, **kw)
+
+        with mock.patch.object(attachments.shutil, "copy2", copy2):
+            with self.assertRaises(OSError):
+                attachments.merge(c, self.folder, dest, move=True)
+        self.assertEqual([e["name"] for e in attachments.load(self.folder)], ["a.txt", "b.txt"])
+        self.assertTrue((self.folder / "a.txt").is_file() and (self.folder / "b.txt").is_file())
+        self.assertEqual(attachments.load(dest), [])
+        self.assertFalse((dest / "a.txt").exists())                     # the half-made copy was taken away
+
+    def test_a_moved_idea_folder_is_the_one_the_new_key_names(self) -> None:
+        """M11, T010: move_idea_folder moves only into a free place and says whether it did."""
+        c = self.ctx
+        attachments.add_files(c, self.folder, [("a.txt", b"a")], "n")
+        self.assertTrue(attachments.move_idea_folder(c, "idea-0123456789", "idea-new"))
+        self.assertTrue((attachments.folder(c, idea="idea-new") / "a.txt").is_file())
+        self.assertFalse(attachments.move_idea_folder(c, "idea-0123456789", "idea-new"))      # nothing to move
+        attachments.add_files(c, self.folder, [("z.txt", b"z")], "n")
+        self.assertFalse(attachments.move_idea_folder(c, "idea-0123456789", "idea-new"))      # target taken
+        self.assertTrue((self.folder / "z.txt").is_file())
 
 
 if __name__ == "__main__":

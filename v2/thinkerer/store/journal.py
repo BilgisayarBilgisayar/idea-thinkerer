@@ -157,6 +157,19 @@ def _rmdir(path: Path) -> bool:
     return False
 
 
+def _restore(source: Path, target: Path) -> None:
+    """Put a saved copy back as one atomic step (a copy beside the target, then renamed onto it), so a crash
+    never leaves a half-written file."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(f"{target.name}.{os.getpid()}.{secrets.token_hex(4)}.restore")
+    try:
+        shutil.copy2(source, tmp)
+        files.rename(tmp, target)
+    finally:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+
+
 def _walk(ctx: Context, rel: str) -> tuple[list[str], list[str]]:
     """(files, folders) at or under `rel`, as data-relative names; timeline files are left out.
 
@@ -215,8 +228,17 @@ def action(ctx: Context, kind: str, label: str, paths: list[Any], *, app: str | 
             declared.append(rel)
     with ctx.lock("journal", timeout=LOCK_TIMEOUT):
         at = ctx.clock()
+        newest = max((a.at for a in actions(ctx)), default=None)
+        if newest is not None and at <= newest:
+            at = newest + 0.001                      # the order of actions is strict, whatever the clock says
         stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(at))
-        act = Action(id=f"{stamp}-{kind}-{secrets.token_hex(2)}", kind=kind, label=label, at=at, app=app,
+        for _ in range(100):                         # 4 hex digits: a clash within one second is possible
+            ident = f"{stamp}-{kind}-{secrets.token_hex(2)}"
+            if not (_action_dir(ctx) / ident).exists():
+                break
+        else:
+            raise JournalError("Couldn't find a free name for this action; try again")
+        act = Action(id=ident, kind=kind, label=label, at=at, app=app,
                      idea=idea, task=dict(task) if task else None, paths=declared)
         folder = _action_dir(ctx) / act.id
         try:
@@ -295,7 +317,8 @@ def _load(folder: Path) -> Action | None:
     if before is None or after is None or paths is None or created is None:
         return None
     if not (isinstance(entries, list) and all(
-            isinstance(e, dict) and isinstance(e.get("seq"), int) and ("app" in e) != ("idea" in e)
+            isinstance(e, dict) and isinstance(e.get("seq"), int) and not isinstance(e.get("seq"), bool)
+            and e["seq"] >= 1 and ("app" in e) != ("idea" in e)
             and isinstance(e.get("app", e.get("idea")), str) for e in entries)):
         return None
     if not (task is None or (isinstance(task, dict) and isinstance(task.get("kind"), str)
@@ -396,6 +419,11 @@ def _check_record(ctx: Context, act: Action, folder: Path) -> None:
             _check_rel(ctx, name, what)
             if not any(_overlap(name, d) and len(_norm(name)) >= len(_norm(d)) for d in declared):
                 raise JournalError(f"The journal's {what} names {name}, which the action didn't declare")
+    for entry in act.timeline:                    # before anything is touched: each owner is one plain name
+        try:
+            timeline.path(ctx, app=entry.get("app"), idea=entry.get("idea"))
+        except (files.UnsafePath, ValueError) as err:
+            raise JournalError(f"The journal's timeline entries name an owner I won't use: {err}") from err
     for name, digest in act.before.items():
         if digest is None:
             continue
@@ -410,15 +438,23 @@ def _check_record(ctx: Context, act: Action, folder: Path) -> None:
 def _changed_since(ctx: Context, act: Action) -> list[str]:
     """Files whose current state isn't what the action left, or that appeared under a declared folder."""
     changed: list[str] = []
+    made = {os.path.normcase(d) for d in act.created_dirs}
     for name in sorted({*act.before, *act.after}):
         full = ctx.data / name
         now = _hash_file(full) if full.is_file() else None
-        if now != act.after.get(name):
+        # a folder or a link where the action left no file (and made no folder) is a change too
+        if now != act.after.get(name) or (now is None and os.path.lexists(full)
+                                          and os.path.normcase(name) not in made):
             changed.append(name)
     known = {n for n, d in act.after.items() if d is not None}
     for rel in act.paths:
-        for name in _walk(ctx, rel)[0]:
+        found_files, found_dirs = _walk(ctx, rel)
+        for name in found_files:
             if name not in known and name not in changed:
+                changed.append(name)
+        for name in found_dirs:                  # a folder the action made holds only folders it made
+            if os.path.normcase(name) not in made and name not in changed and any(
+                    _overlap(name, d) and len(_norm(name)) >= len(_norm(d)) for d in act.created_dirs):
                 changed.append(name)
     return sorted(changed)
 
@@ -426,7 +462,7 @@ def _changed_since(ctx: Context, act: Action) -> list[str]:
 def _timeline_owner(rel: str) -> tuple[str | None, str | None]:
     """(app, idea) of a timeline file's data-relative name."""
     parts = rel.split("/")
-    return (parts[1], None) if parts[0] == "projects" else (None, parts[2][:-len(".jsonl")])
+    return (parts[1], None) if parts[0].lower() == "projects" else (None, parts[2][:-len(".jsonl")])
 
 
 def take_back(ctx: Context, action_id: str) -> list[str]:
@@ -446,14 +482,11 @@ def take_back(ctx: Context, action_id: str) -> list[str]:
         done: list[str] = []
         for name, digest in sorted(act.after.items()):
             if digest is not None and act.before.get(name) is None:
-                with contextlib.suppress(FileNotFoundError):
-                    (ctx.data / name).unlink()
+                files.unlink(ctx.data / name)
                 done.append(name)
         for name, digest in sorted(act.before.items()):
             if digest is not None:
-                target = ctx.data / name
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(files.safe(folder / "before", name), target)
+                _restore(files.safe(folder / "before", name), ctx.data / name)
                 done.append(name)
         touched = _remove_entries(ctx, act)
         _remove_created(ctx, act, touched)
@@ -484,10 +517,12 @@ def _remove_created(ctx: Context, act: Action, touched: list[Path]) -> None:
             name = f"{rel}/{child}"
             if _is_timeline(name) and (folder / child).is_file():
                 app, idea = _timeline_owner(name)
-                if not timeline.read(ctx, app=app, idea=idea):
-                    (folder / child).unlink()
-                    if folder / child not in touched:
-                        touched.append(folder / child)
+                try:
+                    dropped = timeline.drop_if_empty(ctx, app=app, idea=idea)
+                except (files.UnsafePath, ValueError):        # not a timeline a name can own: left as it is
+                    continue
+                if dropped and folder / child not in touched:
+                    touched.append(folder / child)
     for rel in sorted(act.created_dirs, key=lambda r: len(_norm(r)), reverse=True):
         _rmdir(files.safe(ctx.data, rel))
 
@@ -506,7 +541,9 @@ def _commit(ctx: Context, act: Action, touched: list[Path]) -> None:
 
 def prune(ctx: Context, now: float) -> int:
     """Delete the journals of actions whose work began more than 30 days before `now`, and crash leftovers
-    (a folder without action.json) older than an hour. An action whose work never began is kept."""
+    (a folder without action.json) older than an hour. An action whose work never began is kept. A folder whose
+    action.json is there but can't be read goes after 30 days. Folder ages are by the real clock, never `now`;
+    links and junctions are skipped."""
     root = _action_dir(ctx)
     removed = 0
     with ctx.lock("journal", timeout=LOCK_TIMEOUT):
@@ -514,14 +551,18 @@ def prune(ctx: Context, now: float) -> int:
             names = sorted(os.listdir(root))
         except OSError:
             return 0
+        real = time.time()                       # file times are the OS's: never compared with an injected `now`
         for name in names:
             folder = root / name
-            if not folder.is_dir():
+            if folder.is_symlink() or folder.is_junction() or not folder.is_dir():
                 continue
             act = _load(folder)
             if act is None:
+                # no action.json: a crash leftover after an hour; one that is there but can't be read still
+                # holds the user's backups, so it waits out the 30 days like any other journal
+                limit = ORPHAN_AGE if not (folder / "action.json").exists() else KEEP_DAYS * 86400.0
                 try:
-                    old = now - folder.stat().st_mtime > ORPHAN_AGE
+                    old = real - folder.stat().st_mtime > limit     # real time: `real` is time.time()
                 except OSError:
                     continue
                 if old:

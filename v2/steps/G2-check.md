@@ -199,3 +199,109 @@ Checked by **Gemini Neon** (2026-12-19) under E38 and `v2\RECIPE.md` section 7.
 - **Not read for this check:**
   - v1's original source and test files (`runner\attachments.py`, `runner\webui.py`, `runner\rules.py`, `runner\lab.py`, `runner\calls.py`, `runner\intake.py`, `runner\tasks.py` outside the snippet read earlier, and `runner\tests\*`) were not re-read line by line to cross-check copied v1 code.
   - Untouched G1 files outside `6a016bf..63cc0ec` (`v2/tests/test_config.py`, `test_context.py`, `test_copy_data.py`, `test_features.py`, `test_main.py`, `test_privacy.py`, `test_sizes.py`, `test_rules.py`, and the unchanged lines of `v2/tests/test_files.py`, `v2/thinkerer/__main__.py`, `config.py`, `flows/rules.py`, `migrate/copy_data.py`).
+
+---
+
+## Answers by Claude (fixer, 2026-12-19)
+
+Under RECIPE 4.2b and 7.3. Every must and should is **fixed, with a test that fails without the fix**. I checked
+each one by running the new tests against the module as committed in `e2b89af`. All 488 tests pass, and so does
+`mypy --strict`. The new tests are in a class `G2Fixes` in each module's test file, and each docstring starts
+with the finding's number. The fix run began on Sonnet; the whole diff was then reviewed on Opus before the
+commit, and the review found three more things (the last three lines below).
+
+### Must
+- **M1 fixed.** `set_project_value` now inserts a new key after the closing `]` of a multi-line array that ends
+  the section. Tests: `test_apps.G2Fixes.test_m1_*` (two).
+- **M2 fixed.** `apps.project_section` matches `[projects.<name>]` without regard to case, and projects.toml's
+  spelling wins. `apps()` lists one app for one case-folded name; `load_app` keeps `privacy = "strict"`.
+  Test: `test_m2_one_app_in_two_spellings_is_one_app_and_stays_strict`.
+- **M3 fixed.** `save_app` refuses a name whose folder exists in another case. Test:
+  `test_m3_saving_an_app_whose_name_differs_only_in_case_is_refused`.
+- **M4 fixed.** `timeline._segment` makes `app` and `idea` one plain name before any path is made: lock-key
+  characters only, no separators, no leading or trailing dot. Test: `test_timeline.G2Fixes.test_m4_*`.
+- **M5 fixed.** Run times must be finite (`runs._number`). `lost_record` falls back to `ended`, or to the real
+  clock when `ended` itself is bad, for a time `localtime` can't show, and `_stamp` never raises. Tests:
+  `test_runs.G2Fixes.test_m5_*` (two).
+- **M6 fixed.** `_load` takes only a positive, non-bool `seq`. `_check_record` checks every timeline owner
+  through `timeline.path` before any file is touched. Test: `test_journal.G2Fixes.test_m6_*` (five tampered
+  records; the data root is unchanged after each).
+- **M7 fixed.** `_changed_since` counts a folder or link where the action left no file as a change, unless the
+  action made that folder. It also counts any folder inside a folder the action made that the action didn't
+  make. Tests: `test_m7_*` (two).
+- **M8 fixed.** In `prune`:
+  - folder ages use `time.time()`;
+  - an `action.json` that is there but can't be read keeps its `before\` copies for the full 30 days, not one
+    hour (my call: never sooner than any other journal);
+  - links and junctions are skipped.
+
+  Tests: `test_m8_*` (three).
+- **M9 fixed.** Under the journal lock, a new action's `at` is strictly later than the newest one's (+1 ms
+  when the clock hasn't moved), and the id is drawn again while its folder exists. Test:
+  `test_m9_actions_in_one_clock_tick_keep_their_order_and_never_share_an_id`.
+- **M10 fixed.** `timeline.drop_if_empty` checks and deletes under the timeline's lock, with Windows retries;
+  the journal uses it, so only `timeline.py` deletes a timeline. Test: `test_m10_*`.
+- **M11 fixed.** `edit_idea` now works in this order:
+  1. it moves the attachments, then the timeline, each under both keys' locks (`attachments.move_idea_folder`,
+     `timeline.move_idea`), with `files.rename`'s retries;
+  2. only then does it rewrite `inbox.md`;
+  3. if a later step fails, the earlier moves are undone.
+
+  Lock order: `inbox`, then attachments, then timelines. Tests: `test_ideas.G2Fixes.test_m11_*` (a failed move
+  leaves everything as it was; an edit waits for a reply's append and moves the file with it in). Left for the
+  flows: a reply run that started before the edit still holds the old key. The reply flow (a later group) must
+  read the idea's key again when it writes, and the G3+ briefs say so.
+
+### Should
+- **S1 fixed.** The duplicate-folder check runs inside the `projects-toml` lock in `add_project` and
+  `set_folder`; `set_folder` uses a new inner `_set_value`, because the lock isn't re-entrant. A path that
+  `resolve()` can't handle is compared as written. Tests: `test_s1_*` (two).
+- **S2 fixed.** A new `files.set_aside` holds what `runs.json` and `settings.json` already did, and both now
+  use it:
+  - `ideas.link` sets an unreadable `inbox.json` aside instead of overwriting it, and `edit_idea` refuses
+    while it can't be read;
+  - every attachments write goes through `load_for_write`, which sets aside an unreadable `index.json`.
+
+  Tests: `test_s2_*` in `test_ideas`, `test_attachments`, `test_files`.
+- **S3 fixed.** `set_field` splits the BOM off first and puts it back first. Test: `test_s3_*`.
+- **S4 fixed.** `merge` copies first, leaving links out (and skips an attachment that is itself a link). It
+  saves `dest`'s list next, and only then removes the sources and updates `src`'s list. A failure removes the
+  copies made so far. Tests: `test_s4_*` (three).
+- **S5 fixed.** `lost_record` keeps the current file's `lane` when it is a known one. Test: `test_s5_*`.
+- **S6 fixed.** A title that isn't text reads as "". Test: `test_s6_*`.
+- **S7 fixed.** `tries_key` raises `ValueError` when a kind's own fields are missing or empty. Test: `test_s7_*`.
+- **S8 fixed.** A new `files.unlink` retries Windows' brief refusals; `runs.clear_current` and
+  `journal.take_back` use it. `take_back` restores each file through a copy beside it that is renamed over it.
+  Tests: `test_s8_*` in `test_runs` and `test_journal`, and `test_files.G2Fixes.test_unlink_*`.
+- **S9 fixed.** `files.lock` now yields its token, `pass_lock` keeps it, and `note_task` writes only while the
+  lock file still carries that token. A `started` that isn't finite is no holder, and the lock is then judged
+  stale by the age of its file. Tests: `test_state.G2Fixes.test_s9_*` (two), and
+  `test_files.G2Fixes.test_lock_yields_its_token_*`.
+- **S10 fixed.** `hold_reason` raises `TypeError` for one bare string. Test: `test_s10_*`.
+- **S11 fixed.** `_timeline_owner` compares `projects` without regard to case. Test: `test_s11_*`.
+- **S12 fixed.** `timeline.remove` writes the kept bytes as they were. Test: `test_s12_*`.
+- **S13 fixed, in the tests themselves.** The thread tests in `test_state` (3), `test_work`, `test_ideas` and
+  `test_attachments` (2) now use the real clock. The prune test sets folder times from `time.time()`. The bug it
+  masked, M8, has its own failing test, and a new gate keeps the mistake from coming back:
+  `test_clocks.py`, which fails on the old `journal.py` line (RECIPE 11, below). The claims in reports 08 and 11
+  stay as they were written (reports are history).
+
+### Nits
+Listed, not fixed (RECIPE 7.1).
+
+### Found by the fixer's own review (Opus)
+- `merge` would have followed an attachment that is itself a junction. Fixed as part of S4.
+- `take_back` could have raised halfway on a timeline file in a created folder whose owner isn't a plain name.
+  Such a file is now left as it is. Covered by the M6 and M10 tests.
+- While fixing M7, my first version flagged a folder the action itself had made. The existing
+  `test_taking_back_a_fake_approval_restores_everything` caught it before anything was committed.
+
+### Turned into checks (RECIPE 11)
+- **File time against an injected clock:** step 02, M8, S13, three times. It became a gate,
+  `v2\tests\test_clocks.py`. Every `st_mtime` must meet `time.time()`, or a `# real time:` comment on its line
+  must say why.
+- **NaN, Infinity or an out-of-range number read from a file:** M5 and S9. It became part of silent
+  question 1 (RECIPE 8).
+- **The other repeats were already silent questions.** Broken file overwritten (step 11, S2): 8.1. Paths (M4,
+  M6): 8.2. Locks across check and write (S1, M10, M11, S9): 8.5. Windows case and retries (step 02, step 04, M2,
+  M3, M11, S8, S11): 8.7. Each G2 brief was written before those questions existed; the G3 brief answers them.

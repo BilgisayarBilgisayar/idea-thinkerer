@@ -4,6 +4,7 @@ import support  # noqa: F401
 import hashlib
 import json
 import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -227,6 +228,7 @@ class LinkTests(unittest.TestCase):
         """I006: link takes the inbox lock, so two writers lose nothing."""
         with support.temp_root() as root:
             ctx = make_ctx(root)
+            ctx.clock = time.time  # a real clock: locks read file times (G2 check S13)
             threads = [threading.Thread(target=ideas.link, args=(ctx, f"L{i}"), kwargs={"proposal": f"p{i}.md"})
                        for i in range(8)]
             for t in threads:
@@ -395,6 +397,104 @@ class LockTests(unittest.TestCase):
             (locks / "inbox.lock").write_text(json.dumps({"pid": 1, "started": support.NOW - 1000}), encoding="utf-8")
             with ctx.lock("inbox", timeout=0, stale_after=600):
                 pass
+
+
+class G2Fixes(unittest.TestCase):
+    """The G2 group check's findings on store\\ideas.py (v2\\steps\\G2-check.md)."""
+
+    def setUp(self):
+        self._cm = support.temp_root()
+        self.root = self._cm.__enter__()
+        self.addCleanup(self._cm.__exit__, None, None, None)
+        self.ctx = make_ctx(self.root, piano={})
+
+    def attach(self, line: str) -> Path:
+        key = ideas.idea_key(line)
+        folder = self.root / "ideas" / "attachments" / key
+        folder.mkdir(parents=True)
+        (folder / "a.txt").write_text("a", encoding="utf-8")
+        tl = self.root / "ideas" / "timelines" / f"{key}.jsonl"
+        tl.parent.mkdir(parents=True, exist_ok=True)
+        tl.write_text('{"seq":1}\n', encoding="utf-8")
+        return folder
+
+    def test_m11_a_move_that_fails_leaves_the_inbox_and_the_folders_as_they_were(self):
+        """M11, I006: if the timeline can't be moved (Windows holds it), nothing is changed: not the inbox,
+        and the attachments folder that had already moved goes back."""
+        from unittest import mock
+        path = write_inbox(self.ctx, INBOX)
+        old_folder = self.attach("Second idea")
+        before = path.read_bytes()
+        real = files.rename
+
+        def refuse(src, dst):
+            if str(src).endswith(".jsonl"):
+                raise PermissionError("a reply has it open")
+            real(src, dst)
+
+        with mock.patch.object(files, "rename", refuse):
+            with self.assertRaises(PermissionError):
+                ideas.edit_idea(self.ctx, ideas.idea_key("Second idea"), "Second idea, sharper")
+        self.assertEqual(path.read_bytes(), before)
+        self.assertTrue((old_folder / "a.txt").is_file())
+        self.assertFalse((self.root / "ideas" / "attachments" / ideas.idea_key("Second idea, sharper")).exists())
+
+    def test_m11_the_move_waits_for_the_timeline_and_attachment_locks(self):
+        """M11, I006: an edit holds both keys' locks while it moves, so it waits for a reply in the middle of an
+        append and moves the file with that entry in it."""
+        import time
+        ctx = Context(data=self.root, code=support.CODE, config={}, settings={}, projects={"piano": {}})
+        write_inbox(ctx, INBOX)
+        old = ideas.idea_key("Second idea")
+        self.attach("Second idea")
+        tl = self.root / "ideas" / "timelines" / f"{old}.jsonl"
+        done: list[str | None] = []
+        with ctx.lock(f"timeline-idea-{old}"):
+            t = threading.Thread(target=lambda: done.append(ideas.edit_idea(ctx, old, "Second idea, sharper")))
+            t.start()
+            time.sleep(0.3)
+            self.assertEqual(done, [])                               # still waiting
+            files.append_line(tl, '{"seq":2}')
+        t.join(30)
+        self.assertEqual(done, ["Second idea, sharper"])
+        moved = self.root / "ideas" / "timelines" / f"{ideas.idea_key('Second idea, sharper')}.jsonl"
+        self.assertEqual(moved.read_text(encoding="utf-8"), '{"seq":1}\n{"seq":2}\n')
+        self.assertFalse(tl.exists())
+
+    def test_s2_a_broken_inbox_json_is_set_aside_not_overwritten_by_link(self):
+        """S2, I006: link keeps the unreadable file as inbox.json.broken-<epoch> and starts a new list."""
+        ideas_dir = self.root / "ideas"
+        ideas_dir.mkdir(parents=True)
+        (ideas_dir / "inbox.json").write_text("{not json", encoding="utf-8")
+        ideas.link(self.ctx, "Second idea", proposal="second.md")
+        self.assertEqual(ideas.links(self.ctx)["Second idea"]["proposal"], "second.md")
+        kept = [p for p in ideas_dir.iterdir() if p.name.startswith("inbox.json.broken-")]
+        self.assertEqual(len(kept), 1)
+        self.assertEqual(kept[0].read_text(encoding="utf-8"), "{not json")
+        (ideas_dir / "inbox.json").write_text("[1, 2]", encoding="utf-8")          # valid JSON, not a dict
+        ideas.link(self.ctx, "Third idea", proposal="third.md")
+        self.assertEqual(len([p for p in ideas_dir.iterdir() if p.name.startswith("inbox.json.broken-")]), 2)
+
+    def test_s2_an_idea_is_not_editable_while_inbox_json_cannot_be_read(self):
+        """S2, I006: a broken inbox.json would make every written-up idea look free, so edit_idea refuses."""
+        path = write_inbox(self.ctx, INBOX)
+        (self.root / "ideas" / "inbox.json").write_text("{not json", encoding="utf-8")
+        before = path.read_bytes()
+        with self.assertRaises(IdeaError) as cm:
+            ideas.edit_idea(self.ctx, ideas.idea_key("Second idea"), "Changed")
+        self.assertIn("inbox.json", str(cm.exception))
+        self.assertEqual(path.read_bytes(), before)
+        (self.root / "ideas" / "inbox.json").write_text("", encoding="utf-8")        # empty is just no links
+        self.assertEqual(ideas.edit_idea(self.ctx, ideas.idea_key("Second idea"), "Changed"), "Changed")
+
+    def test_s3_a_field_on_the_first_line_of_a_file_with_a_bom_is_set_in_place(self):
+        """S3, I006: set_field finds "State:" on line one after the BOM and keeps the BOM first, once."""
+        text = "\ufeffState: BLOCKED\nbody\n"
+        self.assertEqual(ideas.set_field(text, "State", "ACTIVE"), "\ufeffState: ACTIVE\nbody\n")
+        self.assertEqual(ideas.set_field(text, "State", "BLOCKED"), text)
+        self.assertEqual(ideas.set_field("\ufeffbody\n", "State", "ACTIVE"), "\ufeffState: ACTIVE\nbody\n")
+        self.assertEqual(ideas.set_field("\ufeff# T\r\nbody\r\n", "State", "ACTIVE"),
+                         "\ufeff# T\r\nState: ACTIVE\r\nbody\r\n")
 
 
 if __name__ == "__main__":

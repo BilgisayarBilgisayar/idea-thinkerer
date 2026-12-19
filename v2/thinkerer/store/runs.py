@@ -9,6 +9,7 @@ Models: v1's `idle_runner.task_key`, `cost_key`, `crash_record` and `recover_los
 from __future__ import annotations
 
 import json
+import math
 import re
 import time
 from dataclasses import dataclass, field, fields
@@ -40,8 +41,17 @@ ID_RE = re.compile(r"\d{8}-\d{6}-[a-z_]+(-crash)?")
 VERDICTS = ("clear", "count", "keep")
 
 
+LATEST = 32_503_680_000.0            # the year 3000: later than any time the local clock can show
+
+
 def _number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    """A real, finite number (NaN and infinity are not times, and json would write them as non-JSON)."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _time(value: Any) -> bool:
+    """A number `time.localtime` can show."""
+    return _number(value) and 0 <= value <= LATEST
 
 
 @dataclass(frozen=True)
@@ -122,7 +132,11 @@ def record(**given: Any) -> RunRecord:
 
 def _stamp(now: float, kind: str, crash: bool = False) -> str:
     slug = re.sub(r"[^a-z_]", "_", kind.lower()) or "run"
-    return time.strftime("%Y%m%d-%H%M%S", time.localtime(now)) + f"-{slug}" + ("-crash" if crash else "")
+    try:
+        when = time.strftime("%Y%m%d-%H%M%S", time.localtime(now))
+    except (OverflowError, OSError, ValueError):
+        when = time.strftime("%Y%m%d-%H%M%S", time.localtime(0))
+    return when + f"-{slug}" + ("-crash" if crash else "")
 
 
 def crash_record(*, kind: str, title: str, target: str, app: str | None, work: str | None, phase: str | None,
@@ -141,9 +155,10 @@ def lost_record(current: dict[str, Any], ended: float) -> RunRecord:
     missing or odd field: a bad id is made up, an unknown cost type falls back to `step`."""
     kind = current.get("kind")
     kind = kind if isinstance(kind, str) and kind else "run"
+    if not _time(ended):
+        ended = time.time()                                  # a caller's bad clock can't stop crash recovery
     raw_start = current.get("started")
-    started = float(raw_start) if isinstance(raw_start, (int, float)) and not isinstance(raw_start, bool) \
-        else ended
+    started = float(raw_start) if isinstance(raw_start, (int, float)) and _time(raw_start) else ended
     run_id = current.get("run_id")
     if not isinstance(run_id, str) or not ID_RE.fullmatch(run_id):
         run_id = _stamp(started, kind)
@@ -155,6 +170,10 @@ def lost_record(current: dict[str, Any], ended: float) -> RunRecord:
         if key not in COST_KEYS:
             key = "step"
 
+    lane = current.get("lane")
+    if lane not in LANES:
+        lane = "reply" if kind == "reply" else "main"
+
     def text(name: str, *alt: str) -> str | None:
         for n in (name, *alt):
             value = current.get(n)
@@ -164,7 +183,7 @@ def lost_record(current: dict[str, Any], ended: float) -> RunRecord:
 
     return record(id=run_id, kind=kind, title=title, target=text("target") or "", app=text("app"),
                   work=text("work", "slug"), phase=text("phase"), cost_key=key,
-                  lane="reply" if kind == "reply" else "main", ok=False, note="stopped unexpectedly",
+                  lane=lane, ok=False, note="stopped unexpectedly",
                   stop=LOST, started=started, ended=max(ended, started), log=text("log"), model=text("model"))
 
 
@@ -192,13 +211,7 @@ def _stored(ctx: Context) -> list[Any] | None:
 
 
 def _set_aside(ctx: Context) -> None:
-    path = runs_path(ctx)
-    n = int(ctx.clock())
-    target = path.with_name(f"{path.name}.broken-{n}")
-    while target.exists():
-        n += 1
-        target = path.with_name(f"{path.name}.broken-{n}")
-    files.rename(path, target)
+    target = files.set_aside(runs_path(ctx), ctx.clock)
     ctx.log.warning("runs.json could not be read; kept as %s and started a new list", target.name)
 
 
@@ -222,7 +235,8 @@ def legacy_cost_key(r: dict[str, Any]) -> str:
     """v1's `cost_key`, word for word: which cost a v1 record belongs to, read from its title (K001, K017)."""
     kind = r.get("kind", "")
     if kind == "execute":
-        title = r.get("title", "")
+        title = r.get("title")
+        title = title if isinstance(title, str) else ""
         return ("plan" if title.endswith("plan the steps")
                 else "outline" if title.endswith(("outline the plan", "detail the plan"))   # the old name
                 else "brief" if re.search(r"brief for steps? \d+(-\d+)?$", title)
@@ -259,16 +273,26 @@ def cost_key(r: dict[str, Any]) -> str:
 
 def tries_key(kind: str, *, line: str | None = None, proposal: str | None = None, work: str | None = None,
               phase: str | None = None, step: int = 0, app: str | None = None, key: str | None = None) -> str:
-    """The attempts key of a task (S024; v1's `task_key`, unchanged so attempts.json migrates as it is)."""
+    """The attempts key of a task (S024; v1's `task_key`, unchanged so attempts.json migrates as it is).
+    ValueError when a kind's own fields are missing: a key made of "None" would be shared by every such task."""
+    def need(**given: Any) -> None:
+        missing = [n for n, v in given.items() if v is None or v == ""]
+        if missing:
+            raise ValueError(f"tries_key({kind!r}) needs {', '.join(missing)}")
+
     if kind == "propose":
+        need(line=line)
         return f"propose:{line}"
     if kind == "revise":
+        need(proposal=proposal)
         return f"revise:{proposal}"
     if kind == "suggest":
         return "suggest:"
     if kind == "execute":
+        need(work=work, phase=phase)
         return f"execute:{work}:{phase}:{step}"
     if kind in ("project_change", "requests", "project_looks"):   # a new change, or a new try, counts afresh
+        need(app=app, key=key)
         return f"{kind}:{app}:{key}"
     return f"{kind}:{app or ''}"
 
@@ -366,7 +390,4 @@ def clear_current(ctx: Context, lane: str, run_id: str) -> None:
     path = current_path(ctx, lane)
     cur = read_current(ctx, lane)
     if cur is not None and cur.get("run_id") == run_id:
-        try:
-            path.unlink()
-        except FileNotFoundError:
-            pass
+        files.unlink(path)

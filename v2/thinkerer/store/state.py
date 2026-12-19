@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import fnmatch
+import math
 import os
 import time
 from pathlib import Path
@@ -42,18 +43,27 @@ def _lock_path(ctx: Context) -> Path:
     return ctx.state / "lock.json"
 
 
+_HELD: dict[str, str] = {}          # lock file -> the token this process's pass holds it with
+
+
 @contextlib.contextmanager
 def pass_lock(ctx: Context) -> Iterator[None]:
     """Hold state\\lock.json for one pass; `files.Locked` at once when another live pass holds it."""
-    with files.lock(_lock_path(ctx), stale_after=PASS_STALE, timeout=0, clock=ctx.clock):
-        yield
+    path = _lock_path(ctx)
+    with files.lock(path, stale_after=PASS_STALE, timeout=0, clock=ctx.clock) as token:
+        _HELD[str(path)] = token
+        try:
+            yield
+        finally:
+            _HELD.pop(str(path), None)
 
 
 def lock_holder(ctx: Context) -> dict[str, Any] | None:
     """The live holder of the pass lock (its process alive, under 3 hours old), or None."""
     info = _dict(_lock_path(ctx))
     pid, started = info.get("pid"), info.get("started")
-    if not isinstance(pid, int) or isinstance(pid, bool) or not isinstance(started, (int, float)) or isinstance(started, bool):
+    if not isinstance(pid, int) or isinstance(pid, bool) or not isinstance(started, (int, float)) \
+            or isinstance(started, bool) or not math.isfinite(started):
         return None
     if files.pid_alive(pid) and ctx.clock() - started <= PASS_STALE:
         return info
@@ -62,10 +72,11 @@ def lock_holder(ctx: Context) -> dict[str, Any] | None:
 
 def note_task(ctx: Context, title: str, *, app: str | None = None, work: str | None = None) -> None:
     """Put the task now running into this process's lock (for "what is it doing now"); pid, started and
-    token stay, so the release still matches. Nothing happens when the lock is not this process's."""
+    token stay, so the release still matches. Nothing happens when the lock is not this pass's: another
+    process's, or one taken over from it (a different token) while it slept."""
     path = _lock_path(ctx)
     info = _dict(path)
-    if info.get("pid") != os.getpid():
+    if info.get("pid") != os.getpid() or info.get("token") != _HELD.get(str(path)):
         return
     for key in ("task", "task_started", "app", "work"):
         info.pop(key, None)
@@ -184,7 +195,9 @@ def holds(ctx: Context) -> dict[str, str]:
 
 def hold_reason(hold: dict[str, str], kind: str, targets: Collection[str]) -> str | None:
     """Why `<kind>:<target>` is held (patterns with * wildcards, first match wins, as v1's `held_by_you`);
-    a task with no target is `<kind>:`."""
+    a task with no target is `<kind>:`. `targets` is a collection of names, never one bare string."""
+    if isinstance(targets, str):
+        raise TypeError("hold_reason takes a collection of targets, not one string (it would split it into letters)")
     names = [f"{kind}:{t}" for t in targets] or [f"{kind}:"]
     return next((str(why) for pat, why in hold.items() for n in names if fnmatch.fnmatchcase(n, pat)), None)
 
@@ -245,12 +258,7 @@ def update_settings(ctx: Context, changes: dict[str, Any]) -> dict[str, Any]:
         if isinstance(raw, dict):
             data: dict[str, Any] = raw
         else:
-            n = int(ctx.clock())
-            target = path.with_name(f"{path.name}.broken-{n}")
-            while target.exists():
-                n += 1
-                target = path.with_name(f"{path.name}.broken-{n}")
-            files.rename(path, target)
+            target = files.set_aside(path, ctx.clock)
             ctx.log.warning("settings.json could not be read; kept as %s and started anew", target.name)
             data = {}
         for key, value in changes.items():

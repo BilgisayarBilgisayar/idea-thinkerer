@@ -618,5 +618,53 @@ class OnlyFilesWrites(unittest.TestCase):
         self.assertEqual(len(self.problems(tree, "t")), 4)
 
 
+class G2Fixes(unittest.TestCase):
+    """Helpers the G2 fixes added to store\\files.py (v2\\steps\\G2-check.md)."""
+
+    def test_unlink_retries_then_gives_up_and_a_missing_file_is_fine(self):
+        """S8: a refusal Windows makes for an instant is retried five times, then raised."""
+        from unittest import mock
+        with temp_root() as root:
+            target = root / "t.txt"
+            target.write_text("x")
+            calls: list[int] = []
+            real = Path.unlink
+
+            def refuse(self: Path, missing_ok: bool = False) -> None:
+                if self == target:
+                    calls.append(1)
+                    raise PermissionError("in use")
+                real(self, missing_ok=missing_ok)
+
+            with mock.patch.object(Path, "unlink", refuse):
+                with self.assertRaises(PermissionError):
+                    files.unlink(target)
+            self.assertEqual(len(calls), 5)
+            target.unlink()
+            files.unlink(target)
+
+    def test_set_aside_never_overwrites_an_earlier_set_aside(self):
+        """S2: a file that can't be read is renamed to <name>.broken-<epoch>, with a free name each time."""
+        with temp_root() as root:
+            target = root / "inbox.json"
+            for text in ("one", "two"):
+                target.write_text(text)
+                files.set_aside(target, lambda: 1234.0)
+            self.assertEqual(sorted(p.name for p in root.iterdir()), ["inbox.json.broken-1234", "inbox.json.broken-1235"])
+            self.assertEqual((root / "inbox.json.broken-1234").read_text(), "one")
+
+    def test_lock_yields_its_token_and_a_non_finite_started_is_stale_by_mtime(self):
+        """S9: the token in the lock file is the one the `with` gets; a record with started=Infinity is judged by its file."""
+        with temp_root() as root:
+            path = root / "l.lock"
+            with files.lock(path, stale_after=600) as token:
+                self.assertEqual(json.loads(path.read_text())["token"], token)
+            path.write_text(json.dumps({"pid": os.getpid(), "started": float("inf")}))
+            old = time.time() - 3600
+            os.utime(path, (old, old))
+            with files.lock(path, stale_after=600, timeout=0.5):
+                pass
+
+
 if __name__ == "__main__":
     unittest.main()

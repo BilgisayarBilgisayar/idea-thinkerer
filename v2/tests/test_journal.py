@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import threading
 import time
+import types
 import unittest
 from pathlib import Path
 from typing import Any
@@ -455,9 +456,10 @@ class PruneTests(Base):
         now = begun.at + 40 * day
         old_orphan = self.ctx.state / "actions" / "20260101-000000-x-aaaa"
         new_orphan = self.ctx.state / "actions" / "20261218-000000-x-bbbb"
+        real = time.time()                                  # folder times are the OS's, never the injected clock
         for orphan, age in ((old_orphan, 2 * 3600), (new_orphan, 60)):
             orphan.mkdir()
-            os.utime(orphan, (now - age, now - age))
+            os.utime(orphan, (real - age, real - age))
         self.assertEqual(journal.prune(self.ctx, now), 2)      # the begun one and the old orphan
         left = {p.name for p in (self.ctx.state / "actions").iterdir()}
         self.assertEqual(left, {never.id, new_orphan.name})
@@ -478,6 +480,192 @@ class PruneTests(Base):
         runs.append(self.ctx, make_run(id="20261218-090200-reply", kind="reply", cost_key="reply", lane="reply",
                                        started=a.at + 10))
         self.assertEqual(journal.prune(self.ctx, a.at + 100 * 86400.0), 0)
+
+
+def make_link(link: Path, target: Path) -> bool:
+    """A symlink, or failing that a junction (no rights needed); False if neither can be made here."""
+    try:
+        os.symlink(target, link, target_is_directory=True)
+        return True
+    except (OSError, NotImplementedError):
+        pass
+    if os.name == "nt":
+        done = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True)
+        return done.returncode == 0
+    return False
+
+
+class G2Fixes(Base):
+    """The G2 group check's findings on store\\journal.py and its neighbours (v2\\steps\\G2-check.md)."""
+
+    def tamper(self, a: journal.Action, edit: Any) -> None:
+        path = self.ctx.state / "actions" / a.id / "action.json"
+        data = json.loads(path.read_bytes())
+        edit(data)
+        files.write_json(path, data)
+
+    def test_m6_a_bad_timeline_owner_or_seq_refuses_before_any_file_is_touched(self):
+        """M6, E33: a tampered timeline entry (an owner that leaves projects, a bool or zero seq) raises
+        JournalError and the data root is exactly as it was."""
+        for n, entry in enumerate(({"app": "../../outside", "seq": 1}, {"app": "a/b", "seq": 1},
+                                   {"idea": "..\\x", "seq": 1}, {"app": "x", "seq": True},
+                                   {"app": "x", "seq": 0})):
+            with self.subTest(n):
+                a = self.approve()
+                self.tamper(a, lambda d, e=entry: d["timeline"].append(e))
+                snap = (tree(self.ctx.ideas), tree(self.ctx.projects_dir))
+                with self.assertRaises(journal.JournalError):
+                    journal.take_back(self.ctx, a.id)
+                self.assertEqual((tree(self.ctx.ideas), tree(self.ctx.projects_dir)), snap)
+                journal._rmtree(self.ctx.state / "actions" / a.id)
+                self.restore_after_approve()
+
+    def restore_after_approve(self) -> None:
+        """Back to the state before approve(), by hand, so the next subtest can approve again."""
+        files.write_bytes(self.ctx.ideas / "inbox.json", INBOX)
+        files.write_text(self.ctx.ideas / "proposals" / "x.md", "# X\r\n\r\nText\r\n")
+        journal._rmtree(self.ctx.projects_dir / "x")
+        timeline.remove(self.ctx, {1, 2, 3, 4, 5, 6, 7, 8, 9}, idea="i1")
+        timeline.append(self.ctx, {"who": "you", "kind": "message", "text": "first"}, idea="i1")
+
+    def test_m7_a_folder_where_a_deleted_file_was_refuses_and_nothing_is_copied_into_it(self):
+        """M7, E33: the action deleted proposals\\x.md; a folder of that name appeared. Take it back refuses."""
+        a = self.approve()
+        (self.ctx.ideas / "proposals" / "x.md").mkdir()
+        with self.assertRaises(journal.JournalError) as cm:
+            journal.take_back(self.ctx, a.id)
+        self.assertIn("ideas/proposals/x.md", str(cm.exception))
+        self.assertEqual(os.listdir(self.ctx.ideas / "proposals" / "x.md"), [])
+        self.assertTrue((self.ctx.state / "actions" / a.id / "action.json").is_file())
+
+    def test_m7_a_folder_nobody_made_inside_a_folder_the_action_made_refuses(self):
+        """M7, E33: an empty subfolder in a created folder would stop the folder being removed; it refuses
+        instead, before the journal is deleted."""
+        a = self.approve()
+        (self.ctx.projects_dir / "x" / "work" / "mine").mkdir()
+        with self.assertRaises(journal.JournalError) as cm:
+            journal.take_back(self.ctx, a.id)
+        self.assertIn("projects/x/work/mine", str(cm.exception))
+        self.assertTrue((self.ctx.projects_dir / "x" / "MAP.md").exists())
+
+    def test_m8_prune_judges_folder_age_by_the_real_clock_not_the_injected_now(self):
+        """M8, E33: a just-made crash leftover survives a `now` 31 days ahead; an old one goes whatever `now` is."""
+        root = self.ctx.state / "actions"
+        fresh, old = root / "20261218-000000-x-aaaa", root / "20261218-000001-x-bbbb"
+        for folder in (fresh, old):
+            folder.mkdir(parents=True)
+        os.utime(old, (time.time() - 7200, time.time() - 7200))
+        self.assertEqual(journal.prune(self.ctx, time.time() + 31 * 86400.0), 1)
+        self.assertTrue(fresh.exists())
+        self.assertFalse(old.exists())
+        os.utime(fresh, (time.time() - 7200, time.time() - 7200))
+        self.assertEqual(journal.prune(self.ctx, 1.0), 1)                  # a `now` far in the past
+        self.assertFalse(fresh.exists())
+
+    def test_m8_a_journal_whose_action_json_cannot_be_read_keeps_its_backups(self):
+        """M8, E33: before\\ copies are the user's data: with an unreadable action.json they wait the full
+        30 days instead of going after an hour."""
+        a = self.approve()
+        folder = self.ctx.state / "actions" / a.id
+        files.write_text(folder / "action.json", "{not json")
+        two_hours = time.time() - 7200
+        os.utime(folder, (two_hours, two_hours))
+        self.assertEqual(journal.prune(self.ctx, time.time()), 0)
+        self.assertTrue((folder / "before" / "ideas" / "inbox.json").is_file())
+        long_ago = time.time() - 31 * 86400
+        os.utime(folder, (long_ago, long_ago))
+        self.assertEqual(journal.prune(self.ctx, time.time()), 1)
+        self.assertFalse(folder.exists())
+
+    def test_m8_a_stray_link_in_the_journal_folder_is_skipped(self):
+        """M8, E33: a link or junction in state\\actions\\ neither crashes prune nor is followed."""
+        root = self.ctx.state / "actions"
+        root.mkdir(parents=True, exist_ok=True)
+        outside = self.base / "outside"
+        outside.mkdir()
+        (outside / "keep.txt").write_text("mine", encoding="utf-8")
+        os.utime(outside, (time.time() - 7200, time.time() - 7200))        # old, so an unguarded prune would act
+        if not make_link(root / "20261218-000000-x-cccc", outside):
+            self.skipTest("can't make a link or a junction here")
+        old = self.ctx.state / "actions" / "20260101-000000-x-aaaa"
+        old.mkdir()
+        os.utime(old, (time.time() - 7200, time.time() - 7200))
+        self.assertEqual(journal.prune(self.ctx, time.time()), 1)
+        self.assertTrue((outside / "keep.txt").is_file())
+
+    def test_m9_actions_in_one_clock_tick_keep_their_order_and_never_share_an_id(self):
+        """M9, E33: with a clock that says one time and random ids that sort the wrong way, the later action
+        is still the later one (it can be taken back, the earlier can't) and the ids differ."""
+        from unittest import mock
+        self.ctx.clock = support.fixed_clock()
+        picks = iter(["ffff", "ffff", "0001"])          # the second action first draws the first one's id
+        fake = types.SimpleNamespace(token_hex=lambda n: next(picks))     # only journal's own draws
+        with mock.patch.object(journal, "secrets", fake):
+            with journal.action(self.ctx, "note", "first", ["ideas/a.md"]) as first:
+                files.write_text(self.ctx.ideas / "a.md", "1")
+            with journal.action(self.ctx, "note", "second", ["ideas/a.md"]) as second:
+                files.write_text(self.ctx.ideas / "a.md", "2")
+        self.assertNotEqual(first.id, second.id)
+        self.assertEqual(len(os.listdir(self.ctx.state / "actions")), 2)
+        self.assertLess(first.at, second.at)
+        self.assertEqual([a.id for a in journal.actions(self.ctx)], [second.id, first.id])
+        self.assertEqual(journal.can_take_back(self.ctx, second.id), (True, ""))
+        self.assertEqual(journal.can_take_back(self.ctx, first.id), (False, "A later change built on it"))
+
+    def test_m10_the_timeline_file_is_dropped_under_its_lock_and_a_late_entry_saves_it(self):
+        """M10, E33: drop_if_empty waits for the timeline's lock; an entry appended while it waited keeps the file."""
+        ctx = Context(data=self.ctx.data, code=self.ctx.code, config={}, settings={}, projects={},
+                      log=self.ctx.log)                                   # the real clock, real locks
+        file = timeline.path(ctx, app="z")
+        files.write_text(file, "")
+        result: list[bool] = []
+        with ctx.lock("timeline-app-z"):
+            t = threading.Thread(target=lambda: result.append(timeline.drop_if_empty(ctx, app="z")))
+            t.start()
+            time.sleep(0.3)
+            files.append_line(file, json.dumps({"seq": 1, "at": 1.0, "who": "you", "kind": "message"}))
+        t.join(30)
+        self.assertEqual(result, [False])
+        self.assertTrue(file.is_file())
+        timeline.remove(ctx, {1}, app="z")
+        self.assertTrue(timeline.drop_if_empty(ctx, app="z"))
+        self.assertFalse(file.exists())
+        self.assertFalse(timeline.drop_if_empty(ctx, app="z"))             # nothing there: nothing to drop
+
+    def test_s8_a_restore_leaves_no_temporary_copy_and_overwrites_whole(self):
+        """S8, E33: files come back through a temporary copy that is renamed over the target, and none is left."""
+        a = self.approve()
+        journal.take_back(self.ctx, a.id)
+        left = [p.name for p in self.ctx.ideas.rglob("*") if p.name.endswith(".restore")]
+        self.assertEqual(left, [])
+        self.assertEqual((self.ctx.ideas / "inbox.json").read_bytes(), INBOX)
+
+    def test_s8_unlink_retries_a_refusal_windows_makes_for_an_instant(self):
+        """S8, E33: a PermissionError on delete is retried, then goes on; a missing file is fine."""
+        from unittest import mock
+        target = self.ctx.ideas / "gone.txt"
+        files.write_text(target, "x")
+        real = Path.unlink
+        calls: list[int] = []
+
+        def flaky(self: Path, missing_ok: bool = False) -> None:
+            if self == target and len(calls) < 2:
+                calls.append(1)
+                raise PermissionError("in use")
+            real(self, missing_ok=missing_ok)
+
+        with mock.patch.object(Path, "unlink", flaky):
+            files.unlink(target)
+        self.assertEqual(len(calls), 2)
+        self.assertFalse(target.exists())
+        files.unlink(target)
+
+    def test_s11_a_timeline_owner_is_found_whatever_the_case_of_projects(self):
+        """S11, E33: Projects/x/timeline.jsonl belongs to app x, as _is_timeline already says it is a timeline."""
+        self.assertTrue(journal._is_timeline("Projects/x/timeline.jsonl"))
+        self.assertEqual(journal._timeline_owner("Projects/x/timeline.jsonl"), ("x", None))
+        self.assertEqual(journal._timeline_owner("projects/x/timeline.jsonl"), ("x", None))
+        self.assertEqual(journal._timeline_owner("ideas/timelines/k.jsonl"), (None, "k"))
 
 
 class SourceTests(unittest.TestCase):

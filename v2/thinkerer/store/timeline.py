@@ -9,7 +9,9 @@ A removed entry (Take it back) leaves its `seq` behind: when the highest `seq` i
 """
 from __future__ import annotations
 
+import contextlib
 import json
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -22,6 +24,15 @@ WHO = ("you", "claude", "gemini", "app")
 KINDS = ("message", "reply", "proposal", "decision", "plan", "check", "guide", "looks", "pick", "design",
          "step", "question", "answer", "change", "request", "result", "report", "handover", "note")
 NAME = "timeline.jsonl"
+SEGMENT = re.compile(r"[A-Za-z0-9_.-]{1,160}")     # what `ctx.lock` takes in a key, so one plain name
+
+
+def _segment(name: Any, what: str) -> str:
+    """`name` as the one plain path segment an app's name or an idea's key is; UnsafePath otherwise
+    (no separators, no `.` or `..`, nothing a lock key or a Windows name can't hold)."""
+    if not isinstance(name, str) or not SEGMENT.fullmatch(name) or name.endswith(".") or name.startswith("."):
+        raise files.UnsafePath(f"{what} must be one plain name: {name!r}")
+    return name
 
 
 def _owner(ctx: Context, app: str | None, idea: str | None) -> tuple[str, str, Path, Path]:
@@ -29,15 +40,16 @@ def _owner(ctx: Context, app: str | None, idea: str | None) -> tuple[str, str, P
     if (app is None) == (idea is None):
         raise ValueError("give exactly one of app and idea")
     if app is not None:
-        folder = files.safe(ctx.projects_dir, app)
+        folder = files.safe(ctx.projects_dir, _segment(app, "app"))
         return f"timeline-app-{app}", app, folder / NAME, folder
     assert idea is not None
     folder = ctx.ideas
-    return f"timeline-idea-{idea}", idea, files.safe(folder / "timelines", f"{idea}.jsonl"), folder
+    return f"timeline-idea-{idea}", idea, files.safe(folder / "timelines", f"{_segment(idea, 'idea')}.jsonl"), folder
 
 
 def path(ctx: Context, *, app: str | None = None, idea: str | None = None) -> Path:
-    """`projects\\<app>\\timeline.jsonl`, or `ideas\\timelines\\<idea key>.jsonl` (exactly one is given)."""
+    """`projects\\<app>\\timeline.jsonl`, or `ideas\\timelines\\<idea key>.jsonl` (exactly one is given).
+    An app or idea that isn't one plain name (a `/`, `\\`, `..`) raises files.UnsafePath."""
     return _owner(ctx, app, idea)[2]
 
 
@@ -161,6 +173,31 @@ def remove(ctx: Context, seqs: set[int], *, app: str | None = None, idea: str | 
         kept = [raw for raw, v in zip(lines, parsed) if v is None or not (_live(v) and int(v["seq"]) in gone)]
         if highest in gone:
             kept.append(json.dumps({"seq": highest, "removed": True}, separators=(",", ":")).encode("utf-8"))
-        text = b"\n".join(kept).decode("utf-8", errors="replace") + "\n"
-        files.write_text(file, text)
+        files.write_bytes(file, b"\n".join(kept) + b"\n")          # the kept lines, byte for byte
     return sorted(gone)
+
+
+def move_idea(ctx: Context, old: str, new: str) -> bool:
+    """An idea's key changed (it was edited): move `ideas\\timelines\\<old>.jsonl` to `<new>.jsonl`, under both
+    keys' locks (taken in sorted order). Only when the old file is there and the new one isn't; True if moved."""
+    old_key, _, src, _ = _owner(ctx, None, old)
+    new_key, _, dst, _ = _owner(ctx, None, new)
+    with contextlib.ExitStack() as locks:
+        for key in sorted({old_key, new_key}):
+            locks.enter_context(ctx.lock(key))
+        if not src.is_file() or dst.exists():
+            return False
+        files.rename(src, dst)
+        return True
+
+
+def drop_if_empty(ctx: Context, *, app: str | None = None, idea: str | None = None) -> bool:
+    """Delete the timeline file when it holds no entry (Take it back, for a file the action made), under the
+    timeline's lock so an append can't land between the check and the delete. True if it was deleted."""
+    key, _name, file, _owner_folder = _owner(ctx, app, idea)
+    with ctx.lock(key):
+        if not file.is_file() or any(_live(_parse(raw)) for raw in _lines(file)):
+            return False
+        files.unlink(file)
+        return True
+

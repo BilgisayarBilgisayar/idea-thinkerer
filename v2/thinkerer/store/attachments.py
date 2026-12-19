@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -111,6 +112,24 @@ def load(folder: Path) -> list[Entry]:
     return [e for e in data if isinstance(e, dict) and e.get("name")] if isinstance(data, list) else []
 
 
+def load_for_write(ctx: "Context", folder: Path) -> list[Entry]:
+    """`load`, for a caller that is about to `save` (under the folder's lock): an index.json that is there but
+    can't be read as a list is never overwritten. It is renamed to `index.json.broken-<epoch>` first, and the
+    list starts empty."""
+    path = folder / INDEX
+    if path.exists():
+        try:
+            raw = path.read_bytes().decode("utf-8")
+            value = json.loads(raw) if raw.strip() else []
+        except (OSError, ValueError):
+            value = None
+        if not isinstance(value, list):
+            target = files.set_aside(path, ctx.clock)
+            ctx.log.warning("%s could not be read; kept as %s and started anew", path, target.name)
+            return []
+    return load(folder)
+
+
 def save(folder: Path, entries: list[Entry]) -> None:
     """index.json, and NOTES.md written from it (or both removed, with the folder if it's empty).
     Not locked: called inside the caller's lock."""
@@ -189,7 +208,7 @@ def add_files(ctx: "Context", folder: Path, uploads: list[tuple[str, bytes]], no
     if any(len(d) > MAX_FILE for _, d in uploads) or sum(len(d) for _, d in uploads) > MAX_UPLOAD:
         raise AttachError("attach_big")
     with _locked(ctx, folder):
-        entries = load(folder)
+        entries = load_for_write(ctx, folder)
         taken = _taken(folder, entries)
         names = []
         for filename, data in uploads:
@@ -257,7 +276,7 @@ def copy_source(ctx: "Context", folder: Path, src: Path, note: str, refused: lis
     Returns the attachment's name."""
     src = check_source(src, refused)
     with _locked(ctx, folder):
-        entries = load(folder)
+        entries = load_for_write(ctx, folder)
         name = safe_name(src.name, _taken(folder, entries))
         stamp = today or time.strftime("%Y-%m-%d")
         if src.is_file():
@@ -321,7 +340,7 @@ def remove(ctx: "Context", folder: Path, name: str) -> bool:
     """Remove an attachment (file or folder); False for an unknown or unsafe name. The last one takes
     the attachments folder with it."""
     with _locked(ctx, folder):
-        entries = load(folder)
+        entries = load_for_write(ctx, folder)
         keep = [e for e in entries if e["name"] != name]
         if len(keep) == len(entries):
             return False
@@ -339,7 +358,7 @@ def remove(ctx: "Context", folder: Path, name: str) -> bool:
 
 def set_note(ctx: "Context", folder: Path, name: str, note: str) -> bool:
     with _locked(ctx, folder):
-        entries = load(folder)
+        entries = load_for_write(ctx, folder)
         for e in entries:
             if e["name"] == name:
                 e["note"] = note.strip()
@@ -355,42 +374,69 @@ def merge(ctx: "Context", src: Path, dest: Path, move: bool, only: list[str] | N
     if src.resolve() == dest.resolve():
         return []
     with _locked(ctx, src, dest):
-        entries = [e for e in load(src) if only is None or e["name"] in only]
+        entries = [e for e in load_for_write(ctx, src) if only is None or e["name"] in only]
         if not entries:
             return []
-        have = load(dest)
+        have = load_for_write(ctx, dest)
         taken = _taken(dest, have)
         lowered = {t.lower() for t in taken}
         dest.mkdir(parents=True, exist_ok=True)
-        names = []
-        for e in entries:
-            try:
-                source = files.safe(src, e["name"])
-                if not source.exists():
+        names: list[str] = []
+        copied: list[tuple[Path, Path]] = []                 # (source, its copy in dest)
+        try:
+            for e in entries:
+                try:
+                    source = files.safe(src, e["name"])
+                    if not source.exists() or _is_link(str(source)):    # a link is never followed out
+                        continue
+                    name = safe_name(e["name"], taken) if e["name"].lower() in lowered else e["name"]
+                    target = files.safe(dest, name)
+                except files.UnsafePath:
                     continue
-                name = safe_name(e["name"], taken) if e["name"].lower() in lowered else e["name"]
-                target = files.safe(dest, name)
-            except files.UnsafePath:
-                continue
-            taken.add(name)
-            lowered.add(name.lower())
-            if move:
-                shutil.move(str(source), str(target))
-            elif source.is_dir():
-                shutil.copytree(source, target, symlinks=True)
-            else:
-                shutil.copy2(source, target)
-            have.append({**e, "name": name})
-            names.append(name)
-        save(dest, have)
-        if move and only is not None:
-            save(src, [e for e in load(src) if e["name"] not in only])
-        elif move:
-            for f in (INDEX, NOTES):
-                (src / f).unlink(missing_ok=True)
-            if src.exists() and not any(src.iterdir()):
-                src.rmdir()
+                taken.add(name)
+                lowered.add(name.lower())
+                if source.is_dir():                            # links and junctions inside are left out
+                    shutil.copytree(source, target, ignore=_without_links)
+                else:
+                    shutil.copy2(source, target)
+                copied.append((source, target))
+                have.append({**e, "name": name})
+                names.append(name)
+        except BaseException:
+            for _source, target in copied:                     # nothing half-merged: the copies go, src is whole
+                _remove(target)
+            raise
+        save(dest, have)                                       # dest first: a move never loses what it holds
+        if move:
+            for source, _target in copied:
+                _remove(source)
+            gone = {e["name"] for e in entries}
+            save(src, [e for e in load_for_write(ctx, src) if e["name"] not in gone])
         return names
+
+
+def _without_links(folder: str, names: list[str]) -> list[str]:
+    """`shutil.copytree`'s ignore: the links and junctions in one folder."""
+    return [n for n in names if _is_link(os.path.join(folder, n))]
+
+
+def _remove(path: Path) -> None:
+    if path.is_dir() and not _is_link(str(path)):
+        shutil.rmtree(path, ignore_errors=True)
+    else:
+        path.unlink(missing_ok=True)
+
+
+def move_idea_folder(ctx: "Context", old: str, new: str) -> bool:
+    """An idea's key changed (it was edited): move `ideas\\attachments\\<old>\\` to `<new>\\`, under both
+    folders' locks. Only when the old one is there and the new one isn't; True if moved."""
+    src, dst = folder(ctx, idea=old), folder(ctx, idea=new)
+    with _locked(ctx, src, dst):
+        if not src.exists() or dst.exists():
+            return False
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        files.rename(src, dst)
+        return True
 
 
 # ---- for a run's prompt ---------------------------------------------------------------------------

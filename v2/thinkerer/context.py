@@ -129,7 +129,7 @@ class Context:
     def copies(self) -> Path:
         return self.data / "copies"
 
-    def lock(self, key: str, *, timeout: float = 10.0, stale_after: float = 600.0) -> contextlib.AbstractContextManager[None]:
+    def lock(self, key: str, *, timeout: float = 10.0, stale_after: float = 600.0) -> contextlib.AbstractContextManager[str]:
         """A small lock for one read-modify-write, kept in <data>\\state\\locks\\<key>.lock (SPEC 5.6).
 
         Not re-entrant. A bad key raises ValueError at once."""

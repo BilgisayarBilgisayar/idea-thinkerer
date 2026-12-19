@@ -211,5 +211,34 @@ class RefusalTests(Base):
         self.refused({"who": "you", "kind": "note", "x": float("nan")})
 
 
+class G2Fixes(Base):
+    """The G2 group check's findings on store\\timeline.py (v2\\steps\\G2-check.md)."""
+
+    def test_m4_an_app_or_idea_that_is_not_one_plain_name_is_refused(self):
+        """M4, E17: path and read take one plain name; nothing resolves under a nested folder."""
+        for bad in ("strict_app/work/evil", "a\\b", "..", ".", "", ".hidden", "trailing.", "a b", "x/../y"):
+            with self.subTest(bad):
+                with self.assertRaises(files.UnsafePath):
+                    timeline.path(self.ctx, app=bad)
+                with self.assertRaises(files.UnsafePath):
+                    timeline.read(self.ctx, app=bad)
+                with self.assertRaises(files.UnsafePath):
+                    timeline.path(self.ctx, idea=bad)
+        timeline.path(self.ctx, app="strict_app")
+        timeline.path(self.ctx, idea="idea-1234567890")
+        timeline.path(self.ctx, app="_claude")
+
+    def test_s12_what_is_kept_is_kept_byte_for_byte(self):
+        """S12, E17: removing an entry leaves a torn line with non-UTF-8 bytes exactly as it was."""
+        self.add("one")
+        self.add("two")
+        file = self.file()
+        raw = file.read_bytes()
+        file.write_bytes(raw + b'{"seq": 3, "text": "torn \xff\xfe')          # a line torn by a crash
+        timeline.remove(self.ctx, {1}, app="a")
+        self.assertIn(b'torn \xff\xfe', file.read_bytes())
+        self.assertNotIn(b"\xef\xbf\xbd", file.read_bytes())               # no U+FFFD put in its place
+
+
 if __name__ == "__main__":
     unittest.main()
