@@ -472,8 +472,9 @@ A checker that isn't installed yet waits for the user's yes (E37), asked in the 
 
 ### 5.2 The conductor runs them itself (New)
 
-After every builder or fixer run, the conductor runs every gate itself, in the sandbox **with
-network off**, with no model involved. A run that says "all green" when it isn't is a failed try.
+After every builder or fixer run, the conductor runs every gate itself, with no model involved.
+In the app it runs them in the sandbox **with the internet off** (only `localhost`, for the
+emulator and `adb`); now, the conductor session runs them on the PC. A run that says "all green" when it isn't is a failed try.
 
 - **Now:** the conductor session runs the full suite before each commit. This has been done since
   step 04's slip.
@@ -943,3 +944,12 @@ how the app carries the recipe out: phases, records, players.
 - Fixed 4.4 against G018, G031, B022 and B024: restored the one fresh retry after `unstuck` (G018); made clean retries save both tracked and untracked changes (excluding B032 caches) into `.tries\NN-try<k>.patch`, clean non-ignored untracked files, revert any `PROGRESS.md` tick, and pass the patches + gate output to both the retry and `unstuck`; separated checks/build audits (fall through on 2 failures and listed in 4.7) from other runs (Needs you).
 - Fixed 5.1, 5.2 and 5.3: replaced wrong ID `B055` with `R051, R052, B054`; aligned 4.3 and 5.2 on repeating thread/file-time tests inside the test itself; ran conductor gates sandboxed with network off and had the conductor tick (or revert) `PROGRESS.md` only after gates pass; added `tsc --strict` to 5.1's v2 table, noted unavailable sandbox checkers (e.g. MATLAB `checkcode`), relaxed Android reach to "no permission outside the plan's list", protected test-runner scripts/manifests, counted passed (non-skipped) tests, and made unreasoned-silence checks mechanical.
 - Closed gaps in 4.2a/b, 4.5, 4.6, 4.9, 7.1, 7.2, 7.4, 8, 9, 10, 14.4, 14.5, 14.7 and 16: added the catch log to 4.2a and skipped empty/nit-only 4.2b runs; added reach/keys/language changes and setting aside stale briefs to 4.5; counted both families' window % and prevented unbounded spend after one 2× approval or repeated step splits in 4.6; added Fixer + Fix check, batch-wide line count and security/path exclusions to 4.9; added file/line + `safety` tag to 7.1, one follow-up cap on partial reads in 7.2, and mandatory fix execution when safety wins in 7.4; resolved the contradiction in 9 line 666 by forbidding unplanned packages (4.5 waits for the user); added Windows reserved/case/symlink checks to 8.7; kept `localhost` for Android's emulator/adb in 14.4 (B017); clarified `Q048`/`Q049` turn-taking on resume in 14.5; updated 14.7's cost table and 10/16's catch-log schema (`Date`, `plan check`, `brief check`).
+
+## Reviewed by Claude (2026-12-19)
+- Gemini's changes are kept. Checked: Q049's two slots are in `config.default.toml` (the trial), and
+  R051, R052 and B054 are the right lines for the runner relying on a step's own report.
+- 5.2: "network off" applies to the app's sandbox, and keeps `localhost` for the emulator's start
+  gate (5.1); now, the conductor runs the gates on the PC.
+- For the user: an unplanned package now stops the build for the user's yes (4.5, 9), where the draft
+  let it go on as a call. That is the safer reading, and the guide book asks for the packages up
+  front (3.2), so it should be rare.
