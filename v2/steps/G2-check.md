@@ -1,0 +1,201 @@
+# Group check of G2: storage (steps 04–13)
+
+Checked by **Gemini Neon** (2026-12-19) under E38 and `v2\RECIPE.md` section 7.
+
+- **Scope:** `v2\steps\G2-brief.md`, `v2\steps\04-report.md` through `13-report.md` (builders' calls read first), and `git diff 6a016bf 63cc0ec -- v2/thinkerer v2/tests` (28 files, 7,466 insertions, 95 deletions).
+- **Summary:** 11 **must** (5 safety), 13 **should**, 5 **nit**. No code was changed.
+- **Note on builders' calls:** Most calls in reports 04–13 are clean and sensible; the ones that go wrong or were left unfinished across steps are caught below (Step 04's unlocked attachment/timeline move in `edit_idea`, Step 06's exact-case matching in `apps()`, Step 07's `symlinks=True` in `merge`, Step 10's `timeline.path` single-segment claim and `lost_record` `lane` fallback, Step 13's `(at, id)` ordering and `mtime`-vs-`now` orphan check, and Step 08/11 reports claiming real clocks in thread tests that actually used `fixed_clock`).
+
+---
+
+## Must findings
+
+### M1. `set_project_value` breaks whenever a section's last key is a multi-line array
+- **Severity:** `must`
+- **File:** `v2/thinkerer/store/apps.py:318-320`
+- **Case:** `projects.toml` has a `[projects.strict_app]` section whose last key is a multi-line array — the real layout of strict projects:
+  ```toml
+  [projects.strict_app]
+  path = "C:\\Projects\\StrictApp"
+  privacy = "strict"
+  extra_deny = [
+    "Read(**/*.mat)",
+    "Read(/raw_data/**)"
+  ]
+  ```
+  Calling `apps.set_project_value(ctx, "strict_app", "allow_gemini", True)` (E36) or adding `tools`/`commands` (F002) takes `at is None`, finds `keys[-1]` as the `extra_deny = [` line, and inserts `allow_gemini = true` at `keys[-1] + 1` — inside the `[...]` array. `tomllib.loads` rejects the invalid TOML and `set_project_value` raises `AppError` every time, making it impossible to add any new key to such a project.
+- **What to fix:** When `at is None` and `lines[keys[-1]]` opens a multi-line array, scan past its closing `]` (as lines 323–325 already do) before inserting `new`.
+
+### M2. Exact-case matching between `projects\` and `projects.toml` duplicates apps and drops `privacy = "strict"` on Windows
+- **Severity:** `must` (`safety`)
+- **File:** `v2/thinkerer/store/apps.py:192-199`, `v2/thinkerer/store/apps.py:228-248`
+- **Case:** `projects\strict_app\app.json` exists while `projects.toml` has `[projects.Strict_App]` with `privacy = "strict"` (SPEC 3.3 notes `projects.toml` may be edited by hand). On Windows' case-insensitive filesystem:
+  - `apps.apps(ctx, sync=False)` puts both `"strict_app"` and `"Strict_App"` in `names`, reads the same `app.json` under both spellings, and returns **two** apps: `('Strict_App', privacy='strict', registered=True)` and `('strict_app', privacy='normal', registered=False)`.
+  - `apps.load_app(ctx, "strict_app")` looks up `read_projects(ctx).get("strict_app")` → `None`, silently returning `privacy="normal", registered=False` and dropping strict privacy.
+- **What to fix:** Match `projects\` folder names and `projects.toml` section names case-insensitively (using `projects.toml`'s spelling as authoritative when both exist, and never emitting two `App` entries for the same case-folded name).
+
+### M3. `save_app` silently overwrites another app on Windows when names differ only in case
+- **Severity:** `must` (`safety`)
+- **File:** `v2/thinkerer/store/apps.py:202-215`
+- **Case:** `projects\Foo\app.json` exists with `"title": "Original Foo"`. Calling `apps.save_app(ctx, {"name": "foo", "title": "Overwritten foo", "kind": "built_here"})` does not check for a case-only clash with existing folders in `projects\`. On Windows, `projects\foo\app.json` overwrites `projects\Foo\app.json` in place, wiping `"Original Foo"`'s metadata.
+- **What to fix:** Check `_dirs(ctx.projects_dir)` (under the lock, or using case-folded lock key) and raise `AppError` if a directory exists with `d.lower() == name.lower() and d != name`.
+
+### M4. `timeline.path` and `timeline.read` accept multi-segment `app` and `idea` names
+- **Severity:** `must` (`safety`)
+- **File:** `v2/thinkerer/store/timeline.py:27-37`
+- **Case:** Calling `timeline.path(ctx, app="strict_app/work/evil")` or `timeline.read(ctx, app="strict_app/work/evil")` succeeds and resolves `projects\strict_app\work\evil\timeline.jsonl`; `timeline.path(ctx, idea="sub/idea-1234567890")` resolves `ideas\timelines\sub\idea-1234567890.jsonl`. `files.safe` allows nested relative paths inside a root, and `path`/`read` never invoke `ctx.lock` (so `LOCK_KEY` does not reject `/`). This violates G2-brief line 526 ("single-segment safe") and contradicts Step 10 report line 39.
+- **What to fix:** Validate `app` and `idea` as single path segments (no `/`, `\`, `.`, `..`, empty) before `files.safe`, matching `store/attachments.py:_segment` and `store/work.py:_segment`.
+
+### M5. Non-finite or out-of-range timestamps crash `runs.lost_record` and bypass `RunRecord` validation
+- **Severity:** `must`
+- **File:** `v2/thinkerer/store/runs.py:43-44`, `v2/thinkerer/store/runs.py:87-89`, `v2/thinkerer/store/runs.py:123-125`, `v2/thinkerer/store/runs.py:139-168`
+- **Case:** A corrupted `current_run.json` holding `{"kind": "execute", "started": NaN}` or `Infinity` or `1e20` (Python's `json.loads` accepts `NaN`/`Infinity` by default) crashes `runs.lost_record(cur, ended)` with `ValueError` or `OverflowError` in `time.localtime` inside `_stamp`, breaking crash recovery at pass start (SPEC 5.1 step 2) despite G2-brief line 654 promising `lost_record` never raises. Likewise, `_number()` accepts `NaN`/`Infinity`, so `runs.record(..., started=float("nan"), ...)` succeeds and `runs.append` writes non-standard `NaN` into `runs.json`.
+- **What to fix:** Require `math.isfinite(value)` in `_number()` and `lost_record()`, and guard `time.localtime` / clamp or fall back to `ended` (or `time.time()`) in `lost_record()` so crash recovery can never raise.
+
+### M6. `journal.take_back` deletes and overwrites files before validating `act.timeline`
+- **Severity:** `must` (`safety`)
+- **File:** `v2/thinkerer/store/journal.py:297-300`, `v2/thinkerer/store/journal.py:390-408`, `v2/thinkerer/store/journal.py:447-462`
+- **Case:** A tampered `action.json` whose `timeline` contains `[{"app": "../../outside", "seq": 1}]` (or `{"app": "a/b", "seq": 1}`, or `seq: true`, or `seq: 0`) passes `_load` and `_check_record` (which checks `paths`, `before`, `after` and `created_dirs`, but never `timeline`). `take_back` then **deletes newly created files and overwrites restored files** at lines 447–457 before calling `_remove_entries` at line 458, which raises `files.UnsafePath` / `ValueError` (not `JournalError`) and leaves the data root half-reverted with the journal still on disk.
+- **What to fix:** In `_load`, require positive non-bool `int` for `seq`; in `_check_record`, validate every `act.timeline` owner through `timeline.path` (single-segment safe) and lock-key rules, raising `JournalError` before touching any file.
+
+### M7. `journal.take_back` misses a deleted file replaced by a directory and silently copies the backup inside it
+- **Severity:** `must` (`safety`)
+- **File:** `v2/thinkerer/store/journal.py:410-423`, `v2/thinkerer/store/journal.py:452-457`
+- **Case:** An action deletes `ideas/prop.md` (`before["ideas/prop.md"] = <sha>`, `after["ideas/prop.md"] = None`). Later, an empty directory `ideas/prop.md/` is created. In `_changed_since`, `full.is_file()` is `False` → `now = None == act.after["ideas/prop.md"]`, and `_walk` inspects only `found_files`, so `_changed_since` returns `[]`. Line 456 then calls `shutil.copy2(before_copy, ctx.data / "ideas/prop.md")`, which copies the file *into* the directory as `ideas/prop.md/prop.md`, deletes `state\actions\<id>\`, and returns `["ideas/prop.md"]` as if restored — leaving `ideas/prop.md` as a directory and losing the journal backup. (A newly created empty subdirectory inside `created_dirs` is likewise missed, causing `_rmdir` to fail silently after the journal is deleted.)
+- **What to fix:** In `_changed_since`, treat any path where `os.path.lexists(full)` is True when `act.after.get(name) is None` (or where `full.is_dir()` when `act.after.get(name)` is a hash) as changed, and check for unexpected new subdirectories under `act.created_dirs` before touching anything.
+
+### M8. `journal.prune` compares real `st_mtime` against injected `now` and deletes corrupt (non-orphan) journals
+- **Severity:** `must`
+- **File:** `v2/thinkerer/store/journal.py:517-530`
+- **Case 1 (clock mismatch — repeat of Step 04's catch-log bug):** Line 524 compares `folder.stat().st_mtime` (real OS wall clock) against the `now` argument. Calling `journal.prune(ctx, time.time() + 31 * 86400)` immediately deletes a brand-new folder created seconds ago (`now - mtime > 3600`); conversely, with a past fixed clock, truly old orphans are never pruned. (`files.py:235-236` already fixed this same pattern for locks.)
+- **Case 2 (data loss on unreadable/corrupt `action.json`):** A journal folder has `before\` backups and an `action.json` that is corrupt or momentarily unreadable. `_load(folder)` returns `None`, so `prune` treats it as an orphan "without `action.json`" and permanently deletes `before\` (G2-brief line 886 says only folders *without* `action.json`).
+- **Case 3 (symlink crash):** Line 519 (`if not folder.is_dir()`) does not skip symlinks or junctions in `state\actions\`, so a stray link causes `_rmtree` to raise `OSError` and abort pruning.
+- **What to fix:** Compare `folder.stat().st_mtime` against `time.time()` (not `now`), treat a folder as an orphan only when `not (folder / "action.json").exists()`, and skip `folder.is_symlink() or folder.is_junction()`.
+
+### M9. Same-timestamp journal actions invert chronological order and can collide on 16-bit hex IDs
+- **Severity:** `must`
+- **File:** `v2/thinkerer/store/journal.py:217-221`, `v2/thinkerer/store/journal.py:312-313`, `v2/thinkerer/store/journal.py:365-368`
+- **Case:** Two rapid sequential actions on overlapping paths run within the same ~15.6 ms Windows clock tick (or under a fixed clock), so both record the same `act.at`. Action 1 gets random suffix `f8a2`; Action 2 builds on it and gets `01c3`. Because `_order` is `(act.at, act.id)`, `_order(Action 1) > _order(Action 2)`: `can_take_back(ctx, Action 2)` wrongly refuses the **latest** action with `"A later change built on it"`, while `can_take_back(ctx, Action 1)` falsely permits taking back the **earlier** one. In addition, `secrets.token_hex(2)` (only 65,536 values) does not check `folder.exists()`, so a same-second collision overwrites an earlier action's folder.
+- **What to fix:** Under `ctx.lock("journal")`, retry `token_hex` if `folder.exists()`, and guarantee strict chronological ordering (e.g. a monotonic counter or ensuring `at` strictly exceeds the highest existing action's `at` within the same second/tick).
+
+### M10. `journal._remove_created` reads and unlinks `timeline.jsonl` outside the timeline lock
+- **Severity:** `must`
+- **File:** `v2/thinkerer/store/journal.py:483-490`
+- **Case:** After `take_back` removes an approval's timeline entries (releasing `timeline-app-<x>`), `_remove_created` calls `timeline.read(ctx, app="x")` and then `(folder / child).unlink()` **without holding the timeline lock**. If the reply lane appends to `projects\x\timeline.jsonl` in that window, `.unlink()` silently deletes the new reply (or raises Windows `PermissionError` mid-`take_back` after files have already been deleted and before `_rmtree(folder)`).
+- **What to fix:** Hold the timeline's lock (`timeline-app-<x>` / `timeline-idea-<key>`) across the emptiness check and unlink, with Windows `PermissionError` retry.
+
+### M11. `ideas.edit_idea` moves attachments and timeline without holding their locks and after rewriting `inbox.md`
+- **Severity:** `must`
+- **File:** `v2/thinkerer/store/ideas.py:201-210`
+- **Case:** Step 04 report noted the attachment lock did not exist yet, and Step 10 added `timeline-idea-<key>`. Now that both exist, `edit_idea` writes the new `inbox.md` at line 202 and then runs `shutil.move` on `ideas\attachments\<key>` and `ideas\timelines\<key>.jsonl` while holding only `ctx.lock("inbox")`. If the reply lane is appending to `ideas\timelines\<key>.jsonl` (SPEC 5.6) or a user uploads an attachment at the same time, `shutil.move` on Windows raises `PermissionError` (no retry), leaving `inbox.md` already rewritten to `new_key` while attachments/timeline stay stranded under the old `key` — or the reply writes a new `<key>.jsonl` after the move and is lost.
+- **What to fix:** Hold the attachment lock(s) and timeline lock(s) (in a fixed lock order compatible with `journal` → `inbox` → file locks) across the move, with Windows `PermissionError` retry.
+
+---
+
+## Should findings
+
+### S1. TOCTOU race on duplicate folder check in `apps.add_project` and `apps.set_folder`
+- **Severity:** `should`
+- **File:** `v2/thinkerer/store/apps.py:383-386`, `v2/thinkerer/store/apps.py:419-421`
+- `_check_folder` runs before acquiring `ctx.lock("projects-toml")`, so two concurrent calls can both pass `_check_folder` and register the same folder path under two names. Move `_check_folder` inside `ctx.lock("projects-toml")`, and guard `Path(a).resolve()` in `_same_place` (line 354) against `OSError`/`RuntimeError` from an unresolvable path already in `projects.toml`.
+
+### S2. Corrupt `inbox.json` and `attachments/index.json` are overwritten silently, and corrupt `inbox.json` unlocks proposed ideas
+- **Severity:** `should`
+- **File:** `v2/thinkerer/store/ideas.py:152-176`, `v2/thinkerer/store/ideas.py:198`, `v2/thinkerer/store/attachments.py:107-124`
+- Unlike `runs.json` (step 10) and `settings.json` (step 11 review), a corrupt `inbox.json` or `index.json` reads as empty and is overwritten on the next `link`/`add_files`/`set_note`/`merge`, losing all prior proposal/app links or attachment comments. Worse, a corrupt `inbox.json` makes `edit_idea` (line 198) treat every already-proposed idea as unlinked and editable. Set corrupt files aside (as `runs.json`/`settings.json` do) and refuse `edit_idea` when `inbox.json` exists but cannot be parsed.
+
+### S3. `ideas.set_field` corrupts BOM order when a file has a BOM and no `# ` heading (or field on line 1)
+- **Severity:** `should`
+- **File:** `v2/thinkerer/store/ideas.py:331-338`
+- On `"\ufeffState: BLOCKED\nbody\n"`, `set_field(text, "State", "ACTIVE")` misses `\ufeffState:` and hits the `title is None` branch, returning `"State: ACTIVE\n\ufeffState: BLOCKED\nbody\n"` (inserting before the BOM and duplicating the field). Strip and re-prepend `BOM` using `_split_bom`, as `append_to_section` already does.
+
+### S4. `attachments.merge` propagates symlinks into `projects\<app>\attachments\` and isn't fail-safe on partial `move=True`
+- **Severity:** `should`
+- **File:** `v2/thinkerer/store/attachments.py:377-393`
+- Line 380 (`shutil.copytree(..., symlinks=True)`) copies symlinks inside an attachment folder into `projects\<app>\attachments\`. When `journal._walk` later walks `projects\<app>\`, `files.safe` raises `JournalError` on that symlink, breaking Take it back for that app. Skip symlinks/junctions during folder merge (matching `copy_source`).
+- With `move=True`, moving files before `save(dest, have)` and `save(src, ...)` leaves inconsistent `index.json` files if a mid-loop `shutil.move` fails (moved files vanish from `src` without being recorded in `dest`). Prefer copy → save `dest` → update/remove `src`.
+
+### S5. `runs.lost_record` ignores `current.get("lane")`
+- **Severity:** `should`
+- **File:** `v2/thinkerer/store/runs.py:167`
+- Line 167 sets `lane="reply" if kind == "reply" else "main"`, ignoring `current.get("lane")` even though `current_reply.json` stores `"lane": "reply"` (G2-brief lines 649, 653). Prefer `current.get("lane")` when it is in `LANES`, falling back to `"reply" if kind == "reply" else "main"`.
+
+### S6. `runs.legacy_cost_key` crashes when `title` is `None` or non-string
+- **Severity:** `should`
+- **File:** `v2/thinkerer/store/runs.py:223-226`
+- For `{"kind": "execute", "title": None}`, `title.endswith(...)` raises `AttributeError`. Guard `title = r.get("title") if isinstance(r.get("title"), str) else ""`.
+
+### S7. `runs.tries_key` silently formats missing required arguments as `"None"`
+- **Severity:** `should`
+- **File:** `v2/thinkerer/store/runs.py:260-273`
+- Calling `tries_key("execute")` or `tries_key("propose")` without `work`/`phase` or `line` silently returns `"execute:None:None:0"` or `"propose:None"`, allowing unrelated buggy callers to collide on the same attempt key. Raise `ValueError` when a kind's required fields are missing.
+
+### S8. Missing Windows `PermissionError` retries on `unlink` and non-atomic restore copy in `runs` and `journal`
+- **Severity:** `should`
+- **File:** `v2/thinkerer/store/runs.py:364-372`, `v2/thinkerer/store/journal.py:449-456`
+- `runs.clear_current` calls `path.unlink()` with no `PermissionError` retry even though the web server and `journal.can_take_back` read `current_run.json` / `current_reply.json` concurrently; `journal.take_back` also calls `.unlink()` without retries (unlike its own `_rmtree`/`_rmdir` and `state.clear_run_now`).
+- `journal.take_back` line 456 restores files with `shutil.copy2` directly onto `target` (non-atomic: a crash mid-copy leaves a half-written `inbox.json` or `app.json`). Restoring via atomic write (or temp + `files.rename`) avoids partial files.
+
+### S9. `state.note_task` can clobber a taken-over lock, and `started = inf` looks live forever
+- **Severity:** `should`
+- **File:** `v2/thinkerer/store/state.py:56-58`, `v2/thinkerer/store/state.py:63-77`, `v2/thinkerer/store/files.py:232-234`
+- `note_task` reads `lock.json`, checks `pid == os.getpid()`, and unconditionally calls `files.write_json` (`os.replace`); if the lock went stale (>3 h, e.g. across hibernation) and another pass took it over in between, `note_task` overwrites the new pass's lock.
+- Neither `state.lock_holder` (line 58) nor `files._is_stale` (line 234) checks `math.isfinite(started)`: a corrupt `started = Infinity` makes `clock() - inf <= PASS_STALE` evaluate `True` forever.
+
+### S10. `state.hold_reason` silently splits a bare `str` target character-by-character
+- **Severity:** `should`
+- **File:** `v2/thinkerer/store/state.py:185-189`
+- `targets: Collection[str]` accepts a bare `str` even under `mypy --strict`. Passing `"watch-companion"` iterates single characters (`"execute:w"`, `"execute:a"`, ...), so `hold_reason({"execute:watch-companion": "wait"}, "execute", "watch-companion")` silently returns `None`. Reject `isinstance(targets, str)` with `TypeError` (or wrap it as `(targets,)`).
+
+### S11. `journal._timeline_owner` is case-sensitive while `_is_timeline` is case-insensitive
+- **Severity:** `should`
+- **File:** `v2/thinkerer/store/journal.py:95-100`, `v2/thinkerer/store/journal.py:426-429`
+- `_is_timeline` lowercases path parts, whereas `_timeline_owner` checks `parts[0] == "projects"` with exact case. `"Projects/x/timeline.jsonl"` passes `_is_timeline` and then maps to `(None, "timeline")` instead of `("x", None)`. Compare `parts[0].lower() == "projects"`.
+
+### S12. `timeline.remove` decodes and re-encodes surviving raw bytes with `errors="replace"`
+- **Severity:** `should`
+- **File:** `v2/thinkerer/store/timeline.py:164-165`
+- `kept` is already `list[bytes]`, yet line 164 runs `b"\n".join(kept).decode("utf-8", errors="replace") + "\n"` and `files.write_text`, altering any non-UTF-8 bytes in a kept torn line. Write `files.write_bytes(file, b"\n".join(kept) + b"\n")` directly.
+
+### S13. Thread tests in `test_state.py` and `test_work.py` use `fixed_clock` despite report claims, and key edge cases lack tests
+- **Severity:** `should`
+- **File:** `v2/tests/test_state.py:74-86, 158-168, 319-329`, `v2/tests/test_work.py:241-258`, `v2/tests/test_journal.py:455-463`
+- Step 08 report (line 38) and Step 11 report (line 12) both state their thread tests use the real clock, but both inherit `Base.setUp`'s `support.fixed_clock()` (likewise `test_ideas.py:229` and `test_attachments.py:146, 388`). Use `clock=time.time` in threaded lock tests, and in `test_journal.py:460` test `prune` orphans against real `time.time()` instead of setting `os.utime` to an injected future `now` (which masked M8).
+
+---
+
+## Nit findings
+
+### N1. `attachments.add_files` and `copy_source` ignore `ctx.clock` for default `today`
+- **Severity:** `nit`
+- **File:** `v2/thinkerer/store/attachments.py:200`, `v2/thinkerer/store/attachments.py:262`
+- Uses `time.strftime("%Y-%m-%d")` instead of `time.strftime("%Y-%m-%d", time.localtime(ctx.clock()))` when `today` is `None`.
+
+### N2. `COM0`/`LPT0` device-name list differs slightly between `files.py` and `apps.py`/`attachments.py`
+- **Severity:** `nit`
+- **File:** `v2/thinkerer/store/files.py:150-151` vs `v2/thinkerer/store/apps.py:28`, `v2/thinkerer/store/attachments.py:48`
+- `apps.RESERVED` and `attachments.DEVICES` include `COM0`/`LPT0`, while `files._RESERVED` has `COM1`–`COM9` and `LPT1`–`LPT9`.
+
+### N3. `runs.STOPS` accepts `"finished"` with any trailing text without separator
+- **Severity:** `nit`
+- **File:** `v2/thinkerer/store/runs.py:38`, `v2/thinkerer/store/runs.py:81`
+- Unlike `"wrap-up: "`, `"killed: "` and `"error: "`, `"finished"` matches strings like `"finishedfoo"` instead of `"finished"` or `"finished: ..."`.
+
+### N4. Deprecated `shutil.rmtree(..., onerror=...)` in `test_history.py`
+- **Severity:** `nit`
+- **File:** `v2/tests/test_history.py:126`
+- `onerror` is deprecated since Python 3.12 (`onexc` is used in `journal.py` and `copy_data.py`).
+
+### N5. Hardcoded dead PID in `test_journal.py`
+- **Severity:** `nit`
+- **File:** `v2/tests/test_journal.py:366`
+- Uses `pid=2 ** 22 + 12345` instead of spawning and waiting on a short-lived child process as `test_state.py:40-43` does.
+
+---
+
+## What I didn't read
+
+- **Read in full:** `v2\steps\G2-brief.md`, `v2\steps\04-report.md` through `13-report.md`, and all 28 files in `git diff 6a016bf 63cc0ec -- v2/thinkerer v2/tests` (every new G2 store module and test file in full, plus the full diff of the modified G1 modules and `test_files.py`, plus full `context.py` and `store/files.py`).
+- **Not read for this check:**
+  - v1's original source and test files (`runner\attachments.py`, `runner\webui.py`, `runner\rules.py`, `runner\lab.py`, `runner\calls.py`, `runner\intake.py`, `runner\tasks.py` outside the snippet read earlier, and `runner\tests\*`) were not re-read line by line to cross-check copied v1 code.
+  - Untouched G1 files outside `6a016bf..63cc0ec` (`v2/tests/test_config.py`, `test_context.py`, `test_copy_data.py`, `test_features.py`, `test_main.py`, `test_privacy.py`, `test_sizes.py`, `test_rules.py`, and the unchanged lines of `v2/tests/test_files.py`, `v2/thinkerer/__main__.py`, `config.py`, `flows/rules.py`, `migrate/copy_data.py`).
