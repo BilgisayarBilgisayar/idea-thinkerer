@@ -56,9 +56,9 @@ Scheduling, quota and runs, with fakes for Claude, agy and Windows.
 |---|---|---|---|---|
 | 14 Usage readings | `engine\usage.py`: stream events, the statusline file, probe merges, age | v1's usage tests' cases pass | 5 | 4 |
 | 15 Claude's limits | `engine\quota.py`: pace line, night hours, own windows and caps, Right now, Run now | v1's pace and cap cases pass; Run now ends at the reset | 17 | 7 |
-| 16 Other players' limits | `engine\quota.py`: Gemini's and other players' limits, fresh quota, groups | v1's player limit cases pass | 7 | 5 |
+| 16 Other players' limits | `engine\quota.py`: Gemini's and other players' limits, fresh quota, groups | v1's player limit cases pass | 6 | 5 |
 | 17 The gates | `engine\decide.py`: pause, lock, spend zone, too close to the reset, the user active, wrap-up, ceiling, forced runs | each gate of SPEC 5.2 is one test named by its Q line | 12 | 7 |
-| 18 Windows and probes | `engine\decide.py`: probes, starting a window, chat probes, the keep-going second chance, Run now, players' decisions | v1's decide tests' cases pass | 8 | 7 |
+| 18 Windows and probes | `engine\decide.py`: probes, starting a window, chat probes, the keep-going second chance, Run now, players' decisions | v1's decide tests' cases pass | 9 | 7 |
 | 19 The user's activity | `engine\activity.py` and `engine\wsl.py`: heartbeat, transcripts minus the app's own run folders (both prefixes while side by side), WSL paths/scripts/stop, online, finding claude.exe | v2's run folders never count as the user's activity | 5 | 4 |
 | 20 Phase descriptors | `engine\phases.py`: the `Phase` type, the registry, the run spec (writable, protected, wrap-up writable, model, effort, rules), prompt rendering | a fake phase produces v1's protected list for the same item | 8 | 7 |
 | 21 The queue | `engine\queue.py`: bands, filters, holds, players assigned, holds by other players' limits; flows are fakes here; a waiting app keeps its slot (E59); "low" as every writing job's default (E39) | the band order of SPEC 5.3 and `--only`/`--target`/hold cases pass | 27 | 6 |
@@ -245,9 +245,9 @@ not built.
 | 13 The action journal | E33 |
 | 14 Usage readings | Q035–Q038, Q063 |
 | 15 Claude's limits | F003, Q022–Q026, Q052–Q055, Q060, Q067–Q068, Q083–Q084, Q092–Q093 |
-| 16 Other players' limits | G001–G002, G007, G013, G023–G025 |
+| 16 Other players' limits | G001–G002, G007, G023–G025 |
 | 17 The gates | Q012–Q021, Q027–Q028 |
-| 18 Windows and probes | Q004–Q011 |
+| 18 Windows and probes | G013, Q004–Q011 |
 | 19 The user's activity | Q043–Q044, Q047, Z12, Z19 |
 | 20 Phase descriptors | F004, F007–F008, R035–R036, S004, S010, S037 |
 | 21 The queue | E39, E59, G003–G006, G008–G012, G014–G017, G032, G034, G046–G047, K004, Q029, Q039, Q041, Q045–Q046, Q062, X037 |
