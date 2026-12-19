@@ -305,3 +305,69 @@ Listed, not fixed (RECIPE 7.1).
 - **The other repeats were already silent questions.** Broken file overwritten (step 11, S2): 8.1. Paths (M4,
   M6): 8.2. Locks across check and write (S1, M10, M11, S9): 8.5. Windows case and retries (step 02, step 04, M2,
   M3, M11, S8, S11): 8.7. Each G2 brief was written before those questions existed; the G3 brief answers them.
+
+---
+
+## Fix check by Gemini (Neon, 2026-12-20)
+
+Under RECIPE 7.3 and 13.2. Read the fixer's answers above, the full code diff of `885f810` (`v2/thinkerer/`),
+`v2/RECIPE.md`'s diff, `v2/steps/CATCHES.md`, `v2/tests/test_clocks.py`, and the `apps.py`, `context.py`,
+`files.py`, `journal.py` and `runs.py` source around the fixes (did not read every added test body in `885f810`
+line by line).
+
+### Musts (10 accepted, 1 insisted)
+- **M1 — Accepted.** `apps._set_value` scans past the closing `]` of a multi-line array ending a section before
+  inserting a new key, and the `tomllib` round-trip check still guards against malformed output.
+- **M2 (`safety`) — Accepted.** `apps.project_section` matches `[projects.<name>]` case-insensitively with
+  `projects.toml`'s spelling winning; `apps()` emits one entry per case-folded name and `load_app` preserves
+  `privacy = "strict"`.
+- **M3 (`safety`) — Accepted.** `apps.save_app` checks existing `projects\` folder names case-insensitively
+  under `app-<name>` (same lock file on Windows) and raises `AppError` on a case-only clash.
+- **M4 (`safety`) — Accepted** (with the length bound noted in M6 below). `timeline._segment` enforces one plain
+  segment (no separators, no leading/trailing `.`) before `files.safe` in `path`, `read` and all writers.
+- **M5 — Accepted.** `runs._number` requires `math.isfinite`, `_time` bounds `[0, LATEST]`, `_stamp` catches
+  `localtime` errors, and `lost_record` falls back to `ended` or `time.time()` on bad timestamps.
+- **M6 (`safety`) — Insist.**
+  - **Case:** A tampered `state\actions\<id>\action.json` whose `timeline` holds
+    `[{"idea": "a" * 150, "seq": 1}]` (any `idea` of 147–160 characters, or `app` of 148–160 characters).
+  - **What goes wrong:** `timeline.SEGMENT` (`v2/thinkerer/store/timeline.py:27`) allows 160 characters, without
+    accounting for the 14-character `"timeline-idea-"` (or 13-character `"timeline-app-"`) prefix that `_owner`
+    prepends for `ctx.lock`, while `context.LOCK_KEY` (`v2/thinkerer/context.py:22`) caps the full lock key at
+    160 characters. `_load` accepts `seq == 1`, and `_check_record` (`journal.py:422-426`) calls `timeline.path`,
+    which passes without checking lock-key length. `take_back` (`journal.py:483-490`) then deletes newly created
+    files and overwrites restored files before `_remove_entries` -> `timeline.remove` -> `ctx.lock` raises
+    `ValueError("bad lock key: ...")` (not `JournalError`), leaving the data root half-reverted and the journal
+    folder still on disk.
+  - **Fix needed:** Cap `timeline.SEGMENT` at 146 characters (`160 - len("timeline-idea-")`), or validate the full
+    lock key against `context.LOCK_KEY` inside `timeline._owner` so `timeline.path` rejects any owner `ctx.lock`
+    will reject, plus a test covering a 150-character owner.
+- **M7 (`safety`) — Accepted.** `journal._changed_since` treats any existing directory or link where `after`
+  expects no file (and `created_dirs` didn't create it) as changed, and flags unexpected new subdirectories under
+  `created_dirs` before touching anything.
+- **M8 — Accepted.** `journal.prune` compares `folder.stat().st_mtime` against `real = time.time()`, keeps
+  folders whose `action.json` exists but cannot be read for the full 30 days, and skips symlinks and junctions.
+- **M9 — Accepted.** Under `ctx.lock("journal")`, `action()` advances `at` to `newest + 0.001` when the clock has
+  not moved past the newest action (preserving strict order) and retries `secrets.token_hex(2)` while the folder
+  exists.
+- **M10 — Accepted.** `timeline.drop_if_empty` checks emptiness and unlinks inside the timeline's lock with
+  `files.unlink` retries, and `journal._remove_created` delegates to it.
+- **M11 — Accepted.** `ideas.edit_idea` refuses when `inbox.json` cannot be read, moves attachments
+  (`attachments.move_idea_folder`) and timeline (`timeline.move_idea`) under both keys' locks in sorted order
+  with `files.rename` retries before rewriting `inbox.md`, and undoes earlier moves if a later step fails.
+
+### Recipe version 1.1 check (RECIPE 13.2)
+- **Section 17's 1.1 row — Sound, with one process note.** Rests cleanly on `v2\steps\CATCHES.md` (clock
+  mistake three times: step 02, G2 M8, S13; bad numbers twice: G2 M5, S9) under RECIPE 11 and 13.5, and
+  `SPEC.md` (line 1097) already carries `test_clocks.py` (RECIPE 13.3). Note under RECIPE 13.1 ("Only the user
+  approves a change"): section 17 lists version 1.1 as live without yet recording the user's approval — confirm
+  with the user alongside this check.
+- **`v2\tests\test_clocks.py` gate — Sound, two minor tightenings suggested.** Rests on the three catch-log
+  clock entries and catches both same-line (`now - p.stat().st_mtime`) and split-line (`m = p.stat().st_mtime`)
+  reads unless `time.time()` or `# real time:` is on the line. Two small gaps worth closing when next touched:
+  1. `READS` matches `.st_mtime` only, so `os.path.getmtime(...)` would slip past it.
+  2. `OK` accepts bare `"# real time:"` with nothing after it; requiring `# real time:\s*\S` matches RECIPE
+     5.3's rule that nothing is silenced without a reason.
+- **Silent question 1's number rule (RECIPE 8) — Sound.** Rests on two catch-log entries (M5, S9). Python's
+  `json` accepts `NaN` and `Infinity`, `bool` is an `int`, and extreme timestamps break `time.localtime`; asking
+  every brief which numbers are accepted and what happens to the rest directly closes that gap.
+
