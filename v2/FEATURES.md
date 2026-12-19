@@ -28,7 +28,7 @@ and requests, A audits, T attachments, V conversation, N Needs you, U pages, K c
 safety and recovery, X rules and privacy, F data formats. Z is behaviour with no v1 test, and E is
 what's new in v2.
 
-Counts: 832 tested behaviours, plus 36 with no test (Z) and 37 new in v2 (E). Of the 832,
+Counts: 832 tested behaviours, plus 36 with no test (Z) and 38 new in v2 (E). Of the 832,
 732 are keep, 88 are change and 12 are drop. Of the changes, 31 come from section
 4 and 57 follow the user's answers of 2026-12-17. Every drop has the user's yes.
 
@@ -104,6 +104,7 @@ keep line.
 | E35 | Answering from the phone. The PC writes Needs you to the phone block's meeting place; the phone app shows it and writes the user's answers (approve, ask for changes, reject, answer a question, pick a look, a message) to its journal. The PC applies each one with the same checks as the page's button, and only if it carries the pairing key's signature. The phone app itself is built by v2 like any app, after the switch | F2 |
 | E36 | Privacy and Gemini from the app's page: About has "Strict" on or off and, for a strict app, "Let Gemini work on it too". Stricter takes effect at once; loosening asks the user to confirm and says what changes (Gemini reads its plans and code; data files come back into the app's copy). Only the user's button loosens: Claude's suggestions still only tighten (X029, X033). The app's never-read files and deny rules stay whatever the switch says. An app with a folder writes `privacy` and `allow_gemini` in projects.toml; one without a folder writes its work's rules.json | the user, 2026-12-17 |
 | E37 | Each app's plan names the language it is built in and why, in one line: Rust where speed, real-time work or a single `.exe` matters (heavy computing, simulations, sound), Kotlin for Android, TypeScript for pages, Python or MATLAB for data work, Python for small tools. A language whose tools aren't on the PC or in Ubuntu yet waits for the user to approve installing them, and the guide book says so | the user, 2026-12-18 |
+| E38 | The group check: before each brief from the second group on, the other family reads the last group's changes, its step reports (the calls each builder made where the brief was silent, first) and the brief it was built from. Claude fixes what it finds, with tests, before the next brief is written, and may answer "not a problem, because ..." instead of changing code. A check that can't run is skipped and the record says why. Work with one group has none: the final check covers it | the user, 2026-12-19 |
 
 ## Behaviours by area
 

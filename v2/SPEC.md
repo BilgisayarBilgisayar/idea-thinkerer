@@ -417,7 +417,7 @@ class Phase:
 ```
 
 The build flow lists its phases in order: form, plan, plan_check, guide, looks, design, brief,
-brief_check, step (with its shared start), unstuck, audits (catch-up), verify, final_check, final_fix,
+group_check (E38), brief_check, step (with its shared start), unstuck, audits (catch-up), verify, final_check, final_fix,
 report. `phases.py` builds the run spec from the descriptor, so the protected list, the writable
 globs and the wrap-up list are made in one place. The phases that only served work started before
 2026-12-16 (outline, group, the item map run, the council and council_revise) are not carried over
@@ -444,7 +444,7 @@ explicitly sets `allow_gemini = true` for that project (X037). The agy_claude ch
 - The other family can't run: strict privacy, or Gemini over its weekly limit. Then the check is
   skipped and recorded with the reason. A 5-hour limit is waited out, as v1 does.
 
-This applies to plan checks, brief checks, unstuck help and the final check. Final fix is always
+This applies to plan checks, group checks (E38), brief checks, unstuck help and the final check. Final fix is always
 Claude, as in v1.
 
 ### 5.6 Replies (§4.7)

@@ -122,7 +122,7 @@ The phases of a piece of work, form to report.
 | 41 What it becomes | `flows\form.py` and build environments (page, Windows program, Android app, emulator) | v1's buildenv cases pass | 21 | 6 |
 | 42 Plan and checks | `flows\build.py`: form, plan (drawing the map, and naming the app's language with its reason: E37), plan check by the other family (E19), skipped checks recorded | a Claude plan gets a Gemini check, a strict one gets 'skipped' with its reason; a plan without its language line is sent back | 49 | 8 |
 | 43 The guide book | `flows\guide.py`: the guide phase, drafts, approval with the map, rule changes in the guide | an approved guide stays approved after a byte-identical migration | 10 | 7 |
-| 44 Briefs | `flows\build.py`: brief and brief check, groups, efforts, drafts, map code lines | a brief never spans function and Look steps | 4 | 7 |
+| 44 Briefs | `flows\build.py`: the group check of the last group (E38), brief and brief check, groups, efforts, drafts, map code lines | a brief never spans function and Look steps; a second group's brief waits for the group check of the first, a one-group item has none | 5 | 7 |
 | 45 Steps | `flows\build.py`: step (with the shared start), ticks, BLOCKED, `flows\investigate.py` and calls | a blocked step gets INVESTIGATE.md and a Needs-you stage | 22 | 8 |
 | 46 Unstuck and audits in work | unstuck by the other family, audits catch-up, the second check before the report | unstuck runs once per stuck step | 1 | 6 |
 | 47 Final check, fix and report | final check (other family), final fix, report, keep-going behaviour | a Claude-built app's final check goes to Gemini or is skipped, never to Claude | 3 | 7 |
@@ -290,7 +290,7 @@ not built.
 | 41 What it becomes | B001–B010, B041, B070, F013, R002–R005, S003, S031, Z25–Z26 |
 | 42 Plan and checks | B023–B024, B029, B031, B033–B036, B038–B040, B042–B045, B047, B049–B053, B057–B058, B073, E19, E37, G018–G022, G030–G031, G033, G035–G040, Q048–Q051, S028, X044–X046, X063 |
 | 43 The guide book | S036, W010–W013, W015–W016, W028–W029, W031. Dropped with the user's yes, not built: W016 |
-| 44 Briefs | K020, R037–R038, S034 |
+| 44 Briefs | E38, K020, R037–R038, S034 |
 | 45 Steps | B012, B016–B019, B032, B054–B055, C008–C010, C030, N001–N004, R042, R051–R053, S033, S035 |
 | 46 Unstuck and audits in work | G029 |
 | 47 Final check, fix and report | B020–B022 |
