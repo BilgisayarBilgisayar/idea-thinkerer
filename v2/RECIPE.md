@@ -1,20 +1,24 @@
 # The build recipe
 
-**Status: draft for the user's review (2026-12-19).** Nothing here takes effect until the user
-approves it. Lines marked **New** are not yet in SPEC.md, PLAN.md or FEATURES.md; everything else
-restates what is already agreed, with the place it was agreed.
+**Status: draft (2026-12-19).** The user read the first draft in full, and this version adds:
+- their two points: which family writes (2.2), and checks for strict apps (2.3);
+- Claude's final check of the whole.
+
+Lines marked **New** are not yet in SPEC.md, PLAN.md or FEATURES.md. Everything else restates what is
+already agreed, with the place it was agreed. Gemini checks this file next (13.2), and then the user
+approves it. Until then nothing here takes effect.
 
 This is how an idea becomes a working app: who does what, in what order, what each step must pass,
-and what happens when something fails. It is **one recipe for two uses**:
+and what happens when something goes wrong. It is **one recipe for two uses**:
 
 - **Now:** how Claude, Gemini and the user build v2 itself, by hand, session by session.
 - **In the app:** how v2 builds every app the user approves, on its own, as runs.
 
-They are kept the same on purpose. Anything learned while building v2 changes this file, and so
-changes how v2 builds apps (as the group check, E38, did). Where the two differ, section 9 says how.
+The two are kept the same on purpose. Anything learned while building v2 changes this file, and so
+changes how v2 builds apps (as the group check, E38, did). Section 12 says where the two differ.
 
 How the app looks, its pages and its features can change freely. This recipe changes only as
-section 10 says.
+section 13 says.
 
 ---
 
@@ -31,354 +35,824 @@ Each rule below follows from one of these.
 4. **Containing is not judging.** The sandbox stops a run from doing harm, but says nothing about
    whether the work is right. Both are needed.
 5. **The builder doesn't grade its own homework alone.** Some of each step's tests are written by
-   someone other than its builder. (**New**, section 5)
-6. **Silence in a brief is written down.** Every choice a builder makes because the brief didn't
+   someone other than its builder. (**New**, section 6)
+6. **Never take a run's word for it.** Whatever a run says it did ("all tests pass"), the conductor
+   checks for itself before anything is kept. (**New**, 5.2)
+7. **Silence in a brief is written down.** Every choice a builder makes because the brief didn't
    settle it goes in the step's report, where the group check reads it first. (G1-brief rules, E38)
-7. **Small steps, one commit each.** A step is at most about 10% of a 5-hour window, and the work
+8. **Ask the user once, early, and rarely after.** Every decision that is the user's is gathered
+   into the guide book. During the build, the builder decides, writes the call down, and goes on.
+   (**New**, section 3; V2-PROMPT 9's "decide, don't ask", for every app)
+9. **Small steps, one commit each.** A step is at most about 10% of a 5-hour window, and the work
    is never left half-committed. (PLAN "How each step goes")
-8. **The recipe changes because of evidence.** Every mistake found is logged with what caught it.
-   Mistakes that repeat become mechanical checks. (**New**, sections 7 and 8)
+10. **The recipe changes because of evidence.** Every mistake found is logged with what caught it.
+    Mistakes that repeat become mechanical checks. (**New**, sections 10 and 11)
 
 ---
 
 ## 2. Who does what
 
-| Role | Who | Effort | Writes | Never |
-|---|---|---|---|---|
-| **The user** | the user | – | decisions, approvals, picks, the recipe's changes | – |
-| **Planner** | Claude Opus | plan xhigh, brief high (R036) | plan, guide book, briefs, acceptance tests | builds steps |
-| **Checker** | the other family (E19) | high (G035, K004) | fixes in the file it checks, and a `## Checked by` section | checks its own family's work |
-| **Builder** | Claude Sonnet, Opus on a retry (R035) | high | one step: its tests, its code, its report | changes the brief, the spec or the acceptance tests |
-| **Fixer** | Claude (final fix and group fix) | high | fixes with tests, or "not a problem, because ..." | fixes without a test |
-| **The gates** | programs (section 4) | no tokens | pass or fail | – |
-| **Conductor** | now: a Claude Code session; in the app: the runner | **New:** never low effort (now) | commits, pushes, the catch log | skips a gate |
+### 2.1 Roles
 
-**New:** no role that plans, checks, fixes or conducts runs on low effort. The app sets efforts
-itself. For sessions by hand, the user sets the effort, so this rule is a reminder to them.
+The roles are the same whichever family fills them.
+
+| Role | Who | Writes | Never |
+|---|---|---|---|
+| **The user** | the user | decisions, approvals, picks, changes to this recipe | – |
+| **Planner** | the strong model of the family chosen for the job (2.2) | plan, guide book, briefs, acceptance tests, plan changes | builds steps |
+| **Builder** | the fast model of the group's family; its strong model on a retry (R035, G011) | one step: its tests, its code, its report | changes the brief, the spec, the acceptance tests or a gate (5.3) |
+| **Checker** | the strong model of the other family (E19) | findings, and fixes inside a plan or brief it checks | changes code |
+| **Fixer** | **New:** the family that built the work (today the final fix is always Claude: 14.3) | fixes with tests, or "not a problem, because ..." | fixes without a test |
+| **The gates** | programs (section 5) | pass or fail | – |
+| **Conductor** | now: a Claude Code session; in the app: the runner | runs the gates, commits, keeps the catch log | skips a gate, or takes a run's word for it |
+
+Models in each family (G009, R035, R036, G035, K004):
+
+| | Claude | Gemini |
+|---|---|---|
+| **Strong model:** plans, briefs, checks, retries | Opus | Neon |
+| **Fast model:** steps, reports | Sonnet | Hydrogen |
+
+The model names live in the config, not here. A new model changes the config, not this recipe.
+
+**New:** no planning, checking, fixing or conducting is done on low effort.
+
+### 2.2 Which family writes (the user's question, 2026-12-19)
+
+**This is already in v2** (players, G003–G009). Each writing job (form, plan, guide, brief, step,
+change, map, report) has its own choice:
+
+- **Claude** or **Gemini**.
+- **low:** Gemini when Claude's week is at its pace line, or its 5-hour window is at the wrap-up
+  point. Otherwise Claude. (G007)
+- **balanced:** whichever family is further below its own pace line. (G004)
+
+The default is Claude for every job (G003). **Recommended (14.1):** make "low" the default for every
+writing job. Then Gemini writes when Claude is short, Claude checks it, and the other way round.
+
+**New:** rules that keep mixed families safe.
+
+- **A group is built by one family.** The family is chosen by the step job's choice when the
+  group's first step starts, and kept for the whole group. Retries stay in that family (G011); only
+  the unstuck opinion comes from the other family (G018). So "the other family" is always clear for
+  the group check.
+- The planner's family is chosen the same way, for each plan or brief run. The brief check is done
+  by the other family from the brief's writer. The group check is done by the other family from the
+  group's builder.
+- A check whose family is short of quota waits for that quota, like any other job. It never moves
+  to the writer's own family (E19).
+
+### 2.3 Strict apps get checks too (the user, 2026-12-19)
+
+The user's point: whatever is private is kept from every model alike, so Gemini sees nothing that
+Claude doesn't. v2 bears this out:
+
+- A strict app's data files are left out of its copy (X035, X047).
+- Never-read files and deny rules hold for Gemini runs exactly as for Claude runs (R019, X040).
+- Secrets never enter any copy (X048).
+
+**New, replacing G032's skip:** the other family checks a strict app's plan, briefs and code like
+any other app's.
+
+- Building a strict app stays on Claude, unless its "Let Gemini work on it too" is on (X037, E36).
+- The guide book says the app will be checked, and the app's About switch turns the checks off.
+
+One difference remains: who receives the code, Anthropic or Google, each under its own terms. Where
+a rule (a professor's, a university's) covers the code itself and not only the data, the app's
+checks stay off.
 
 ---
 
-## 3. The stages
+## 3. The user's inputs (New)
+
+The aim is to go from the idea to the finished app in as few visits as possible, and never make the
+user wait on something they didn't need to decide.
+
+### 3.1 Where the build waits for the user
+
+| Today | Recommended (14.2) |
+|---|---|
+| 1. Approve the proposal | 1. Approve the proposal, **with what you get** (a page, a Windows program, an Android app) already picked by the planner |
+| 2. Pick what you get (B067–B070) | merged into 1 |
+| 3. Approve the guide book | 2. Approve the guide book, which asks **everything else up front** (3.2) |
+| 4. Try the app (L016's "try") | 3. **Try the app and pick its look in the same visit:** the three looks are drawn while the app waits to be tried, not after |
+| 5. Pick the look | merged into 3 |
+| 6. Approve the design | **A plain pick of one look, with no notes, is its own approval.** Only a combined pick, or notes, asks again |
+| 7. Take it home | 4. Take it home |
+
+Four visits instead of seven.
+
+### 3.2 What the guide book asks, so nothing is asked later
+
+Each of these is decided before the build starts, in "Before you approve":
+
+- the language, its checker, and any tool that has to be installed (E37);
+- the packages the app uses, by name;
+- the internet while building (none, packages only, or open) and why;
+- what the finished app may reach: files, the network, the phone's permissions;
+- any keys or passwords the app needs, and where they will be kept. Never in the code, the
+  history, a prompt or a log;
+- for an app whose data the models may not read: **a made-up sample with the same shape as the real
+  data**. The user gives it once, or the planner writes one from the user's description and the user
+  confirms it. Without it, the code is built blind to the real files;
+- whether the other family checks it (2.3);
+- the estimate, and the point at which the build stops to ask (4.6).
+
+### 3.3 What may stop the build for the user
+
+Only these. Each goes into Needs you, saying what is asked and where to answer it (E15):
+
+1. A decision only the user can make, which the guide book didn't settle:
+   - spending money;
+   - privacy;
+   - installing a tool;
+   - deleting or changing the user's data;
+   - a feature the guide didn't promise;
+   - anything that can't be undone.
+2. A plan change that breaks a promise of the guide book (4.5).
+3. The build has used twice its estimate (4.6).
+4. A step still failing after its tries and the second opinion (4.4).
+5. A build environment that has been broken for a day (4.4).
+
+Everything else, the builder decides, writes down as a call, and goes on. The user sees every call
+in the conversation and can reverse it (C029).
+
+---
+
+## 4. The stages
 
 Each stage has an owner, a result, a gate that must pass, and what happens when it fails. A stage
 starts only when the one before it has passed its gate.
 
-### 3.1 From idea to approved plan
+### 4.1 From idea to approved plan
 
-| # | Stage | Owner | Result | Gate | When it fails |
-|---|---|---|---|---|---|
-| 1 | Proposal | Planner | the proposal | **the user approves it** | rejected, or changed and asked again |
-| 2 | Plan | Planner | `PLAN.md`: the steps (each at most about 10%), their groups, the map, and the **language line with its reason (E37)**. **New:** the language's strictest free checker is named beside it (section 4.2) | a plan without a language line is sent back (step 42) | the tries policy (3.4) |
-| 3 | Plan check | Checker | fixes and `## Checked by` | it added a `## Checked by` section | the tries policy; a check that can't run (privacy, limits) is skipped and recorded (E19). **New:** see 11.2 |
-| 4 | Guide book | Planner | `GUIDE.md`, and "Before you approve" with each open choice and its cost | **the user approves it** | changed and asked again. **Nothing is built before this** |
+**1. Proposal**
+- **Owner:** Planner.
+- **Result:** the proposal (and, **New**, what you get: 3.1).
+- **Gate:** **the user approves it.**
+- **If it fails:** rejected, or changed and asked again.
 
-Looks and the design come later, as SPEC 5.4 and 8.3 say. Their Look steps are built group by
-group, exactly as in 3.2.
+**2. Plan**
+- **Owner:** Planner.
+- **Result:** `PLAN.md`, with:
+  - the steps (each at most about 10%), their groups and the map;
+  - the **language line and its reason** (E37);
+  - **New:** the language's checker, **the test command**, the packages, the internet need and the
+    app's reach;
+  - **New:** **the promise list** (6.4).
+- **Gate:** a plan without its language line is sent back (step 42). **New:** so is one without its
+  test command or its promise list.
+- **If it fails:** the tries policy (4.4).
 
-### 3.2 Each group of steps
+**3. Plan check**
+- **Owner:** Checker.
+- **Result:** fixes, and a `## Checked by` section.
+- **Gate:** the check added a `## Checked by` section.
+- **If it fails:** the tries policy. A check that can't run is owed (7.5).
 
-The steps are built one group at a time. A group is the steps that share one brief.
+**4. Guide book**
+- **Owner:** Planner.
+- **Result:** `GUIDE.md`, made from the promise list. Its "Before you approve" asks everything in
+  3.2.
+- **Gate:** **the user approves it.**
+- **If it fails:** changed and asked again. **Nothing is built before this.**
 
-| # | Stage | Owner | Result | Gate | When it fails |
-|---|---|---|---|---|---|
-| a | **Group check** (E38), from the second group on | Checker | findings on the last group | it read the last group's changes, its step reports (the builders' calls first) and its brief | the tries policy; skipped and recorded if it can't run |
-| b | **Group fix** (E38) | Fixer | a fix with a test for each finding, or "not a problem, because ..." | the gates (section 4); every finding answered | the tries policy |
-| c | **Brief** | Planner | `Gn-brief.md`: for each step, what it pins, what to read, signatures, rules, tests and when it is done. **New:** the silent questions answered (section 6), and the acceptance tests (section 5) | it follows PLAN and SPEC; where it disagrees, SPEC wins and says so | the tries policy |
-| d | **Brief check** | Checker | fixes and `## Checked by`. **New:** the acceptance tests and the silent questions are checked too | it added a `## Checked by` section | the tries policy; skipped and recorded if it can't run |
-| e | **Steps**, one at a time | Builder | 3.3 | 3.3 | 3.4 |
+Looks and the design follow SPEC 5.4 and 8.3, and their timing is covered in 3.1. Look steps are
+built group by group, as in 4.2.
 
-The last group has no group check of its own: the final check (3.5) covers it. Work with only one
-group has no group check at all (E38).
+### 4.2 Each group of steps
 
-### 3.3 One step
+A group is the steps that share one brief. Groups are built one at a time.
 
-1. **Read** what the brief names, and only that. v1 and the user's data are only read.
-2. **Tests first**, then code. Each test names the FEATURES lines it pins, first in its docstring.
-3. **Acceptance tests (New).** The step's acceptance tests, written by the planner, are already in
-   place. The builder may not change them. If one is wrong, the builder stops and says why (3.4).
-4. **Green.** Every gate in section 4 passes. Tests that use threads or file times run three times.
-5. **Report** (`NN-report.md`):
+**a. Group check (E38),** from the second group on
+- **Owner:** Checker.
+- **What it reads:**
+  - every commit since the last group check, whoever made it: builders, fixers or the conductor;
+  - the step reports, the builders' calls first;
+  - the brief the group was built from.
+- **Result:** findings (7.1).
+- **If it can't run:** it is owed (7.5).
+
+**b. Group fix**
+- **Owner:** Fixer.
+- **Result:** every must and should finding answered (7.3).
+- **Gate:** the gates (section 5).
+
+**c. Fix check (New)**
+- **Owner:** Checker.
+- **When:** only when the group check found a must (7.3).
+- **Gate:** the checker accepts, or 7.4 settles it.
+
+**d. Brief**
+- **Owner:** Planner.
+- **Result:** `Gn-brief.md`. For each step: what it pins, what to read, signatures, rules, tests and
+  when it is done. **New:** the silent questions answered (section 8), and the acceptance tests
+  (section 6).
+- **Gate:** it follows PLAN and SPEC. Where it disagrees with them, SPEC wins and the brief says so.
+
+**e. Brief check**
+- **Owner:** Checker.
+- **Result:** fixes and `## Checked by`. **New:** the acceptance tests and the silent questions are
+  checked too.
+- **Gate:** the check added a `## Checked by` section.
+- **If it can't run:** it is owed (7.5).
+
+**f. Steps,** one at a time: section 4.3.
+
+**When a group has no group check:**
+- The first group has nothing before it to check.
+- The last group's group check is the final check (4.7).
+- Work with only one group has no group check at all (E38).
+
+**New:** each brief names the version of this recipe it follows. A change to the recipe applies
+from the next group, never in the middle of one.
+
+### 4.3 One step
+
+1. **Read** what the brief names, and only that. v1 and the user's data are only ever read.
+2. **Tests first,** then code. Each test names the FEATURES lines (or, for an app, the promise IDs)
+   it pins, first in its docstring.
+3. **Acceptance tests** (**New**) are already in place, written by the planner. The builder may not
+   change them (6.3).
+4. **Green.**
+   - The builder runs every gate (section 5). Tests that use threads or file times run three times.
+   - **New:** then the conductor runs every gate again itself (5.2).
+5. **Report** (`NN-report.md`, or the step's report in the app):
    - what was built;
    - which v1 code was reused, and why;
    - **every call the brief didn't settle**;
-   - anything left undone.
-6. **Commit and push.** The diff is scanned for private data, then committed as one commit that
-   ends with the co-author line. Only the conductor pushes; Gemini never pushes. History is never
-   rewritten.
+   - anything left undone;
+   - **New:** the versions of the tools and packages it used.
+6. **Commit.**
+   - Now: the diff is scanned for private data, committed as one commit ending with the co-author
+     line, and pushed by the conductor. Gemini never pushes.
+   - In the app: one commit in the app's own copy. Nothing is pushed.
+   - History is never rewritten.
 
-Nothing is committed while a gate fails. A commit that would be red is not made.
+Nothing is committed while a gate fails.
 
-### 3.4 When a run fails (the one tries policy, E21)
+### 4.4 When a run fails
 
-- **What counts as a try:** a run that finished without doing its job, or that crashed.
-- **What doesn't count:** a stop by quota, wrap-up, PAUSE, the user, a lost connection, a lost run,
-  a copy that didn't start, or a skipped check.
-- **A step:** the first try is Sonnet. The second starts fresh on Opus (R035, R042). After two
-  failed tries, the other family gives one second opinion, the "unstuck" run (G029). If the step
-  still fails, it waits for the user in Needs you.
-- **A step that can't go on** (a question only the user can answer, or a wrong acceptance test)
-  ends BLOCKED with its question. That counts as a finished run, and INVESTIGATE.md is written
-  (N004).
-- **Any other run:** after two failed tries it is no longer planned, and Needs you says so.
+**What counts as a try** (the one tries policy, E21): a run that finished without doing its job, or
+that crashed.
 
-### 3.5 After the last step
+**What doesn't count:**
+- a stop by quota, wrap-up, PAUSE or the user;
+- a lost connection or a lost run;
+- a copy that didn't start;
+- a skipped check;
+- **New:** a run whose environment didn't work: the sandbox, Ubuntu, the emulator or a package host
+  didn't start or didn't answer. The conductor checks the environment before the run (B010 already
+  reports the emulator's start), and a failed check means the run doesn't start. If the environment
+  fails for a day, it goes to Needs you, saying what failed.
 
-| # | Stage | Owner | Gate | When it fails |
-|---|---|---|---|---|
-| 1 | Audits caught up, and their second check (B024) | Builder, Checker | the audits match the code | after two failed tries the report goes ahead (B024). **New:** see 11.3 |
-| 2 | **Final check** (B020–B022): light for an app under 6 steps with no internet, full otherwise | Checker | it added its findings | skipped and recorded if it can't run. After two failed tries the report goes ahead (B022). **New:** see 11.3 |
-| 3 | Final fix | Fixer (always Claude) | the gates | the tries policy |
-| 4 | Report | Planner | – | – |
+**A step:**
+1. The first try is the family's fast model.
+2. The second starts fresh, on its strong model (R035, R042, G011).
+3. Then the other family gives its unstuck opinion, once (G018, G029).
+4. Then the step waits for the user in Needs you.
 
-### 3.6 Hand-over
+**New: a retry starts clean.**
+- The failed try's changes are saved beside the work (`.tries\NN-try1.patch`).
+- The copy goes back to the last commit, so a retry never builds on a half-done mess.
+- The retry's prompt names the patch, so it can read what the last try did.
+- A run cut short by quota or wrap-up didn't fail, so its work stays, as today.
 
-The app is built in its own copy, never in the user's folders. The user tries it. **Update my
-folder** is the only thing that writes into their folder, and **Leave it out** takes a result back.
-(SPEC 5.9, CLAUDE.md)
+**BLOCKED** (N004) is only for the reasons in 3.3. A builder that believes an acceptance test is
+wrong ends BLOCKED for the planner, not the user (6.3).
+
+**Any other run:** after two failed tries it is no longer planned, and Needs you says so.
+
+### 4.5 When the plan must change (New)
+
+A group check, an unstuck opinion or a wrong acceptance test can show that the plan itself is wrong.
+Then:
+
+1. The planner changes the plan for the steps not yet built. Finished steps are never touched
+   (S038).
+2. The other family checks the change, as it would a brief.
+3. The change waits for the user (3.3) if it:
+   - breaks a promise of the guide book;
+   - adds a tool, a package or an internet need;
+   - or raises the estimate by more than half.
+
+   Otherwise it goes ahead, and shows in the conversation as a call the user can reverse.
+
+### 4.6 Cost (New)
+
+Builds use quota that would otherwise go unused, but a build gone wrong could still spend weeks of
+it.
+
+- The plan's estimate is recorded, next to the runs' costs that are already kept for each item
+  (E20, P026).
+- **A build that has used twice its estimate stops once, for the user's yes** (3.3).
+- **A step that has used three times its estimate,** or has been cut short by wrap-up three times,
+  goes back to the planner to be split (4.5). If splitting fails, it goes to Needs you.
+
+### 4.7 After the last step
+
+1. **Owed checks** are made first (7.5).
+2. **Audits** are caught up, with their second check (B024).
+3. **The promise check** (**New**, 6.4) must pass.
+4. **Final check** (B020–B022): light for an app under 6 steps with no internet, full otherwise.
+5. **Final fix** by the Fixer (14.3).
+6. **Fix check** (7.3), when the final check found a must.
+7. **Report.** **New:** anything left unchecked is named at the top. That is an owed check that was
+   never made, or a final check that failed twice and fell through (B022).
+
+### 4.8 Hand-over
+
+The app's work is built in its own copy (P010, P011), and the user's folder is never touched by a
+run:
+- **"Update my folder"** is the only thing that writes there, and it refuses while the folder has
+  uncommitted changes (P022).
+- **A refresh that conflicts** with the user's changes is refused, and the copy is left clean
+  (P016).
+- **A new app** never goes over an existing folder (B056).
+- **"Leave it out"** takes a result back.
+
+### 4.9 Changes and requests on an app that exists (New)
+
+Most work on the user's own projects comes as changes and requests, not new builds. Today only new
+apps get a final check (B020). So:
+
+- **A change that adds steps** is built like a group: a brief, its check, the steps, then a check of
+  the change by the other family before it is offered for the user's folder.
+- **A request** (one run, P012) passes the app's gates, run by the conductor. The other family then
+  checks its diff, before the result is offered.
+  - A request under about 20 changed lines, with green gates and nothing touching data, privacy,
+    the network or money, may skip the check. The skip is recorded.
+  - The catch log will show whether 20 is right.
+- **An app with no tests:** its results say so, and its check is never skipped.
 
 ---
 
-## 4. The gates: checks that cost no tokens
+## 5. The gates: checks that cost no tokens
 
-### 4.1 Building v2 (now)
+### 5.1 What they are
 
-All of these run with `python -m unittest discover -s v2\tests`, and all must pass:
+**Building v2 (now).** All of these run with `python -m unittest discover -s v2\tests`, and all must
+pass:
 
 | Gate | What it stops |
 |---|---|
 | The unit tests of every step so far | a behaviour that broke |
-| The acceptance tests of every built step (**New**, section 5) | a step that misread its brief |
+| The acceptance tests of every built step (**New**, section 6) | a step that misread its brief |
 | `test_types`: `mypy --strict` over `v2\thinkerer\` | mistakes in the shape of the code |
 | `test_sizes`: no file over 1,500 lines | modules too big for a run to read whole |
 | `test_privacy`: no user name, email address, user folder path or deny-listed word | private data in a public repository |
-| `test_features`: report mode | a pinned line no test names |
+| `test_features`: report mode, strict at the end (V2-PROMPT 8) | a promised behaviour that no test names |
 | `OnlyFilesWrites`: only `store\files.py` writes files | writes that skip atomic saves, locks and line endings |
 | From G10 on: `node --test` in Ubuntu | the same, for the pages |
 
 Before every commit, the conductor also scans the diff for private data.
 
-### 4.2 Apps v2 builds (in the app)
+**Apps v2 builds (New).** Each app's first step sets these up, and the plan check makes sure they
+are planned:
 
-- Each app's own tests pass, run in Ubuntu's sandbox.
-- **New:** so does the strictest free checker for its language, named in the plan beside the
-  language line (E37):
+| Gate | What it stops |
+|---|---|
+| The app's tests (the plan's test command) | a behaviour that broke |
+| Its acceptance tests and the promise check (6.4) | a misread brief, or a promise never built |
+| Its language's strictest free checker: `mypy --strict` (Python), `tsc --strict` (TypeScript), the compiler with warnings as errors (Rust, Kotlin), `checkcode` (MATLAB) | mistakes in the shape of the code |
+| The privacy scan, the same as v2's, plus strings that look like keys | private data or secrets in the app's history |
+| It starts: a page answers on its port; an Android app installs and starts on the emulator (B008's commands); a Windows program builds, and its tests run in Ubuntu (B060) | an app that passes its tests but won't run |
+| Its reach: an Android app's permissions match the plan's list exactly | an app that asks for more than it should |
 
-  | Language | Checker |
-  |---|---|
-  | Python | `mypy --strict` |
-  | TypeScript | `tsc --strict` |
-  | Rust and Kotlin | their compilers, with warnings treated as errors |
-  | MATLAB | `checkcode` |
+A checker that isn't installed yet waits for the user's yes (E37), asked in the guide book (3.2).
 
-  A checker that isn't installed yet waits for the user's yes, like any new tool (E37).
+### 5.2 The conductor runs them itself (New)
+
+After every builder or fixer run, the conductor runs every gate itself, in the sandbox, with no
+model involved. A run that says "all green" when it isn't is a failed try.
+
+- **Now:** the conductor session runs the full suite before each commit. This has been done since
+  step 04's slip.
+- **In the app:** the runner runs the plan's test command and the other gates in Ubuntu after each
+  step, before it ticks the step or commits. Today the runner relies on the step's own report (R051,
+  B055).
+- **A gate is run once, never again until it passes.** A test that fails and then passes with no
+  change is logged as a must for the group fix. Tests that use threads are made to repeat inside the
+  test itself, so the conductor never has to run them twice.
+
+### 5.3 Nobody weakens a gate (New)
+
+**Gate files are out of reach** of builders and fixers:
+- the checker's settings (`mypy.ini`, tsconfig's strict options, and the like);
+- the meta tests;
+- the acceptance tests and their manifest;
+- the privacy deny list;
+- the test command.
+
+How that is enforced:
+- **In the app:** these files are on the step runs' protected list (S032).
+- **Now:** the conductor refuses any step commit that touches them.
+- **Changing them:** changing a gate is a change to this recipe (section 13). Changing an acceptance
+  test is a brief fix (6.3).
+
+**The test count never drops.** The conductor records how many tests ran after each step. Fewer
+than before fails the step, unless its brief removes those tests by name.
+
+**Nothing is silenced without a reason:**
+- no test is skipped without a reason written beside it;
+- no type check is silenced without its error code and a reason (G2's rule for mypy, for every
+  language).
 
 ---
 
-## 5. Acceptance tests: tests the builder didn't write (New)
+## 6. Acceptance tests and the promise list (New)
 
-**Why:** a builder writes its code and its tests from the same understanding, so both share the
-same blind spots. A test written by someone else catches the brief being misread.
+### 6.1 Why
 
-**Who writes them:** the planner, with the brief. For each step they turn its "Done when" and its
-most important rules into a few tests: the behaviour, not the inside.
+A builder writes its code and its tests from the same understanding, so both share the same blind
+spots. A test written by someone else catches the brief being misread.
 
-**Who checks them:** the checker, along with the brief. So two families have agreed on them before
+### 6.2 Who writes and checks them
+
+**Writing:** the planner writes them, along with the brief. For each step, it turns the step's "done
+when" and its most important rules into a few tests.
+- They test the behaviour, not the inside.
+- They use only what the brief fixes: signatures, command lines, routes and file formats. So a
+  sensible choice the builder makes inside a function can't break them.
+
+**Checking:** the checker checks them along with the brief. Two families have agreed on them before
 any code exists.
 
-**Where they live:**
+**Look steps** have no acceptance tests of their looks. Their gate is that every screen of the
+design renders (in the runner's pictures). Whether it matches the design is for the final check and
+the user to judge.
+
+### 6.3 Where they live and how they are kept
 
 | | Now | In the app |
 |---|---|---|
-| Location | `v2\tests\acceptance\test_stepNN.py` | the work's own test folder |
+| Where | `v2\tests\acceptance\test_stepNN.py` | the app's own test folder |
 | Committed with | the brief | the brief run |
-| Kept unchanged by | `MANIFEST.json` beside them, holding each file's hash and its step. A gate test fails if a file and its hash differ | the step runs' protected list (`phases.py`), so a step run can't write them at all |
+| They run once | the step's `NN-report.md` exists | the step's box is ticked |
+| Kept unchanged by | `MANIFEST.json` beside them (each file's hash and its step; a gate fails if a file and its hash differ), and the conductor's commit check (5.3) | the step runs' protected list |
 
-**When they run:** the tests of step NN run once `NN-report.md` exists. While a step is being built
-they are skipped, and the builder runs them directly. A step isn't done until they pass in the full
-suite.
+While a step is being built, its acceptance tests are skipped in the full suite, and the builder
+runs them directly. A step isn't done until they pass in the full suite.
 
 **When one is wrong:**
-1. The builder stops and says why: now, in its final message; in the app, as BLOCKED with the
-   question.
+1. The builder stops, saying why: now, in its final message; in the app, BLOCKED for the planner
+   (4.4).
 2. The planner fixes the test and its hash in a commit of its own, named as a brief fix.
-3. The fix is logged in the catch log (section 7).
+3. The fix goes in the catch log (section 10).
+
+### 6.4 The promise list
+
+Each promise of the guide book ("What you'll have") becomes one line in the plan, with an ID, the
+way v2's own behaviours are lines in FEATURES.md.
+
+- Each acceptance test names the promise IDs it covers, first in its docstring.
+- Before the final check, a gate checks that every promise is either covered by a passing acceptance
+  test, or marked "judged by the user" (a look, a feel).
+
+So a promise nobody built is found by a program, not by a model's reading. For v2 itself,
+FEATURES.md is the promise list, and `test_features` turns strict at the end.
 
 ---
 
-## 6. The silent questions every brief answers (New)
+## 7. How checks work (New)
 
-The builders of G2 made three to five choices per step that the brief didn't settle, and they fell
-into the same few kinds. Each step's section in a brief answers every question that applies, or
+### 7.1 What a finding is
+
+Every finding has a severity:
+- **must:** wrong behaviour, a broken promise, a crash, lost data, or a security or privacy hole;
+- **should:** something that will cost later, such as a missing test or a misleading name;
+- **nit:** taste.
+
+A must comes with its case: the input or state, and what goes wrong. Checkers don't restyle or
+re-plan what works (V2-PROMPT 7). Nits are listed, but never fixed in a run of their own.
+
+### 7.2 What a checker didn't read
+
+If there is too much to read whole, the checker reads in this order:
+1. the calls;
+2. anything touching files, privacy, the network or money;
+3. the rest.
+
+Its findings end with what it didn't read. A check that read half is not recorded as a whole one.
+
+### 7.3 The fix, and the fix check
+
+The fixer answers every must and should finding, in one of two ways:
+- **fixed,** with a test that fails without the fix; or
+- **"not a problem, because ..."**
+
+When the check found a must, the checker reads the answers and the fix's diff once, in one short
+run. It either accepts them, or insists on a must.
+
+### 7.4 When they still disagree
+
+There is one round only. On a must the checker still insists on:
+
+- **About safety** (data, privacy, security, anything that can't be undone): the safer choice wins,
+  and the report says so.
+- **Anything else:** the brief and the spec decide. Where they are unclear, the planner settles it
+  in a brief fix, recorded as a call the user can reverse.
+
+The user is never asked to referee, unless the choice is one of those in 3.3.
+
+### 7.5 Checks that couldn't run are owed
+
+A check skipped because its family couldn't run (a spent Gemini week: G034) doesn't hold up the
+build, as today. But it is **owed:**
+
+- It runs as soon as its family can, reading everything since the last check.
+- The final check doesn't start while a check is owed, unless the family can't run for the rest of
+  its week.
+- A check that is never made is named at the top of the report (4.7).
+
+---
+
+## 8. The silent questions every brief answers (New)
+
+The G2 builders made three to five choices per step that the brief didn't settle, and those choices
+fell into a few kinds. Each step's section in a brief answers every question below that applies, or
 says "n/a". The checker checks that none is missing.
 
 1. **Broken input:**
-   - What happens when a file is missing, empty or can't be read?
-   - What happens when its JSON or TOML is broken?
+   - What happens when a file is missing, empty or unreadable, or its JSON or TOML is broken?
    - A broken file is set aside, never overwritten (as `runs.json` and `settings.json` are).
-2. **Limits:** is each limit "less than" or "at most"? Which unit is it in?
-3. **Repeated calls:** what does a second call with the same input do? Does it replace, merge or
-   refuse?
-4. **At the same time:**
-   - Which lock is held?
-   - What happens if two threads or two lanes do this at once?
-5. **Time:** the injected clock, or the real one? File times and threads always use the real one.
-6. **Windows:**
+2. **Outside input:** what does a hostile or huge input do? For example, a 2 GB file, a name with
+   `..` in it, or a page with a script.
+3. **Limits:** is each limit "less than" or "at most"? In which unit?
+4. **Repeated calls:** does a second call with the same input replace, merge or refuse?
+5. **At the same time:** which lock is held? What if two threads, two lanes or two devices do this
+   at once?
+6. **Time:**
+   - The injected clock or the real one? File times and threads always use the real one.
+   - What about time zones, daylight saving, or a phone that slept for a day?
+7. **Windows:**
    - Line endings and BOMs are kept.
    - A delete or rename that Windows refuses for an instant is retried.
    - Paths may hold spaces and brackets.
-7. **Failure:** what is left behind when it fails halfway? What does the user see?
-8. **Privacy:** can anything here reach the network, a log, or the public repository?
+8. **Text and language:**
+   - Text compares and changes case the same way whatever the phone's language. On a phone set to
+     Turkish, Java's plain `toLowerCase` turns `I` into `ı`.
+   - Numbers and dates are shown the user's way but stored one fixed way. A spreadsheet saved in
+     Turkish writes 3,5 for three and a half.
+9. **Stored formats:**
+   - Does this step change a file the app keeps? How are files from the older version read?
+   - An update must never lose the user's data.
+10. **Offline:** what happens without internet? What does the phone keep until the PC catches up
+    (`app-principles.md`, item 3)?
+11. **Failure:** what is left behind when it fails halfway? What does the user see?
+12. **Packages:** which ones, why, from where, and at which pinned version?
+13. **Keys and passwords:** where are they kept? Never in the code, the history, a prompt or a log.
+14. **Privacy and reach:** can anything here reach the network, a log or a public repository? What
+    may the finished app touch?
 
-When the catch log shows a new kind of question twice, it is added here (section 8).
+When the catch log shows a new kind of question twice, it is added here (section 11).
 
 ---
 
-## 7. The catch log (New)
+## 9. Hazards and their guards
 
-Every mistake found is one line in `v2\steps\CATCHES.md` (in the app: a record per work item):
+Everything we could think of that might go wrong while v2 builds an app, and what stops it.
+**Kept** means v2 already has the guard, as the IDs show. **New** points to this file.
 
-| Date | Step | What was wrong | Caught by | Cost to fix |
-|---|---|---|---|---|
+### Runs and quota
+
+| Hazard | Guard | |
+|---|---|---|
+| A run dies: power cut, crash, Order 66 | it is recorded at the next pass, and is not a failed try; a half-written brief or guide becomes a draft | Kept: S030, S034, S036, SPEC 5.8 |
+| A run thinks forever | it is killed as a runaway | Kept: S029 |
+| Quota runs out mid-run | wrap-up, then a kill; not a try | Kept: SPEC 5.8, E21 |
+| A step never fits in one run | split after three times its estimate, or three cut-shorts | New: 4.6 |
+| A build spends weeks of quota | it stops at twice its estimate | New: 4.6 |
+| The environment is broken | checked before each run; not a try; Needs you after a day | New: 4.4 |
+| Gemini's week is spent | the check is skipped, then owed | Kept: G034; New: 7.5 |
+
+### Builders
+
+| Hazard | Guard | |
+|---|---|---|
+| A run says green, but isn't | the conductor runs the gates itself | New: 5.2 |
+| A test passes only sometimes | it is never re-run until green; logged as a must | New: 5.2 |
+| Tests get weakened, skipped or deleted | gate files out of reach, the test count, reasons beside skips | New: 5.3 |
+| The brief is misread | acceptance tests by another writer; the group check | New: 6; E38 |
+| The brief is silent | the silent questions; calls recorded, and reversible by the user | New: 8; Kept: C029 |
+| A retry builds on a failed try's mess | retries start clean | New: 4.4 |
+| A run writes outside its area | the protected list and the gate hook | Kept: S032, S037, S015 |
+| A run changes a finished step | refused | Kept: S038 |
+| A builder asks what it could decide | decide, and record the call | New: 3.3 |
+
+### Plans and checks
+
+| Hazard | Guard | |
+|---|---|---|
+| The plan is wrong | the plan check; the plan-change path | Kept: E19; New: 4.5 |
+| A promise is never built | the promise list and its gate | New: 6.4 |
+| A checker waves everything through | the catch log shows what later stages caught that it missed | New: 10 |
+| Checker and fixer disagree | one round; the safer side wins on safety; otherwise the text decides | New: 7.4 |
+| A checker can't read it all | it says what it didn't read | New: 7.2 |
+| A check fails twice | it doesn't block, and the report says what went unchecked | Kept: G031, B022; New: 4.7 |
+| Two families build in one group | one family per group | New: 2.2 |
+| Changes and requests go unchecked | the gates, and a check of the diff | New: 4.9 |
+
+### Security and privacy
+
+| Hazard | Guard | |
+|---|---|---|
+| Private data in the copy | strict data is left out; the copy check refuses to run | Kept: X035, X047, S033 |
+| Secrets in the copy | they never enter it | Kept: X048 |
+| Secrets in the app's code or history | asked for in the guide and kept outside; the privacy scan on every commit | New: 3.2, 5.1 |
+| A page or a package tells the builder what to do | what a run reads is data; the network rule | Kept: R001, X038, X041; see 14.4 |
+| A bad package | named in the plan and checked; an unplanned one is a call the group check reads first | New: 3.2, 8 |
+| The finished app reaches too far | its reach is in the plan; Android permissions are checked | New: 5.1 |
+| A Gemini run without its sandbox | killed unless its log proves the sandbox | Kept: S012, S014 |
+
+### The user's things
+
+| Hazard | Guard | |
+|---|---|---|
+| The user's folder is overwritten | runs work on the copy; "Update my folder" only by the user's press, refused with uncommitted changes; conflicts refused | Kept: P013–P016, P022 |
+| A new app goes over an existing folder | never | Kept: B056 |
+| The models may not read the real data | a made-up sample with the same shape | New: 3.2 |
+| The user asks for a change mid-build | the change flow; finished steps are never touched | Kept: C-lines, S038 |
+| The user is away | the build waits in Needs you, with one notification | Kept: E15, E32; see 14.5 |
+
+### The recipe
+
+| Hazard | Guard | |
+|---|---|---|
+| The recipe changes mid-build | the change applies from the next group | New: 4.2 |
+| Lessons get lost | the catch log; findings become checks | New: 10, 11 |
+| Process rules live in several places | this file becomes their one home | 14.6 |
+
+---
+
+## 10. The catch log (New)
+
+Every mistake found is one line in `v2\steps\CATCHES.md` (in the app, one record per work item):
+
+| Date | Step | What was wrong | Built by | Caught by | Cost to fix |
+|---|---|---|---|---|---|
+
+**Built by** is the family that built the step.
 
 **Caught by** is one of these:
 - unit test
 - acceptance test
 - type check
 - privacy scan
+- conductor's gate run
 - builder
 - group check
+- fix check
 - final check
 - conductor
 - the user
 - in use
 
 Every group check reads the log. Every few groups, the conductor sums it up for the user:
+- which gates catch things, and which never do;
+- what got through to the user, or into use;
+- each family's record as builder and as checker.
 
-- which gates catch things;
-- which never do;
-- what got through to the user or to use.
-
-That is the evidence for changing the recipe (section 10). Building v2 starts the log with what G2
-found (section 12).
-
----
-
-## 8. Turning findings into checks (New)
-
-When the same kind of finding appears twice in the catch log, it becomes, before the next group:
-
-- a **gate** (a test or a scan, section 4), if a program can check it; or else
-- a **silent question** (section 6), if it is a choice a brief must make.
-
-The change and its catch-log lines are recorded together. A finding that became a gate should never
-need a model to catch it again.
+That last item is the evidence for the "low" and "balanced" defaults (2.2). The whole summary is the
+evidence for changing this recipe (section 13). The log so far is in section 16.
 
 ---
 
-## 9. Now and in the app
+## 11. Turning findings into checks (New)
+
+When the same kind of finding appears twice in the catch log, then before the next group it becomes:
+
+- a **gate** (a test or a scan, section 5), if a program can check it; or
+- a **silent question** (section 8), if it is a choice a brief must make.
+
+The change is recorded together with the catch-log lines that led to it. A finding that has become a
+gate should never need a model to catch it again.
+
+---
+
+## 12. Now and in the app
 
 | | Now (building v2) | In the app |
 |---|---|---|
-| Conductor | a Claude Code session, which the user starts | the runner, in the quota the user leaves |
-| Checker | Gemini in Antigravity, by hand; its commits carry `Agent: Antigravity`, and Claude reviews them before pushing | an agy or Claude run, chosen by E19 |
+| Conductor | a Claude Code session, started by the user, not on low effort | the runner, in the quota the user leaves |
+| Writing family | Claude, for every job (V2-PROMPT: Claude plans and builds) | per job: Claude, Gemini, low or balanced (2.2) |
+| Checker | Gemini in Antigravity, started by the user with a prompt Claude gives; its commits carry `Agent: Antigravity`, and Claude reviews them before pushing | an agy or Claude run (E19) |
 | Builder | a Sonnet subagent, one at a time (never many at once) | a step run in Ubuntu's sandbox |
-| Acceptance tests kept unchanged by | the hash gate | the protected list |
-| After each step | the conductor also reads the step's report. **This is extra**: the app has no review between steps. The catch log shows whether it catches anything the group check would miss | nothing between steps; the group check reads the group |
-| Commits | the `v2` branch, pushed after the scan | the app's own copy; the user's folder only on "Update my folder" |
+| Gates run by | the conductor, before each commit | the runner, after each step (5.2) |
+| Acceptance tests kept by | the hash gate and the commit check | the protected list |
+| After each step | the conductor also reads the step's report. **This is extra:** the app has no review between steps, and the catch log shows whether it catches anything the group check would miss | nothing between steps |
+| Commits | the `v2` branch, pushed after the scan | the app's own copy; never pushed |
 
 ---
 
-## 10. Changing the recipe
+## 13. Changing the recipe
 
-1. Only the user approves a change. The change, its date and its reason go in section 13.
-2. A change is checked by the other family before it takes effect, like a brief.
-3. The same change goes into SPEC.md, PLAN.md and FEATURES.md in the same commit, so the app follows
-   it too.
-4. A change should rest on the catch log, or on a gap found in this file. Not on taste.
+1. Only the user approves a change. The change, its date and its reason go in section 17.
+2. The other family checks a change before it takes effect, as with a brief.
+3. The same change goes into SPEC.md, PLAN.md and FEATURES.md in the same commit, so the app
+   follows it too.
+4. A change takes effect from the next group of each build in progress (4.2).
+5. A change should rest on the catch log, or on a gap found in this file. Not on taste.
 
 ---
 
-## 11. Open points for the user
+## 14. Open points for the user
 
 Each comes with a recommendation.
 
-### 11.1 Approve the New parts
+### 14.1 "low" as the default for writing jobs
 
-The new parts are:
+**Recommended.** Gemini writes when Claude is short, and Claude checks it. Nothing changes while
+Claude has quota.
 
-| Part | Where |
-|---|---|
-| Acceptance tests | section 5 |
-| The silent questions | section 6 |
-| The catch log | section 7 |
-| Findings into checks | section 8 |
-| No low effort | section 2 |
-| A strict checker per language | section 4.2 |
+### 14.2 Four visits instead of seven (3.1)
 
-**Recommended:** all of them. Their cost:
-- the acceptance tests add about one more brief's worth of work per group;
-- the silent questions and the catch log cost a little writing;
-- the rest cost nothing.
+There are three changes:
+- the proposal comes with what you get already picked;
+- the looks are drawn while the app waits to be tried;
+- a plain pick of one look approves its design.
 
-### 11.2 Strict apps get no model check today
+**Recommended:** all three. The only cost: a screen that the user's trial adds or removes is redrawn.
 
-A strict app's code never goes to Gemini (X037). So under E19, every check of a strict app is
-skipped:
-- the plan check;
-- the group checks;
-- the brief checks;
-- the final check.
+### 14.3 The final fix by the family that built the app
 
-Only the gates guard it, and v1's fallback to Claude was dropped on purpose.
+Today the final fix is always Claude's (SPEC 5.5).
 
-**Recommended:** for strict apps, a **fresh Claude Opus run** does the checks. It is the same family
-as the builder, so it is less independent. But it is a different model from the Sonnet builder, it
-starts without the builder's context, and it is far better than no check. It is recorded as "checked
-by Claude (strict)", so the difference stays visible.
+**Recommended:** the building family makes it. It knows the code, and Claude's quota is spared when
+Claude is short. The fix check (7.3) still reads the fix.
 
-### 11.3 A check that fails twice lets the work go on quietly
+### 14.4 The internet while building
 
-Today, after two failed tries, the report goes ahead without the final check (B022) or without the
-audits' second check (B024).
+Today the internet is open by default (X041), and Android builds always get it (B017).
 
-**Recommended:** the report then says plainly, at the top, "This work was not checked: <why>". Needs
-you also shows it once, so the user decides whether to take the app home unchecked.
+**Recommended:** package downloads only, by default. The open internet only when the plan says why,
+and the guide book asks.
+- **Why:** a builder reading the open web can be told what to do by a page it reads. The package
+  hosts give an attacker nowhere to send the code.
+- **Android:** its build hosts (Google's Maven and Gradle's plugins) join the package list.
 
-### 11.4 Make this file the one home of the process
+### 14.5 A waiting app keeps its slot
+
+Today, while one app waits for the user, no other approved app starts (Q048).
+
+**Recommended:** let the next approved app start while one waits, with at most one building and one
+waiting. This loses no unused quota. With the user asked only once (section 3), waits should be rare
+anyway.
+
+### 14.6 Make this file the one home of the process
 
 The rules of the process are now in four places:
 - V2-PROMPT sections 6, 7 and 9;
-- PLAN "How each step goes";
+- PLAN's "How each step goes";
 - each brief's "Rules for every step";
 - SPEC 5.4 and 5.5.
 
-That is how the group check went missing without either of us noticing, and how I first wrote it in
-the wrong place in SPEC.
+**Recommended:** once this file is approved, those shrink to one line pointing here. SPEC keeps only
+how the app carries the recipe out: phases, records, players.
 
-**Recommended:** once you approve this file, those places shrink to one line pointing here. SPEC
-keeps only how the app carries the recipe out (phases, records, players).
+### 14.7 Approve the New parts
 
----
-
-## 12. The catch log so far (from G2)
-
-| Step | What was wrong | Caught by | Cost to fix |
-|---|---|---|---|
-| 02 | A lock that had just been made was judged stale by the test's fixed clock | unit test (a new two-thread test of step 04) | a fix in review |
-| 02 | On Windows, releasing a lock failed for an instant and left it held | unit test (the same) | a fix in review |
-| 04 | A step was committed and pushed with a failing test | conductor (the next run) | one fix commit; commits now wait for green |
-| 04 | A test's own cleanup hit the same Windows race | unit test (flaky) | a fix in the test |
-| 01–05 | About 125 type mistakes, once the type check was switched on | type check | one annotation pass, no change in behaviour |
-| 11 | A broken settings file would have been overwritten and lost | conductor (reading the step's calls) | a fix and its test |
-| E38 | The group check was put after the brief, not before it | conductor (writing this file) | a fix in SPEC 5.4 |
+| Part | Cost |
+|---|---|
+| Acceptance tests | about one more brief's worth of work per group |
+| Fix checks | one short run, only when a must was found |
+| Owed checks | none: they would have run anyway |
+| Checks of changes and requests (4.9) | one short run per request over about 20 lines |
+| Everything else | no tokens |
 
 ---
 
-## 13. Changes to the recipe
+## 15. Later
+
+- **A local model as a third family** (NEXT-PLAN 6.11). It could check when both families are short,
+  and break ties in 7.4. The roles here don't name a family, so it slots in.
+- **Mutation testing.** A program changes the code a little (a `<` into `<=`, a constant) and checks
+  that some test fails. That measures whether the tests test anything, without tokens. It is worth
+  adding once the catch log shows tests letting mistakes through.
+
+---
+
+## 16. The catch log so far (from G2)
+
+| Step | What was wrong | Built by | Caught by | Cost to fix |
+|---|---|---|---|---|
+| 02 | A lock that had just been made was judged stale by the test's fixed clock | Claude | unit test (a new two-thread test in step 04) | a fix in review |
+| 02 | On Windows, releasing a lock failed for an instant and left it held | Claude | unit test (the same) | a fix in review |
+| 04 | A step was committed and pushed with a failing test | Claude | conductor (the next run) | one fix commit; commits now wait for green |
+| 04 | A test's own cleanup hit the same Windows race | Claude | unit test (flaky) | a fix in the test |
+| 01–05 | About 125 type mistakes, once the type check was switched on | Claude | type check | one annotation pass, no change in behaviour |
+| 11 | A broken settings file would have been overwritten and lost | Claude | conductor (reading the step's calls) | a fix and its test |
+| E38 | The group check was put after the brief, not before it | Claude | conductor (writing this file) | a fix in SPEC 5.4 |
+
+---
+
+## 17. Changes to the recipe
 
 | Date | Change | Why |
 |---|---|---|
 | 2026-12-16 | The other family always checks (E19) | a model checking itself shares its blind spots |
-| 2026-12-18 | `mypy --strict` from step 06 on; each app's language named in its plan (E37) | checks that cost no tokens; the right language per app |
-| 2026-12-19 | The group check before each brief, from the second group on (E38) | each brief builds on the last group; mistakes are cheapest before that |
+| 2026-12-18 | `mypy --strict` from step 06 on; each app's language named in its plan (E37) | checks that cost no tokens; the right language for each app |
+| 2026-12-19 | The group check before each brief, from the second group on (E38) | each brief builds on the last group, and mistakes are cheapest to fix before that |
 | 2026-12-19 | This file, as a draft | one home for the process |
+| 2026-12-19 | The user's review: roles for either family (2.2); strict apps checked (2.3) | Gemini writes when Claude is short; whatever is private is kept from every model alike |
+| 2026-12-19 | Claude's final check: the parts marked New in sections 3 to 11 | gaps found while reading the whole as one build |
