@@ -5,8 +5,9 @@
 - Claude's final check of the whole.
 
 Lines marked **New** are not yet in SPEC.md, PLAN.md or FEATURES.md. Everything else restates what is
-already agreed, with the place it was agreed. Gemini checks this file next (13.2), and then the user
-approves it. Until then nothing here takes effect.
+already agreed, with the place it was agreed. The user has answered the open points
+(section 14). Gemini checks this file next (13.2), and then the user approves it. Until then
+nothing here takes effect.
 
 This is how an idea becomes a working app: who does what, in what order, what each step must pass,
 and what happens when something goes wrong. It is **one recipe for two uses**:
@@ -87,7 +88,7 @@ change, map, report) has its own choice:
   point. Otherwise Claude. (G007)
 - **balanced:** whichever family is further below its own pace line. (G004)
 
-The default is Claude for every job (G003). **Recommended (14.1):** make "low" the default for every
+The default is Claude for every job (G003). **Agreed (14.1):** "low" becomes the default for every
 writing job. Then Gemini writes when Claude is short, Claude checks it, and the other way round.
 
 **New:** rules that keep mixed families safe.
@@ -130,17 +131,18 @@ user wait on something they didn't need to decide.
 
 ### 3.1 Where the build waits for the user
 
-| Today | Recommended (14.2) |
+| Today | Agreed (14.2) |
 |---|---|
 | 1. Approve the proposal | 1. Approve the proposal, **with what you get** (a page, a Windows program, an Android app) already picked by the planner |
 | 2. Pick what you get (B067–B070) | merged into 1 |
 | 3. Approve the guide book | 2. Approve the guide book, which asks **everything else up front** (3.2) |
-| 4. Try the app (L016's "try") | 3. **Try the app and pick its look in the same visit:** the three looks are drawn while the app waits to be tried, not after |
-| 5. Pick the look | merged into 3 |
-| 6. Approve the design | **A plain pick of one look, with no notes, is its own approval.** Only a combined pick, or notes, asks again |
-| 7. Take it home | 4. Take it home |
+| 4. Try the app (L016's "try") | 3. Try the app |
+| 5. Pick the look | 4. Pick the look, drawn after the app is tried: **the design comes last** |
+| 6. Approve the design | 5. Approve the design |
+| 7. Take it home | 6. Take it home |
 
-Four visits instead of seven.
+Six visits instead of seven. The look stays last, after the user has tried the app (the user,
+2026-12-19: they don't mind the visits).
 
 ### 3.2 What the guide book asks, so nothing is asked later
 
@@ -756,37 +758,35 @@ gate should never need a model to catch it again.
 
 ---
 
-## 14. Open points for the user
+## 14. The user's answers (2026-12-19)
 
-Each comes with a recommendation.
+The user answered each point. All but 14.2 follow the recommendation; 14.2 keeps the design last.
 
 ### 14.1 "low" as the default for writing jobs
 
-**Recommended.** Gemini writes when Claude is short, and Claude checks it. Nothing changes while
-Claude has quota.
+**Agreed.** Gemini writes when Claude is short, and Claude checks it. Nothing changes while Claude
+has quota.
 
-### 14.2 Four visits instead of seven (3.1)
+### 14.2 Fewer visits (3.1)
 
-There are three changes:
-- the proposal comes with what you get already picked;
-- the looks are drawn while the app waits to be tried;
-- a plain pick of one look approves its design.
-
-**Recommended:** all three. The only cost: a screen that the user's trial adds or removes is redrawn.
+**Agreed in part.** The proposal comes with what you get already picked. The looks are still drawn
+after the user has tried the app, and the design is still approved on its own: "design should come
+last". Six visits instead of seven.
 
 ### 14.3 The final fix by the family that built the app
 
 Today the final fix is always Claude's (SPEC 5.5).
 
-**Recommended:** the building family makes it. It knows the code, and Claude's quota is spared when
+**Agreed:** the building family makes it. It knows the code, and Claude's quota is spared when
 Claude is short. The fix check (7.3) still reads the fix.
 
 ### 14.4 The internet while building
 
 Today the internet is open by default (X041), and Android builds always get it (B017).
 
-**Recommended:** package downloads only, by default. The open internet only when the plan says why,
-and the guide book asks.
+**Agreed, on Claude's judgement for now** (the user, 2026-12-19: to work on together later):
+package downloads only, by default. The open internet only when the plan says why, and the guide
+book asks.
 - **Why:** a builder reading the open web can be told what to do by a page it reads. The package
   hosts give an attacker nowhere to send the code.
 - **Android:** its build hosts (Google's Maven and Gradle's plugins) join the package list.
@@ -795,7 +795,7 @@ and the guide book asks.
 
 Today, while one app waits for the user, no other approved app starts (Q048).
 
-**Recommended:** let the next approved app start while one waits, with at most one building and one
+**Agreed:** let the next approved app start while one waits, with at most one building and one
 waiting. This loses no unused quota. With the user asked only once (section 3), waits should be rare
 anyway.
 
@@ -807,10 +807,12 @@ The rules of the process are now in four places:
 - each brief's "Rules for every step";
 - SPEC 5.4 and 5.5.
 
-**Recommended:** once this file is approved, those shrink to one line pointing here. SPEC keeps only
+**Agreed:** once this file is approved, those shrink to one line pointing here. SPEC keeps only
 how the app carries the recipe out: phases, records, players.
 
-### 14.7 Approve the New parts
+### 14.7 The New parts
+
+**Agreed,** at these costs:
 
 | Part | Cost |
 |---|---|
@@ -856,3 +858,4 @@ how the app carries the recipe out: phases, records, players.
 | 2026-12-19 | This file, as a draft | one home for the process |
 | 2026-12-19 | The user's review: roles for either family (2.2); strict apps checked (2.3) | Gemini writes when Claude is short; whatever is private is kept from every model alike |
 | 2026-12-19 | Claude's final check: the parts marked New in sections 3 to 11 | gaps found while reading the whole as one build |
+| 2026-12-19 | The user's answers to section 14: all as recommended, except that the look and the design stay last (14.2) | the user would rather try the app before its look is drawn |
