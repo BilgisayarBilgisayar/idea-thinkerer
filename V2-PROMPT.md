@@ -140,45 +140,18 @@ Each has its section in `SPEC.md`; keep the user-facing behaviour, improve the i
   `CHANGE.md`, `MAP.md`, `.map\`, `design.json`, `pick.json`, `taste.json`, `runs.json`, settings)
   through one migration step, so nothing the user made is lost.
 
-## 6. How the work goes (gates are the user's)
+## 6. How the work goes
 
-Every `v2\...` file below is in the worktree, `C:\Projects\idea-thinkerer-v2\v2\`.
-
-1. **Inventory** (Claude). `v2\FEATURES.md`: every behaviour of v1 from SPEC, NEXT-PLAN and the tests,
-   one line each with where it lives and the test that pins it, marked keep, change (section 4) or
-   drop (with why). Nothing is dropped without the user's yes.
-2. **Spec and plan** (Claude). `v2\SPEC.md` (the v2 design: modules, data layout, pages, the
-   migration, the languages) and `v2\PLAN.md` (steps of at most about 10% of a 5-hour window each,
-   grouped for briefs, each with its tests and a definition of done; the migration and a
-   side-by-side run last). Plus `v2\GUIDE.md` for the user: what changes for them, with pictures of
-   the new pages (they judge from pictures, never descriptions), and "Before you approve".
-3. **Check** (Gemini) of the inventory, spec and plan, as in section 7. Then **the user approves the
-   guide**. No v2 code is written before that.
-4. **Briefs** (Claude), one per group of steps, then **checked** (Gemini) before the group starts.
-5. **Steps** (Claude Sonnet; a failed step retries on Opus). Each step: its tests first, then the
-   code, all of v2's tests green, a short report (`v2\steps\NN-report.md`), one commit on `v2`.
-6. **The looks** of v2's pages last, as for any app: the user tries v2's functions on the data copy,
-   then picks from three drawn looks (or keeps `design\DESIGN.md`).
-7. **Side by side:** v2 runs on a fresh data copy next to v1 for at least a day of real decisions,
-   without starting any run of its own (dry runs only), and its decisions are compared with v1's.
-8. **The switch** is the user's: migrate the live data once, start v2, keep v1's folder as it was
-   for a week so going back is one step.
+**`v2\RECIPE.md` is the process** (approved by the user on 2026-12-19): roles, stages, gates, checks, fixes,
+failures and the catch log, for building v2 now and for every app v2 builds. Read it after this file. Where
+v2 stands: the inventory (`v2\FEATURES.md`), the spec (`v2\SPEC.md`), the plan (`v2\PLAN.md`) and the guide
+(`v2\GUIDE.md`) are approved. What remains is PLAN.md's groups, ending with v2's looks (G13), the side-by-side
+run and the user's switch (G14).
 
 ## 7. For the checker
 
-You read a plan, spec or brief the other model wrote, before anything is built from it. Find what
-would make the build go wrong: errors (wrong facts, paths, names, formats), gaps (something section
-4 or 5 needs that nothing builds; a decision left open that later work depends on; a case nobody
-handles, especially migration of real data and recovery after a crash), contradictions with v1's
-tested behaviour, and security holes (hostile input, paths, secrets, what reaches the network).
-Fix them in the file itself, keep its format, and add at the end:
-
-```markdown
-## Checked by <model> (<date>)
-- <each change, one line: what was wrong, and what it says now>
-```
-
-Don't restyle or re-plan what is fine. Write `- Nothing to change.` if it holds.
+As `v2\RECIPE.md` says: section 7 for what a finding is and how checks, fixes and fix checks work, and 4.2 for
+which check comes when.
 
 ## 8. Done means
 
@@ -191,16 +164,11 @@ Don't restyle or re-plan what is fine. Write `- Nothing to change.` if it holds.
 
 ## 9. Rules for both builders
 
-- **Decide, don't ask:** make the reasonable choice, say it in the report. Only the user's own
-  decisions go to them (section 4's open points, anything dropped, approvals), and then together,
-  each with your recommendation.
-- **The user's data stays private.** No user name, email address or `C:\Users\<name>` path in any
-  file of the repository; it is public (`github.com/BilgisayarBilgisayar/idea-thinkerer`). `ideas\`,
-  `projects\`, `state\` and `projects.toml` are never committed. Scan every diff before a commit.
-- **Commits** use the repository's own identity and end with the builder's co-author line. Claude
-  pushes after the scan; **Gemini never pushes**, and its commits carry `Agent: Antigravity` so
-  Claude reviews them first. Never rewrite history.
-- **Tests run headless and cost no quota;** read only their failures.
+The process rules (decide, don't ask; commits, pushes and who reviews whose; tests and gates) are
+`v2\RECIPE.md`'s (sections 3.3, 4.3, 5 and 12). Besides them:
+- **The user's data stays private.** No user name, email address or `C:\Users\<name>` path in any file of
+  the repository: it is public (`github.com/BilgisayarBilgisayar/idea-thinkerer`). `ideas\`, `projects\`,
+  `state\` and `projects.toml` are never committed. The diff is scanned before every commit.
 - Don't run v1's self-update (NEXT-PLAN 7) for real, and don't start v1 runs by hand.
-- Write in English, in plain words: the user's own vocabulary for what they see, better names than
-  their casual words for code and files.
+- Write in English, in plain words: the user's own vocabulary for what they see, better names than their
+  casual words for code and files.

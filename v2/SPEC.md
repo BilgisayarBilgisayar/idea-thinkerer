@@ -12,6 +12,12 @@ user sees and does, and this file only reshapes the inside.
 follows them: a choice marked *(D…)*, *(O…)* or *(F…)* is built as FEATURES.md's table and E lines say.
 Every item is answered; none is left open.
 
+**The build recipe.** `v2\RECIPE.md` (approved by the user on 2026-12-19) is the one home of the process: who
+plans, builds and checks, in what order, what each step must pass, and what happens when something fails. It
+holds both for building v2 by hand and for every app v2 builds. This file says only how the app carries it
+out: its phases (5.4), players and checks (5.5), and records (5.11). FEATURES.md's E39–E60 are the recipe's
+parts the app builds.
+
 ## 1. What v2 is
 
 The same app with a cleaner shape. It spends Claude's and Gemini's unused quota on the user's ideas:
@@ -200,6 +206,7 @@ code path re-renders `MAP.md` or `GUIDE.md` unless it means to change them.
 | `state\notified.json` | `{stage key: epoch}`: the waiting stages a notification was shown for (E32) | engine.notify |
 | `state\actions\<id>\` | one folder per user action: `action.json` (who, what, when, the task it queued) and a copy of every file it changed, as it was before (E33) | store.journal |
 | `state\phone\` | the pairing key (`key`, never shown again after pairing) and the last event applied per device (E35) | flows.phone |
+| Work item files of the recipe | `steps\acceptance\` with `MANIFEST.json`, `.tries\`, `catches.json`, and `item.json`'s `family`, `estimate`, `stop_at`, `owed` and `unchecked` (5.11) | flows.build, flows.check |
 
 ### 3.6 The two git repositories
 
@@ -391,6 +398,10 @@ The same bands, in the same order, as v1 (FEATURES Q002, Q030, Q041, Q042, Q045,
 11. audit verify
 12. suggest: once a week, and when the user presses "Give me ideas"; its ideas go to the shelf (E30)
 
+**A waiting app keeps its slot** (RECIPE 14.5, E59): while one approved app waits for the user, the next
+can start, with at most one building and one waiting; when both can go on they take turns (Q049), and no third
+starts.
+
 Each flow's `tasks(ctx)` returns `Task(kind, band, target, app, work, phase, cost, data)`, and the
 queue sorts by band. **"Do it now" uses the same queue** through `engine.api.queue(ctx)`, the
 same function the pass calls (FEATURES finding 10).
@@ -416,9 +427,32 @@ class Phase:
     checks: str | None = None       # "plan", "brief", "final", "unstuck": the other family checks it (5.5)
 ```
 
-The build flow lists its phases in order: form, plan, plan_check, guide, looks, design, group_check
-(E38: from the second group on, before that group's brief), brief, brief_check, step (with its shared start), unstuck, audits (catch-up), verify, final_check, final_fix,
-report. `phases.py` builds the run spec from the descriptor, so the protected list, the writable
+The build flow lists its phases in order (RECIPE 4):
+- plan (the planner picks what the app becomes; the user can change it on the approval card: E42), plan_check;
+- guide (it asks everything up front: E43);
+- for each group:
+  - group_check (E38: from the second group on, before that group's brief), group_fix, fix_check (only after
+    a must: E51);
+  - brief (with the group's acceptance tests: E45), brief_check (then the runner seals `MANIFEST.json`);
+  - step (with its shared start; the runner then runs the gates itself: E46), unstuck;
+- audits (catch-up), verify, the promise check (a program, not a run: E45);
+- final_check (E53), final_fix, fix_check;
+- report.
+
+The looks and the design come after the user has tried the app (RECIPE 3.1).
+
+Around those phases (RECIPE 4.5–4.9):
+- **A plan change** (E49), after a group check, an unstuck opinion or a wrong acceptance test, changes only
+  unbuilt steps. It is checked by the other family. It waits for the user only for the reasons in RECIPE 4.5
+  (a broken promise of the guide book, a new tool, package, key or internet need, a new language or reach, or an
+  estimate up by more than half).
+- **Cost** (E50): a build that has used twice its estimate stops in Needs you. A step at three times its
+  estimate, or cut short three times, goes back to the planner to be split once.
+- **A change that adds steps** (E54) is built as a group and checked by the other family before it is offered
+  for the user's folder.
+- **A request run** (E55) passes the app's gates, then the other family checks its diff. The check is skipped
+  only for a batch under about 20 changed lines that touches nothing sensitive (RECIPE 4.9), and never for an
+  app with no tests. `phases.py` builds the run spec from the descriptor, so the protected list, the writable
 globs and the wrap-up list are made in one place. The phases that only served work started before
 2026-12-16 (outline, group, the item map run, the council and council_revise) are not carried over
 (D1, D6). The live data needs none of them: every work item has a `PLAN.md` with brief groups.
@@ -431,21 +465,31 @@ from the task and the result in `store.runs.record()`, the only place a record i
 done, or when the run crashed. It doesn't count when the run was stopped by quota, wrap-up, PAUSE,
 the user, a lost connection, a lost run, a copy that didn't start, or a skipped check. After
 `max_attempts` (2) the task is no longer planned, and Needs you says so. This is v1's rule for
-builds, applied to everything. Proposals no longer count a quota cut, as v1 did.
+builds, applied to everything. Proposals no longer count a quota cut, as v1 did. A failed step's changes are
+saved to `.tries\` and its work repo goes back to the last commit before the next try (RECIPE 4.4, E47). A run
+whose environment fails the check before it (the sandbox, Ubuntu, the emulator, a package host) doesn't start
+and isn't a try (E48).
 
 ### 5.5 Players and checks
 
-Players and their limits are kept as in v1: claude, gemini, low and balanced, and per-idea and
-per-job choices. Privacy comes first, so a strict project stays on Claude unless `projects.toml`
-explicitly sets `allow_gemini = true` for that project (X037). The agy_claude choices are hidden
-(D17). **The checker is always the other family** (E19):
-- Claude wrote it: Gemini checks it.
-- Gemini wrote it: Claude checks it.
-- The other family can't run: strict privacy, or Gemini over its weekly limit. Then the check is
-  skipped and recorded with the reason. A 5-hour limit is waited out, as v1 does.
-
-This applies to plan checks, group checks (E38), brief checks, unstuck help and the final check. Final fix is always
-Claude, as in v1.
+Players and their limits are kept as in v1: claude, gemini, low and balanced, and per-idea and per-job
+choices. **"low" is the default for every writing job** (RECIPE 14.1, E39). The agy_claude choices are hidden
+(D17). Who does what follows RECIPE 2:
+- **The other family checks** (E19): plan checks, group checks (E38), brief checks, fix checks, the unstuck
+  opinion and the final check.
+- **One family builds a group** (E40). It is chosen when the group's first step starts and kept in
+  `item.json`'s `family`; retries stay in it. The group check goes to the other family from the group's
+  builder, and the final check to the other family from the last group's builder. The group fix and the
+  final fix go to the other family from their checker (14.3).
+- **The strong model** plans, checks and fixes; the fast model builds steps; none of them runs on low effort.
+- **Strict apps** (E41): building stays on Claude unless "Let Gemini work on it too" is on (X037, E36). Checks
+  by the other family have their own switch on About:
+  - a new strict app: on, and its guide book says so;
+  - a registered strict app: off until the user turns it on;
+  - an app under a rule about the code itself: off (skipped, not owed).
+- **When the checking family can't run:** a 5-hour limit is waited out, as v1 does. A spent week makes the
+  check owed (E52): it runs as soon as that family can, and the final check waits for it unless that family
+  can't run for the rest of its week. A check never goes to the writer's own family.
 
 ### 5.6 Replies (§4.7)
 
@@ -584,6 +628,33 @@ journal folder, and makes a normal forward commit in `store.history` (never `git
 work run has started from the action, the button goes and the page says "Its work began at 22:41;
 write what you want instead". There is no time limit. Journal folders of actions whose work began
 are deleted after 30 days.
+
+### 5.11 The build recipe's records (RECIPE.md)
+
+Where the app keeps what RECIPE.md needs, per work item (`projects\<app>\work\<id>\`):
+- **`PLAN.md`**:
+  - the language line, the test command, the packages, the internet need and the app's reach;
+  - the promise list, an ID for each promise of the guide book.
+
+  A plan without its language line, test command or promise list is sent back (E44).
+- **Acceptance tests:** `steps\acceptance\` with `MANIFEST.json`, each file's hash and its step (E45). They
+  are written with the brief, checked with it, and sealed after the brief check. They are on every step run's
+  protected list. The runner activates a step's tests when the step starts and runs them with zero skips.
+- **`.tries\NN-try<k>.patch`** and its gate output: a failed try, saved before the reset (E47).
+- **`item.json`:**
+  - `family`: the group's builder (E40);
+  - `estimate` and `stop_at`, in 5-hour-window %, both families counted (E50);
+  - `owed` (checks that couldn't run: E52) and `unchecked` (what the report names at the top);
+  - `recipe`: the version each brief follows. A change to the recipe applies from the next group (E56).
+- **`catches.json`:** the catch log of the work item, one record per mistake found, with what caught it
+  (E57).
+
+**The runner is the conductor** (E46). After every step or fix run, it runs the plan's test command and the
+other gates itself, in Ubuntu's sandbox with the internet off (only `localhost` for the emulator). It ticks
+the step in `PROGRESS.md` only when they pass, and reverts a tick the run wrote. It also checks that:
+- the count of passed tests never drops;
+- no skip or silenced type error is without its reason;
+- the gate files are unchanged.
 
 ## 6. Timelines (§4.10)
 
@@ -1023,6 +1094,11 @@ The idea thinkerer uses the block itself, after the switch (PLAN G15):
   tests do), and Windows tasks and the browser are replaced by fakes behind small interfaces.
 - `v2\web\tests\` run with `node --test` in Ubuntu on the fixtures (section 2).
 - `test_sizes.py` fails any Python or TypeScript file over 1,500 lines.
+- `test_clocks.py` fails any line of `v2\thinkerer\` that compares a file's `st_mtime` with anything but
+  `time.time()` (or says why on the line): RECIPE 11, from the catch log.
+- **Acceptance tests** of each step, written with its brief, are in `v2\tests\acceptance\test_stepNN.py`,
+  with `MANIFEST.json` beside them (RECIPE 6.3). An unbuilt step's tests skip before importing; a gate test
+  fails when a file and its sealed hash differ.
 - `test_types.py` runs `mypy --strict` (`v2\mypy.ini`) over `v2\thinkerer\` (the user's choice of
   2026-12-18): every function is annotated, and a wrong field, type or missing `None` case fails before
   any test runs. mypy is a development tool only, installed for the user; the app needs nothing but
@@ -1045,7 +1121,9 @@ The idea thinkerer uses the block itself, after the switch (PLAN G15):
   never over a file changed since.
 - **Runs:** v1's gate, deny rules, never-read lists, `extra_deny`, strict privacy (never to Gemini
   unless `allow_gemini = true`, and the copy check), the Ubuntu sandbox with its network rule,
-  `IDLE_RUNNER=1` for agy, no questions, wrap-up and kill. Every run uses its own per-run gate file
+  `IDLE_RUNNER=1` for agy, no questions, wrap-up and kill. While building, the internet is the package
+  hosts only by default (and, for Android, Google's Maven, Gradle's plugins and `localhost`). The open internet
+  is used only when the plan says why and the guide book asks (RECIPE 14.4, E58). Every run uses its own per-run gate file
   (never shared across concurrent lanes), and its writable globs come from its phase descriptor as
   absolute paths inside its work folder or app folder.
 - **Pages:** section 8.4. Attachments copied by path refuse both the code root and the data root
