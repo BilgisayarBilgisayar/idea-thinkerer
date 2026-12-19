@@ -416,8 +416,8 @@ class Phase:
     checks: str | None = None       # "plan", "brief", "final", "unstuck": the other family checks it (5.5)
 ```
 
-The build flow lists its phases in order: form, plan, plan_check, guide, looks, design, brief,
-group_check (E38), brief_check, step (with its shared start), unstuck, audits (catch-up), verify, final_check, final_fix,
+The build flow lists its phases in order: form, plan, plan_check, guide, looks, design, group_check
+(E38: from the second group on, before that group's brief), brief, brief_check, step (with its shared start), unstuck, audits (catch-up), verify, final_check, final_fix,
 report. `phases.py` builds the run spec from the descriptor, so the protected list, the writable
 globs and the wrap-up list are made in one place. The phases that only served work started before
 2026-12-16 (outline, group, the item map run, the council and council_revise) are not carried over
