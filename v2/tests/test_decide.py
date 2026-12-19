@@ -1,4 +1,4 @@
-"""The gates: engine\\decide.py's first part (G3 brief, step 17). v1's DecideTests cases for the gates rebuilt on the new
+"""The gates: engine\\decide.py (G3 brief, steps 17 and 18). v1's DecideTests cases for the gates rebuilt on the new
 functions (one test per gate, named by its Q line), plus the brief's extra cases: Run now's two bypasses, the gates'
 boundaries ("less than" or "at most"), the order of the gates, a window idle runs started, and the saved decision's
 shape with every kind of bad file."""
@@ -7,6 +7,7 @@ import support  # noqa: F401
 import copy
 import json
 import unittest
+from dataclasses import replace
 
 from thinkerer import config
 from thinkerer.engine import decide
@@ -14,6 +15,10 @@ from thinkerer.engine.usage import Reading, Window
 
 NOW = support.NOW
 MIN = 60
+WINDOW_S = 5 * 3600
+NO_WINDOW = "no active 5-hour window (idle runs never start one)"
+ACTIVE = ("you used Claude Code after the last known reset, so a window is active; "
+          "probing for its reset time")
 WEEK_RESET = NOW + 3.5 * 24 * 3600        # half way through the week: the pace line is at 49%
 
 
@@ -32,6 +37,11 @@ def task(title="Step", cost=5.0, **kw):
 
 def snap(r=None, tasks=None, heartbeat=None, **kw):
     return decide.Snapshot(NOW, reading() if r is None else r, heartbeat, [task()] if tasks is None else tasks, **kw)
+
+
+def bare(tasks, heartbeat=None, **kw):
+    """A snapshot with no usage reading at all."""
+    return decide.Snapshot(NOW, None, heartbeat, tasks, **kw)
 
 
 class Base(unittest.TestCase):
@@ -61,7 +71,7 @@ class Gates(Base):
         self.skips(snap(locked=True, run_now=True), "another idle run is in progress")
 
     def test_no_window_is_never_started(self):
-        """Q012: no active 5-hour window skips, forced or not, with a reset that has passed too (step 18 adds the rest)."""
+        """Q012: no active 5-hour window skips, forced or not, with a reset that has passed too."""
         why = "no active 5-hour window (idle runs never start one)"
         self.skips(decide.Snapshot(NOW, None, None, [task()]), why)
         self.skips(decide.Snapshot(NOW, None, None, [task()], force=True), why)
@@ -246,6 +256,191 @@ class RunNow(Base):
         """Q014, Q016: with keep_going and run_now both set, v1's "whole project: " words are the ones used (call)."""
         d = self.go(snap(reading(left=2 * 3600), heartbeat=NOW - 5 * MIN, run_now=True, keep_going=True))
         self.assertEqual(d.bypassed, ["whole project: spend zone", "whole project: you are active"])
+
+
+class Windows(Base):
+    """Step 18: what happens with no active window (v1's DecideTests window and probe cases)."""
+
+    def test_activity_after_the_reset_probes_once(self):
+        """Q007, Q009: activity after the last known reset probes; a probe that gave nothing isn't repeated."""
+        ended = reading(left=-3600)
+        d = self.go(snap(ended, heartbeat=NOW - 30 * MIN))
+        self.assertEqual((d.action, d.reasons, d.starts_window), ("probe", [ACTIVE], False))
+        self.skips(snap(ended, heartbeat=NOW - 30 * MIN, probed=True), "a probe gave no 5-hour reading")
+        d = self.go(decide.Snapshot(NOW, None, NOW - 30 * MIN, [task()]))      # no reading at all
+        self.assertEqual((d.action, d.reasons), ("probe", [ACTIVE]))
+        d = self.go(decide.Snapshot(NOW, Reading(None, Window(10, WEEK_RESET), NOW), NOW - 30 * MIN, [task()]))
+        self.assertEqual(d.action, "probe")
+
+    def test_activity_that_is_old_or_from_before_the_reset_does_not_probe(self):
+        """Q007, Q008: over 5 hours old (a probe would start a window), or before the reset, or none: a skip."""
+        ended = reading(left=-3600)
+        self.skips(snap(ended, heartbeat=NOW - 6 * 3600), NO_WINDOW)
+        self.skips(snap(ended, heartbeat=NOW - 2 * 3600), NO_WINDOW)
+        self.skips(snap(ended, heartbeat=NOW - 3600), NO_WINDOW)                 # exactly at the reset: not after it
+        self.skips(snap(ended), NO_WINDOW)
+        old = reading(left=-WINDOW_S - 60)
+        self.skips(snap(old, heartbeat=NOW - WINDOW_S), NO_WINDOW)                # exactly 5 hours old
+        self.assertEqual(self.go(snap(old, heartbeat=NOW - WINDOW_S + 1)).action, "probe")
+
+    def test_no_window_never_starts_one_even_forced(self):
+        """Q008: no reading, or an ended window with no activity since, skips, forced or not."""
+        self.skips(decide.Snapshot(NOW, None, None, [task()], force=True), NO_WINDOW)
+        self.skips(snap(reading(left=-3600), force=True), NO_WINDOW)
+        self.skips(snap(reading(left=-3600), run_now=True), NO_WINDOW)
+        self.skips(snap(reading(left=-3600), may_start_window=True), NO_WINDOW)    # the switch is for whole-project builds
+
+    def test_while_you_are_active_only_a_probe(self):
+        """Q010: the window their activity opened is read by a probe, but no run starts while a window is known."""
+        d = self.go(decide.Snapshot(NOW, None, NOW - 5 * MIN, [task()]))
+        self.assertEqual((d.action, d.reasons), ("probe", [ACTIVE]))
+        self.skips(snap(heartbeat=NOW - 5 * MIN), "you used Claude Code 5 min ago")
+
+    def test_a_whole_project_build_may_start_a_window(self):
+        """Q005: with the switch on, once, and never with the week at its pace line."""
+        ended = reading(left=-3600)
+        s = snap(ended, [task("w", keep_going=True)], keep_going=True, may_start_window=True)
+        d = self.go(s)
+        self.assertEqual((d.action, d.starts_window, d.bypassed), ("probe", True, ["starts a window (your switch is on)"]))
+        self.assertEqual(d.reasons, ["no 5-hour window is active; starting one for a whole-project build "
+                                     "(idle runs stop at 30% of it)"])
+        self.skips(replace(s, probed=True), "a probe gave no 5-hour reading")
+        self.skips(replace(s, reading=reading(left=-3600, seven=60.0)),
+                   "7-day usage is 60%, above the pace line (49%), so no new window is started")
+        self.skips(replace(s, may_start_window=False), "no active 5-hour window, and starting one is switched off")
+        self.assertEqual(self.go(replace(s, reading=reading(left=-3600, seven=10.0))).action, "probe")
+        self.assertEqual(self.go(replace(s, reading=None)).starts_window, True)    # no reading at all
+
+    def test_a_week_that_is_over_does_not_stop_a_new_window(self):
+        """Q005: the pace check reads only a 7-day window that hasn't reset; the pace line is the ceiling when pace is off."""
+        s = snap(reading(left=-3600, seven=90.0, week_reset=NOW - 60), [task("w", keep_going=True)],
+                 keep_going=True, may_start_window=True)
+        self.assertEqual(self.go(s).action, "probe")
+        c = cfg()
+        off = {**c, "quota": {**c["quota"], "weekly_pace": False}}
+        d = decide.decide(snap(reading(left=-3600, seven=99.0), [task("w", keep_going=True)], keep_going=True,
+                               may_start_window=True), off)
+        self.assertEqual(d.action, "skip")
+        self.assertEqual(d.reasons, ["7-day usage is 99%, above the weekly ceiling (Right now, no pace line) (98%), "
+                                     "so no new window is started"])
+
+
+class WholeProject(Base):
+    def test_the_second_chance_for_whole_project_builds(self):
+        """Q004: a keep-going build runs outside the last hour; other tasks wait; every limit holds."""
+        tasks = [task("other"), task("whole", keep_going=True)]
+        d = decide.decide_all(snap(reading(left=2 * 3600), tasks, heartbeat=NOW - 5 * MIN), cfg())
+        self.assertEqual((d.action, d.task.title, d.bypassed), ("run", "whole", ["whole project: spend zone",
+                                                                                  "whole project: you are active"]))
+        d = decide.decide_all(snap(reading(left=2 * 3600), [task("other")]), cfg())
+        self.assertEqual(d.action, "skip")
+        d = decide.decide_all(snap(reading(five=85.0, left=2 * 3600), tasks), cfg())
+        self.assertEqual(d.reasons[-1], "whole project: 5-hour usage is 85%, at or above the wrap-up point (85%)")
+        self.assertEqual(len(d.reasons), 2)
+        for bad in (dict(left=10 * MIN), dict(left=-3600), dict(seven=99.0), dict(seven=60.0)):
+            self.assertEqual(decide.decide_all(snap(reading(**bad), tasks), cfg()).action, "skip", bad)
+        self.assertEqual(decide.decide_all(snap(reading(left=2 * 3600), tasks, paused=True), cfg()).reasons,
+                         ["the PAUSE file exists", "whole project: the PAUSE file exists"])
+
+    def test_a_forced_pass_has_no_second_chance_and_a_first_run_stands(self):
+        """Q004: force returns the first answer; a first decision that runs or probes is returned as it is."""
+        tasks = [task("whole", keep_going=True)]
+        d = decide.decide_all(snap(reading(left=2 * 3600), tasks, force=True), cfg())
+        self.assertEqual((d.action, d.bypassed), ("run", ["spend zone"]))
+        d = decide.decide_all(snap(reading(left=30 * MIN), tasks), cfg())
+        self.assertEqual((d.action, d.bypassed), ("run", []))
+        d = decide.decide_all(snap(reading(age=20 * MIN), tasks), cfg())
+        self.assertEqual(d.action, "probe")
+
+    def test_decide_all_changes_nothing_it_was_given(self):
+        """Q004: the snapshot and its tasks are the same after the second chance."""
+        s = snap(reading(left=2 * 3600), [task("a"), task("w", keep_going=True)])
+        before = copy.deepcopy(s)
+        decide.decide_all(s, cfg())
+        self.assertEqual(s, before)
+
+
+class ChatProbe(Base):
+    def test_usage_is_read_every_30_minutes_while_you_chat(self):
+        """Q011: due at 28 minutes (2 minutes' slack), even paused; the words are v1's."""
+        q = cfg()["quota"]
+        words = "you're using Claude Code and the usage reading is {} min old (checked every 30 min while you chat)"
+        d = self.go(snap(reading(age=29 * MIN), heartbeat=NOW - 5 * MIN, paused=True))
+        self.assertEqual((d.action, d.reasons), ("probe", [words.format(29)]))
+        self.assertEqual(decide.chat_probe(snap(reading(age=28 * MIN), heartbeat=NOW - 5 * MIN), q).reasons,
+                         [words.format(28)])
+        self.assertIsNone(decide.chat_probe(snap(reading(age=28 * MIN - 1), heartbeat=NOW - 5 * MIN), q))
+        self.assertIsNone(decide.chat_probe(snap(reading(age=27 * MIN), heartbeat=NOW - 5 * MIN), q))
+
+    def test_not_when_away_off_or_already_probed(self):
+        """Q011: not after 20 minutes away, not when 0, not when a probe ran, not with no activity."""
+        q, due = cfg()["quota"], reading(age=29 * MIN)
+        self.assertIsNone(decide.chat_probe(snap(due, heartbeat=NOW - 20 * MIN), q))
+        self.assertIsNotNone(decide.chat_probe(snap(due, heartbeat=NOW - 20 * MIN + 1), q))
+        self.assertIsNone(decide.chat_probe(snap(due, heartbeat=NOW - 5 * MIN, probed=True), q))
+        self.assertIsNone(decide.chat_probe(snap(due, heartbeat=NOW - 5 * MIN), {**q, "chat_probe_minutes": 0}))
+        self.assertIsNone(decide.chat_probe(snap(due, heartbeat=NOW - 5 * MIN), {k: v for k, v in q.items()
+                                                                                  if k != "chat_probe_minutes"}))
+        self.assertIsNone(decide.chat_probe(snap(due), q))
+        self.assertIsNone(decide.chat_probe(snap(due, heartbeat=0.0), q))
+
+    def test_the_lock_comes_first_and_it_never_starts_a_window(self):
+        """Q011: another run holding the lock skips; with the window ended, only activity after the reset probes."""
+        q = cfg()["quota"]
+        self.skips(snap(reading(age=29 * MIN), heartbeat=NOW - 5 * MIN, locked=True), "another idle run is in progress")
+        self.assertIsNone(decide.chat_probe(snap(reading(left=-60), heartbeat=NOW - 5 * MIN), q))
+        d = decide.chat_probe(snap(reading(left=-3600), heartbeat=NOW - 5 * MIN), q)
+        self.assertEqual(d.reasons, [ACTIVE])
+        d = decide.chat_probe(decide.Snapshot(NOW, None, NOW - 5 * MIN, [task()]), q)
+        self.assertEqual(d.reasons, [ACTIVE])
+
+    def test_a_probe_with_a_fresh_reading_lets_the_gates_decide(self):
+        """Q011: a reading under the interval old doesn't probe, so the user-active gate speaks."""
+        self.skips(snap(reading(age=10 * MIN), heartbeat=NOW - 5 * MIN), "you used Claude Code 5 min ago")
+
+
+class OtherPlayers(Base):
+    def test_who_is_another_player(self):
+        """G013: only a task whose player is gemini or agy_claude is another player's."""
+        flags = {p: decide.is_other_player(task(player=p)) for p in ("claude", "gemini", "agy_claude", "skip", "")}
+        self.assertEqual(flags, {"claude": False, "gemini": True, "agy_claude": True, "skip": False, "": False})
+
+    def test_a_job_of_another_player_leaves_claudes_gates(self):
+        """G013: no window, no spend zone; PAUSE and the lock stop it; its own words come first."""
+        gem, c = task("G", player="gemini"), cfg()
+        d = decide.decide_with_players(bare([task("C"), gem]), c)
+        self.assertEqual((d.action, d.task.title, d.reasons), ("run", "G", ["gemini job (no Claude window needed)",
+                                                                             "execute: G"]))
+        d = decide.decide_with_players(snap(reading(left=2 * 3600), [task("C"), task("A", player="agy_claude")]), c)
+        self.assertEqual(d.reasons[0], "agy_claude job (no Claude window needed)")
+        why = task("G", player="gemini", player_why="Gemini: you chose it for steps")
+        self.assertEqual(decide.decide_with_players(bare([why]), c).reasons[0], "Gemini: you chose it for steps")
+        self.assertEqual(decide.decide_with_players(bare([gem], paused=True), c).reasons, ["the PAUSE file exists"])
+        self.assertEqual(decide.decide_with_players(bare([gem], locked=True), c).reasons,
+                         ["another idle run is in progress"])
+
+    def test_a_claude_task_ahead_runs_first_when_it_may(self):
+        """G013: the queue's order holds between players; a Claude task that may not run lets the job through."""
+        c, gem = cfg(), task("G", player="gemini")
+        self.assertEqual(decide.decide_with_players(snap(reading(), [task("C"), gem]), c).task.title, "C")
+        self.assertEqual(decide.decide_with_players(snap(reading(), [gem, task("C")]), c).task.title, "G")
+        self.assertEqual(decide.decide_with_players(snap(reading(left=2 * 3600), [task("C"), gem]), c).task.title, "G")
+
+    def test_a_chat_probe_comes_before_a_job_of_another_player(self):
+        """G013: while the user chats and the reading is due, the probe goes first (the job waits a pass)."""
+        gem = task("G", player="gemini")
+        d = decide.decide_with_players(snap(reading(age=29 * MIN), [gem], heartbeat=NOW - 5 * MIN), cfg())
+        self.assertEqual(d.action, "probe")
+        d = decide.decide_with_players(snap(reading(age=29 * MIN), [gem], heartbeat=NOW - 5 * MIN, probed=True), cfg())
+        self.assertEqual(d.action, "run")
+
+    def test_only_claude_tasks_take_the_plain_route(self):
+        """G013: with no other player's job the answer is decide_all's, and equal-looking tasks keep their places."""
+        c = cfg()
+        s = snap(reading(), [task("C")])
+        self.assertEqual(decide.decide_with_players(s, c), decide.decide_all(s, c))
+        twin = [task("C", player="gemini"), task("C", player="gemini")]
+        self.assertIs(decide.decide_with_players(bare(twin), c).task, twin[0])
 
 
 class Saved(unittest.TestCase):

@@ -3,23 +3,30 @@
 
 `decide` is pure: it takes the snapshot (which carries `now`) and the config, and reads no file, clock or
 environment. The sentences of every reason are v1's, word for word, since the shadow comparison of SPEC 10 compares
-them; the only new ones are Run now's two bypasses. This is the first part of the module: the lock, PAUSE, the
-5-hour window, the time gates, the user's activity, the wrap-up point, the stale reading's probe, the 7-day gates and
-the task that fits. Step 18 adds what happens with no active window, the chat probe and the rest.
+them; the only new ones are Run now's two bypasses. First part (step 17): the lock, PAUSE, the 5-hour window, the
+time gates, the user's activity, the wrap-up point, the stale reading's probe, the 7-day gates and the task that fits.
+Second part (step 18): what happens with no active window (the probe that reads a window the user's activity opened, the
+probe that starts one for a whole-project build), the chat probe, `decide_all`'s second chance for whole-project builds,
+and the jobs of other players (Gemini, agy's Claude group), which leave Claude's gates.
 """
 from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from . import quota
 from .quota import minutes as minutes
-from .usage import Reading
+from .usage import Reading, Window
 
 WINDOW = 5 * 3600
 ACTIONS = ("skip", "probe", "run")
+CHAT_PROBE_SLACK = 120        # checks come every 15 minutes, so a reading 2 minutes short of due counts as due
+OTHER_PLAYERS = ("gemini", "agy_claude")
+NO_WINDOW = "no active 5-hour window (idle runs never start one)"
+ACTIVE_PROBE = ("you used Claude Code after the last known reset, so a window is active; "
+                "probing for its reset time")
 
 
 @dataclass
@@ -76,6 +83,53 @@ def _prefix(s: Snapshot) -> str:
     return "Run now: " if s.run_now else ""
 
 
+def _no_window(s: Snapshot, q: Mapping[str, Any], five: Window | None, bypassed: list[str]) -> Decision:
+    """No active 5-hour window: the probe that reads a window the user's activity opened (Q007, Q009, Q010), the probe
+    that starts one for a whole-project build (Q005), or a skip (Q008). Never a run."""
+    last_reset = five.resets_at if five else None
+    # Activity after the last known reset means the user's window is active, unless that activity is more than 5 hours
+    # old: its window has ended too, and a probe would start a new one.
+    if s.heartbeat and (last_reset is None or s.heartbeat > last_reset) and s.now - s.heartbeat < WINDOW:
+        if s.probed:
+            return Decision("skip", ["a probe gave no 5-hour reading"], bypassed=bypassed)
+        return Decision("probe", [ACTIVE_PROBE], bypassed=bypassed)                      # Q007, Q010
+    if s.keep_going and s.may_start_window:
+        if s.probed:
+            return Decision("skip", ["a probe gave no 5-hour reading"], bypassed=bypassed)
+        seven = s.reading.seven_day if s.reading else None
+        if seven and seven.resets_at > s.now:        # weekly usage only grows: an old reading already too high is enough
+            pace = quota.pace_line(q, seven.resets_at, s.now)
+            if seven.util >= pace:
+                return Decision("skip", [f"7-day usage is {seven.util:g}%, above the {quota.pace_name(q)} "
+                                         f"({pace:.0f}%), so no new window is started"], bypassed=bypassed)
+        return Decision("probe", [f"no 5-hour window is active; starting one for a whole-project build "
+                                  f"(idle runs stop at {q['own_window_cap']}% of it)"],
+                        bypassed=bypassed + ["starts a window (your switch is on)"], starts_window=True)
+    if s.keep_going:
+        return Decision("skip", ["no active 5-hour window, and starting one is switched off"], bypassed=bypassed)
+    return Decision("skip", [NO_WINDOW], bypassed=bypassed)
+
+
+def chat_probe(s: Snapshot, q: Mapping[str, Any]) -> Decision | None:
+    """A usage check every `chat_probe_minutes` while the user uses Claude Code (Q011). It runs while idle runs are paused
+    too: it reads usage and does no work. It only probes inside a window the user's own activity has opened, so it never
+    starts one. None when it is off (0), a probe already ran, the user has been away `user_idle_minutes`, the reading is
+    less than the interval (minus the slack) old, or their last activity came before the last known reset."""
+    every = q.get("chat_probe_minutes", 0)
+    if not every or s.probed or not s.heartbeat or s.now - s.heartbeat >= q["user_idle_minutes"] * 60:
+        return None
+    five = s.reading.five_hour if s.reading else None
+    if s.reading is not None and five is not None and five.resets_at > s.now:
+        age = s.now - s.reading.at
+        if age < every * 60 - CHAT_PROBE_SLACK:
+            return None
+        return Decision("probe", [f"you're using Claude Code and the usage reading is {minutes(age)} old "
+                                  f"(checked every {every} min while you chat)"])
+    if five is not None and s.heartbeat <= five.resets_at:
+        return None                      # their last activity came before the reset: a probe would start a window
+    return Decision("probe", [ACTIVE_PROBE])
+
+
 def decide(s: Snapshot, cfg: Mapping[str, Any]) -> Decision:
     """The gates, in v1's order. A skip names the gate that stopped it; a run names the first task that fits under the
     headroom and every gate a forced, keep-going or Run now pass went through."""
@@ -89,13 +143,17 @@ def decide(s: Snapshot, cfg: Mapping[str, Any]) -> Decision:
 
     if s.locked:                                                                         # Q013
         return skip("another idle run is in progress")
+    chat = chat_probe(s, q)                                                              # Q011: even while paused
+    if chat is not None:
+        return chat
     if s.paused:
         return skip("the PAUSE file exists")
 
-    # 1. Is a 5-hour window active? Idle runs never start one (step 18 adds the probes and the switch).
+    # 1. Is a 5-hour window active? Idle runs don't start one, except whole-project builds when the user's switch
+    #    allows it (Q005, Q008).
     five = s.reading.five_hour if s.reading else None
     if s.reading is None or five is None or five.resets_at <= s.now:
-        return skip("no active 5-hour window (idle runs never start one)")
+        return _no_window(s, q, five, bypassed)
 
     # 2. Time gates.
     left = five.resets_at - s.now
@@ -150,6 +208,53 @@ def decide(s: Snapshot, cfg: Mapping[str, Any]) -> Decision:
             return Decision("run", reasons, task, bypassed)
     cheapest = min(t.cost for t in s.tasks)
     return skip(f"headroom {headroom:g}% is less than the cheapest task ({cheapest:g}%)")
+
+
+def decide_all(s: Snapshot, cfg: Mapping[str, Any]) -> Decision:
+    """`decide`, and if that skips, a second chance for "build the whole project" tasks alone (Q004, Q005). The user asked
+    for those to continue step after step until they're finished, blocked or stopped, so they don't wait for the last
+    hour before the reset or for the user to be away. They stop at the wrap-up point and stay under the weekly pace line.
+    They start a 5-hour window only when the user's switch allows it, and in a window idle runs started they stop at
+    `own_window_cap`. A forced pass has no second chance."""
+    first = decide(s, cfg)
+    if first.action != "skip" or s.force:
+        return first
+    urgent = [t for t in s.tasks if t.keep_going]
+    if not urgent:
+        return first
+    second = decide(replace(s, tasks=urgent, keep_going=True), cfg)
+    if second.action != "skip":
+        return second
+    return Decision("skip", first.reasons + [f"whole project: {r}" for r in second.reasons], bypassed=first.bypassed)
+
+
+def is_other_player(task: Task) -> bool:
+    """Whether a task runs on another quota (Gemini's, or agy's Claude group), not Claude's. "skip" and "claude" are not."""
+    return task.player in OTHER_PLAYERS
+
+
+def decide_with_players(s: Snapshot, cfg: Mapping[str, Any]) -> Decision:
+    """`decide_all` for Claude's tasks, while the jobs of other players leave Claude's gates (G013): they need no active
+    Claude window, spend zone or pace line (they passed their own quota gate before reaching the snapshot). PAUSE and the
+    lock still stop them, and so does a probe the chat check wants first. A Claude task ahead of the first other-player
+    job in the queue runs first when its own gates allow."""
+    other = [t for t in s.tasks if is_other_player(t)]
+    if not other:
+        return decide_all(s, cfg)
+    claude_tasks = [t for t in s.tasks if not is_other_player(t)]
+    claude_dec = decide_all(replace(s, tasks=claude_tasks), cfg)
+    if s.locked or s.paused:
+        return claude_dec
+    if claude_dec.action == "probe" and chat_probe(s, cfg["quota"]) is not None:
+        return claude_dec
+    if claude_dec.action == "run" and claude_dec.task is not None:
+        first_claude = next(i for i, t in enumerate(s.tasks) if t is claude_dec.task)
+        first_other = next(i for i, t in enumerate(s.tasks) if t is other[0])
+        if first_claude < first_other:
+            return claude_dec
+    job = other[0]
+    why = job.player_why or f"{job.player} job (no Claude window needed)"
+    return Decision("run", [why, f"{job.kind}: {job.title}"], job)
 
 
 # ---- state\last_decision.json ------------------------------------------------------------------
