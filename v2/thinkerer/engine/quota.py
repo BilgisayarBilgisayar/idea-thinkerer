@@ -2,21 +2,30 @@
 windows idle runs started themselves, and the week card's rows (SPEC 4.3, 5.2; G3 brief, step 15). Model: v1's
 `config.apply_settings`, `decide.line_end` to `pace_name`, `idle_runner.run_config` and `webui.week_bar_html`.
 
+The second part (step 16) is the other players' limits: Gemini's and agy's Claude group's limits, the gate on
+their quota, `agy usage --json` read into a quota, and the saved reading (v1's `config.player_limits`,
+`decide.quota_gate`, `gemini.parse_quota` and `gemini.fresh_quota`, `players.claude_low`).
+
 Every function here is pure: it takes `now` and its inputs and reads no file, clock or environment. Settings
 come from `state\\settings.json`, so any value can be of any type; a bad one falls back to the config's (RECIPE
-8.1). The one place a limit's value is judged is `config.clamp` (finding 12).
+8.1). The one place a limit's value is judged is `config.clamp` (finding 12). The one exception is `fresh_quota`,
+which keeps `state\\gemini_usage.json` (a cache: a broken one reads as missing, call 2) and is given `now` too.
 """
 from __future__ import annotations
 
 import copy
+import json
 import math
 import re
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from .. import config
 from ..config import Config
+from ..store import files
 from ..store.runs import LATEST
 from . import usage
 from .usage import Reading, Window
@@ -28,6 +37,12 @@ NIGHT_HOURS = ("23:00", "08:00")  # when the night choice applies, unless the us
 OWN_WINDOW_NEAR = 600           # a window is the runs' own when its reset is this close to a remembered one
 CAP_CHOICES = ((30, "30%: leaves 70% for you"), (80, "80%: leaves 20%"), (100, "All of it"))
 WEEK_CHOICES = ((98, "98%: nearly all of it"), (90, "90%: keeps the last 10% for you"))
+
+PLAYER_NAMES = {"gemini": "Gemini", "agy_claude": "Claude in Antigravity"}
+QUOTA_EVERY = 600               # seconds: a saved reading of agy's usage is used while it is younger than this
+QUOTA_KEEP = WEEK               # a saved reading older than this is never used, even when agy can't answer (call 4)
+QUOTA_LOCK_STALE = 60           # seconds: the gemini-usage lock is taken over after this
+WINDOWS = {"5h": "five_hour", "weekly": "weekly"}
 
 HHMM = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 
@@ -282,3 +297,210 @@ def week_rows(q: Mapping[str, Any], seven: Window | None, now: float) -> list[di
         when = "at the reset" if end >= resets_at else f"at {_local(end)}, as your night begins"
         add(f"the pace line reaches {ceiling}% {when}", end)
     return rows
+
+
+# ---- other players' limits (step 16) -----------------------------------------------------------
+
+def minutes(seconds: float) -> str:
+    """v1's `common.minutes`, word for word: "10 min", "2 h 5 min"."""
+    m = int(round(seconds / 60))
+    return f"{m // 60} h {m % 60} min" if m >= 60 else f"{m} min"
+
+
+def player_limits(cfg: Config, settings: Any, player: str, now: float) -> dict[str, Any]:
+    """The limits for a quota other than the user's Claude plan: Gemini's, and agy's own Claude and GPT group (the
+    user's wish of 2026-12-14: "the same controls as Claude's").
+
+    `{"five_hour_cap", "weekly_ceiling", "weekly_pace", "right_now", "min_minutes_left", "night"}` (and "until" while
+    Right now applies), from `settings["players"][player]`: `{"five_hour_cap", "weekly_ceiling", "right_now":
+    {"five_hour_cap", "weekly_ceiling", "weekly_pace", "until"}}`. Until the user sets them they are Claude's: the
+    wrap-up point and the weekly ceiling, with the pace line. A cap of 100 applies as 97, as Claude's does; a value
+    that is not acceptable falls back (RECIPE 8.1)."""
+    s = settings if isinstance(settings, dict) else {}
+    players = s.get("players")
+    own = players.get(player) if isinstance(players, dict) else None
+    own = own if isinstance(own, dict) else {}
+    q = cfg["quota"]
+    cap = config.clamp("window_cap", own.get("five_hour_cap"))
+    week = config.clamp("week_ceiling", own.get("weekly_ceiling"))
+    out: dict[str, Any] = {
+        "five_hour_cap": cap if cap is not None else q["wrap_up_at"],
+        "weekly_ceiling": week if week is not None else q["weekly_ceiling"],
+        "weekly_pace": True, "right_now": False,
+        "min_minutes_left": q["min_minutes_left"], "night": night_hours(s)}
+    rn = own.get("right_now")
+    chosen = right_now({"right_now": {**rn, "own_window_cap": rn.get("five_hour_cap")}}, now) \
+        if isinstance(rn, dict) else None
+    if chosen is not None:
+        out.update(five_hour_cap=config.clamp("window_cap", chosen["own_window_cap"]),
+                   weekly_ceiling=chosen["weekly_ceiling"], weekly_pace=chosen["weekly_pace"],
+                   right_now=True, until=chosen["until"])
+    return out
+
+
+def _started(window: Any, now: float) -> tuple[float, float] | None:
+    """(used, resets_at) of a quota window that has started and not yet reset, else None. A saved reading is a
+    file, so a number that is not finite or is a bool or text means "no such window" (RECIPE 8.1)."""
+    if not isinstance(window, dict) or not window.get("started"):
+        return None
+    used, resets_at = _number(window.get("used", 0)), _number(window.get("resets_at"))
+    if used is None or resets_at is None or resets_at <= now:
+        return None
+    return float(used), float(resets_at)
+
+
+def quota_gate(group: dict[str, Any] | None, lim: Mapping[str, Any], now: float, name: str,
+               force: bool = False) -> str | None:
+    """Why a job on another quota (Gemini's, or agy's Claude group) must wait, or None if it may start (the same
+    rules as Claude's runs). `group` is `parse_group`'s reading, `lim` is `player_limits`'. A run by hand (`force`)
+    skips only the pace line, as Claude's does.
+
+    Unlike Claude's runs, a job may start a 5-hour window of these quotas: the user rarely uses them themselves,
+    so a window started at night takes nothing from them. A window that has not started, or whose reset has
+    passed, says nothing."""
+    if not group:
+        return f"no {name} quota reading (agy usage didn't answer)"
+    five = _started(group.get("five_hour"), now)
+    if five is not None:
+        used, resets_at = five
+        left = resets_at - now
+        if used >= lim["five_hour_cap"]:
+            return f"{name}'s 5-hour usage is {used:g}%, at or above its limit ({lim['five_hour_cap']}%)"
+        if left < lim["min_minutes_left"] * 60:
+            return f"{name}'s 5-hour window resets in {minutes(left)}, too close to start a job"
+    week = _started(group.get("weekly"), now)
+    if week is not None:
+        used, resets_at = week
+        if used >= lim["weekly_ceiling"]:
+            return f"{name}'s weekly usage is {used:g}%, at or above its ceiling ({lim['weekly_ceiling']}%)"
+        if not force:
+            pace = pace_line(lim, resets_at, now)
+            if used >= pace:
+                return f"{name}'s weekly usage is {used:g}%, above its pace line ({pace:.0f}% at this point in its week)"
+    return None
+
+
+def _epoch(stamp: Any) -> float | None:
+    """An ISO time ("2027-01-20T12:00:00Z") as epoch seconds in (0, LATEST], else None. `Z` is UTC, and so is a time
+    with no zone (so the answer never depends on the PC's zone)."""
+    if not isinstance(stamp, str):
+        return None
+    try:
+        when = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        got = when.timestamp()
+    except (ValueError, OverflowError, OSError):
+        return None
+    return got if math.isfinite(got) and 0 < got <= LATEST else None
+
+
+def parse_group(group: dict[str, Any]) -> dict[str, Any]:
+    """One quota group of `agy usage`: `{"models", "five_hour"?, "weekly"?}`, each window `{"used", "resets_at",
+    "started"}`. `used` is 100 x (1 - remaining) in percent; a window with nothing used has a reset time that only
+    moves along with the clock, so it hasn't started. A bucket whose `remaining_fraction` is not a finite number in
+    [0, 1] (a bool, NaN, text) or whose `reset_time` is not a good ISO time is skipped."""
+    out: dict[str, Any] = {
+        "models": str(group.get("description", "")).removeprefix("Models within this group: ")}
+    buckets = group.get("buckets")
+    for b in buckets if isinstance(buckets, list) else []:
+        if not isinstance(b, dict):
+            continue
+        window = b.get("window")
+        key, left = WINDOWS.get(window) if isinstance(window, str) else None, _number(b.get("remaining_fraction"))
+        resets_at = _epoch(b.get("reset_time"))
+        if key is None or left is None or not 0 <= left <= 1 or resets_at is None:
+            continue
+        out[key] = {"used": round(100 * (1 - left), 1), "resets_at": resets_at, "started": left < 1}
+    return out
+
+
+def parse_quota(text: str, now: float) -> dict[str, Any] | None:
+    """`agy usage --json` as a quota: the Gemini group at the top (`{"at", "models", "five_hour", "weekly"}`), and
+    agy's own "Claude and GPT models" group, a quota of its own, as `"claude_group"`. None for text that is not
+    JSON of that shape, for no Gemini group, or a Gemini group with no usable bucket. The text is only read as
+    data, never run."""
+    try:
+        data = json.loads(text)
+        groups = [g for g in data["command"]["data"]["groups"] if isinstance(g, dict)]
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return None
+    group = next((g for g in groups if str(g.get("name", "")).startswith("Gemini")), None)
+    if not group:
+        return None
+    out = {"at": now, **parse_group(group)}
+    if "weekly" not in out and "five_hour" not in out:
+        return None
+    other = next((g for g in groups if str(g.get("name", "")).startswith("Claude")), None)
+    if other:
+        claude = parse_group(other)
+        if "weekly" in claude or "five_hour" in claude:
+            out["claude_group"] = claude
+    return out
+
+
+def group_of(reading: dict[str, Any] | None, player: str) -> dict[str, Any] | None:
+    """The quota group a player spends: "gemini" the Gemini group (the reading itself), "agy_claude" agy's Claude
+    group."""
+    if not isinstance(reading, dict):
+        return None
+    if player != "agy_claude":
+        return reading
+    claude = reading.get("claude_group")
+    return claude if isinstance(claude, dict) else None
+
+
+def _saved_quota(state: Path, now: float) -> tuple[dict[str, Any], float] | None:
+    """(the saved reading, its age) from `state\\gemini_usage.json`, or None when it is missing, broken, has an
+    `at` that is not a finite number in (0, LATEST] (so Infinity can never look forever fresh), is from further
+    ahead than `QUOTA_EVERY` (the clock went back) or is over `QUOTA_KEEP` old."""
+    saved = files.read_json(state / "gemini_usage.json", None)
+    if not isinstance(saved, dict):
+        return None
+    at = _number(saved.get("at"))
+    if at is None or not 0 < at <= LATEST:
+        return None
+    age = now - at
+    return (saved, age) if -QUOTA_EVERY < age <= QUOTA_KEEP else None
+
+
+def fresh_quota(state: Path, now: float, read: Callable[[], str | None], *,
+                timeout: float = 10.0) -> dict[str, Any] | None:
+    """Gemini's quota before a Gemini job: the saved reading while it is younger than `QUOTA_EVERY`; otherwise agy
+    is asked (`read()` gives the text of `agy usage --json`, or None when it can't answer, offline too), the answer
+    parsed and saved under the gemini-usage lock. When agy can't answer or its text doesn't parse, the saved
+    reading, however old up to a week (call 4: v1 gave none, so a job waited with a known reading; the windows
+    carry their reset times, and `quota_gate` ignores one that has reset); never one over a week old: then None.
+    A save that fails (a lock not had within `timeout` seconds, a full disk) still returns the new reading and
+    leaves the old file."""
+    saved = _saved_quota(state, now)
+    if saved is not None and abs(saved[1]) < QUOTA_EVERY:
+        return saved[0]
+    text = read()
+    new = parse_quota(text, now) if isinstance(text, str) else None
+    if new is None:
+        return saved[0] if saved is not None else None
+    try:
+        with files.lock(state / "locks" / "gemini-usage.lock", stale_after=QUOTA_LOCK_STALE, timeout=timeout):
+            files.write_json(state / "gemini_usage.json", new)
+    except (files.Locked, OSError):
+        pass
+    return new
+
+
+def claude_low(reading: Reading | None, cfg: Config, now: float) -> str | None:
+    """Why Claude's quota counts as low right now, or None. Low means a run of Claude's would wait for quota: the week
+    at or above its pace line (or ceiling), or the 5-hour window at or above the wrap-up point. No reading: not low
+    (Claude's own gates decide then). `cfg` is the config with the settings applied."""
+    q = cfg["quota"]
+    seven = usage.fresh(reading.seven_day, now) if reading else None
+    if seven is not None:
+        if seven.util >= q["weekly_ceiling"]:
+            return f"Claude's week is at {seven.util:g}%, its ceiling"
+        pace = pace_line(q, seven.resets_at, now)
+        if seven.util >= pace:
+            return f"Claude's week is at {seven.util:g}%, above its pace line ({pace:.0f}%)"
+    five = usage.fresh(reading.five_hour, now) if reading else None
+    if five is not None and five.util >= q["wrap_up_at"]:
+        return f"Claude's 5-hour window is at {five.util:g}%"
+    return None

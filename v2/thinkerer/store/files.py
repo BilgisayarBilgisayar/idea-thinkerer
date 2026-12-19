@@ -35,10 +35,26 @@ class Locked(RuntimeError):
 
 # ---- reading -----------------------------------------------------------------------------------
 
+def _read_bytes(path: Path) -> bytes:
+    """The file's bytes. On Windows an open for reading is refused for an instant while another thread or
+    process replaces the file (`write_bytes`'s os.replace): retried then, as `unlink` is (5 tries, 50 ms apart),
+    so a proposal being saved never reads as missing (the G3 step 16 retry). A refusal that lasts is raised, and
+    a folder (which Windows also refuses with PermissionError) at once."""
+    attempt = 1
+    while True:
+        try:
+            return path.read_bytes()
+        except PermissionError:
+            if attempt >= 5 or path.is_dir():
+                raise
+            attempt += 1
+            time.sleep(0.05)
+
+
 def read_text(path: StrPath, default: str | None = None) -> str | None:
     """The file's text (UTF-8, newlines as they are), or `default` when it isn't there."""
     try:
-        return Path(path).read_bytes().decode("utf-8")
+        return _read_bytes(Path(path)).decode("utf-8")
     except (OSError, UnicodeDecodeError):
         return default
 
@@ -47,7 +63,7 @@ def read_json(path: StrPath, default: Any) -> Any:
     """The parsed JSON, or a deep copy of `default` when the file is missing, empty, broken, not
     UTF-8, or (for a dict or list `default`) of another type. Never raises for those."""
     try:
-        value = json.loads(Path(path).read_bytes().decode("utf-8"))
+        value = json.loads(_read_bytes(Path(path)).decode("utf-8"))
     except (OSError, ValueError):
         return copy.deepcopy(default)
     if isinstance(default, (dict, list)) and not isinstance(value, type(default)):
@@ -57,7 +73,7 @@ def read_json(path: StrPath, default: Any) -> Any:
 
 def read_doc(path: StrPath) -> tuple[str, str]:
     """(text with \\n line ends, the file's own line end), so a save keeps the file's style."""
-    raw = Path(path).read_bytes().decode("utf-8")
+    raw = _read_bytes(Path(path)).decode("utf-8")
     return raw.replace("\r\n", "\n"), "\r\n" if "\r\n" in raw else "\n"
 
 
@@ -269,10 +285,27 @@ def _is_stale(path: Path, stale_after: float, clock: Callable[[], float]) -> boo
         return False
 
 
+def _create(path: Path) -> int | None:
+    """The new lock file's descriptor, or None when it already exists. On Windows the exclusive create is refused
+    (PermissionError, not FileExistsError) for an instant while the last holder's file is still being deleted:
+    retried then, as `unlink` is (5 tries, 50 ms apart), so a waiter never fails on a lock just released (the G3
+    step 16 retry). A refusal that lasts is raised, never taken for the lock."""
+    attempt = 1
+    while True:
+        try:
+            return os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            return None
+        except PermissionError:
+            if attempt >= 5:
+                raise
+            attempt += 1
+            time.sleep(0.05)
+
+
 def _try_create(path: Path, token: str, clock: Callable[[], float]) -> bool:
-    try:
-        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-    except FileExistsError:
+    fd = _create(path)
+    if fd is None:
         return False
     record = {"pid": os.getpid(), "started": clock(), "token": token}
     with os.fdopen(fd, "w", encoding="utf-8") as f:

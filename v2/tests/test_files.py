@@ -235,6 +235,48 @@ class Reading(unittest.TestCase):
             self.assertEqual(default, {"a": [1, 2]})
             self.assertIsNot(got, default)
 
+    def test_a_read_windows_refuses_for_an_instant_is_tried_again(self):
+        """Z30: a read Windows refuses for an instant (another thread's os.replace onto the file) is tried again, so
+        a proposal being saved never reads as missing: read_text, read_json and read_doc (G3 step 16 retry)."""
+        with temp_root() as root:
+            target = root / "x.md"
+            target.write_bytes(b'{"a": 1}\r\n')
+            real, calls = Path.read_bytes, []
+
+            def refuse_once(self: Path) -> bytes:
+                calls.append(1)
+                if len(calls) % 2 == 1:
+                    raise PermissionError(13, "Permission denied")
+                return real(self)
+
+            with mock.patch.object(Path, "read_bytes", refuse_once):
+                self.assertEqual(files.read_text(target), '{"a": 1}\r\n')
+                self.assertEqual(files.read_json(target, {}), {"a": 1})
+                self.assertEqual(files.read_doc(target), ('{"a": 1}\n', "\r\n"))
+            self.assertEqual(len(calls), 6)
+
+    def test_a_read_refusal_that_lasts_is_not_hidden(self):
+        """Z30: a read refused five times in a row (50 ms apart) is what it was before: the default for read_text and
+        read_json, PermissionError from read_doc. A folder (refused by Windows too) isn't waited on."""
+        with temp_root() as root:
+            target = root / "x.md"
+            target.write_text("x", encoding="utf-8")
+            calls: list[int] = []
+
+            def refuse(self: Path) -> bytes:
+                calls.append(1)
+                raise PermissionError(13, "Permission denied")
+
+            with mock.patch.object(Path, "read_bytes", refuse), mock.patch("time.sleep") as sleep:
+                self.assertEqual(files.read_text(target, "d"), "d")
+                self.assertEqual(files.read_json(target, {"d": 1}), {"d": 1})
+                with self.assertRaises(PermissionError):
+                    files.read_doc(target)
+                self.assertEqual((len(calls), sleep.call_count), (15, 12))
+                calls.clear()
+                self.assertEqual(files.read_text(root, "d"), "d")
+                self.assertEqual(len(calls), 1)
+
 
 class Fresh(unittest.TestCase):
     def setUp(self):
@@ -475,6 +517,72 @@ class Lock(unittest.TestCase):
                     pass
             self.assertFalse(p.exists())
             self.assertEqual(len(calls), 2)
+
+    def test_a_create_windows_refuses_for_an_instant_is_tried_again(self):
+        """Z11: the exclusive create Windows refuses (PermissionError) while the last holder's file is still being
+        deleted is tried again, not raised: two edits of one proposal at once failed on it (G3 step 16 retry)."""
+        with temp_root() as root:
+            p = root / "x.lock"
+            real_open, calls = os.open, []
+
+            def refuse_once(path, flags, *a, **k):
+                if Path(path) == p:
+                    calls.append(1)
+                    if len(calls) == 1:
+                        raise PermissionError(13, "Permission denied")
+                return real_open(path, flags, *a, **k)
+
+            for timeout in (10, 0):                       # timeout=0 too: a refusal isn't "someone holds it"
+                calls.clear()
+                with mock.patch("os.open", refuse_once):
+                    with files.lock(p, stale_after=100, timeout=timeout) as token:
+                        self.assertEqual(json.loads(p.read_text(encoding="utf-8"))["token"], token)
+                self.assertEqual(len(calls), 2)
+                self.assertFalse(p.exists())
+
+    def test_a_refusal_that_lasts_is_raised_never_taken_for_the_lock(self):
+        """Z11: a create refused five times in a row (50 ms apart) raises PermissionError; the body never runs."""
+        with temp_root() as root:
+            p = root / "x.lock"
+            calls, ran = [], []
+
+            def refuse(path, flags, *a, **k):
+                calls.append(1)
+                raise PermissionError(13, "Permission denied")
+
+            with mock.patch("os.open", refuse), mock.patch("time.sleep") as sleep:
+                with self.assertRaises(PermissionError):
+                    with files.lock(p, stale_after=100, timeout=10):
+                        ran.append(1)
+            self.assertEqual((len(calls), ran), (5, []))
+            self.assertEqual([c.args for c in sleep.call_args_list], [(0.05,)] * 4)
+            self.assertFalse(p.exists())
+
+    def test_the_lock_survives_a_lock_file_hammered_by_threads(self):
+        """Z11: four threads taking and releasing one lock 50 times each never see an error or two holders (the
+        race the G3 step 16 retry fixed showed about once in a thousand takes; repeated here, RECIPE 5.2)."""
+        with temp_root() as root:
+            p = root / "x.lock"
+            inside, worst, errors, done = [0], [0], [], []
+
+            def work():
+                try:
+                    for _ in range(50):
+                        with files.lock(p, stale_after=100, timeout=30):
+                            inside[0] += 1
+                            worst[0] = max(worst[0], inside[0])
+                            inside[0] -= 1
+                            done.append(1)
+                except Exception as err:                    # noqa: BLE001
+                    errors.append(err)
+
+            threads = [threading.Thread(target=work) for _ in range(4)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+            self.assertEqual((errors, worst[0], len(done)), ([], 1, 200))
+            self.assertEqual(os.listdir(root), [])
 
     def test_unreadable_lock_goes_by_mtime(self):
         with temp_root() as root:

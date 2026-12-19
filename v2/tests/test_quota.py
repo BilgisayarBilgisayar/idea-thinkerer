@@ -1,16 +1,20 @@
-"""Claude's limits: engine\\quota.py (G3 brief, step 15). v1's pace, cap, night and Right now cases rebuilt on the
+"""Claude's limits and other players' limits: engine\\quota.py (G3 brief, steps 15 and 16). v1's pace, cap, night and Right now cases rebuilt on the
 new functions, plus the brief's extra cases: bad settings of any type, bad numbers in Right now, the week card's
 rows as data, Run now's end. Local times are built with time.mktime so the tests pass in any time zone."""
 import support  # noqa: F401
 
 import copy
+import json
 import math
+import threading
 import time
 import unittest
+from datetime import datetime, timezone
 
 from thinkerer import config
 from thinkerer.engine import quota
 from thinkerer.engine.usage import Reading, Window
+from thinkerer.store import files
 from thinkerer.store.runs import LATEST
 
 NOW = support.NOW
@@ -453,6 +457,369 @@ class RunNow(unittest.TestCase):
         for odd in ("x", 5, [], True):
             self.assertFalse(quota.run_now_on(odd, r, NOW))                          # type: ignore[arg-type]
         self.assertTrue(math.isfinite(NOW))
+
+
+# ---- step 16: other players' limits ------------------------------------------------------------
+
+RESET = "2027-01-20T12:00:00Z"
+RESET_AT = datetime(2027, 1, 20, 12, 0, tzinfo=timezone.utc).timestamp()
+
+
+def agy_text(gemini: list[dict[str, object]] | None, claude: list[dict[str, object]] | None = None,
+             description: str = "Models within this group: Gemini 4 Neon, Gemini 4 Carbon") -> str:
+    groups: list[object] = []
+    if gemini is not None:
+        groups.append({"name": "Gemini models", "description": description, "buckets": gemini})
+    if claude is not None:
+        groups.append({"name": "Claude and GPT models", "description": "Models within this group: x", "buckets": claude})
+    return json.dumps({"command": {"data": {"groups": groups}}})
+
+
+def bucket(window: str, left: object, reset: object = RESET) -> dict[str, object]:
+    return {"window": window, "remaining_fraction": left, "reset_time": reset}
+
+
+def group(five: float = 0.0, five_left: float = 3 * 3600, week: float = 10.0, started: bool = True) -> dict[str, object]:
+    return {"five_hour": {"used": five, "resets_at": NOW + five_left, "started": five > 0},
+            "weekly": {"used": week, "resets_at": NOW + WEEK / 2, "started": started}}
+
+
+class PlayerLimits(unittest.TestCase):
+    def test_claudes_limits_until_the_user_sets_their_own(self) -> None:
+        """G001: with nothing set a player has Claude's wrap-up point and ceiling, the pace line, the night hours."""
+        c = cfg()
+        for settings in ({}, None, [], "x", {"players": "x"}, {"players": {"gemini": 5}}):
+            lim = quota.player_limits(c, settings, "gemini", NOW)
+            q = c["quota"]
+            self.assertEqual((lim["five_hour_cap"], lim["weekly_ceiling"], lim["weekly_pace"], lim["right_now"],
+                              lim["min_minutes_left"]), (q["wrap_up_at"], q["weekly_ceiling"], True, False,
+                                                         q["min_minutes_left"]), settings)
+            self.assertEqual(lim["night"], ("23:00", "08:00"))
+            self.assertNotIn("until", lim)
+
+    def test_their_own_numbers_and_right_now_until_its_end(self) -> None:
+        """G001: a cap of 100 applies as 97; Right now applies until its end, then the player's own numbers; another
+        player has its own."""
+        s = {"players": {"gemini": {"five_hour_cap": 100, "weekly_ceiling": 50,
+                                    "right_now": {"five_hour_cap": 100, "weekly_ceiling": 98,
+                                                  "weekly_pace": False, "until": NOW + 60}}}}
+        lim = quota.player_limits(cfg(), s, "gemini", NOW)
+        self.assertEqual((lim["five_hour_cap"], lim["weekly_ceiling"], lim["weekly_pace"], lim["right_now"],
+                          lim["until"]), (97, 98, False, True, NOW + 60))
+        lim = quota.player_limits(cfg(), s, "gemini", NOW + 60)
+        self.assertEqual((lim["five_hour_cap"], lim["weekly_ceiling"], lim["right_now"]), (97, 50, False))
+        self.assertEqual(quota.player_limits(cfg(), s, "agy_claude", NOW)["weekly_ceiling"], 98)
+        s["players"]["gemini"]["five_hour_cap"] = 55
+        self.assertEqual(quota.player_limits(cfg(), s, "gemini", NOW + 60)["five_hour_cap"], 55)
+
+    def test_bad_values_fall_back(self) -> None:
+        """G001, RECIPE 8.1: a cap of 5, 101, 55.5, true, NaN or text, a ceiling of 99 or text, and a Right now that is
+        not a dict or has bad numbers fall back to Claude's."""
+        c = cfg()
+        q = c["quota"]
+        for cap in (5, 101, 55.5, True, float("nan"), float("inf"), "x", None, [50]):
+            lim = quota.player_limits(c, {"players": {"gemini": {"five_hour_cap": cap}}}, "gemini", NOW)
+            self.assertEqual(lim["five_hour_cap"], q["wrap_up_at"], cap)
+        for week in (99, 100, 9, "x", True, float("nan"), None):
+            lim = quota.player_limits(c, {"players": {"gemini": {"weekly_ceiling": week}}}, "gemini", NOW)
+            self.assertEqual(lim["weekly_ceiling"], q["weekly_ceiling"], week)
+        for rn in ("on", 5, [], {"weekly_ceiling": 98}, {"five_hour_cap": 100}, {"five_hour_cap": 100,
+                                                                                 "weekly_ceiling": "x"}):
+            lim = quota.player_limits(c, {"players": {"gemini": {"right_now": rn}}}, "gemini", NOW)
+            self.assertFalse(lim["right_now"], rn)
+        lim = quota.player_limits(c, {"players": {"gemini": {"right_now": {
+            "five_hour_cap": 80, "weekly_ceiling": 90, "until": float("nan")}}}}, "gemini", NOW)
+        self.assertEqual((lim["right_now"], lim["until"], lim["weekly_pace"]), (True, None, True))
+
+    def test_the_config_is_not_changed(self) -> None:
+        """G001: the limits are a new dict; the config given stays what it was."""
+        c = cfg()
+        before = copy.deepcopy(dict(c))
+        lim = quota.player_limits(c, {"players": {"gemini": {"weekly_ceiling": 40}}}, "gemini", NOW)
+        lim["weekly_ceiling"] = 1
+        self.assertEqual(dict(c), before)
+
+    def test_night_hours_are_the_settings(self) -> None:
+        """G001: the night hours come from the settings, as for Claude."""
+        lim = quota.player_limits(cfg(), {"night_start": "22:00", "night_end": "07:00"}, "gemini", NOW)
+        self.assertEqual(lim["night"], ("22:00", "07:00"))
+
+
+class QuotaGate(unittest.TestCase):
+    def setUp(self) -> None:
+        self.lim = quota.player_limits(cfg(), {}, "gemini", NOW)
+
+    def gate(self, g: dict[str, object] | None, force: bool = False, lim: dict[str, object] | None = None) -> str | None:
+        return quota.quota_gate(g, lim or self.lim, NOW, "Gemini", force=force)
+
+    def test_each_reason_in_v1s_words(self) -> None:
+        """G002: no reading, the 5-hour cap, too close to the reset, the pace line and the ceiling."""
+        self.assertIsNone(self.gate(group()))
+        self.assertEqual(self.gate(None), "no Gemini quota reading (agy usage didn't answer)")
+        self.assertEqual(self.gate({}), "no Gemini quota reading (agy usage didn't answer)")
+        self.assertEqual(self.gate(group(five=90)), "Gemini's 5-hour usage is 90%, at or above its limit (85%)")
+        self.assertEqual(self.gate(group(five=5, five_left=60)),
+                         "Gemini's 5-hour window resets in 1 min, too close to start a job")
+        self.assertEqual(self.gate(group(five=5, five_left=7 * 60)),
+                         "Gemini's 5-hour window resets in 7 min, too close to start a job")
+        got = self.gate(group(week=60))
+        assert got is not None
+        self.assertRegex(got, r"^Gemini's weekly usage is 60%, above its pace line \(\d+% at this point in its week\)$")
+        self.assertEqual(self.gate(group(week=98), force=True),
+                         "Gemini's weekly usage is 98%, at or above its ceiling (98%)")
+
+    def test_by_hand_skips_only_the_pace_line(self) -> None:
+        """G002: force skips the pace line, never the ceiling or the 5-hour limit."""
+        self.assertIsNone(self.gate(group(week=60), force=True))
+        self.assertIsNotNone(self.gate(group(week=98), force=True))
+        self.assertIsNotNone(self.gate(group(five=90), force=True))
+
+    def test_a_window_not_started_says_nothing(self) -> None:
+        """G002: it may start a new 5-hour window; a week not started is fine; one past its reset says nothing."""
+        self.assertIsNone(self.gate(group(five_left=60)))
+        self.assertIsNone(self.gate(group(week=0, started=False)))
+        self.assertIsNone(self.gate(group(week=99, started=False), force=True))
+        old = group(five=99, week=99)
+        old["five_hour"]["resets_at"] = NOW - 1                    # type: ignore[index]
+        old["weekly"]["resets_at"] = NOW                           # type: ignore[index]
+        self.assertIsNone(self.gate(old))
+
+    def test_right_now_has_no_pace_line(self) -> None:
+        """G001, G002: while Right now applies without a pace line the ceiling alone holds."""
+        s = {"players": {"gemini": {"right_now": {"five_hour_cap": 100, "weekly_ceiling": 98,
+                                                  "weekly_pace": False, "until": NOW + 60}}}}
+        lim = quota.player_limits(cfg(), s, "gemini", NOW)
+        self.assertIsNone(self.gate(group(week=80), lim=lim))
+        self.assertIsNotNone(self.gate(group(week=80)))
+
+    def test_a_saved_reading_with_bad_numbers_is_not_trusted_blindly(self) -> None:
+        """G002, RECIPE 8.1: the reading comes from a file; text, bool and NaN numbers don't make a window."""
+        for bad in ("90", True, float("nan"), None, [1]):
+            g = group()
+            g["five_hour"] = {"used": bad, "resets_at": NOW + 3600, "started": True}
+            self.assertIsNone(self.gate(g), bad)
+            g["five_hour"] = {"used": 90, "resets_at": bad, "started": True}
+            self.assertIsNone(self.gate(g), bad)
+        self.assertIsNone(self.gate({"five_hour": "x", "weekly": 5}))
+
+    def test_minutes_is_v1s(self) -> None:
+        """G002: the time sentence's words (v1's common.minutes)."""
+        self.assertEqual([quota.minutes(s) for s in (0, 29, 31, 600, 3599, 3600, 125 * 60)],
+                         ["0 min", "0 min", "1 min", "10 min", "1 h 0 min", "1 h 0 min", "2 h 5 min"])
+
+
+class ParseQuota(unittest.TestCase):
+    def test_the_gemini_group_and_the_claude_group(self) -> None:
+        """G023, G024: used is 100 x (1 - remaining), started only when something is used, the model names."""
+        text = agy_text([bucket("5h", 1.0), bucket("weekly", 0.62)], [bucket("weekly", 1.0)])
+        r = quota.parse_quota(text, NOW)
+        assert r is not None
+        self.assertEqual(r["at"], NOW)
+        self.assertEqual(r["weekly"], {"used": 38.0, "resets_at": RESET_AT, "started": True})
+        self.assertEqual(r["five_hour"], {"used": 0.0, "resets_at": RESET_AT, "started": False})
+        self.assertEqual(r["models"], "Gemini 4 Neon, Gemini 4 Carbon")
+        self.assertEqual(r["claude_group"]["weekly"], {"used": 0.0, "resets_at": RESET_AT, "started": False})
+        self.assertIs(quota.group_of(r, "gemini"), r)
+        self.assertIs(quota.group_of(r, "agy_claude"), r["claude_group"])
+        self.assertIsNone(quota.group_of(None, "gemini"))
+
+    def test_no_claude_group_gives_no_group(self) -> None:
+        """G024: a reading without agy's Claude group, or with a broken one, gives agy_claude no group."""
+        r = quota.parse_quota(agy_text([bucket("weekly", 0.5)]), NOW)
+        assert r is not None
+        self.assertNotIn("claude_group", r)
+        self.assertIsNone(quota.group_of(r, "agy_claude"))
+        r["claude_group"] = "x"
+        self.assertIsNone(quota.group_of(r, "agy_claude"))
+        self.assertIsNone(quota.group_of("x", "gemini"))                           # type: ignore[arg-type]
+
+    def test_text_that_is_not_a_reading(self) -> None:
+        """G023: empty, broken or group-less output gives none."""
+        for bad in ("", "not json", "[]", "5", "null", '"x"', json.dumps({"command": {"data": {"groups": []}}}),
+                    json.dumps({"command": {"data": {"groups": [1, "x", None]}}}), json.dumps({"command": {}}),
+                    json.dumps({"command": {"data": {"groups": 5}}}), "[" * 100000):
+            self.assertIsNone(quota.parse_quota(bad, NOW), bad[:20])
+        self.assertIsNone(quota.parse_quota(agy_text(None, [bucket("weekly", 0.5)]), NOW))   # no Gemini group
+        self.assertIsNone(quota.parse_quota(agy_text([]), NOW))
+        self.assertIsNone(quota.parse_quota(agy_text([{"window": "daily", "remaining_fraction": 0.5,
+                                                       "reset_time": RESET}]), NOW))
+
+    def test_a_bad_bucket_is_skipped(self) -> None:
+        """G023, RECIPE 8.1: NaN, Infinity, a bool, text, a fraction outside [0, 1], a missing one and a bad reset time
+        skip the bucket; a good one beside it stays."""
+        for left in (float("nan"), float("inf"), float("-inf"), True, False, "0.5", None, -0.1, 1.5, [0.5]):
+            r = quota.parse_quota(agy_text([bucket("5h", 0.5), bucket("weekly", left)]), NOW)
+            assert r is not None
+            self.assertNotIn("weekly", r, left)
+            self.assertEqual(r["five_hour"]["used"], 50.0)
+        for reset in ("soon", "", None, 5, "2027-13-45T00:00:00Z", "0001-01-01T00:00:00Z", "9999-12-31T00:00:00Z"):
+            r = quota.parse_quota(agy_text([bucket("5h", 0.5), bucket("weekly", 0.5, reset)]), NOW)
+            assert r is not None
+            self.assertNotIn("weekly", r, reset)
+        self.assertEqual(quota.parse_quota(agy_text([bucket("weekly", 0.25)]), NOW)["weekly"]["used"], 75.0)  # type: ignore[index]
+        self.assertIsNone(quota.parse_quota(agy_text([bucket("weekly", float("nan"))]), NOW))
+
+    def test_the_edges_of_a_fraction_and_the_times(self) -> None:
+        """G023: 0 and 1 are good (0 is all used, 1 none); `Z` and an offset are the same moment; a time with no zone
+        is UTC whatever the PC's zone."""
+        r = quota.parse_quota(agy_text([bucket("5h", 0), bucket("weekly", 1)]), NOW)
+        assert r is not None
+        self.assertEqual((r["five_hour"]["used"], r["five_hour"]["started"]), (100.0, True))
+        self.assertEqual((r["weekly"]["used"], r["weekly"]["started"]), (0.0, False))
+        for stamp in (RESET, "2027-01-20T12:00:00+00:00", "2027-01-20T14:00:00+02:00", "2027-01-20T12:00:00"):
+            got = quota.parse_quota(agy_text([bucket("5h", 0.5, stamp)]), NOW)
+            assert got is not None
+            self.assertEqual(got["five_hour"]["resets_at"], RESET_AT, stamp)
+
+    def test_buckets_that_are_not_a_list_or_dicts(self) -> None:
+        """G023: a group whose buckets are broken has no usable bucket."""
+        for buckets in (None, "x", 5, {"window": "5h"}, [1, "x", None]):
+            self.assertIsNone(quota.parse_quota(agy_text(buckets), NOW), buckets)          # type: ignore[arg-type]
+        self.assertEqual(quota.parse_group({"buckets": [bucket("5h", 0.5)]})["models"], "")
+
+    def test_only_the_numbers_and_model_names_are_kept(self) -> None:
+        """G023, silent question 14: nothing else of agy's text is stored."""
+        text = json.dumps({"command": {"data": {"groups": [{"name": "Gemini x", "description": "d", "secret": "s",
+                                                           "buckets": [{**bucket("5h", 0.5), "note": "n"}]}]}}})
+        r = quota.parse_quota(text, NOW)
+        self.assertEqual(r, {"at": NOW, "models": "d", "five_hour": {"used": 50.0, "resets_at": RESET_AT,
+                                                                     "started": True}})
+
+
+class SavedQuota(unittest.TestCase):
+    text = agy_text([bucket("5h", 0.75)])
+
+    def test_asked_only_when_the_saved_reading_is_old(self) -> None:
+        """G025: a reading younger than 600 seconds is used; at 600 agy is asked again."""
+        asked: list[int] = []
+
+        def read() -> str:
+            asked.append(1)
+            return self.text
+
+        with support.temp_root() as state:
+            self.assertEqual(quota.QUOTA_EVERY, 600)
+            first = quota.fresh_quota(state, NOW, read)
+            assert first is not None
+            self.assertEqual(first["five_hour"]["used"], 25.0)
+            self.assertEqual(quota.fresh_quota(state, NOW + 599, read), first)
+            self.assertEqual(len(asked), 1)
+            second = quota.fresh_quota(state, NOW + 600, read)
+            assert second is not None
+            self.assertEqual((second["at"], len(asked)), (NOW + 600, 2))
+            self.assertEqual(json.loads((state / "gemini_usage.json").read_text(encoding="utf-8"))["at"], NOW + 600)
+            self.assertTrue((state / "locks").is_dir())
+
+    def test_nothing_saved_and_agy_cant_answer_is_none(self) -> None:
+        """G025: a job that needs the reading waits; nothing is written."""
+        with support.temp_root() as state:
+            self.assertIsNone(quota.fresh_quota(state, NOW, lambda: None))
+            self.assertIsNone(quota.fresh_quota(state, NOW, lambda: "broken"))
+            self.assertFalse((state / "gemini_usage.json").exists())
+
+    def test_the_saved_reading_when_agy_cant_answer(self) -> None:
+        """G025, call 4: an old reading is used when agy gives nothing or broken text; one over a week old is not."""
+        with support.temp_root() as state:
+            quota.fresh_quota(state, NOW, lambda: self.text)
+            for answer in (None, "broken", "{}"):
+                got = quota.fresh_quota(state, NOW + 3600, lambda a=answer: a)           # type: ignore[misc]
+                assert got is not None
+                self.assertEqual(got["at"], NOW)
+            self.assertIsNotNone(quota.fresh_quota(state, NOW + quota.WEEK, lambda: None))
+            self.assertIsNone(quota.fresh_quota(state, NOW + quota.WEEK + 1, lambda: None))
+            self.assertEqual(json.loads((state / "gemini_usage.json").read_text(encoding="utf-8"))["at"], NOW)
+
+    def test_a_failed_read_leaves_the_old_file(self) -> None:
+        """G025, silent question 11: broken text from agy changes nothing on disk."""
+        with support.temp_root() as state:
+            quota.fresh_quota(state, NOW, lambda: self.text)
+            before = (state / "gemini_usage.json").read_bytes()
+            quota.fresh_quota(state, NOW + 700, lambda: "broken")
+            self.assertEqual((state / "gemini_usage.json").read_bytes(), before)
+
+    def test_a_broken_file_reads_as_none_and_is_remade(self) -> None:
+        """G025, call 2: broken, not a dict, or `at` that is not a good number counts as no reading; the next good
+        answer overwrites it."""
+        with support.temp_root() as state:
+            path = state / "gemini_usage.json"
+            for content in ("{broken", "[]", "5", "", '{"at": "x"}', '{"at": true}', '{"at": 0}', '{"at": -5}',
+                            '{"at": Infinity}', '{"at": NaN}', '{"at": 1e300}', '{}'):
+                path.write_text(content, encoding="utf-8")
+                self.assertIsNone(quota.fresh_quota(state, NOW, lambda: None), content)
+            got = quota.fresh_quota(state, NOW, lambda: self.text)
+            assert got is not None
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["at"], NOW)
+
+    def test_a_reading_from_far_ahead_is_not_fresh_forever(self) -> None:
+        """G025: a saved `at` that is far in the future (the clock went back, or a bad file) is asked for again, and is
+        not used when agy can't answer."""
+        with support.temp_root() as state:
+            files.write_json(state / "gemini_usage.json", {"at": NOW + 10 * 24 * 3600, "five_hour": {}})
+            self.assertEqual(quota.fresh_quota(state, NOW, lambda: self.text)["at"], NOW)     # type: ignore[index]
+            files.write_json(state / "gemini_usage.json", {"at": NOW + 10 * 24 * 3600, "five_hour": {}})
+            self.assertIsNone(quota.fresh_quota(state, NOW, lambda: None))
+
+    def test_a_save_that_fails_still_gives_the_new_reading(self) -> None:
+        """G025: a lock that can't be had, or a state folder that can't be written, leaves the old file and the
+        reading is still returned (it is a cache)."""
+        with support.temp_root() as state:
+            quota.fresh_quota(state, NOW, lambda: self.text)
+            before = (state / "gemini_usage.json").read_bytes()
+            lock = state / "locks" / "gemini-usage.lock"
+            with files.lock(lock, stale_after=60):
+                result: list[object] = []
+                worker = threading.Thread(target=lambda: result.append(
+                    quota.fresh_quota(state, NOW + 700, lambda: self.text, timeout=0.2)))
+                worker.start()
+                worker.join(30)
+            self.assertFalse(worker.is_alive())
+            self.assertEqual(result[0]["at"], NOW + 700)                                    # type: ignore[index]
+            self.assertEqual((state / "gemini_usage.json").read_bytes(), before)
+        with support.temp_root() as root:
+            blocker = root / "not-a-folder"
+            blocker.write_text("x", encoding="utf-8")
+            got = quota.fresh_quota(blocker, NOW, lambda: self.text)
+            assert got is not None
+            self.assertEqual(got["at"], NOW)
+
+
+def reading(week: float | None = None, five: float | None = None, week_left: float = WEEK / 2,
+            five_left: float = 3600) -> Reading:
+    return Reading(None if five is None else Window(five, NOW + five_left),
+                   None if week is None else Window(week, NOW + week_left), NOW)
+
+
+class ClaudeIsLow(unittest.TestCase):
+    def test_low_means_a_claude_run_would_wait(self) -> None:
+        """G007: the week at its ceiling or above its pace line, or the 5-hour window at the wrap-up point."""
+        c = cfg()
+        # a week just started (6.9 days left): the pace line is near 0, so 50% is above it
+        low = quota.claude_low(reading(50, 10, week_left=6.9 * DAY), c, NOW)
+        assert low is not None
+        self.assertRegex(low, r"^Claude's week is at 50%, above its pace line \(\d+%\)$")
+        # an hour before the reset the pace line is near the ceiling: 50% is under it
+        self.assertIsNone(quota.claude_low(reading(50, 10, week_left=3600), c, NOW))
+        self.assertEqual(quota.claude_low(reading(1, 90), c, NOW), "Claude's 5-hour window is at 90%")
+        self.assertEqual(quota.claude_low(reading(98, 10), c, NOW), "Claude's week is at 98%, its ceiling")
+        self.assertIsNone(quota.claude_low(None, c, NOW))
+        self.assertIsNone(quota.claude_low(Reading(None, None, NOW), c, NOW))
+
+    def test_a_window_that_has_reset_says_nothing(self) -> None:
+        """G007: a reading from before a reset is not low (Claude's own gates decide)."""
+        c = cfg()
+        self.assertIsNone(quota.claude_low(reading(99, 99, week_left=-1, five_left=-1), c, NOW))
+        self.assertIsNone(quota.claude_low(reading(99, 99, week_left=0, five_left=0), c, NOW))
+
+    def test_the_applied_settings_count(self) -> None:
+        """G007: with Right now's ceiling and no pace line the week isn't low at 60% a day in; the wrap-up point is the
+        config's given."""
+        c = quota.apply_settings(cfg(), {"right_now": {"own_window_cap": 100, "weekly_ceiling": 98,
+                                                       "weekly_pace": False}}, NOW)
+        self.assertIsNone(quota.claude_low(reading(60, 10, week_left=6 * DAY), c, NOW))
+        self.assertIsNotNone(quota.claude_low(reading(60, 10, week_left=6 * DAY), cfg(), NOW))
+        wrapped = quota.apply_settings(cfg(), {}, NOW)
+        wrapped["quota"]["wrap_up_at"] = 50
+        self.assertEqual(quota.claude_low(reading(1, 50), wrapped, NOW), "Claude's 5-hour window is at 50%")
 
 
 if __name__ == "__main__":
