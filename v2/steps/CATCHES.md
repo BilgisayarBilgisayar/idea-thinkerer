@@ -41,6 +41,8 @@ G2 fix review on, planning, checking and fixing run on Opus.
 | 2026-12-19 | 07 | A merge would follow an attachment that is itself a junction | Claude (Sonnet) | fixer's own review | a fix and a test |
 | 2026-12-19 | 13 | Take it back could raise halfway on an odd timeline file in a created folder | Claude (Sonnet) | fixer's own review | a fix |
 | 2026-12-19 | G2 fix | The first M7 fix flagged a folder the action itself had made | Claude (Sonnet) | unit test | a fix before the commit |
+| 2026-12-20 | G2 fix | The M4/M6 fix checked an owner's name but not its lock key: a name of 147-160 characters passed the first check, then the lock refused it halfway through Take it back | Claude (Sonnet) | Gemini (fix check) | a fix and two tests |
+| 2026-12-20 | G3 brief | The brief gave v1's `item.json` key as `checked` (it is `checks`), kept v1's `-gemini` run id (v2's id rule rejects it), and let a final check fall back to the builder's family (E19 forbids it) | Claude (Opus) | Gemini (brief check) | fixes in the brief |
 
 The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
 

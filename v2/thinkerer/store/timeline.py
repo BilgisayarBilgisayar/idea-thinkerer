@@ -25,6 +25,8 @@ KINDS = ("message", "reply", "proposal", "decision", "plan", "check", "guide", "
          "step", "question", "answer", "change", "request", "result", "report", "handover", "note")
 NAME = "timeline.jsonl"
 SEGMENT = re.compile(r"[A-Za-z0-9_.-]{1,160}")     # what `ctx.lock` takes in a key, so one plain name
+KEY_MAX = 160                                       # `context.LOCK_KEY`'s length: the lock key
+                                                    # is the name with its `timeline-...-` prefix
 
 
 def _segment(name: Any, what: str) -> str:
@@ -41,10 +43,19 @@ def _owner(ctx: Context, app: str | None, idea: str | None) -> tuple[str, str, P
         raise ValueError("give exactly one of app and idea")
     if app is not None:
         folder = files.safe(ctx.projects_dir, _segment(app, "app"))
-        return f"timeline-app-{app}", app, folder / NAME, folder
+        return _key(f"timeline-app-{app}", "app"), app, folder / NAME, folder
     assert idea is not None
     folder = ctx.ideas
-    return f"timeline-idea-{idea}", idea, files.safe(folder / "timelines", f"{_segment(idea, 'idea')}.jsonl"), folder
+    file = files.safe(folder / "timelines", f"{_segment(idea, 'idea')}.jsonl")
+    return _key(f"timeline-idea-{idea}", "idea"), idea, file, folder
+
+
+def _key(key: str, what: str) -> str:
+    """The owner's lock key; UnsafePath when the name is too long for one, so every check that takes the
+    owner (`path` included) refuses it before anything is touched, not `ctx.lock` halfway (G2 fix check M6)."""
+    if len(key) > KEY_MAX:
+        raise files.UnsafePath(f"{what} is too long for its lock key ({len(key)} characters, at most {KEY_MAX})")
+    return key
 
 
 def path(ctx: Context, *, app: str | None = None, idea: str | None = None) -> Path:

@@ -1,6 +1,6 @@
 {
   "recipe": "1.1",
-  "sealed": false,
+  "sealed": true,
   "files": {
     "test_step14.py": {
       "step": "14",
@@ -8,7 +8,7 @@
     },
     "test_step15.py": {
       "step": "15",
-      "sha256": "21cbcb8baa5bc0302f36b9565eb98f4536f5d30ade2fb6b555a34fb0f30d4525"
+      "sha256": "8eac41e8b975cddf765e163541c451d2cd4e882bfdf06e3ea3725b95318b548e"
     },
     "test_step16.py": {
       "step": "16",
@@ -20,7 +20,7 @@
     },
     "test_step18.py": {
       "step": "18",
-      "sha256": "473201db32080aa46047447bc5d3885690890d1aac66b80a8d1e01f38b88e5d8"
+      "sha256": "4c555d966bd087175d4ff0e91089d4b5a36b1a8fe2f5a734bfa3940f75982a10"
     },
     "test_step19.py": {
       "step": "19",

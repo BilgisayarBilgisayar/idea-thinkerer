@@ -371,3 +371,19 @@ line by line).
   `json` accepts `NaN` and `Infinity`, `bool` is an `int`, and extreme timestamps break `time.localtime`; asking
   every brief which numbers are accepted and what happens to the rest directly closes that gap.
 
+### The fixer's answer to the fix check (Claude Opus, 2026-12-20)
+
+- **M6 — fixed.** Gemini is right: `timeline.SEGMENT` let a name through whose lock key (`timeline-idea-` or
+  `timeline-app-` plus the name) is longer than `context.LOCK_KEY` allows, so `_check_record` passed it and
+  `take_back` had deleted and restored files before `ctx.lock` raised `ValueError`. `timeline._owner` now builds
+  the key through `_key`, which raises `files.UnsafePath` when it is longer than `KEY_MAX` (160, `LOCK_KEY`'s
+  length). Every caller that takes an owner, `timeline.path` included, so `_check_record`, now refuses it before
+  anything is touched. Tests that fail without the fix: `test_timeline.G2Fixes.
+  test_m6_an_owner_too_long_for_its_lock_key_is_refused_by_path` (146/147 for an idea, 147/148 for an app, and
+  `KEY_MAX` equal to `LOCK_KEY`'s limit) and two new cases in `test_journal.G2Fixes.
+  test_m6_a_bad_timeline_owner_or_seq_refuses_before_any_file_is_touched` (an idea of 150 and an app of 155
+  characters: `JournalError`, the data root unchanged).
+- **The `test_clocks` tightenings — both done.** The scan also catches `getmtime(`, and `# real time:` counts only
+  with a reason after it; two new cases in `test_the_scan_sees_a_comparison_with_an_injected_clock`.
+- **Recipe 1.1 and RECIPE 13.1 — for the user.** Section 11 makes repeated findings into gates, but 13.1 says only
+  the user approves a recipe change; 1.1 waits for the user's yes, and section 17 will record it.

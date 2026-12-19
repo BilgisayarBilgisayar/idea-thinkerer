@@ -505,11 +505,12 @@ class G2Fixes(Base):
         files.write_json(path, data)
 
     def test_m6_a_bad_timeline_owner_or_seq_refuses_before_any_file_is_touched(self):
-        """M6, E33: a tampered timeline entry (an owner that leaves projects, a bool or zero seq) raises
-        JournalError and the data root is exactly as it was."""
+        """M6, E33: a tampered timeline entry (an owner that leaves projects, one too long for its lock key,
+        a bool or zero seq) raises JournalError and the data root is exactly as it was."""
         for n, entry in enumerate(({"app": "../../outside", "seq": 1}, {"app": "a/b", "seq": 1},
                                    {"idea": "..\\x", "seq": 1}, {"app": "x", "seq": True},
-                                   {"app": "x", "seq": 0})):
+                                   {"app": "x", "seq": 0}, {"idea": "a" * 150, "seq": 1},
+                                   {"app": "a" * 155, "seq": 1})):
             with self.subTest(n):
                 a = self.approve()
                 self.tamper(a, lambda d, e=entry: d["timeline"].append(e))

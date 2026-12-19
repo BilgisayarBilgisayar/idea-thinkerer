@@ -228,6 +228,18 @@ class G2Fixes(Base):
         timeline.path(self.ctx, idea="idea-1234567890")
         timeline.path(self.ctx, app="_claude")
 
+    def test_m6_an_owner_too_long_for_its_lock_key_is_refused_by_path(self):
+        """M6, E17 (fix check): an owner whose lock key `ctx.lock` would refuse is refused by `path` first."""
+        from thinkerer.context import LOCK_KEY
+        self.assertTrue(LOCK_KEY.fullmatch("a" * timeline.KEY_MAX))
+        self.assertIsNone(LOCK_KEY.fullmatch("a" * (timeline.KEY_MAX + 1)))
+        timeline.path(self.ctx, idea="a" * 146)
+        timeline.path(self.ctx, app="a" * 147)
+        for owner in ({"idea": "a" * 147}, {"idea": "a" * 160}, {"app": "a" * 148}):
+            with self.subTest(owner):
+                with self.assertRaises(files.UnsafePath):
+                    timeline.path(self.ctx, **owner)
+
     def test_s12_what_is_kept_is_kept_byte_for_byte(self):
         """S12, E17: removing an entry leaves a torn line with non-UTF-8 bytes exactly as it was."""
         self.add("one")
