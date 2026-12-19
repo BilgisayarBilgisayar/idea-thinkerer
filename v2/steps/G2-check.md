@@ -386,4 +386,4 @@ line by line).
 - **The `test_clocks` tightenings — both done.** The scan also catches `getmtime(`, and `# real time:` counts only
   with a reason after it; two new cases in `test_the_scan_sees_a_comparison_with_an_injected_clock`.
 - **Recipe 1.1 and RECIPE 13.1 — for the user.** Section 11 makes repeated findings into gates, but 13.1 says only
-  the user approves a recipe change; 1.1 waits for the user's yes, and section 17 will record it.
+  the user approves a recipe change; the user approved 1.1 on 2026-12-20, recorded in section 17.

@@ -1,7 +1,8 @@
 # The build recipe
 
 **Version 1.1 (2026-12-19).** The user approved version 1.0 on 2026-12-19, after Gemini's check and Claude's
-review. Version 1.1 adds the first two checks that section 11 made from the catch log (section 17). Each brief
+review. Version 1.1 adds the first two checks that section 11 made from the catch log (section 17); Gemini
+checked it and the user approved it on 2026-12-20. Each brief
 names the version it follows (4.2).
 
 Lines marked **New** were new in this recipe. Since 2026-12-19 they are in SPEC.md (5.4, 5.5, 5.11),
@@ -936,7 +937,7 @@ lines, then the G2 group check's findings and what came of them.
 | 2026-12-19 | Claude's final check: the parts marked New in sections 3 to 11 | gaps found while reading the whole as one build |
 | 2026-12-19 | The user's answers to section 14: all as recommended, except that the look and the design stay last (14.2) | the user would rather try the app before its look is drawn |
 | 2026-12-19 | **Version 1.0:** approved by the user | after Gemini's check and Claude's review |
-| 2026-12-19 | **Version 1.1**, under section 11: the gate `test_clocks.py` (a file's time only against the real clock), and NaN, Infinity and out-of-range numbers in silent question 1 | catch log: the clock mistake three times (step 02, G2 M8, S13); bad numbers twice (G2 M5, S9) |
+| 2026-12-19 | **Version 1.1**, under section 11: the gate `test_clocks.py` (a file's time only against the real clock), and NaN, Infinity and out-of-range numbers in silent question 1 | catch log: the clock mistake three times (step 02, G2 M8, S13); bad numbers twice (G2 M5, S9). Checked by Gemini in the G2 fix check; approved by the user on 2026-12-20 (13.1) |
 | 2026-12-19 | Carried into SPEC.md, PLAN.md and FEATURES.md (E39–E60); V2-PROMPT 6, 7 and 9 and PLAN's "How each step goes" now point here (14.6); the format of a `## Checked by` section moved here from V2-PROMPT 7 (7.1) | one home for the process |
 
 ## Checked by Gemini Neon (2026-12-19)
