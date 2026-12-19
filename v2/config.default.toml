@@ -138,16 +138,17 @@ build_steps = true                 # build steps run in Ubuntu's sandbox and may
                                    # further behind its pace line, 6.10). Settings and each idea's page can
                                    # override. Never Gemini for a strict-privacy project unless
                                    # projects.toml says allow_gemini = true for it.
-                                   # 2026-12-16: all Claude while the Gemini planning trial runs (6.12):
-                                   # only the trial idea uses Gemini (its own players.json).
-plan = "claude"                    # plan, outline, revising from Gemini's review, brief groups (Neon)
-brief = "claude"                   # (Neon)
-guide = "claude"                   # the guide book and the looks (Neon)
-change = "claude"                  # answering your changes (Neon)
-map = "claude"                     # (Neon)
-form = "claude"                    # (Neon)
-step = "claude"                    # build steps (Hydrogen, Neon on a retry; on Gemini a step starts fresh)
-report = "claude"                  # (Hydrogen)
+                                   # 2026-12-19 (RECIPE 14.1, E39): "low" for every writing job: Gemini writes
+                                   # when Claude's week is at its pace line or its window at the wrap-up point,
+                                   # and the other family checks it.
+plan = "low"                       # the plan (Neon)
+brief = "low"                      # (Neon)
+guide = "low"                      # the guide book, the looks and the design (Neon)
+change = "low"                     # answering your changes (Neon)
+map = "low"                        # (Neon)
+form = "low"                       # (Neon)
+step = "low"                       # build steps (Hydrogen, Neon on a retry; on Gemini a step starts fresh)
+report = "low"                     # (Hydrogen)
 
 [gemini_models]                    # agy's models; [gemini_effort] picks the level (gemini-4-neon-medium)
 thinking = "gemini-4-neon"         # Claude's Opus jobs
@@ -162,7 +163,7 @@ change = "medium"
 map = "medium"
 form = "medium"
 step = "high"                      # 2026-12-16: the same effort as Claude's steps ([effort] execute)
-report = "low"
+report = "medium"                    # E39, K004: no job runs on low effort
 final_check_full = "high"
 final_check_light = "medium"
 unstuck = "medium"
