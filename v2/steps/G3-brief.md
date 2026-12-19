@@ -92,7 +92,9 @@ def status_line(text: str, state: Path, now: float, env: Mapping[str, str]) -> s
 - `parse_event`, `merge`, `fresh`, `to_dict`, `from_dict`: v1's rules exactly. A window's
   `utilization` and `resetsAt` must be numbers (a bool, NaN, Infinity or a string is refused) with
   `0 <= util <= 10` (×100 gives 0–1000) and a reset in `(0, LATEST]`; a window that breaks this is
-  `None`. `from_dict` applies the same rule to a saved reading, and gives `None` for any other shape.
+  `None`. `from_dict` and `status_line` (`used_percentage`) apply the same finite/non-bool check with
+  `0 <= util <= 1000` (already in percent) and reset in `(0, LATEST]`; `from_dict` gives `None` for
+  any other shape.
 - **The functions take the state folder, not a `Context`**, so the status line hook (step 29) can call
   them without loading the config. `save` holds `files.lock(state / "locks" / "usage.lock",
   stale_after=60, timeout=timeout)` (the same file as `ctx.lock("usage")`) across reading the saved
@@ -159,11 +161,15 @@ def week_rows(q: Mapping[str, Any], seven: Window | None, now: float) -> list[di
 def run_now_on(run_now: dict[str, Any] | None, reading: Reading | None, now: float) -> bool
 ```
 
-- **v1's rules exactly,** with `now` always given. The cap and ceiling values go through
-  `config.clamp("window_cap", ...)` and `config.clamp("week_ceiling", ...)`, the one place a limit is
-  judged (finding 12), so a cap of 100 is 97 (Q025, Q084) and "55.5", `True`, 5, 101 and text fall
-  back (Q052). `limit_value("window_cap" | "week_ceiling", value)` is that rule for the page: `None`
-  means the page answers `err=budget` (Q092, Q093; the web step builds the page).
+- **v1's rules exactly,** with `now` always given. When applied (`apply_settings`, `player_limits`),
+  cap and ceiling values go through `config.clamp("window_cap", ...)` and
+  `config.clamp("week_ceiling", ...)`, the one place a limit is judged (finding 12), so a cap of 100
+  applies as 97 (Q025, Q084) and "55.5", `True`, 5, 101 and text fall back (Q052).
+  `limit_value("window_cap" | "week_ceiling", value)` is the page's parser for saving a choice:
+  `"window_cap"` uses `config.whole(value, config.CAP_MIN, 100)` (so `100` stays `100`, "All of it",
+  when saved in `settings.json`, while `apply_settings` clamps it to 97), and `"week_ceiling"` uses
+  `config.clamp("week_ceiling", value)` (10–98); `None` means the page answers `err=budget` (Q092,
+  Q093; the web step builds the page).
 - **`apply_settings` never changes `cfg`** (F003): it returns a deep copy (a `Config`, keeping
   `.problems`) with `quota["period"]`, `quota["night"]` and, while Right now applies,
   `quota["right_now"] = True`. `run_config(cfg, False)` returns `cfg` itself (Q053).
@@ -181,7 +187,8 @@ def run_now_on(run_now: dict[str, Any] | None, reading: Reading | None, now: flo
   So Run now ends at the window's reset (PLAN 15).
 
 **Silent questions.** 1: settings values of any type; bad ones fall back to the config's value; a
-`right_now` that isn't a dict, or with bad numbers, is off; a non-numeric `until` is "no end". 2: n/a.
+`right_now` that isn't a dict, or with bad numbers, is off; a non-numeric, bool or non-finite `until`
+is "no end" in `right_now` and treated as invalid/off in `run_now_on`. 2: n/a.
 3: caps are whole numbers 10–100 ("at most"); the line reaches the ceiling at `line_end` and stays; a
 reset "inside the night" is `start <= t < end` (or across midnight); at most 12 hours early. 4: pure.
 5: n/a (pure). 6: local time for nights; DST as above. 7–8: n/a. 9: `settings.json` keys as v1
@@ -226,8 +233,10 @@ def claude_low(reading: Reading | None, cfg: Config, now: float) -> str | None  
   waited; an old reading is safer than none only because its windows still carry their reset times,
   and `quota_gate` ignores a window whose reset has passed. A saved reading over a week old is never
   used: then it is `None`.
-- `parse_quota`: `used` and the reset time must be finite numbers / valid ISO times; a bucket that
-  breaks this is skipped (RECIPE 8.1).
+- `parse_quota` / `parse_group`: `remaining_fraction` must be a finite, non-bool number in `[0, 1]`
+  and `reset_time` a valid ISO time in `(0, LATEST]`; a bucket that breaks this is skipped (RECIPE
+  8.1). In `fresh_quota`, a saved `gemini_usage.json` whose `at` is not a finite, non-bool number in
+  `(0, LATEST]` is treated as broken (`None`), so `Infinity` can never look forever fresh.
 - `claude_low` is the rule behind "low" (G007): step 21's `pick` uses it.
 
 **Silent questions.** 1: broken `gemini_usage.json` reads as none (call 2); broken `agy usage` text
@@ -307,10 +316,12 @@ def from_dict(d: Any) -> Decision | None
   cheapest is named). Step 18 adds what happens with no active window, the chat probe and the rest.
 - **Run now** (SPEC 5.2) is part of the gates: with `s.run_now`, the spend zone and the user-active
   gates are bypassed as for a keep-going build, and `bypassed` gets `"Run now: spend zone"` and `"Run
-  now: you are active"` (the new sentences). Every other gate holds.
+  now: you are active"` (the new sentences) unless `s.force` is also set (then `force` wins, giving
+  `"spend zone"` and `"you are active"`, as with `keep_going`). Every other gate holds.
 - `to_dict`/`from_dict` keep `state\last_decision.json` in v1's shape (`action`, `reasons`, `task`
   with `kind`, `title`, `cost`, `bypassed`, `starts_window`), plus the task's `target`, `app`, `work`
-  and `phase`. `from_dict` gives `None` for anything it can't read.
+  and `phase`. `from_dict` gives `None` for anything it can't read (including a non-finite or bool
+  `cost`).
 
 **Silent questions.** 1: a broken `last_decision.json` reads as none. 2–3: v1's comparisons exactly
 (`left < min_minutes_left`, `left > spend_zone`, `now - heartbeat < user_idle`, `util >= limit`, `cost
@@ -343,7 +354,8 @@ def decide_with_players(s: Snapshot, cfg: Mapping[str, Any]) -> Decision  # G013
   the week is at its pace line (Q005); in a window idle runs started the cap is `own_window_cap`, except
   forced (Q006); no window, no probe, ever, otherwise (Q008); the chat probe (Q011); `decide_all`'s
   second chance for keep-going builds (Q004: the tasks with `keep_going`); a Gemini or agy job leaves Claude's gates but not PAUSE or
-  the lock (G013). `is_other_player` reads `task.player`.
+  the lock (G013). `is_other_player` reads `task.player` and is True only for `("gemini", "agy_claude")`
+  (never `"claude"`, `"skip"` or `""`).
 
 **Silent questions.** 1–2: n/a. 3: v1's (`s.now - s.heartbeat < WINDOW`; `age < every*60 - SLACK`
 skips the chat probe). 4: a probe that gave no reading isn't repeated in the same pass (`probed`). 5:
@@ -383,6 +395,7 @@ def find_claude(home: Path | None = None) -> Path | None                        
 # wsl.py (step 24 adds the readiness check)
 DEFAULT_DISTRO = "Ubuntu-24.04"
 NETWORK_OPEN = {"allowedDomains": ["*"]}
+LOGIN_ERROR: re.Pattern[str]                                                                # v1's (used by step 23)
 def distro(cfg: Mapping[str, Any] | None) -> str
 def to_linux(path: Path | str) -> str
 def bash(script: str, cfg: Mapping[str, Any] | None, *, user: str | None = None, timeout: float = 120,
@@ -650,10 +663,14 @@ def build(ctx: Context, sources: Sequence[TaskSource], opts: Options, *, cfg: Co
 - **Privacy** (X037): a task's `privacy` comes from its flow (the rules, G4 on). `pick` keeps a strict
   task on Claude unless the app's `projects.toml` section (`apps.project_section(ctx.projects,
   task.app)`) has `allow_gemini = true`, exactly `True`.
-- **Checks** (G016, G032, G034): v1's rules for `plan_check`, `brief_check` and `final_check`, reading
-  `item.json`'s `written_by` and `builders` through `store.work.load_item`. `skip_checks` records a
-  skipped check as v1's `lab.record_checked` did (`item.json` `checked`), through
-  `store.work.update_item`, unless `dry_run`.
+- **Checks** (G016, G032, G034, E19): v1's rules for `plan_check`, `brief_check` and `final_check`,
+  reading `item.json`'s `written_by` and `builders` through `store.work.load_item`, with one v2 rule
+  from SPEC 5.5 / RECIPE 2.2: **a check never moves to the builder's or writer's own family.** When
+  the checking family's weekly quota is spent, `plan_check`, `brief_check` and `final_check` on a
+  Claude-built item become `"skip"` (never `"claude"` or `"agy_claude"`; on a Gemini-built item,
+  `final_check` may fall back from `"agy_claude"` to `"claude"`, which is still the other family).
+  `skip_checks` records a skipped check as v1's `lab.record_checked` did (`item.json` `"checks"` key,
+  not `"checked"`), through `store.work.update_item`, unless `dry_run`.
 
 **Silent questions.** 1: a broken `players.json`, `hold.json` or `settings.json` gives no choices (each
 already reads as `{}`); a bad `band` sorts last. 2: choices are checked against `CHOICES`, a job name
@@ -661,7 +678,7 @@ from the page against `JOBS`. 3: `len(active) < max_active`; at most one new ite
 `set_idea_choice` replaces one job's choice. 5: the work lock for `players.json`; `item.json` through
 `update_item`'s lock. 6: `now` given. 7: atomic writes. 8: n/a. 9: `players.json` and `item.json` keys
 as v1. 10: Gemini's reading comes from `gemini_read`, which gives `None` offline: a Gemini job then
-waits (G015). 11: a failed write of `checked` is logged and the check is planned again next pass.
+waits (G015). 11: a failed write of `checks` is logged and the check is planned again next pass.
 12–13: n/a. 14: privacy as above; nothing leaves the PC here.
 
 ### Tests of step 21
@@ -827,7 +844,7 @@ def probe(ctx: Context, *, exe: Sequence[str] | None = None,
 # wsl.py
 CHECK_EVERY = 600
 RECHECK_NOT_READY = 120
-CHECK_SCRIPT: str; LOGIN_ERROR: re.Pattern[str]; LOGIN_HELP: str                         # v1's
+CHECK_SCRIPT: str; LOGIN_HELP: str                                                       # v1's (LOGIN_ERROR is step 19)
 def parse_check(out: str) -> dict[str, str]                                              # R026
 def verdict(found: Mapping[str, str], last: Mapping[str, Any] | None = None) -> tuple[bool, str]   # R026, R027
 def check(ctx: Context, now: float, *, run: Callable[..., Any] = subprocess.run) -> dict[str, Any]
@@ -850,15 +867,18 @@ def open_log(path: StrPath) -> TextIO     # a new log, UTF-8, "\n" lines, its fo
     `activity.last_activity(ctx)`), checked only when `watch_user`;
   - a kill ends the process tree (`taskkill /T /F`, no window) and, in Ubuntu, `wsl.stop_runs` with
     the run's settings path as the marker (Z21);
-  - a missing `claude.exe` or an Ubuntu that isn't ready gives v1's `error:` stops before anything is
-    written; an expired Ubuntu login calls `wsl.login_failed` and gives v1's stop.
+  - a missing `claude.exe` (whether `find_claude()` is `None`, an explicit `exe[0]` doesn't exist, or
+    `popen` raises `OSError`) or an Ubuntu that isn't ready gives v1's `error:` stops before
+    `current_run` is written (removing any created run files); an expired Ubuntu login calls
+    `wsl.login_failed` and gives v1's stop.
 - `wsl.check`, `status`, `cached` and `login_failed` are v1's on `<data>\state\ubuntu.json`, with `now`
   given and the script run through `wsl.bash(..., run=run)`.
 - `files.open_log` is the one new function in `files.py`: a log is written as it comes, so it can't be
   atomic. `OnlyFilesWrites` stays green.
 
 **Silent questions.** 1: a stream line that isn't JSON is logged as `{"raw": ...}` (v1); a result
-without fields gives empty values; a broken `ubuntu.json` reads as `{}` (call 2). 2: the prompt goes in
+without fields gives empty values; a broken `ubuntu.json` reads as `{}` (call 2), and non-finite or
+non-numeric `login`/`checked`/`login_failed` values are treated as missing. 2: the prompt goes in
 on stdin; the stream is read line by line, never whole; stderr keeps its last 2,000 characters. 3: v1's
 (B028: the last 30 commands, 200 characters as 199 + "…"). 4: n/a. 5: per-run files and the lane's own
 current file; the reader threads share one lock (v1). 6: the real clock for the run; `now` for the
@@ -909,7 +929,8 @@ def child_env(base: Mapping[str, str], gate: Path) -> dict[str, str]            
 def usage_text(*, exe: Sequence[str] | None = None, run: Callable[..., Any] = subprocess.run,
                timeout: float = 60) -> str | None                                   # for quota.fresh_quota
 def run(ctx: Context, spec: RunSpec, cfg: Mapping[str, Any], *, before: dict[str, Any] | None, model: str,
-        exe: Sequence[str] | None = None, hooks_file: Path | None = None, watch_user: bool = False,
+        exe: Sequence[str] | None = None, ubuntu: Mapping[str, Any] | None = None,
+        hooks_file: Path | None = None, watch_user: bool = False, five_cap: float | None = None,
         test_wrap_after: float | None = None, test_kill_after: float | None = None,
         popen: Callable[..., subprocess.Popen[bytes]] = subprocess.Popen, poll: float = 2.0,
         read_quota: Callable[[], dict[str, Any] | None] | None = None) -> RunResult  # G026-G028, Q040, R022, S014-S016
@@ -917,8 +938,11 @@ def run(ctx: Context, spec: RunSpec, cfg: Mapping[str, Any], *, before: dict[str
 
 - **v1's `gemini_run` exactly** (its safety flags, log checks, workspace check, snapshots, quota
   wrap-up, pricing, `is_failure`), with the run's gate and settings in its per-run files (step 23),
-  its log and current file as a Claude run's (step 24), `spec.lane`, and `RunResult.player` set to the
-  spec's player.
+  its log, `run_id` (`YYYYMMDD-HHMMSS-<kind>`, matching `store.runs.ID_RE` and step 24's uniqueness
+  retry — not v1's `-gemini` suffix, since v2 keeps `player` as a field on the record) and current
+  file as a Claude run's (step 24), `spec.lane`, `player = str(spec.meta.get("player") or "gemini")`,
+  `five_cap` defaulting to `quota.player_limits(cfg, ctx.settings, player, time.time())["five_hour_cap"]`,
+  and `RunResult.player` set to `player`.
 - **v2's hook entry is its own** (call 3): `ensure_gate_hook` reads `hooks_file` (the caller gives
   `~\.gemini\config\hooks.json`, looked up at call time), adds or updates only `HOOK_NAME`'s entry
   (`PreToolUse`, matcher `*`, command `"<python> <code>/hooks/agy_gate.py"` with `/` separators, timeout
@@ -972,7 +996,8 @@ def step_base(ctx: Context, task: Task, work: Work, spec: RunSpec, brief: str, c
                                                                                     # R039, R043, R045, R046
 def settle_base(ctx: Context, work: Work, base: dict[str, Any], result: RunResult, copy_failed: bool) -> None   # R041
 def keep_warm(ctx: Context, cfg: Config, reading: Reading | None, *, run: Callable[[RunSpec], RunResult],
-              now: float, titles: Mapping[str, str]) -> list[RunRecord]             # Q064, R048, R050
+              now: float, titles: Mapping[str, str],
+              settings_of: Callable[[Context, Work], tuple[bool, dict[str, Any], list[str]]] | None = None) -> list[RunRecord]  # Q064, R048, R050
 def warm_base(ctx: Context, work: Work, base: dict[str, Any], cfg: Config, *,
               run: Callable[[RunSpec], RunResult], title: str) -> RunRecord         # R049
 ```
@@ -1071,14 +1096,16 @@ def log_decision(ctx: Context, d: Decision, now: float) -> None
   an agy run without agy ("agy isn't installed"), then each of `hooks.env_checks` (the emulator and a
   package host come with the steps that need them). A problem means the run doesn't start and isn't a
   try: the decision's reasons get `"<task title>: waits, <problem>"`, and the loop ends for this pass.
-  `note_environment` keeps `state\env_checks.json` (`{problem: first seen}`); a problem seen for 24
-  hours becomes one alert (`state.add_alert`: `"<problem> (for a day now)"`), and an entry is dropped
-  when its check passes.
+  `note_environment` keeps `state\env_checks.json` (`{problem: {"first": epoch, "alerted": bool}}`):
+  a problem seen for 24 hours (`now - first >= 86400`) fires `state.add_alert` once
+  (`"<problem> (for a day now)"`, then marks `alerted: True` so later passes don't duplicate it), and
+  `note_environment(ctx, None, now)` clears the file when the check passes.
 - **The decisions log** is v1's `logs\<date>\decisions.log`, one line per decision, in v1's format,
   through `files.append_line` (the shadow compares it: SPEC 10).
 
 **Silent questions.** 1: a broken current file is removed and recorded as lost with what it holds
-(`lost_record` already copes); a broken `env_checks.json` reads as `{}` (call 2); a log folder not named
+(`lost_record` already copes); a broken `env_checks.json` (or an entry whose `first` isn't a finite,
+non-bool time) reads as `{}` (call 2); a log folder not named
 by date stays. 2: n/a. 3: `keep_logs_days` whole days, folder date `<` the cut-off; 24 hours
 (`>=`) for the alert. 4: recovering twice records once (the file is gone the second time). 5: the pass
 lock; the reply lane's current file is recovered only when its `pid` is dead, so a live reply run is
@@ -1154,7 +1181,9 @@ def main(ctx: Context) -> int
   the heartbeat problem.
 - **`__main__.py`**: `pass` makes the `Context` (`Context.load(args.data)`; `--projects FILE` replaces
   `ctx.projects` with `apps.read_projects(FILE)`) and returns `trigger.main(ctx, args)`; `pass` leaves
-  `BUILT_IN_STEP`.
+  `BUILT_IN_STEP`. Update `v2\tests\test_main.py` (`ForceOrDryRunTests` and `NotBuiltTests.CASES`,
+  which asserted exit 3 while `pass` was unbuilt) so accepted `pass` flag combinations are tested
+  through `check_pass` (or missing-data-root exit 1) without starting a real pass.
 
 **Silent questions.** 1: a phase name nobody registered is a crash record (a try), so a planning bug
 can't loop; a broken `runs.json` is set aside by `store.runs` (G2). 2: titles in STATUS.md are cut as
@@ -1250,11 +1279,12 @@ def time_limit(runs: Mapping[str, Any]) -> int                    # Z01
 def quote(text: str) -> str                                       # v1's q
 def common_parts(ctx: Context, pythonw: Path, extra_args: str) -> str
 def install(ctx: Context, *, ps: Callable[[str], subprocess.CompletedProcess[str]] | None = None,
-            pythonw: Path | None = None) -> int                   # Z01, Z02
-def uninstall(ctx: Context, *, ps=None) -> int ; def show(ctx: Context, *, ps=None) -> int
-def start(ctx: Context, *, ps=None) -> int                        # Z03
-def make_shortcut(ctx: Context, *, ps=None, pythonw: Path | None = None) -> int   # Z24
-def main(ctx: Context, action: str, *, ps=None) -> int
+            pythonw: Path | None = None, name: str | None = None, extra_args: str = "") -> int   # Z01, Z02
+def uninstall(ctx: Context, *, ps=None, name: str | None = None) -> int
+def show(ctx: Context, *, ps=None, name: str | None = None) -> int
+def start(ctx: Context, *, ps=None, name: str | None = None) -> int                              # Z03
+def make_shortcut(ctx: Context | Path, *, ps=None, pythonw: Path | None = None) -> int           # Z24
+def main(ctx: Context, action: str, *, ps=None, name: str | None = None, extra_args: str = "") -> int
 ```
 
 - **`api.queue` is the pass's queue** (SPEC 5.3, finding 10): it calls `trigger.plan` with the same
@@ -1272,8 +1302,10 @@ def main(ctx: Context, action: str, *, ps=None) -> int
   v2.lnk"` on the desktop, running `pythonw.exe -m thinkerer web` in `ctx.code` (Z24). `ps` runs a
   PowerShell script (default: `powershell -NoProfile -NonInteractive -Command -` with the script on
   stdin, no window); tests pass a fake that records the scripts and registers nothing.
-- **`__main__.py`**: `schedule <install|uninstall|show|start>` and `shortcut` call `schedule.main` and
-  `schedule.make_shortcut`, and leave `BUILT_IN_STEP`.
+- **`__main__.py`**: `schedule <install|uninstall|show|start>` forwards `--name` and `--args` to
+  `schedule.main`, and `shortcut` calls `schedule.make_shortcut(code)` (so `shortcut` needs no
+  `--data`, while `make_shortcut` also accepts a `Context`); both leave `BUILT_IN_STEP`, and
+  `v2\tests\test_main.py`'s `NotBuiltTests.CASES` drops both.
 
 **Silent questions.** 1: a broken PAUSE file is still a PAUSE file (it exists). 2: `target` is one line
 (no `\r`, `\n` or NUL), passed as one list item, never through a shell; PowerShell strings go through
@@ -1331,3 +1363,17 @@ v1's; all tests pass.
 14. **A Claude run's id is unique**: a clash with an existing run's files waits a second for a new id.
 15. **Acceptance tests are hashed with `\r\n` read as `\n`**, so git's line endings on Windows don't
     change a sealed hash.
+
+## Checked by Gemini (Neon, 2026-12-20)
+- Step 14 (`usage.py`): clarified that `from_dict` and `status_line` validate `util`/`used_percentage` in `0 <= util <= 1000` (percent), whereas `parse_event` validates `0 <= utilization <= 10` before multiplying by 100.
+- Step 15 (`quota.py`, `test_step15.py`): fixed `limit_value("window_cap", ...)` to use `config.whole(value, config.CAP_MIN, 100)` so `100` ("All of it") is saved as `100` (while `apply_settings`/`player_limits` clamp 100 to 97 via `config.clamp`), added `limit_value("window_cap", 100) == 100` to `test_step15.py`, and made non-finite/bool `until` handling explicit under RECIPE 8.1.
+- Step 16 (`quota.py`): clarified `parse_quota`/`parse_group` checks `remaining_fraction` in `[0, 1]` and `reset_time` in `(0, LATEST]`, and `fresh_quota` treats a non-finite/out-of-range saved `at` as broken (`None`).
+- Step 17 (`decide.py`): specified `force` precedence over `run_now` in `bypassed` labels, and noted `from_dict` rejects non-finite/bool `task.cost`.
+- Step 18 (`decide.py`, `test_step18.py`): narrowed `is_other_player` to `task.player in ("gemini", "agy_claude")` so `"skip"` is never treated as another player, and added that assertion to `test_step18.py`.
+- Steps 19, 23 and 24 (`wsl.py`, `claude.py`): moved `wsl.LOGIN_ERROR` from step 24 to step 19 so step 23's `claude.logged_out` can import it; clarified in step 24 that a missing explicit `exe[0]` or `OSError` from `popen` returns an `error:` stop (matching `test_step24.py`) and that non-finite `login`/`checked`/`login_failed` values in `ubuntu.json` count as missing.
+- Step 21 (`queue.py`): fixed v1's `item.json` key name from `"checked"` to `"checks"` (`lab.record_checked`), and fixed `final_check` on a spent weekly quota to follow SPEC 5.5 / RECIPE 2.2 / E19 (never falling back to the builder's own family: a Claude-built app's `final_check` becomes `"skip"`, never `"claude"` or `"agy_claude"`).
+- Step 25 (`agy.py`): fixed `agy.run`'s `run_id` to `YYYYMMDD-HHMMSS-<kind>` (matching `store.runs.ID_RE`, which rejects v1's `-gemini` suffix and would crash `store.runs.record` in step 28), and added optional `ubuntu` and `five_cap` parameters (defaulting `five_cap` from `quota.player_limits` and `player` from `spec.meta`).
+- Step 26 (`bases.py`): added optional `settings_of` callback to `keep_warm` so rules-change checks (`same_settings`, R050) stay decoupled from `flows`.
+- Step 27 (`trigger.py`): aligned `note_environment`'s `env_checks.json` shape (`{problem: {"first", "alerted"}}`) and `problem=None` clearing behavior with `state.add_alert` (which does not deduplicate) and `test_step27.py`, plus RECIPE 8.1 finite check on `first`.
+- Steps 28 and 30 (`__main__.py`, `schedule.py`): added the required `v2\tests\test_main.py` updates when `pass`, `schedule` and `shortcut` leave `BUILT_IN_STEP`; typed `schedule.make_shortcut(ctx: Context | Path, ...)` so `python -m thinkerer shortcut` works without `--data`; and added optional `name`/`extra_args` parameters on `schedule.*` to forward `__main__.py`'s `--name` and `--args` flags.
+- Checked all 15 calls and `test_step14.py`–`test_step30.py`: all 15 calls are sound, all v1 sentences match word for word, and no acceptance test touches the outside world.

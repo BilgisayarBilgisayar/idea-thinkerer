@@ -122,6 +122,7 @@ class OtherPlayers(unittest.TestCase):
         gem = task("G", player="gemini")
         self.assertTrue(decide.is_other_player(gem))
         self.assertFalse(decide.is_other_player(task()))
+        self.assertFalse(decide.is_other_player(task(player="skip")))
         d = decide.decide_with_players(snap(None, [task("C"), gem]), cfg())
         self.assertEqual((d.action, d.task.title, d.reasons),
                          ("run", "G", ["gemini job (no Claude window needed)", "execute: G"]))

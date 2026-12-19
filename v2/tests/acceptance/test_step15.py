@@ -111,6 +111,7 @@ class OwnWindows(unittest.TestCase):
         self.assertEqual(quota.limit_value("week_ceiling", 90), 90)
         self.assertIsNone(quota.limit_value("window_cap", 9))
         self.assertEqual(quota.limit_value("window_cap", 55), 55)
+        self.assertEqual(quota.limit_value("window_cap", 100), 100)
         self.assertEqual([v for v, _ in quota.CAP_CHOICES], [30, 80, 100])
         self.assertEqual([v for v, _ in quota.WEEK_CHOICES], [98, 90])
 
