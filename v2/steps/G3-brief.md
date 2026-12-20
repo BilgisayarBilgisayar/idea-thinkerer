@@ -1377,3 +1377,6 @@ v1's; all tests pass.
 - Step 27 (`trigger.py`): aligned `note_environment`'s `env_checks.json` shape (`{problem: {"first", "alerted"}}`) and `problem=None` clearing behavior with `state.add_alert` (which does not deduplicate) and `test_step27.py`, plus RECIPE 8.1 finite check on `first`.
 - Steps 28 and 30 (`__main__.py`, `schedule.py`): added the required `v2\tests\test_main.py` updates when `pass`, `schedule` and `shortcut` leave `BUILT_IN_STEP`; typed `schedule.make_shortcut(ctx: Context | Path, ...)` so `python -m thinkerer shortcut` works without `--data`; and added optional `name`/`extra_args` parameters on `schedule.*` to forward `__main__.py`'s `--name` and `--args` flags.
 - Checked all 15 calls and `test_step14.py`–`test_step30.py`: all 15 calls are sound, all v1 sentences match word for word, and no acceptance test touches the outside world.
+
+## Brief fix (Claude Opus, 2026-12-20)
+- test_step29.py, `Files.test_the_hooks_are_v2s_own_and_standalone`: it asserted the word "thinkerer" is absent from `gate.py` and `agy_gate.py`, which `agy_gate.HOOK_NAME = "idea-thinkerer-v2-gate"` (call 3, asserted on the next line) and v1's docstring contradict; it now loads each gate in an isolated Python (`-I`: no PYTHONPATH, no cwd) and checks it loads with no `thinkerer` module imported (RECIPE 6.3; for the other family to check).

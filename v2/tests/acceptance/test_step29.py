@@ -47,8 +47,13 @@ class Files(unittest.TestCase):
         """SPEC 4.6, call 3: four hooks; the gates import nothing of thinkerer; agy's hook has v2's name."""
         for name in ("gate", "agy_gate", "heartbeat", "statusline"):
             self.assertTrue((HOOKS / f"{name}.py").is_file(), name)
+        probe = ("import importlib.util, sys; s = importlib.util.spec_from_file_location('h', sys.argv[1]); "
+                 "s.loader.exec_module(importlib.util.module_from_spec(s)); "
+                 "sys.exit(any(m.split('.')[0] == 'thinkerer' for m in sys.modules))")
         for name in ("gate", "agy_gate"):
-            self.assertNotIn("thinkerer", (HOOKS / f"{name}.py").read_text(encoding="utf-8"), name)
+            r = subprocess.run([sys.executable, "-I", "-c", probe, str(HOOKS / f"{name}.py")], capture_output=True,
+                               timeout=60, env=clean_env(), creationflags=NO_WINDOW)
+            self.assertEqual(r.returncode, 0, (name, r.stderr))
         self.assertEqual(load("agy_gate").HOOK_NAME, agy.HOOK_NAME)
 
     def test_the_engine_and_the_gate_match_paths_alike(self):
