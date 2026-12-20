@@ -216,7 +216,7 @@ def kill_tree(pid: int, *, run: Callable[..., Any] = subprocess.run) -> None:
         pass
 
 
-def _number(value: Any) -> float | None:
+def number(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     try:
@@ -226,7 +226,7 @@ def _number(value: Any) -> float | None:
     return number if math.isfinite(number) else None
 
 
-class _Stream:
+class Stream:
     """What the reader threads of one run see of its streams. `lock` guards the shared `Watch` and the fields below."""
 
     def __init__(self, ctx: Context, spec: RunSpec, run_id: str, started: float, log: TextIO, w: watch.Watch,
@@ -309,11 +309,11 @@ class _Stream:
             self.w.thinking = watch.thinking_after(self.w.thinking, msg)
 
 
-def _run_id(started: float, kind: str) -> str:
+def make_run_id(started: float, kind: str) -> str:
     return time.strftime("%Y%m%d-%H%M%S", time.localtime(started)) + "-" + kind
 
 
-def _claim(ctx: Context, run_id: str, log_path: Path) -> tuple[RunFiles, TextIO] | None:
+def claim(ctx: Context, run_id: str, log_path: Path) -> tuple[RunFiles, TextIO] | None:
     """The run's files folder and its new log, or None when another run has the id (its folder or log exists). Anything
     else that goes wrong leaves nothing of the run behind and is raised."""
     try:
@@ -329,11 +329,52 @@ def _claim(ctx: Context, run_id: str, log_path: Path) -> tuple[RunFiles, TextIO]
         raise
 
 
-def _next_second() -> None:
+def next_second() -> None:
     time.sleep(1.0 - time.time() % 1.0 + 0.01)
 
 
-def _feed(proc: subprocess.Popen[bytes], prompt: str) -> None:
+class Refused(Exception):
+    """A run that can't get its own files: the stop to report and the id it was refused under."""
+
+    def __init__(self, stop: str, run_id: str) -> None:
+        super().__init__(stop)
+        self.stop, self.run_id = stop, run_id
+
+
+@dataclass(frozen=True)
+class Claimed:
+    """A run's id, log and files, all new: nobody else has them (`started` may be later than first asked)."""
+    started: float
+    run_id: str
+    log_path: Path
+    files: RunFiles
+    log: TextIO
+
+
+def claim_run(ctx: Context, kind: str, started: float) -> Claimed:
+    """Take a free run id (`<second>-<kind>`) with its files folder and log. A clash with another run waits for the
+    next second's id, at most `ID_TRIES` ids in all (call 14); the stop of a `Refused` is then `NO_ID`. Shared by
+    Claude's runs and agy's: both are `YYYYMMDD-HHMMSS-<kind>`."""
+    run_id = make_run_id(started, kind)
+    for attempt in range(ID_TRIES):
+        run_id = make_run_id(started, kind)
+        log_path = ctx.logs / time.strftime("%Y-%m-%d", time.localtime(started)) / f"{run_id}.jsonl"
+        try:
+            claimed = claim(ctx, run_id, log_path)
+        except ValueError as err:
+            raise Refused(f"error: {err}", run_id) from err
+        except OSError as err:
+            raise Refused(f"error: the run's files could not be made ({type(err).__name__})", run_id) from err
+        if claimed is not None:
+            return Claimed(started, run_id, log_path, claimed[0], claimed[1])
+        if attempt == ID_TRIES - 1:
+            break
+        next_second()
+        started = time.time()
+    raise Refused(NO_ID, run_id)
+
+
+def feed(proc: subprocess.Popen[bytes], prompt: str) -> None:
     """Put the prompt in on stdin (in its own thread, so a process that never reads it can still be watched and killed)."""
     try:
         if proc.stdin is not None:
@@ -343,7 +384,7 @@ def _feed(proc: subprocess.Popen[bytes], prompt: str) -> None:
         pass
 
 
-def _stop(proc: subprocess.Popen[bytes]) -> None:
+def stop_process(proc: subprocess.Popen[bytes]) -> None:
     """Make sure the process is gone: wait for it, and if it won't go, kill it harder."""
     try:
         proc.wait(timeout=30)
@@ -368,7 +409,7 @@ def run(ctx: Context, spec: RunSpec, cfg: Mapping[str, Any], *, before: Reading 
     def refused(why: str, run_id: str) -> RunResult:
         return RunResult(run_id, why, started, time.time(), usage_before=five_before, ubuntu=spec.ubuntu)
 
-    first_id = _run_id(started, spec.kind)
+    first_id = make_run_id(started, spec.kind)
     state: Mapping[str, Any] | None = None
     exe_list: list[str] = []
     if spec.ubuntu:
@@ -382,25 +423,11 @@ def run(ctx: Context, spec: RunSpec, cfg: Mapping[str, Any], *, before: Reading 
         exe_list = found
 
     # The run's own files: a clash with another run's folder or log waits for the next second's id (call 14).
-    claimed: tuple[RunFiles, TextIO] | None = None
-    run_id, log_path = first_id, Path()
-    for attempt in range(ID_TRIES):
-        run_id = _run_id(started, spec.kind)
-        log_path = ctx.logs / time.strftime("%Y-%m-%d", time.localtime(started)) / f"{run_id}.jsonl"
-        try:
-            claimed = _claim(ctx, run_id, log_path)
-        except ValueError as err:
-            return refused(f"error: {err}", run_id)
-        except OSError as err:
-            return refused(f"error: the run's files could not be made ({type(err).__name__})", run_id)
-        if claimed is not None:
-            break
-        if attempt == ID_TRIES - 1:
-            return refused(NO_ID, run_id)
-        _next_second()
-        started = time.time()
-    assert claimed is not None
-    rf, log = claimed
+    try:
+        claimed = claim_run(ctx, spec.kind, started)
+    except Refused as err:
+        return refused(err.stop, err.run_id)
+    started, run_id, log_path, rf, log = claimed.started, claimed.run_id, claimed.log_path, claimed.files, claimed.log
 
     def abandon() -> None:
         log.close()
@@ -434,12 +461,12 @@ def run(ctx: Context, spec: RunSpec, cfg: Mapping[str, Any], *, before: Reading 
     lim = watch.limits(cfg)
     w = watch.Watch(started=started, reading=before)
     lock = threading.Lock()
-    stream = _Stream(ctx, spec, run_id, started, log, w, lock)
+    stream = Stream(ctx, spec, run_id, started, log, w, lock)
     gate = gate_state(spec)
     activity_of = last_activity if last_activity is not None else (lambda: activity.last_activity(ctx))
     threads = [threading.Thread(target=stream.read_stdout, args=(out,), daemon=True),
                threading.Thread(target=stream.read_stderr, args=(err_pipe,), daemon=True),
-               threading.Thread(target=_feed, args=(proc, spec.prompt), daemon=True)]
+               threading.Thread(target=feed, args=(proc, spec.prompt), daemon=True)]
     try:
         runs.write_current(ctx, spec.lane, {
             "cost_key": spec.kind, **spec.meta, "run_id": run_id, "kind": spec.kind, "log": str(log_path),
@@ -471,7 +498,7 @@ def run(ctx: Context, spec: RunSpec, cfg: Mapping[str, Any], *, before: Reading 
             if action == "wrap":
                 gate["mode"] = "wrap_up"
                 files.write_json(rf.gate, gate)
-        _stop(proc)
+        stop_process(proc)
         for thread in threads:
             thread.join(timeout=10)
         runs.clear_current(ctx, spec.lane, run_id)
@@ -503,7 +530,7 @@ def run(ctx: Context, spec: RunSpec, cfg: Mapping[str, Any], *, before: Reading 
     # The run's own first report is a truer "before" than the decision's reading, which can be minutes old (and include
     # the user's own use since then).
     five_after = reading.five_hour.util if reading is not None and reading.five_hour is not None else None
-    denials, cost = result.get("permission_denials"), _number(result.get("total_cost_usd"))
+    denials, cost = result.get("permission_denials"), number(result.get("total_cost_usd"))
     session = result.get("session_id")
     return RunResult(
         run_id, stop, started, time.time(), proc.returncode, stream.first if stream.first is not None else five_before,

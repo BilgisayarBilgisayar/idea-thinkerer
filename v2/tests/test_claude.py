@@ -693,7 +693,7 @@ class CannotStart(Go):
         with support.temp_root() as root:
             ctx = context(root)
             for _ in range(3):
-                clash = claude.run_files(ctx, claude._run_id(time.time(), "execute"))
+                clash = claude.run_files(ctx, claude.make_run_id(time.time(), "execute"))
                 _, r = self.go(root, "begin()\nfinish()\n", ctx=ctx)
                 self.assertEqual(r.stop, "finished")
                 self.assertNotEqual(r.run_id, clash.folder.name)
@@ -709,7 +709,7 @@ class CannotStart(Go):
             base = int(time.time())
             made: list[Path] = []
             for second in range(base, base + 6):
-                run_id = claude._run_id(second, "execute")
+                run_id = claude.make_run_id(second, "execute")
                 log = ctx.logs / time.strftime("%Y-%m-%d", time.localtime(second)) / f"{run_id}.jsonl"
                 if second % 2:
                     made.append(claude.run_files(ctx, run_id).folder)

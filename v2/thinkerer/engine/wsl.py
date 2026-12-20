@@ -99,7 +99,13 @@ def command(st: Mapping[str, Any], cwd: Path, args: list[str]) -> list[str]:
     claude = st.get("claude")
     if not isinstance(claude, str) or not claude.startswith("/"):
         raise ValueError("Claude Code's place in Ubuntu isn't known yet")
-    return ["wsl.exe", "-d", _name(st.get("distro")) or DEFAULT_DISTRO, "--cd", to_linux(cwd), "-e", claude, *args]
+    return launch(st, cwd, claude, args)
+
+
+def launch(st: Mapping[str, Any], cwd: Path, program: str, args: list[str]) -> list[str]:
+    """The command line that starts `program` (a path inside Ubuntu, or a name on its PATH) there in `cwd` (a Windows
+    path), in the distribution `st` names."""
+    return ["wsl.exe", "-d", _name(st.get("distro")) or DEFAULT_DISTRO, "--cd", to_linux(cwd), "-e", program, *args]
 
 
 def stop_runs(st: Mapping[str, Any], marker: str, *, run: Callable[..., Any] = subprocess.run) -> None:
@@ -114,12 +120,17 @@ def stop_runs(st: Mapping[str, Any], marker: str, *, run: Callable[..., Any] = s
         pass
 
 
-def transcripts_root(st: Mapping[str, Any]) -> Path | None:
-    """Where Claude Code in Ubuntu keeps its transcripts, as Windows sees it (None if Ubuntu's home isn't known)."""
+def home_path(st: Mapping[str, Any], *parts: str) -> Path | None:
+    """A place under Ubuntu's home, as Windows sees it (`\\\\wsl.localhost\\<distro>\\...`); None if its home isn't known."""
     home = st.get("home")
     if not isinstance(home, str) or not home.startswith("/"):
         return None
-    return Path(rf"\\wsl.localhost\{_name(st.get('distro')) or DEFAULT_DISTRO}") / home.strip("/") / ".claude" / "projects"
+    return Path(rf"\\wsl.localhost\{_name(st.get('distro')) or DEFAULT_DISTRO}") / home.strip("/") / Path(*parts)
+
+
+def transcripts_root(st: Mapping[str, Any]) -> Path | None:
+    """Where Claude Code in Ubuntu keeps its transcripts, as Windows sees it (None if Ubuntu's home isn't known)."""
+    return home_path(st, ".claude", "projects")
 
 
 # ---- the readiness check (state\\ubuntu.json) ----------------------------------------------------

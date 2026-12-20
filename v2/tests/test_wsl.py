@@ -345,5 +345,20 @@ class Cache(unittest.TestCase):
             self.assertEqual(wsl.LOGIN_HELP[:14], "Log in again: ")
 
 
+class Launch(unittest.TestCase):
+    def test_a_program_in_ubuntu_and_a_place_under_its_home(self):
+        """Q047, step 25: `launch` starts any program there (agy's run uses it); `home_path` is Ubuntu's home as Windows
+        sees it (the hooks file of agy's run), and `transcripts_root` stays what it was."""
+        cwd = Path("C:\\w x")
+        self.assertEqual(wsl.launch(READY, cwd, "/home/u/.local/bin/agy", ["--a"]),
+                         ["wsl.exe", "-d", "Ubuntu-24.04", "--cd", "/mnt/c/w x", "-e", "/home/u/.local/bin/agy", "--a"])
+        self.assertEqual(wsl.launch({"distro": "-bad"}, cwd, "agy", [])[2], wsl.DEFAULT_DISTRO)
+        self.assertEqual(wsl.home_path(READY, ".gemini", "config", "hooks.json"),
+                         Path(r"\\wsl.localhost\Ubuntu-24.04\home\u\.gemini\config\hooks.json"))
+        self.assertEqual(wsl.transcripts_root(READY), wsl.home_path(READY, ".claude", "projects"))
+        for st in ({}, {"home": "home/u"}, {"home": 5}):
+            self.assertIsNone(wsl.home_path(st, "x"))
+
+
 if __name__ == "__main__":
     unittest.main()
