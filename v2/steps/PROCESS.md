@@ -30,7 +30,10 @@ quota or a wasted try), *low* (friction).
 | P6 | 2026-12-20 | every step | `v2\local.toml` isn't in the worktree, so `test_privacy`'s deny list is empty: it wouldn't catch the user's name | The conductor's own diff scan added the name and email address | every step | high | Yes: the privacy gate fails when its deny list is empty where the conductor runs. Proposed 18.4f |
 | P7 | 2026-12-20 | step 29 | An acceptance test could never pass (two of its lines contradicted each other); both families had agreed on it | RECIPE 6.3: planner fix, manifest resealed | 1 | medium | Partly: an acceptance test run against nothing must fail for a stated reason; a cheap check before sealing is that each test's asserts don't contradict one another, which needs a model. Watch for a second case |
 | P8 | 2026-12-20 | every step | Builders' reports say what passed in the end, not what failed along the way, so the acceptance tests' and unit tests' catches before a builder returns aren't counted | – | every step | medium (the parts' worth in section 2 is under-counted) | Yes: the report lists every failure seen before green. Proposed 18.4g |
-| P9 | 2026-12-20 | every step | The conductor can't see the quota used (window %), so RECIPE 4.6's estimate-against-actual can't be kept for v2's own build | Recorded tokens and minutes per step (section 4) instead | every step | low now (high in the app, where 4.6 stops a build) | Yes: read the usage reading at each step boundary. Needs the user's yes to read `state\usage.json` |
+| P10 | 2026-12-20 | after step 30 | Gemini committed its group check while the conductor was committing other work; the conductor's next push took Gemini's commit to GitHub before Claude had reviewed it (RECIPE 12) | Reviewed it afterwards: it touched only `G3-check.md` | 1 | medium (an unreviewed commit is public at once) | Yes: before a push, the conductor lists commits by other agents (`Agent: Antigravity`) since the last push and holds the push until each is reviewed |
+| P11 | 2026-12-20 | steps 21–28 | Builders flagged doubts in their reports (the slot rule before "Do it now", an unquoted hook command, the environment timer, the settle crash). The recipe has no path to act on them mid-group, so they waited for the group check, where 4 of its 7 musts were exactly these, after later steps had been built on them | Passed them to the group check | 4 | medium (a later fix touches more code) | Partly: a builder's flagged doubt could go to the planner at once for a quick yes/no, as a wrong acceptance test does (6.3). Watch whether later groups repeat it |
+| P12 | 2026-12-20 | step 29 | The other family's check of a brief fix found a way to fool it. RECIPE 6.3 allows "at most one brief-fix round per step"; it doesn't say whether tightening a fix after its check is a second round | Treated as part of the same round (the check's finding is applied) | 1 | low | Clarify 6.3 |
+| P9 | 2026-12-20 | every step | The conductor can't see the quota used (window %), so RECIPE 4.6's estimate-against-actual can't be kept for v2's own build | Recorded tokens and minutes per step (section 4); the user then allowed reading `state\usage.json`, read at each step boundary from now on | every step | low now (high in the app, where 4.6 stops a build) | Yes: done by hand from now on; in the app the runner records it (E20) |
 
 ## 2. What each part earns
 
@@ -46,11 +49,12 @@ What each part of the pipeline caught, per group. A part that catches nothing fo
 | Conductor's skip count (passed never drops) | 18 | 0 real; 1 false alarm looked into (P5) | |
 | Conductor's gate-file check (5.3) | 18 | 0 | |
 | Conductor's diff scan for private data | 18 | 0 | the only privacy check with the user's name in it (P6) |
-| Conductor reading each report (RECIPE 12, extra) | 17 | 0 new: every point was already in the builder's final message | kept until v2 is complete |
+| Conductor reading each report (RECIPE 12, extra) | 17 | 0 acted on during the group; its notes went into the group check prompt, and 4 of them became musts there (P11) | kept until v2 is complete |
 | Retry on the strong model (Opus) | 1 (step 16) | fixed it | |
 | Planner's brief fix (6.3) | 1 (step 29) | fixed the test | |
 | Brief check (Gemini) | 1 (before G3) | 3 (CATCHES: the G3 brief line) | missed P7 |
-| Group check (Gemini) | – | – | G3's is next |
+| Group check (Gemini) | 1 (G3) | 7 must (2 safety), 11 should, 5 nit; none caught by any gate, acceptance test or conductor check before it | 4 of the 7 musts had been flagged by builders in their reports (P11) |
+| Other family's check of a brief fix (6.3) | 1 (step 29) | 1: the fixed test could be fooled by an import inside a function | |
 
 ## 3. When the user was needed
 
@@ -88,3 +92,10 @@ The brief's estimate is in % of a 5-hour window.
 | 29 | Sonnet + Opus planner | 172,608 + 55,666 | 40 + 13 | 7.1 + 1.2 | 5% | the planner fixed an acceptance test (P7) |
 | 30 | Sonnet | 160,235 | 38 | 9.8 | 6% | |
 | **G3** | | **about 2.93 M** (step 24's first part not counted) | | **about 2.6 h** | **102%** | |
+
+**Quota readings** (from v1's `state\usage.json`, read with the user's yes of 2026-12-20; from now on at each step
+boundary):
+
+| When | 5-hour window | Week | Note |
+|---|---|---|---|
+| 2026-12-20 12:45 (after G3 and its group check) | 57% | 89% (warning; resets Wed 23 Dec 01:00) | the first reading; G3's own share of the week isn't known |
