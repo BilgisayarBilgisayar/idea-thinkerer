@@ -13,6 +13,7 @@ file and has no `ctx` (`append_note`, `tick_finished_step`, `save_item`) is call
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -104,17 +105,21 @@ def save_item(work_dir: Path, item: dict[str, Any]) -> None:
     files.write_json(work_dir / ITEM, item)
 
 
-def update_item(ctx: "Context", app: str, work: str, changes: dict[str, Any]) -> dict[str, Any]:
-    """Merge `changes` into `item.json` under the item's lock; the new item. FileNotFoundError if
-    there is none. `id` and `app` are the item's identity and can't be changed (ValueError)."""
+def update_item(ctx: "Context", app: str, work: str, changes: dict[str, Any], *,
+                drop: Sequence[str] = ()) -> dict[str, Any]:
+    """Merge `changes` into `item.json` under the item's lock, and remove the keys in `drop` (a missing one is
+    fine; a key in both is removed); the new item. FileNotFoundError if there is none. `id` and `app` are the
+    item's identity and can't be changed or dropped (ValueError)."""
     folder = work_dir(ctx, app, work)
-    if {"id", "app"} & changes.keys():
+    if {"id", "app"} & (changes.keys() | set(drop)):
         raise ValueError("an item's id and app can't be changed")
     with ctx.lock(lock_key(app, work)):
         item = load_item(folder)
         if item is None:
             raise FileNotFoundError(f"no work item {app}/{work}")
         item.update(changes)
+        for key in drop:
+            item.pop(key, None)
         save_item(folder, item)
         return item
 

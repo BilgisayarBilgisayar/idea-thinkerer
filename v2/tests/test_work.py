@@ -238,6 +238,15 @@ class Items(Base):
         with self.assertRaises(ValueError):
             work.update_item(self.ctx, "a", "w", {"app": "b"})
 
+    def test_update_item_can_drop_keys(self) -> None:
+        """Step 26 (R041, R049): a key is removed under the same lock; a missing one is fine; id and app stay."""
+        folder = self.make("a", "w", {"gone": 1, "kept": 2})
+        out = work.update_item(self.ctx, "a", "w", {"new": 3}, drop=["gone", "never-there"])
+        self.assertEqual((out.get("gone", "-"), out["kept"], out["new"]), ("-", 2, 3))
+        self.assertEqual(work.load_item(folder), out)
+        with self.assertRaises(ValueError):
+            work.update_item(self.ctx, "a", "w", {}, drop=["id"])
+
     def test_updates_from_threads_are_not_lost(self) -> None:
         self.ctx.clock = time.time  # a real clock: locks read file times (G2 check S13)
         self.make("a", "w", {"n": 0})
