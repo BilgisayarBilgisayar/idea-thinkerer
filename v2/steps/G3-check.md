@@ -1,0 +1,178 @@
+# Group check of G3: the engine (steps 14–30)
+
+Checked by **Gemini Neon** (2026-12-20) under E38, `v2\RECIPE.md` (version 1.1) sections 4.2a, 6.3, 7, 8 and 10.
+
+- **Scope:** `v2\steps\G3-brief.md` (including "Calls made in this brief", "Checked by Gemini", and "Brief fix"), `v2\steps\14-report.md` through `30-report.md` (builders' calls read first), `v2\steps\CATCHES.md`, brief fix commit `b9be400`, and `git diff 3a20249 HEAD -- v2` (all 16 engine modules in `v2\thinkerer\engine\`, all 4 hooks in `v2\hooks\`, modified `store\files.py`, `store\work.py`, `__main__.py`, `config.default.toml`, and `v2\prompts\` verified against `runner\prompts\`). Ran `python -m unittest discover -s v2\tests` (1,389 tests OK, 2 symlink skips; `mypy --strict`, sizes, privacy, features, clocks and manifest gates all green).
+- **Brief fix (`b9be400`) verdict:** **Needs one tightening** (details below). No extraneous changes in `test_step29.py` or `MANIFEST.json`; `gate.py` and `agy_gate.py` themselves satisfy the requirement, but the new test can be bypassed by a lazy import inside a function or `if __name__ == "__main__":`.
+- **Summary:** 7 **must** (2 `safety`), 11 **should**, 5 **nit**. No code, test, manifest, brief or catch-log file was changed.
+
+### Rulings on points raised by the builders
+- **Step 16 (`store\files.py` retry & Z11):** **Accepted** (`files.py`'s 5 × 50 ms retry on Windows `PermissionError` for lock create and reads is sound and fail-safe). Naming `Z11` in `test_files.py` is a `nit` (**N1**).
+- **Step 21 (`limit_active` before `--only`/`--target`):** **Must** (**M1**). It breaks both "Do it now" on a second unstarted build and `hold.json` (a held unstarted build starves other unstarted builds).
+- **Step 21 (G032 strict-app checks & spent weekly quota `by: "skipped"`):** Deferring E41 (step 40) and E52 (step 47) matches `PLAN.md` and `G3-brief.md`; two hand-off **should** findings (**S1**, **S2**) guard the boundary so G5/G6 don't overload `task.privacy` or scrape prose in `"run"`.
+- **Step 25 (`agy.py` size, unquoted hook command, `watch_user`, `gemini_usage.json`):** Size (~804 lines) is fine (well under 1,500). Unquoted hook command is **must (`safety`)** (**M3**). Honouring `watch_user` is fine (default stays `False`), with a **should** on injecting `last_activity` (**S7**). Saving `gemini_usage.json` from any reader is fine in design (v2 injects a closure), with a **should** to avoid regressing a newer saved `at` (**S8**).
+- **Step 27 (`env_checks.json` & `load_config`):** Clearing the whole `env_checks.json` on any passing check (and storing only one problem) is **must** (**M4**): any non-Ubuntu run resets Ubuntu's 24-hour timer so Needs you never fires. `load_config` leaving `ctx.config` stale is **should** (**S3**).
+- **Step 28 (`trigger.py` size, `phase.settle` crash, Ubuntu STATUS.md sentence, `engine.notify.check`):** Size (~925 lines) is fine. Losing the run's own record on a `phase.settle` crash is **must** (**M5**). The new STATUS.md Ubuntu sentence ("Build steps wait because Ubuntu isn't ready...") is **accepted** (matches v2's E48 behaviour). `engine.notify.check` (SPEC 5.1 part 6) is owned by **G4 step 34** (`PLAN.md`), not G3.
+- **Step 30 (PowerShell UTF-8 stdin):** **Should** (**S11**): Windows PowerShell 5.1 reads redirected stdin in the console code page (garbling non-ASCII paths); switch `run_powershell` to `-EncodedCommand`.
+
+---
+
+## Brief fix check (`b9be400`, RECIPE 6.3)
+
+- **What changed:** Checked `git show b9be400`. Only `v2/tests/acceptance/test_step29.py` (lines 50–56 in `Files.test_the_hooks_are_v2s_own_and_standalone`), `v2/tests/acceptance/MANIFEST.json` (`test_step29.py`'s SHA-256 only, verified matching `37adba758dc99aab1f821b3c8713a5bf34b05dd583ed64944dbbb89dd0858c44` with `\r\n` normalised to `\n`), `v2/steps/G3-brief.md` ("Brief fix" note), and `v2/steps/CATCHES.md` (1 row) changed.
+- **Verdict — Needs one tightening (do not accept as-is):**
+  - The `-I` import probe (`exec_module` in isolated Python, checking `sys.modules`) genuinely proves `gate.py` and `agy_gate.py` load standalone without `v2\` or `PYTHONPATH` and catches any top-level `import thinkerer` (even if the file mutates `sys.path`).
+  - **Bypass case (`v2/tests/acceptance/test_step29.py:50-56`):** `exec_module` executes only top-level code with `__name__ == "h"` and never calls `main()`, `check()`, `decide()`, or `if __name__ == "__main__":`. A gate containing a lazy import inside a function — the exact pattern `v2/hooks/heartbeat.py:34-36` and `v2/hooks/statusline.py:35-37` use in the same folder (`sys.path.insert(...); from thinkerer... import ...`) — exits `0` and **passes** the test while violating "the gates import nothing of thinkerer".
+  - **What to fix:** Keep the `-I` import probe, and in the same test walk `ast.parse(source)` for `gate.py` and `agy_gate.py`, failing if any `ast.Import` (`alias.name.split(".")[0] == "thinkerer"`) or `ast.ImportFrom` (`node.module` starting with `"thinkerer"`) appears anywhere in the file. (Verified by reading `v2/hooks/gate.py` and `v2/hooks/agy_gate.py` in full: neither imports `thinkerer` anywhere.)
+
+---
+
+## Must findings
+
+### M1. `queue.build` runs `limit_active` before `--only`/`--target` and `held_by_you`, breaking "Do it now" and letting held builds starve others
+- **Severity:** `must`
+- **File:** `v2/thinkerer/engine/queue.py:566-573`
+- **Case 1 ("Do it now" on a second unstarted build):** `active = {}`, `max_active_items = 2`, and two unstarted builds `appA/w1` and `appB/w2` are in band 9. The user presses "Do it now" on `appB/w2` (`Options(only="execute", target="appB/w2", force=True)`). Line 566 runs `limit_active` first, picks `appA/w1` as the one new item for this pass, and drops `appB/w2`. Lines 567–570 then filter by `--only` and `--target`, finding `[]` — nothing runs.
+- **Case 2 (held unstarted build starves every other unstarted build):** `active = {}`, `max_active_items = 2`, two unstarted builds `appA/w1` and `appB/w2`, and `state\hold.json` holds `execute:appA/w1`. Line 566 picks `appA/w1` and drops `appB/w2`; line 572 (`held_by_you`) then drops `appA/w1`, returning `tasks = []`. `appB/w2` can never start while `appA/w1` is held.
+- **What to fix:** Apply `--only`, `--target` (or `held_by_you` when `--target` is not set) *before* `limit_active` in `queue.build` (and record the brief's order update under RECIPE 7.4). Add tests for both cases.
+
+### M2. `agy._rule_path` drops `cwd` on single-slash project-relative deny rules (`Read(/raw_data/**)`) in Ubuntu
+- **Severity:** `must` (`safety`)
+- **File:** `v2/thinkerer/engine/agy.py:126-127`
+- **Case:** A strict project uses Claude Code's documented project-relative deny syntax `extra_deny = ["Read(/raw_data/**)", "Read(/outputs/**)"]` (as `runner\rules.py:206` documents and `Building_Acc` uses). Calling `agy.translate_deny(["Read(/raw_data/**)"], Path("C:\\Projects\\StrictApp"), ubuntu=True)` strips `/**` to `p = "/raw_data"`, hits `if p.startswith("/"): return p if ubuntu else ...`, and returns **`["read_file(/raw_data)"]`** (at the Linux filesystem root `/`) instead of **`["read_file(/mnt/c/Projects/StrictApp/raw_data)"]`**. On Windows (`ubuntu=False`) the same call resolves `cwd` (`C:\Projects\StrictApp\raw_data`), so in Ubuntu the deny rule silently fails to protect the project's confidential folder from agy.
+- **What to fix:** In `_rule_path`, resolve single-leading-slash paths relative to `cwd` and convert via `wsl.to_linux((cwd / p.lstrip("/")).resolve())` when `ubuntu=True`, keeping already-Linux-mounted/system paths (e.g. `/mnt/...`, `/tmp`, `/tmp/...`) untouched. Add a test covering `Read(/raw_data/**)` with both `ubuntu=False` and `ubuntu=True`.
+
+### M3. Unquoted agy hook command breaks on paths with spaces, silently disabling the write gate
+- **Severity:** `must` (`safety`)
+- **File:** `v2/thinkerer/engine/agy.py:274-278`, `v2/thinkerer/engine/agy.py:589-590`, `v2/hooks/agy_gate.py:126-127`
+- **Case:** Python is installed under Windows' default system-wide path (`C:\Program Files\Python313\python.exe`) or the code folder contains a space (`C:\My Projects\idea-thinkerer-v2\v2`). `hook_entry` writes `"command": f"{python} {script}"` with no quoting (`C:\Program Files\Python313\python.exe C:/My Projects/.../agy_gate.py`). When agy invokes the PreToolUse hook, the command splits on whitespace and fails to start `agy_gate.py`; because agy ignores a crashed hook (`agy_gate.py:16`), the run proceeds without its write/browser/network gate.
+- **What to fix:** Quote `python` and `script` individually whenever either contains whitespace (preserving the unquoted `"<python> <script>"` form when neither has spaces, so `test_step25.py:95-96` stays green), in both `agy.hook_entry` and `agy_gate.install`. Add a test with spaces in both `python` and `code`.
+
+### M4. `note_environment` and `environment_wait` reset Ubuntu's 24-hour alert timer whenever any unrelated task runs
+- **Severity:** `must`
+- **File:** `v2/thinkerer/engine/trigger.py:350-368`, `v2/thinkerer/engine/trigger.py:371-384`
+- **Case 1 (unrelated passing run wipes a broken environment's timer):** At 10:00, a build step checks Ubuntu and fails (`"Ubuntu isn't ready: login expired"`), writing `{"Ubuntu isn't ready: login expired": {"first": 10:00, "alerted": False}}`. At 10:15, a Windows proposal/audit/map/request runs (`spec.ubuntu=False`): `check_environment` does not check Ubuntu, returns `None`, and `environment_wait` calls `note_environment(ctx, None, 10:15)`, which **unlinks `env_checks.json`**. At 10:30, the build step tries again and records `"first": 10:30`. As long as any non-Ubuntu task runs once every 24 hours, the 24-hour alert to Needs you (E48, RECIPE 4.4) **never fires**.
+- **Case 2 (two failing environments overwrite each other):** An Android build fails `"the emulator isn't running"` while an Ubuntu build fails `"Ubuntu isn't ready: ..."`. Line 366 writes `{problem: entry}` (replacing the whole dict instead of merging), so alternating checks wipe each other's `"first"` timestamp and neither reaches 24 hours.
+- **What to fix:** Keep all active problems in `env_checks.json` instead of overwriting the file with `{problem: entry}`, and have `environment_wait` clear only the problem(s) belonging to checks that actually ran and passed on this run (keeping `note_environment(ctx, None, now)` clearing all entries when called directly so `test_step27.py:121-124` stays green).
+
+### M5. A crash inside `phase.settle` discards the run's real record, usage, cost, player and log link
+- **Severity:** `must`
+- **File:** `v2/thinkerer/engine/trigger.py:540-546`, `v2/thinkerer/engine/trigger.py:618-623`
+- **Case:** Claude or Gemini runs a build step, spends 6% of the 5-hour window and \$0.85, writes `logs\<date>\<run_id>.jsonl`, and edits `app\`; then `phase.settle(ctx, task, result)` raises an exception. `run_task`'s outer `except Exception` catches it and calls `_crash`, which writes only a generic `crash_record` with `usage_before=None`, `usage_after=None`, `cost_usd=None`, `model=None`, `player="claude"` (wrong for Gemini runs), and `log=<traceback.txt>`, completely losing `result`'s real `id`, `log`, `usage_before`/`usage_after`, `cost_usd`, `model`, `player`, `commands` and `_last_run` (breaking cost tracking and E50's 2× estimate stop). Furthermore, if `result` was stopped by quota/wrap-up/network and `settle` then crashed, `_crash` still counts a try (`"count"`).
+- **What to fix:** Catch exceptions around `phase.settle` inside `_execute`: write the traceback file, record the run via `_run_record` with `result`'s real fields (`ok=False` and `note` naming the settle crash and traceback path), update `_last_run`, and apply the tries policy (`"count"` when `result.stop == "finished"`, or `try_verdict(False, result.stop, did_not_start=copy_failed)` so quota/network stops aren't miscounted).
+
+### M6. `trigger._execute` ignores `run_now` for `watch_user`, causing "Resume → Run now" runs to wrap up immediately while the user is active
+- **Severity:** `must`
+- **File:** `v2/thinkerer/engine/trigger.py:578-581`
+- **Case:** The user presses "Resume → Run now" while actively using Claude Code (`state\run_now.json` is active, `force=False`, `task.keep_going=False`). `decide.decide` bypasses the user-active gate (`"Run now: you are active"`) and starts the run. At `trigger.py:580`, `claude_run` passes `watch_user=not (force or task.keep_going)` — which is `True`. On the very next poll after any Claude Code activity (`activity_of() > started`), `claude.run` immediately sends `"wrap-up: you started using Claude Code"`, defeating SPEC 5.2 / 5.7 ("every task skips the spend zone and the idle wait, as whole-project builds do").
+- **What to fix:** Compute `run_now = quota.run_now_on(state.run_now(ctx), reading, now)` in `_execute` (or pass it from `step`) and set `watch_user=not (force or task.keep_going or run_now)`. Add a test verifying `watch_user=False` under `run_now`.
+
+### M7. `phases.build_spec` never puts `"brief"` into `spec.meta`, so `recover_lost_runs` can never settle a half-written brief
+- **Severity:** `must`
+- **File:** `v2/thinkerer/engine/phases.py:324-325`, `v2/thinkerer/engine/trigger.py:223`, `v2/thinkerer/engine/trigger.py:241`
+- **Case:** A `brief` phase run starts via `trigger._execute` → `phases.build_spec`, writes half of `steps\04-06-brief.md`, and is killed by a power cut or Order 66. `phases.build_spec` populates `spec.meta` with only `{"title", "app", "work", "phase", "step", "cost_key", "player"}` — neither `RunSetup` nor `build_spec` copies `task.data.get("brief")` into `spec.meta`. Consequently `current_run.json` never carries `"brief"`, so on the next pass `trigger._settle_work` (`trigger.py:223, 241`) sees `brief_name is None` and skips `work_store.settle_brief`, leaving the half-written brief as a live brief file instead of moving it to `.draft.md` (S034, SPEC 5.8, G3-brief line 1082).
+- **What to fix:** Copy a non-empty string `task.data.get("brief")` into `spec.meta["brief"]` in `phases.build_spec` (or allow `RunSetup` to supply `brief`), and test lost-brief recovery from a `current_run.json` produced by a `build_spec` run.
+
+---
+
+## Should findings
+
+### S1. Hand-off for E41 (strict-app check switch) and mixed-family `final_check` in `queue.py`
+- **Severity:** `should`
+- **File:** `v2/thinkerer/engine/queue.py:425-452`
+- Keeping v1's G032 skip in step 21 matches `PLAN.md` (which assigns E41 to G5 step 40 and E40/E53 to G6 steps 44/47). Two points must not slip through when G5/G6 wire them:
+  1. Do **not** follow Step 21 report's suggestion to set `task.privacy = "normal"` on a strict app's check task — that would mislabel strict privacy for any other consumer of `task.privacy`. Add a dedicated check-permission flag (e.g. `allow_gemini_checks` / `checks_allowed`) consulted only in `_assign_check` and `_assign_final_check`.
+  2. `_assign_final_check` (line 445) currently checks `"gemini" in builders` (v1); SPEC 5.5 and RECIPE 2.2 define the final checker of a mixed-family build as the other family from the *last group's* builder (`item.json["family"]`, added in step 44).
+
+### S2. Hand-off for E52 (owed checks) in `queue.py`
+- **Severity:** `should`
+- **File:** `v2/thinkerer/engine/queue.py:502-535`
+- `hold_player_tasks` and `skip_checks` record a spent weekly quota skip as `checks[key] = {"at": ..., "by": "skipped", "run": why}`, indistinguishable from a user/privacy skip (not owed, RECIPE 2.3/7.5) except by scraping the English prose in `"run"`. In addition, when Claude's weekly quota is spent, a Claude check of a Gemini-written plan or brief is not handled by `hold_player_tasks` (which skips `player not in PLAYER_NAMES`) and waits instead of being marked owed (RECIPE 2.2/7.5). When G6 step 47 builds E52, record owed checks in a structured field (`item.json["owed"]`, SPEC 5.11) and handle both families' spent weeks.
+
+### S3. `trigger.load_config` refreshes `ctx.settings` mid-pass but leaves `ctx.config` stale
+- **Severity:** `should`
+- **File:** `v2/thinkerer/engine/trigger.py:155-161`
+- `claude.probe(ctx)` (`claude.py:600`), `wsl.check`/`wsl.status` (`wsl.py:207, 222, 237`), and `phases.build_spec` (`phases.py:319-320`) all read `ctx.config` directly. If `config.toml` changes between runs in a pass (e.g. `[models]`, `[effort]`, or `[ubuntu] distro`), `p.cfg` reflects the new file while `ctx.config` keeps the startup copy. Assign `raw = config_module.load(ctx.data, ctx.code); ctx.config = raw` before returning `quota.apply_settings(raw, settings, now)`.
+
+### S4. `trigger.check_environment` checks Windows `agy.exe` even for Ubuntu agy runs
+- **Severity:** `should`
+- **File:** `v2/thinkerer/engine/trigger.py:316-324`
+- When `spec.ubuntu` is `True`, `agy.run` (`agy.py:622-630`) starts `~/.local/bin/agy` inside Ubuntu and never calls `find_agy()`. Yet `check_environment` runs `if player in AGY_PLAYERS and world.find_agy() is None:` unconditionally (unlike `elif player == "claude"` on line 321), blocking an Ubuntu agy run if Windows `agy.exe` is absent and giving a false pass if Windows `agy.exe` exists while Ubuntu `agy` does not. Gate the Windows `find_agy()` check under the non-Ubuntu branch (and check Ubuntu's `agy` when Ubuntu agy runs are used).
+
+### S5. `trigger.py` never pins `state\run_now.json`'s `until=None` when it sees an active window
+- **Severity:** `should`
+- **File:** `v2/thinkerer/engine/trigger.py:703`
+- SPEC 5.7 states that when "Resume → Run now" is pressed with no active window (`until: null`), "the first pass seeing an active window pins [it] to that window's reset" (Step 15 report also assumes the pass pins it). Currently `trigger.py` only reads `state.run_now(ctx)` and never calls `state.set_run_now(ctx, five.resets_at, now)`, so an unpinned `run_now.json` would remain active across every future 5-hour window indefinitely. Pin it in `trigger.py` (either in G3 fix or alongside G4 step 33).
+
+### S6. `trigger.recover_lost_runs` permanently skips `_settle_work` if `files.unlink` fails on the first pass
+- **Severity:** `should`
+- **File:** `v2/thinkerer/engine/trigger.py:263-271`
+- If Pass 1 appends the `LOST` record to `runs.json` (line 266) and `files.unlink(path)` fails (line 267), `continue` skips `_settle_work`. On Pass 2, `recorded` is `True` (line 263), `files.unlink(path)` succeeds, and `if not recorded:` (line 269) skips `_settle_work` again — so the work item's `PROGRESS.md` note, `last_run` and half-written brief are never settled. Run `_settle_work` when `not recorded` even if `unlink` failed (or before `unlink`).
+
+### S7. `world.last_activity` is bypassed in `claude_run` and not injectable in `agy.run`
+- **Severity:** `should`
+- **File:** `v2/thinkerer/engine/trigger.py:579`, `v2/thinkerer/engine/agy.py:723`
+- `trigger._execute` calls `world.claude_run(...)` without passing `last_activity=lambda: world.last_activity(ctx)`, so any test pairing `trigger` with real `claude.run` and a fake `World` touches the real `~\.claude\projects`. Similarly, `agy.run` calls `activity.last_activity(ctx)` directly at line 723 when `watch_user=True` instead of taking an optional `last_activity` parameter like `claude.run`.
+
+### S8. `agy._save_reading` can overwrite a newer `state\gemini_usage.json`
+- **Severity:** `should`
+- **File:** `v2/thinkerer/engine/agy.py:545-555`, `v2/thinkerer/engine/agy.py:795-797`
+- Saving the post-run quota reading from any `read_quota` callable is reasonable (v2 passes a closure rather than a module global), but `_save_reading` writes unconditionally inside `ctx.lock("gemini-usage")` without checking the existing file's `at`. If two lanes run concurrently and the slower lane holds an older reading, it overwrites a fresher `gemini_usage.json`. Check the existing saved `at` under the lock and write only when `at >= existing_at` (or existing `at` is missing/invalid).
+
+### S9. `agy.run` crashes with `ValueError` on cross-drive `add_dirs` changes in `outside_changes`
+- **Severity:** `should`
+- **File:** `v2/thinkerer/engine/agy.py:790-793`
+- On Windows, if `spec.add_dirs` includes a folder on a different drive from `spec.cwd` (e.g. `D:\...` vs `C:\...`) and agy modifies a disallowed file there, `os.path.relpath(p, spec.cwd)` raises `ValueError` *after* `runs.clear_current` has already run, aborting `agy.run` instead of returning `stop = WROTE_OUTSIDE`. Fall back to `p` on `ValueError`.
+
+### S10. Huge JSON integers crash `quota._number` callers and `bases._time` with `OverflowError`
+- **Severity:** `should`
+- **File:** `v2/thinkerer/engine/quota.py:50-56, 230, 349`, `v2/thinkerer/engine/bases.py:64-69`
+- Under RECIPE 8.1, `usage._number`, `claude.number`, `watch._number`, `wsl._time` and `trigger._time` all catch `OverflowError` when converting JSON integers to `float`. `quota._number` skips `float(...)` for `int`, so a huge integer (`10**400`) in `meta.json` `own_windows` or `gemini_usage.json` crashes `is_own_window` (line 230) and `_started` (line 349) with `OverflowError`. Likewise `bases._time` (line 68) calls `float(value)` without catching `OverflowError`, crashing `well_formed`/`base_usable`/`keep_warm` on a corrupted `item.json`.
+
+### S11. `schedule.run_powershell` pipes UTF-8 on stdin to PowerShell 5.1, garbling non-ASCII paths
+- **Severity:** `should`
+- **File:** `v2/thinkerer/engine/schedule.py:39, 52-59`
+- Although G3-brief specified `-Command -` on stdin, Windows PowerShell 5.1 reads redirected stdin in the console code page (not UTF-8), so any non-ASCII character in `ctx.data`, `ctx.code`, `pythonw`, or `--name` arrives garbled. Encoding the script as UTF-16LE base64 and passing `-EncodedCommand` inside `run_powershell` (leaving `ps: Callable[[str], CompletedProcess[str]]` unchanged so all tests and `test_step30.py` stay green) avoids the bug cleanly.
+
+---
+
+## Nit findings
+
+### N1. Step 16's lock tests in `test_files.py` name `Z11` (owned by step 27)
+- **Severity:** `nit`
+- **File:** `v2/tests/test_files.py:521-585`
+- The Opus retry's `files.py` fix (`_create` and `_read_bytes` retrying Windows `PermissionError` 5 × 50 ms) is solid. Naming `Z11` on those lock tests blurs step ownership slightly since `PLAN.md` assigns `Z11` to step 27 (which now also pins `Z11`'s pass-lock rules in `test_trigger.py`).
+
+### N2. `activity.saved_transcripts` does not skip symlinked folders, and `activity._at` does not guard `localtime`
+- **Severity:** `nit`
+- **File:** `v2/thinkerer/engine/activity.py:144-145, 194`
+- `saved_transcripts` checks `p.is_dir()` without `not _is_link(p)` (unlike `drop_transcript` on `extras`), and `_at` calls `time.strftime(..., time.localtime(stamp))` without catching `OverflowError`/`OSError`/`ValueError` as `status._local` does.
+
+### N3. `calibrate.rows` does not check `math.isfinite` on config `estimate`
+- **Severity:** `nit`
+- **File:** `v2/thinkerer/engine/calibrate.py:53-54`
+- `estimate` checks `isinstance(estimate, (int, float)) and not isinstance(estimate, bool)` without `math.isfinite(estimate)` (TOML allows `nan` and `inf`).
+
+### N4. `agy.agy_commands` accepts `bool` as `step_index`
+- **Severity:** `nit`
+- **File:** `v2/thinkerer/engine/agy.py:463`
+- `isinstance(idx, (int, str))` accepts `True`/`False`, which hash equal to `1`/`0` in `by_step`.
+
+### N5. Windows Python path separator differs between `agy._hook_problem` and `agy_gate.py --install`
+- **Severity:** `nit`
+- **File:** `v2/thinkerer/engine/agy.py:589-590`, `v2/hooks/agy_gate.py:148`
+- `agy._hook_problem` passes `claude.hook_python()` (backslashes on Windows) while `agy_gate.py --install` uses `Path(sys.executable).as_posix()` (forward slashes), so the two write different `command` strings for the same interpreter.
+
+---
+
+## What I didn't read
+
+- **Read in full:**
+  - `V2-PROMPT.md`, `CLAUDE.md`, `v2\RECIPE.md`, `v2\PLAN.md`, `v2\SPEC.md` (sections 1–5 and 9), `v2\steps\G2-check.md`, `v2\steps\G3-brief.md`, `v2\steps\CATCHES.md`, and `v2\steps\14-report.md` through `30-report.md`.
+  - Brief fix `b9be400`, `v2\tests\acceptance\MANIFEST.json`, `v2\tests\acceptance\test_step21.py`, `test_step25.py`, `test_step27.py`, `test_step28.py`, `test_step29.py`, and `test_step30.py`.
+  - Every production file added or modified in G3 (`3a20249..HEAD`): all 16 modules in `v2\thinkerer\engine\` (`usage.py`, `quota.py`, `decide.py`, `activity.py`, `wsl.py`, `phases.py`, `queue.py`, `watch.py`, `claude.py`, `agy.py`, `bases.py`, `trigger.py`, `status.py`, `calibrate.py`, `api.py`, `schedule.py`), all 4 hooks in `v2\hooks\` (`gate.py`, `agy_gate.py`, `heartbeat.py`, `statusline.py`), and the full diffs of `v2\thinkerer\store\files.py`, `v2\thinkerer\store\work.py`, `v2\thinkerer\__main__.py`, and `v2\config.default.toml`.
+  - Verified all 50 files in `v2\prompts\` match `runner\prompts\` textually (only git CRLF normalization differs), read the G3 diff of `v2\tests\test_files.py` and `v2\tests\test_agy.py:1-100`, and ran the full test suite (`python -m unittest discover -s v2\tests`: 1,389 tests OK, 2 skips).
+- **Not read for this check:**
+  - The bodies of G3's unit test files (`test_usage.py`, `test_quota.py`, `test_decide.py`, `test_activity.py`, `test_wsl.py`, `test_phases.py`, `test_queue.py`, `test_watch.py`, `test_claude.py`, `test_agy.py:101-852`, `test_bases.py`, `test_trigger.py`, `test_trigger_run.py`, `test_status.py`, `test_calibrate.py`, `test_api.py`, `test_schedule.py`, `test_hooks.py`, `test_main.py`, `test_work.py`), verified by running the suite rather than line-by-line reading.
+  - Acceptance test files `test_step14.py`–`test_step20.py`, `test_step22.py`–`test_step24.py`, and `test_step26.py` (previously checked in `e5e807c` and unchanged since `3a20249`).
+  - v1's original source and test files outside targeted lookups in `runner\gemini_run.py`, `runner\rules.py`, and `runner\claude_run.py`, and untouched G1/G2 files outside `3a20249..HEAD`.
