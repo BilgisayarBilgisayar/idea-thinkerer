@@ -664,6 +664,36 @@ class AppendLine(unittest.TestCase):
             self.assertEqual(target.read_bytes(), b"first\n")
 
 
+class OpenLog(unittest.TestCase):
+    def test_a_new_log_has_its_folder_and_utf8_and_plain_line_ends(self):
+        """Z20 (step 24): a log is opened new, its folders made, UTF-8, and "\\n" is not turned into CRLF."""
+        with temp_root() as root:
+            target = root / "logs" / "2027-01-13" / "run.jsonl"
+            with files.open_log(target) as log:
+                log.write('{"t": 0, "msg": "é…"}\n')
+                log.flush()
+                self.assertEqual(target.read_bytes(), '{"t": 0, "msg": "é…"}\n'.encode("utf-8"))
+                log.write("second\n")
+            self.assertEqual(target.read_bytes().count(b"\r"), 0)
+            self.assertTrue(target.read_bytes().endswith(b"second\n"))
+
+    def test_an_existing_log_is_never_opened_again(self):
+        """Call 14 (step 24): two runs never share a log: opening one that exists is a FileExistsError, and it is
+        left as it was."""
+        with temp_root() as root:
+            target = root / "run.jsonl"
+            target.write_bytes(b"first run\n")
+            with self.assertRaises(FileExistsError):
+                files.open_log(target)
+            self.assertEqual(target.read_bytes(), b"first run\n")
+
+    def test_a_path_may_be_text_or_a_path(self):
+        """Z20 (step 24): StrPath."""
+        with temp_root() as root:
+            files.open_log(str(root / "a" / "b.jsonl")).close()
+            self.assertTrue((root / "a" / "b.jsonl").is_file())
+
+
 class OnlyFilesWrites(unittest.TestCase):
     """Done when: store\\files.py is the only module that writes files itself."""
 

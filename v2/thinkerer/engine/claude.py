@@ -1,25 +1,37 @@
-"""A Claude run, the first part: its files (G3 brief, step 23; SPEC 4.3, 6).
+"""A Claude run (G3 brief, steps 23 and 24; SPEC 4.3, 6).
 
 Each run has its own settings file and gate file, under `<data>\\state\\run-files\\<run_id>\\`, since two lanes run at
-once (the main run and a reply). This part makes them: the settings that Claude Code is started with (`--settings`),
-the gate's state (the rules `hooks\\gate.py` reads), the command line, and the one test of a logged-out run. Step 24
-adds the process itself. Model: v1's `claude_run.py`, whose flags, rules and sentences are kept exactly.
+once (the main run and a reply). The first part (step 23) makes them: the settings that Claude Code is started with
+(`--settings`), the gate's state (the rules `hooks\\gate.py` reads), the command line, and the one test of a logged-out
+run. The second part (step 24) is the process: `run` starts it, feeds it the prompt, reads its stream into a log and
+the usage file, has `watch.tick` decide on wrap-ups and kills every `poll` seconds, and ends with a `RunResult`;
+`kill_tree`, `bash_commands`, `command_record` and `probe` come with it. Model: v1's `claude_run.py`, whose flags, rules
+and sentences are kept exactly.
 
-Nothing here starts a process. Files are written through `store.files`.
+A running process is watched with the real clock (its life is real time); the Ubuntu check takes `ctx.clock()`. Files
+are written through `store.files`. The program, the process starter and the user's activity are parameters, which the
+tests replace with a fake `claude` (a small Python script) and a fake `popen`.
 """
 from __future__ import annotations
 
+import json
+import math
+import os
 import shlex
 import shutil
+import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+import threading
+import time
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import IO, TYPE_CHECKING, Any, TextIO
 
-from ..store import files
-from . import wsl
-from .phases import RunSpec
+from ..store import files, runs
+from . import activity, usage, watch, wsl
+from .phases import RunResult, RunSpec
+from .usage import Reading
 
 if TYPE_CHECKING:
     from ..context import Context
@@ -30,6 +42,11 @@ BASE_FLAGS = ["--output-format", "stream-json", "--verbose", "--restricted", "--
               "--permission-prompts", "none", "--no-session-persistence"]
 
 RUN_FILES = "run-files"
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)      # no console flashes up on Windows
+NO_CLAUDE = "error: no claude.exe under .vscode\\extensions"
+NO_ID = "error: no free run id (a run with the same id already exists)"
+ID_TRIES = 3                    # a run id that clashes waits for the next second, at most twice
+STDERR_KEPT = 2000              # characters of stderr a result keeps
 
 
 @dataclass(frozen=True)
@@ -165,3 +182,424 @@ def logged_out(returncode: int | None, result: Mapping[str, Any], stderr: str) -
     if returncode in (0, None) and not result.get("is_error"):
         return False
     return bool(wsl.LOGIN_ERROR.search(str(result.get("result") or "")) or wsl.LOGIN_ERROR.search(stderr[-2000:]))
+
+
+# ---- the process (step 24) ---------------------------------------------------------------------
+
+def child_env(env: Mapping[str, str] | None = None) -> dict[str, str]:
+    """The environment of a Claude run: not marked as nested, and marked as started by the runner (the status line hook
+    and the gate read IDLE_RUNNER; its name stays v1's, so either version's hooks guard either version's runs)."""
+    source = os.environ if env is None else env
+    out = {k: v for k, v in source.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")}
+    out["IDLE_RUNNER"] = "1"
+    return out
+
+
+def program(exe: Sequence[str] | None) -> list[str] | None:
+    """The program and its leading arguments to start Claude Code on Windows: `exe` when given (its first word must be
+    a file or on PATH), else the newest bundled `claude.exe`; None when there is none."""
+    if exe is None:
+        found = activity.find_claude()
+        return None if found is None else [str(found)]
+    if not exe or not exe[0]:
+        return None
+    return list(exe) if Path(exe[0]).is_file() or shutil.which(exe[0]) else None
+
+
+def kill_tree(pid: int, *, run: Callable[..., Any] = subprocess.run) -> None:
+    """End a process and everything it started (`taskkill /T /F`), without a window. Never raises."""
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+        return
+    try:
+        run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True, timeout=30, creationflags=NO_WINDOW)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def _number(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
+
+
+class _Stream:
+    """What the reader threads of one run see of its streams. `lock` guards the shared `Watch` and the fields below."""
+
+    def __init__(self, ctx: Context, spec: RunSpec, run_id: str, started: float, log: TextIO, w: watch.Watch,
+                 lock: threading.Lock) -> None:
+        self.ctx, self.spec, self.run_id, self.started, self.log, self.w, self.lock = ctx, spec, run_id, started, log, w, lock
+        self.result: dict[str, Any] | None = None
+        self.sandbox: bool | None = None
+        self.session = ""
+        self.reached = False            # Claude answered at least once
+        self.first: float | None = None  # the 5-hour use when this run started (its own first report)
+        self.stderr = b""
+
+    def read_stdout(self, pipe: IO[bytes]) -> None:
+        """Read the stream line by line (never whole) into the log; a line that fails is skipped, never the reading."""
+        try:
+            for raw in pipe:
+                try:
+                    self.line(raw)
+                except Exception as err:        # a broken line or a full disk must not stop the pipe being drained
+                    self.ctx.log.warning("a line of a run's stream was not handled: %s", type(err).__name__)
+        finally:
+            self.log.close()
+
+    def read_stderr(self, pipe: IO[bytes]) -> None:
+        """Keep only the end of stderr (a few times STDERR_KEPT bytes, so a cut never splits what is kept)."""
+        while True:
+            chunk = pipe.read(4096)
+            if not chunk:
+                return
+            self.stderr = (self.stderr + chunk)[-4 * STDERR_KEPT:]
+
+    def line(self, raw: bytes) -> None:
+        text = raw.decode("utf-8", "replace").strip()
+        if not text:
+            return
+        t = time.time()
+        try:
+            msg = json.loads(text)
+        except (ValueError, RecursionError):
+            msg = None
+        if not isinstance(msg, dict):
+            msg = {"raw": text}
+        entry = {"t": round(t - self.started, 2), "msg": msg}
+        try:
+            line = json.dumps(entry, ensure_ascii=False)
+            line.encode("utf-8")
+        except UnicodeEncodeError:              # a lone surrogate escape in the text: the ASCII form keeps it
+            line = json.dumps(entry)
+        self.log.write(line + "\n")
+        self.log.flush()
+        self.note(msg, t)
+
+    def note(self, msg: dict[str, Any], t: float) -> None:
+        kind = msg.get("type")
+        if kind in ("rate_limit_event", "assistant"):
+            self.reached = True
+        if kind == "rate_limit_event":
+            new = usage.parse_event(msg, t, f"run:{self.run_id}")
+            if new is not None:
+                with self.lock:
+                    if new.five_hour is not None and self.first is None:
+                        self.first = new.five_hour.util
+                    self.w.reading = usage.merge(self.w.reading, new)
+                try:
+                    usage.save(self.ctx.state, new)
+                except (files.Locked, OSError) as err:
+                    self.ctx.log.warning("a usage reading was not saved: %s", type(err).__name__)
+        elif msg.get("subtype") == "init":
+            sandbox, session = msg.get("sandbox_enabled"), msg.get("session_id")
+            self.sandbox = sandbox if isinstance(sandbox, bool) else None
+            self.session = session if isinstance(session, str) else ""
+            # The Phase 0 rule: commands only with a sandbox. failIfUnavailable already stops such a run at startup;
+            # this is the second guard.
+            if self.spec.ubuntu and "Bash" in self.spec.tools and sandbox is not True:
+                with self.lock:
+                    self.w.no_sandbox = True
+        elif kind == "result":
+            self.result = msg
+        with self.lock:
+            self.w.thinking = watch.thinking_after(self.w.thinking, msg)
+
+
+def _run_id(started: float, kind: str) -> str:
+    return time.strftime("%Y%m%d-%H%M%S", time.localtime(started)) + "-" + kind
+
+
+def _claim(ctx: Context, run_id: str, log_path: Path) -> tuple[RunFiles, TextIO] | None:
+    """The run's files folder and its new log, or None when another run has the id (its folder or log exists). Anything
+    else that goes wrong leaves nothing of the run behind and is raised."""
+    try:
+        rf = run_files(ctx, run_id)
+    except FileExistsError:
+        return None
+    try:
+        return rf, files.open_log(log_path)
+    except BaseException as err:
+        remove_run_files(rf)
+        if isinstance(err, FileExistsError):
+            return None
+        raise
+
+
+def _next_second() -> None:
+    time.sleep(1.0 - time.time() % 1.0 + 0.01)
+
+
+def _feed(proc: subprocess.Popen[bytes], prompt: str) -> None:
+    """Put the prompt in on stdin (in its own thread, so a process that never reads it can still be watched and killed)."""
+    try:
+        if proc.stdin is not None:
+            proc.stdin.write(prompt.encode("utf-8", "replace"))
+            proc.stdin.close()
+    except (OSError, ValueError):               # the process already ended: its exit says why
+        pass
+
+
+def _stop(proc: subprocess.Popen[bytes]) -> None:
+    """Make sure the process is gone: wait for it, and if it won't go, kill it harder."""
+    try:
+        proc.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=10)
+
+
+def run(ctx: Context, spec: RunSpec, cfg: Mapping[str, Any], *, before: Reading | None,
+        exe: Sequence[str] | None = None, ubuntu: Mapping[str, Any] | None = None, watch_user: bool = True,
+        test_wrap_after: float | None = None, test_kill_after: float | None = None,
+        popen: Callable[..., subprocess.Popen[bytes]] = subprocess.Popen, poll: float = 2.0,
+        last_activity: Callable[[], float | None] | None = None) -> RunResult:
+    """Run and watch (v1's `claude_run.run`). `cfg` is the config the pass gives; `before` the reading the decision used.
+    `test_wrap_after` and `test_kill_after` (seconds) force a wrap-up or a kill, for testing.
+
+    A run that can't start (no program, Ubuntu not ready, no free run id, a process that won't start) ends with an
+    "error:" stop before anything of it is left behind; those are not tries of the task."""
+    started = time.time()
+    five_before = before.five_hour.util if before is not None and before.five_hour is not None else None
+
+    def refused(why: str, run_id: str) -> RunResult:
+        return RunResult(run_id, why, started, time.time(), usage_before=five_before, ubuntu=spec.ubuntu)
+
+    first_id = _run_id(started, spec.kind)
+    state: Mapping[str, Any] | None = None
+    exe_list: list[str] = []
+    if spec.ubuntu:
+        state = ubuntu if ubuntu is not None else wsl.status(ctx, ctx.clock())
+        if state.get("ready") is not True:
+            return refused(f"{watch.UNREACHED}: Ubuntu isn't ready ({state.get('why')})", first_id)
+    else:
+        found = program(exe)
+        if found is None:
+            return refused(NO_CLAUDE, first_id)
+        exe_list = found
+
+    # The run's own files: a clash with another run's folder or log waits for the next second's id (call 14).
+    claimed: tuple[RunFiles, TextIO] | None = None
+    run_id, log_path = first_id, Path()
+    for attempt in range(ID_TRIES):
+        run_id = _run_id(started, spec.kind)
+        log_path = ctx.logs / time.strftime("%Y-%m-%d", time.localtime(started)) / f"{run_id}.jsonl"
+        try:
+            claimed = _claim(ctx, run_id, log_path)
+        except ValueError as err:
+            return refused(f"error: {err}", run_id)
+        except OSError as err:
+            return refused(f"error: the run's files could not be made ({type(err).__name__})", run_id)
+        if claimed is not None:
+            break
+        if attempt == ID_TRIES - 1:
+            return refused(NO_ID, run_id)
+        _next_second()
+        started = time.time()
+    assert claimed is not None
+    rf, log = claimed
+
+    def abandon() -> None:
+        log.close()
+        try:
+            files.unlink(log_path)
+        except OSError:
+            pass
+        remove_run_files(rf)
+
+    try:
+        write_run_files(ctx, spec, rf)
+        cmd = command(exe_list, spec, rf, state)
+    except ValueError as err:                       # Claude's place in Ubuntu isn't known
+        abandon()
+        return refused(f"{watch.UNREACHED}: Ubuntu isn't ready ({err})", run_id)
+    except OSError as err:
+        abandon()
+        return refused(f"error: the run's files could not be written ({type(err).__name__})", run_id)
+    try:
+        proc = popen(cmd, cwd=spec.cwd, env=child_env(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                     stderr=subprocess.PIPE, creationflags=NO_WINDOW)
+    except OSError as err:
+        abandon()
+        return refused(f"error: Claude Code could not be started ({err.strerror or type(err).__name__})", run_id)
+    out, err_pipe = proc.stdout, proc.stderr
+    if out is None or err_pipe is None:
+        kill_tree(proc.pid)
+        abandon()
+        return refused("error: Claude Code could not be started (no pipes)", run_id)
+
+    lim = watch.limits(cfg)
+    w = watch.Watch(started=started, reading=before)
+    lock = threading.Lock()
+    stream = _Stream(ctx, spec, run_id, started, log, w, lock)
+    gate = gate_state(spec)
+    activity_of = last_activity if last_activity is not None else (lambda: activity.last_activity(ctx))
+    threads = [threading.Thread(target=stream.read_stdout, args=(out,), daemon=True),
+               threading.Thread(target=stream.read_stderr, args=(err_pipe,), daemon=True),
+               threading.Thread(target=_feed, args=(proc, spec.prompt), daemon=True)]
+    try:
+        runs.write_current(ctx, spec.lane, {
+            "cost_key": spec.kind, **spec.meta, "run_id": run_id, "kind": spec.kind, "log": str(log_path),
+            "started": started, "cwd": str(spec.cwd), "model": spec.model, "effort": spec.effort, "pid": proc.pid,
+            "max_thinking_tokens": lim.max_thinking_tokens, "lane": spec.lane})
+        for thread in threads:
+            thread.start()
+        while True:
+            try:
+                proc.wait(timeout=poll)
+                break
+            except subprocess.TimeoutExpired:
+                pass
+            now = time.time()
+            active = False
+            if watch_user and w.wrap_started is None:
+                try:
+                    active = (activity_of() or 0) > started
+                except OSError:
+                    active = False
+            with lock:
+                action = watch.tick(lim, w, now, user_active=active, paused=(ctx.data / "PAUSE").exists(),
+                                    test_wrap_after=test_wrap_after, test_kill_after=test_kill_after)
+            if action == "kill":
+                kill_tree(proc.pid)
+                if state is not None:
+                    wsl.stop_runs(state, wsl.to_linux(rf.settings))
+                break
+            if action == "wrap":
+                gate["mode"] = "wrap_up"
+                files.write_json(rf.gate, gate)
+        _stop(proc)
+        for thread in threads:
+            thread.join(timeout=10)
+        runs.clear_current(ctx, spec.lane, run_id)
+    finally:
+        if threads[0].ident is None:
+            log.close()                             # the reader never started: nobody else will
+        if proc.poll() is None:                     # a crash of the runner: nothing of the run may go on
+            kill_tree(proc.pid)
+            try:
+                proc.kill()
+            except OSError:
+                pass
+        for pipe in (proc.stdin, out, err_pipe):     # a pipe a thread still reads is left to it
+            if pipe is not None and not any(th.is_alive() for th in threads):
+                try:
+                    pipe.close()
+                except OSError:
+                    pass
+        remove_run_files(rf)
+
+    with lock:
+        stop, reading = w.stop, w.reading
+    result: dict[str, Any] = stream.result or {}
+    stderr = stream.stderr.decode("utf-8", "replace")
+    if spec.ubuntu and stop == "finished" and logged_out(proc.returncode, result, stderr):
+        wsl.login_failed(ctx, ctx.clock())         # Ubuntu counts as not ready until you log in again
+        stop = f"{watch.UNREACHED}: Claude Code's login in Ubuntu has expired. {wsl.LOGIN_HELP}"
+    stop = watch.net_stop(stop, stream.reached, proc.returncode, result, stderr)
+    # The run's own first report is a truer "before" than the decision's reading, which can be minutes old (and include
+    # the user's own use since then).
+    five_after = reading.five_hour.util if reading is not None and reading.five_hour is not None else None
+    denials, cost = result.get("permission_denials"), _number(result.get("total_cost_usd"))
+    session = result.get("session_id")
+    return RunResult(
+        run_id, stop, started, time.time(), proc.returncode, stream.first if stream.first is not None else five_before,
+        five_after, str(result.get("result") or ""), list(denials) if isinstance(denials, list) else [], str(log_path),
+        stream.sandbox, cost, stderr[-STDERR_KEPT:], session if isinstance(session, str) and session else stream.session,
+        spec.ubuntu, bash_commands(log_path) if "Bash" in spec.tools else [])
+
+
+# ---- what a run ran ----------------------------------------------------------------------------
+
+def command_record(commands: list[dict[str, Any]], keep: int = 30, width: int = 200) -> dict[str, Any] | None:
+    """What a run record keeps of the commands: how many ran, how many ended with an error (a failing test counts), and
+    the last `keep` of them, each cut to `width` characters (the last one "…"). None when nothing ran."""
+    if not commands:
+        return None
+    width = max(width, 1)
+
+    def clip(text: str) -> str:
+        return text if len(text) <= width else text[:width - 1] + "…"
+
+    return {"ran": len(commands), "failed": sum(c.get("ok") is False for c in commands),
+            "last": [{"cmd": clip(str(c.get("cmd", ""))), "ok": c.get("ok")} for c in (commands[-keep:] if keep > 0 else [])]}
+
+
+def bash_commands(log: Path) -> list[dict[str, Any]]:
+    """The Bash commands a run ran, in order, from its log rather than from what it says it ran: {"cmd": the command,
+    "ok": True if it ended without an error, False if it failed or was refused, None if it never finished}. Other tools,
+    plain-string messages and lines that aren't JSON are ignored; a missing log gives none."""
+    try:
+        lines = Path(log).read_bytes().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return []
+    uses: dict[str, dict[str, Any]] = {}
+    out: list[dict[str, Any]] = []
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        msg = entry.get("msg") if isinstance(entry, dict) else None
+        body = msg.get("message") if isinstance(msg, dict) else None
+        content = body.get("content") if isinstance(body, dict) else None
+        for block in content if isinstance(content, list) else []:
+            if not isinstance(block, dict):
+                continue
+            if block.get("type") == "tool_use" and block.get("name") == "Bash":
+                given = block.get("input")
+                item: dict[str, Any] = {"cmd": str(given.get("command", "")) if isinstance(given, dict) else "", "ok": None}
+                if isinstance(block.get("id"), str):
+                    uses[block["id"]] = item
+                out.append(item)
+            elif block.get("type") == "tool_result":
+                use = block.get("tool_use_id")
+                if isinstance(use, str) and use in uses:
+                    uses[use]["ok"] = not block.get("is_error")
+    return out
+
+
+# ---- the probe ---------------------------------------------------------------------------------
+
+def probe(ctx: Context, *, exe: Sequence[str] | None = None,
+          popen: Callable[..., subprocess.Popen[bytes]] = subprocess.Popen) -> tuple[Reading | None, str]:
+    """One minimal request (the probe model, Haiku) to get a fresh usage reading. Returns (reading, error)."""
+    found = program(exe)
+    if found is None:
+        return None, "no claude.exe under .vscode\\extensions"
+    models = ctx.config.get("models")
+    model = models.get("probe") if isinstance(models, Mapping) else None
+    ctx.state.mkdir(parents=True, exist_ok=True)
+    cmd = [*found, "-p", "Reply with just OK.", *BASE_FLAGS, "--model", model if isinstance(model, str) else "haiku",
+           "--tools", ""]
+    try:
+        proc = popen(cmd, cwd=ctx.state, env=child_env(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                     stderr=subprocess.PIPE, creationflags=NO_WINDOW)
+        stdout, stderr = proc.communicate(timeout=120)
+    except subprocess.TimeoutExpired:
+        kill_tree(proc.pid)
+        try:
+            proc.kill()
+        except OSError:
+            pass
+        return None, "the probe timed out"
+    except OSError as err:
+        return None, f"the probe could not be started ({err.strerror or type(err).__name__})"
+    reading: Reading | None = None
+    now = ctx.clock()
+    for raw in stdout.decode("utf-8", "replace").splitlines():
+        try:
+            msg = json.loads(raw)
+        except (ValueError, RecursionError):
+            continue
+        new = usage.parse_event(msg, now, "probe")
+        if new is not None:
+            reading = usage.merge(reading, new)
+    if reading is None:
+        err_text = stderr.decode("utf-8", "replace").strip()[-300:]
+        return None, (f"the probe returned no usage reading (exit {proc.returncode})"
+                      f"{': ' + err_text if err_text else ''}")
+    return reading, ""

@@ -44,6 +44,7 @@ G2 fix review on, planning, checking and fixing run on Opus.
 | 2026-12-20 | G2 fix | The M4/M6 fix checked an owner's name but not its lock key: a name of 147-160 characters passed the first check, then the lock refused it halfway through Take it back | Claude (Sonnet) | Gemini (fix check) | a fix and two tests |
 | 2026-12-20 | G3 brief | The brief gave v1's `item.json` key as `checked` (it is `checks`), kept v1's `-gemini` run id (v2's id rule rejects it), and let a final check fall back to the builder's family (E19 forbids it) | Claude (Opus) | Gemini (brief check) | fixes in the brief |
 | 2026-12-20 | 02 (seen at 16) | On Windows the lock's exclusive create was refused for an instant (`PermissionError`) while the last holder's file was being deleted, and it escaped `lock()`; reads refused during another thread's replace weren't retried either | Claude (Sonnet) | conductor's gate run (`test_proposals` failed once) | the step's retry on Opus: a fix and four tests |
+| 2026-12-20 | 24 | A test's fake `claude` read its stdin in the locale's encoding, not UTF-8 | Claude (Sonnet) | builder (its own full-suite run) | a fix in the test before the report |
 
 The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
 

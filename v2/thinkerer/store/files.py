@@ -15,7 +15,7 @@ import secrets
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 StrPath = str | os.PathLike[str]     # what the functions below take for a file or folder
 
@@ -163,6 +163,15 @@ def append_line(path: StrPath, line: str) -> None:
         f.write(prefix + line.encode("utf-8") + b"\n")     # in append mode every write lands at the end
         f.flush()
         os.fsync(f.fileno())
+
+
+def open_log(path: StrPath) -> TextIO:
+    """A new log, open for writing: UTF-8, "\\n" line ends (no conversion), its folder made. A log is written as the
+    run goes, line by line, so it can't be atomic. The file must not exist yet (FileExistsError: two runs never share a
+    log); the caller writes and flushes each line itself and closes it."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return open(path, "x", encoding="utf-8", newline="\n")
 
 
 def write_text(path: StrPath, text: str) -> None:
