@@ -1,0 +1,90 @@
+# The process log
+
+Kept by the conductor beside the catch log (`CATCHES.md`). The catch log records mistakes in the work; this file records
+how the **process itself** behaved: what the recipe didn't cover, what each part of it earns, every time the user was
+needed, and what each step cost.
+
+**The user's decision (2026-12-20):** nothing in the pipeline is dropped until v2 is complete, so every part keeps
+running and its worth can be measured. The cost of building v2 isn't the benchmark, but it is tracked. The app keeps the
+same log for every app it builds (proposed for recipe 1.2, `RECIPE.md` section 18). Whenever the user was needed and a
+program or a run could have done it instead, that is a candidate for automation, weighed by how often it happens and how
+much it matters. The pipeline is expected to change as more apps are built.
+
+Each group check reads this file with the catch log. The conductor's summary every few groups covers both (RECIPE 10).
+
+---
+
+## 1. Gaps: what the recipe didn't cover
+
+Each line is a decision the conductor had to make without a rule. **Seen** counts how often, across groups. **Weight**
+is how much a wrong decision would cost: *high* (lost work, a wrong result kept, or a stalled build), *medium* (wasted
+quota or a wasted try), *low* (friction).
+
+| # | Date | Where | What happened | What the conductor did | Seen | Weight | Could a program handle it? |
+|---|---|---|---|---|---|---|---|
+| P1 | 2026-12-20 | step 16 | The conductor's full-suite run failed in G2 code (a Windows lock race), not in the step's work. RECIPE 4.4 would have thrown away good work and charged the builder a try | Kept the step's work (saved as a patch first), gave the one Opus try the old code to fix with a test | 1 | high | Yes: if the failing test's files and what it calls aren't in the step's diff, the failure is old code's. Proposed rule 18.4a |
+| P2 | 2026-12-20 | step 24 | The internet dropped mid-step; the builder died with half its work on disk | Resumed the same builder (its context intact) once the user said "continue"; not counted as a try | 1 | medium | Yes: resume automatically when the connection is back (the app's next pass already recovers lost runs). Proposed 18.4b |
+| P3 | 2026-12-20 | step 29 | A brief fix needs the other family's check (6.3), but nothing says whether the build waits for it | Didn't wait: the check went into the G3 group check prompt | 1 | medium | Yes: treat it as an owed check (7.5). Proposed 18.4c |
+| P4 | 2026-12-20 | step 24 | The builder returned with its own full-suite run still going in the background; the conductor's gate run could have collided with it | Waited for the process to end before running the gates; later builders were told to leave nothing running | 1 | medium | Yes: the conductor checks that the run left no process before its gates (in the app, `kill_tree`). Proposed 18.4d |
+| P5 | 2026-12-20 | step 26 | A builder reported "the privacy test skipped"; only the conductor's skip count raised it. It was a second symlink test, misnamed | Listed the skipped tests by name to check | 1 | high (a gate that skips protects nothing) | Yes: gates never skip in the conductor's run, and skipped tests are listed by name against the expected ones. Proposed 18.4e |
+| P6 | 2026-12-20 | every step | `v2\local.toml` isn't in the worktree, so `test_privacy`'s deny list is empty: it wouldn't catch the user's name | The conductor's own diff scan added the name and email address | every step | high | Yes: the privacy gate fails when its deny list is empty where the conductor runs. Proposed 18.4f |
+| P7 | 2026-12-20 | step 29 | An acceptance test could never pass (two of its lines contradicted each other); both families had agreed on it | RECIPE 6.3: planner fix, manifest resealed | 1 | medium | Partly: an acceptance test run against nothing must fail for a stated reason; a cheap check before sealing is that each test's asserts don't contradict one another, which needs a model. Watch for a second case |
+| P8 | 2026-12-20 | every step | Builders' reports say what passed in the end, not what failed along the way, so the acceptance tests' and unit tests' catches before a builder returns aren't counted | – | every step | medium (the parts' worth in section 2 is under-counted) | Yes: the report lists every failure seen before green. Proposed 18.4g |
+| P9 | 2026-12-20 | every step | The conductor can't see the quota used (window %), so RECIPE 4.6's estimate-against-actual can't be kept for v2's own build | Recorded tokens and minutes per step (section 4) instead | every step | low now (high in the app, where 4.6 stops a build) | Yes: read the usage reading at each step boundary. Needs the user's yes to read `state\usage.json` |
+
+## 2. What each part earns
+
+What each part of the pipeline caught, per group. A part that catches nothing for many groups is a candidate to drop,
+**but only after v2 is complete** (the user, 2026-12-20).
+
+| Part | G3: runs | G3: caught | Notes |
+|---|---|---|---|
+| Builder's own unit tests and gate runs | 17 steps | not recorded (P8) | one builder caught its own test's encoding mistake (step 24) |
+| Acceptance tests, run by the builder | 17 | not recorded (P8); found one wrong acceptance test (step 29) | |
+| Conductor's acceptance run (0 skips) | 18 | 0 | every step's acceptance tests passed when the conductor ran them |
+| Conductor's full-suite run | 18 | 1 (step 16: the lock race in G2 code) | |
+| Conductor's skip count (passed never drops) | 18 | 0 real; 1 false alarm looked into (P5) | |
+| Conductor's gate-file check (5.3) | 18 | 0 | |
+| Conductor's diff scan for private data | 18 | 0 | the only privacy check with the user's name in it (P6) |
+| Conductor reading each report (RECIPE 12, extra) | 17 | 0 new: every point was already in the builder's final message | kept until v2 is complete |
+| Retry on the strong model (Opus) | 1 (step 16) | fixed it | |
+| Planner's brief fix (6.3) | 1 (step 29) | fixed the test | |
+| Brief check (Gemini) | 1 (before G3) | 3 (CATCHES: the G3 brief line) | missed P7 |
+| Group check (Gemini) | – | – | G3's is next |
+
+## 3. When the user was needed
+
+Every time the build waited for the user or the user stepped in, whether or not it was planned. **By design** means the
+recipe asks for it (an approval, starting Gemini by hand now). The rest are candidates for automation.
+
+| Date | Step | Why | By design? | Could it be automated? | Seen | Weight |
+|---|---|---|---|---|---|---|
+| 2026-12-20 | step 24 | The internet dropped; the session sat idle until the user typed "please continue" | no | yes (P2) | 1 | medium: a night of quota lost while the user sleeps |
+| 2026-12-20 | after step 30 | Gemini's group check has to be started by the user with a prompt from Claude | yes, for building v2 (RECIPE 12) | in the app, yes: the runner starts the check | every group | low |
+| 2026-12-20 | step 16 | The user asked what happens if the internet drops while they sleep | no (a question, not a stop) | partly: the conductor could say up front what stops an unattended session and how it recovers | 1 | low |
+
+## 4. Cost
+
+The builder's tokens, tool calls and minutes as the subagent reported them; the conductor's own use isn't measured (P9).
+The brief's estimate is in % of a 5-hour window.
+
+| Step | Builder | Tokens | Tool calls | Minutes | Brief's estimate | Notes |
+|---|---|---|---|---|---|---|
+| 14 | Sonnet | 130,371 | 23 | 4.4 | 4% | |
+| 15 | Sonnet | 132,240 | 30 | 7.3 | 7% | |
+| 16 | Sonnet + Opus retry | 117,019 + 134,974 | 25 + 57 | 6.8 + 10.4 | 5% | the retry fixed G2 code (P1) |
+| 17 | Sonnet | 105,965 | 23 | 4.9 | 7% | |
+| 18 | Sonnet | 84,912 | 19 | 3.3 | 7% | |
+| 19 | Sonnet | 121,534 | 35 | 5.0 | 4% | |
+| 20 | Sonnet | 143,273 | 35 | 5.4 | 7% | |
+| 21 | Sonnet | 240,685 | 65 | 12.6 | 6% | `queue.py` about 580 lines |
+| 22 | Sonnet | 95,299 | 23 | 3.9 | 6% | |
+| 23 | Sonnet | 134,032 | 36 | 3.9 | 6% | |
+| 24 | Sonnet | ? + 231,287 | ? + 7 | ? + 7.4 | 7% | cut off by the internet; the part before isn't reported (P2) |
+| 25 | Sonnet | 260,581 | 50 | 15.7 | 7% | `agy.py` about 800 lines against the brief's 500 |
+| 26 | Sonnet | 193,989 | 45 | 11.1 | 5% | |
+| 27 | Sonnet | 262,601 | 59 | 11.2 | 7% | |
+| 28 | Sonnet | 157,484 | 125 | 22.8 | 6% | `trigger.py` about 920 lines against the brief's 650 |
+| 29 | Sonnet + Opus planner | 172,608 + 55,666 | 40 + 13 | 7.1 + 1.2 | 5% | the planner fixed an acceptance test (P7) |
+| 30 | Sonnet | 160,235 | 38 | 9.8 | 6% | |
+| **G3** | | **about 2.93 M** (step 24's first part not counted) | | **about 2.6 h** | **102%** | |

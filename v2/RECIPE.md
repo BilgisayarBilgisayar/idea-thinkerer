@@ -940,6 +940,67 @@ lines, then the G2 group check's findings and what came of them.
 | 2026-12-19 | **Version 1.1**, under section 11: the gate `test_clocks.py` (a file's time only against the real clock), and NaN, Infinity and out-of-range numbers in silent question 1 | catch log: the clock mistake three times (step 02, G2 M8, S13); bad numbers twice (G2 M5, S9). Checked by Gemini in the G2 fix check; approved by the user on 2026-12-20 (13.1) |
 | 2026-12-19 | Carried into SPEC.md, PLAN.md and FEATURES.md (E39–E60); V2-PROMPT 6, 7 and 9 and PLAN's "How each step goes" now point here (14.6); the format of a `## Checked by` section moved here from V2-PROMPT 7 (7.1) | one home for the process |
 
+---
+
+## 18. Proposed for version 1.2 (draft: not in effect)
+
+Drafted by Claude (Opus) on 2026-12-20 from the user's decision of that day and the process log of building G3
+(`v2\steps\PROCESS.md`). Under section 13 it takes effect only after Gemini's check and the user's yes, from the next
+group of each build. Once approved, it is carried into SPEC.md, PLAN.md and FEATURES.md in the same commit (13.3).
+
+### 18.1 The user's decision (2026-12-20)
+
+- **Nothing is dropped while v2 is being built.** Every part of this recipe keeps running until v2 is complete, so there
+  is evidence of what each part is worth. The cost of building v2 is tracked, but it isn't the benchmark.
+- **The app does the same for every app it builds.** Every time the user was needed while building an app (an
+  approval, an answer, a mistake to sort out, anything), the record says why, and whether a program or a run could have
+  done it. If one could, it becomes a candidate for automation, weighed by how often it happens and how much it matters.
+- **The pipeline evolves** as more apps are built, and that log is what it evolves from.
+
+### 18.2 The process log (beside section 10's catch log)
+
+Now `v2\steps\PROCESS.md`; in the app, one record per work item next to its catch log, summed across items. It holds:
+
+1. **Gaps:** each decision the conductor had to make because this recipe had no rule: what happened, what was done,
+   how often it has been seen, its weight (high: lost work, a wrong result kept, or a stalled build; medium: wasted quota
+   or a try; low: friction), and whether a program could handle it.
+2. **What each part earns:** per group, how often each part ran and what it caught (the gates, the acceptance tests,
+   the conductor's checks, the retries, every check by the other family).
+3. **When the user was needed:** each stop or step-in, with *by design* or not, whether it could be automated, how often
+   and its weight.
+4. **Cost:** per step, the run's tokens, minutes and, where it can be read, the window %, next to the plan's estimate
+   (4.6), and each module's size next to the brief's guess.
+
+Every group check reads it along with the catch log. The conductor's summary every few groups covers it (section 10).
+
+### 18.3 From the log to a change (extends section 11)
+
+- A **gap** seen twice, or once with a high weight, becomes a proposed rule.
+- A **stop for the user** that could have been automated, seen twice or once with a high weight, becomes a proposed
+  automation, with what it would cost and what could go wrong without the user.
+- A **part that catches nothing** over many groups becomes a proposal to drop or merge it. For v2 itself, only after v2
+  is complete (18.1); in the app, only on the log's evidence.
+- Each proposal goes to the user with its evidence (the log's lines). The user decides, as with every change here (13).
+
+### 18.4 Rules proposed from G3's log
+
+a. **A gate that fails in code the step didn't touch** (the failing test's module and what it calls are not in the
+   step's diff) is not the builder's try. The step's work is kept. The building family's strong model fixes the old code
+   with a test that fails without the fix, in the same commit as the step, and the catch log names the step that built
+   the old code. (PROCESS P1)
+b. **A run cut off by a lost connection** is resumed (the same session, its work kept) when the connection is back,
+   without waiting for the user. If it can't be resumed, a fresh run starts and keeps the work on disk. Neither is a try.
+   (P2)
+c. **A brief fix's check by the other family** (6.3) doesn't hold up the build: it is owed (7.5) and goes into the next
+   check of that family. (P3)
+d. **Before the conductor's gates,** no process the run started is still alive (in the app, `kill_tree`). (P4)
+e. **Gates never skip in the conductor's run** (privacy, types, sizes, features, clocks, the acceptance manifest), and
+   every skipped test is listed by name against the expected ones (unbuilt steps' acceptance tests and declared
+   environment skips). (P5)
+f. **The privacy gate fails when its deny list is empty** where the conductor runs it. (P6)
+g. **A step's report lists every failure seen before green** (which test, and what it caught), so section 18.2's
+   "what each part earns" counts the catches made before the builder returns. (P8)
+
 ## Checked by Gemini Neon (2026-12-19)
 - Fixed contradiction between 2.2 ("waits for that quota") and 7.5 ("owed") and the `low`-default deadlock: 5-hour waits still wait (SPEC 5.5), while a spent weekly limit for *either* family (not only Gemini) skips the check and marks it owed; clarified that user-disabled checks (2.3) are skipped, not owed, and an owed plan check is noted in the guide book.
 - Fixed 2.3 (strict apps) against E36, S033 and X048: gave strict-app checks a separate About switch from "Let Gemini work on it too" (which controls building), defaulted existing registered strict apps (no guide book) to checks off so code-sharing rules aren't breached silently, extended the S033 copy check to Gemini runs, and fixed the overstatement of X048 in 2.3 and 9 (X048 covers plain-folder copies; git skips untracked files and 5.1's privacy scan catches tracked keys).
