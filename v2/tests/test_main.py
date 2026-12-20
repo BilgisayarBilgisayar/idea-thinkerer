@@ -7,8 +7,11 @@ import os
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 from thinkerer import __main__ as cli
+from thinkerer.context import NoDataRoot
+from thinkerer.store import files
 
 COMMANDS = ["pass", "web", "shortcut", "schedule", "copy-data", "migrate", "unmigrate", "facts", "shadow"]
 V1_MESSAGE = ("--model, --effort, --only, --projects, --target, --ubuntu and the --test options "
@@ -24,6 +27,11 @@ def run(*argv):
         except SystemExit as stop:
             code = stop.code if isinstance(stop.code, int) else 1
     return code, out.getvalue(), err.getvalue()
+
+
+def accepted(*argv):
+    """check_pass's verdict on a `pass` command line: None when the line is accepted. Nothing is started."""
+    return cli.check_pass(cli.build_parser().parse_args(["pass", *argv]))
 
 
 class HelpTests(unittest.TestCase):
@@ -75,12 +83,11 @@ class ForceOrDryRunTests(unittest.TestCase):
                 self.assertIn(V1_MESSAGE, " ".join(err.split()))
 
     def test_each_flag_passes_with_force_or_dry_run(self):
-        """Z08: with --force, and with --dry-run, the same flags are accepted (pass is built in step 28: exit 3)."""
+        """Z08: with --force, and with --dry-run, the same flags are accepted (check_pass: no pass is started)."""
         for flag in self.FLAGS:
             for gate in ("--force", "--dry-run"):
                 with self.subTest(flag=flag, gate=gate):
-                    code, _, err = run("pass", gate, *flag)
-                    self.assertEqual(code, 3, err)
+                    self.assertIsNone(accepted(gate, *flag))
 
     def test_ubuntu_alone_is_refused(self):
         """Z08, finding 16: --ubuntu alone is refused, like the others (v1 let it through)."""
@@ -88,8 +95,7 @@ class ForceOrDryRunTests(unittest.TestCase):
 
     def test_the_reply_lane_needs_no_force(self):
         """SPEC 5.6: --soon message --only reply --target NAME passes without --force or --dry-run."""
-        code, _, err = run("pass", "--soon", "message", "--only", "reply", "--target", "x")
-        self.assertEqual(code, 3, err)
+        self.assertIsNone(accepted("--soon", "message", "--only", "reply", "--target", "x"))
 
     def test_the_reply_lane_is_narrow(self):
         """SPEC 5.6: --only reply without --soon message, or with another manual flag, still needs --force."""
@@ -103,7 +109,7 @@ class ForceOrDryRunTests(unittest.TestCase):
                 code, _, err = run("pass", *argv)
                 self.assertEqual(code, 2)
                 self.assertIn("need --force or --dry-run", " ".join(err.split()))
-        self.assertEqual(run("pass", "--force", "--only", "reply")[0], 3)
+        self.assertIsNone(accepted("--force", "--only", "reply"))
 
     def test_bad_values_and_unknown_flags(self):
         """Z08, Z10: --only nonsense, a bad effort or model, test seconds that aren't above 0, and --once are refused."""
@@ -113,7 +119,7 @@ class ForceOrDryRunTests(unittest.TestCase):
                      ["--once"], ["--soon", "bogus"]):
             with self.subTest(argv=argv):
                 self.assertEqual(run("pass", *argv)[0], 2)
-        self.assertEqual(run("pass", "--force", "--model", "claude-opus-4-5", "--effort", "max")[0], 3)
+        self.assertIsNone(accepted("--force", "--model", "claude-opus-4-5", "--effort", "max"))
 
     def test_status_and_calibrate_go_with_nothing_but_data(self):
         """Z08: --status and --calibrate are refused with any other option, and accepted with --data."""
@@ -121,19 +127,19 @@ class ForceOrDryRunTests(unittest.TestCase):
                      ["--status", "--soon"], ["--calibrate", "--only", "map", "--force"]):
             with self.subTest(argv=argv):
                 self.assertEqual(run("pass", *argv)[0], 2)
-        self.assertEqual(run("pass", "--status", "--data", "x")[0], 3)
-        self.assertEqual(run("pass", "--calibrate")[0], 3)
+        self.assertIsNone(accepted("--status", "--data", "x"))
+        self.assertIsNone(accepted("--calibrate"))
 
     def test_soon_values(self):
         """--soon takes now (also when it has no value), ui, chain, wake and message."""
         for argv in (["--soon"], ["--soon", "now"], ["--soon", "ui"], ["--soon", "chain"], ["--soon", "wake"],
                      ["--soon", "message"]):
             with self.subTest(argv=argv):
-                self.assertEqual(run("pass", *argv)[0], 3)
+                self.assertIsNone(accepted(*argv))
 
 
 class NotBuiltTests(unittest.TestCase):
-    CASES = [(["pass"], "28"), (["web"], "62"), (["shortcut"], "62"), (["schedule", "show"], "30"),
+    CASES = [(["web"], "62"), (["shortcut"], "62"), (["schedule", "show"], "30"),
              (["migrate"], "85"), (["unmigrate"], "87"), (["facts", "."], "84"),
              (["shadow"], "97")]
 
@@ -180,6 +186,47 @@ class NotBuiltTests(unittest.TestCase):
     def test_no_command_is_an_error(self):
         """Without a command the command line is refused (exit 2)."""
         self.assertEqual(run()[0], 2)
+
+
+class PassCommandTests(unittest.TestCase):
+    """Step 28: `pass` makes its context and hands the pass to `trigger.main`. Nothing real is started: `trigger.main` is a fake."""
+
+    def test_no_data_root_is_exit_1_with_the_reason(self):
+        """Z16: a pass with no data folder says why on stderr, exits 1 and starts nothing (no fall-back onto v1's data)."""
+        with mock.patch.object(cli.Context, "load", side_effect=NoDataRoot("No data folder: give --data")), \
+                mock.patch.object(cli.trigger, "main") as started:
+            code, out, err = run("pass", "--force", "--model", "opus")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("No data folder", err)
+        started.assert_not_called()
+
+    def test_the_pass_gets_the_data_root_and_its_exit_code(self):
+        """Z16: `--data` is the context's root, the command line goes to `trigger.main` as it is, and its code is the exit code."""
+        with support.temp_root() as root, mock.patch.object(cli.trigger, "main", return_value=7) as started:
+            code, _, _ = run("pass", "--dry-run", "--only", "map", "--data", str(root))
+            self.assertEqual(code, 7)
+            ctx, args = started.call_args.args
+            self.assertEqual(ctx.data, root.resolve())
+            self.assertEqual((args.dry_run, args.only, args.force), (True, "map", False))
+
+    def test_projects_replaces_the_projects_of_the_data_root(self):
+        """Z08: `--projects FILE` puts that file's projects in the context in place of the data root's projects.toml."""
+        with support.temp_root() as root, mock.patch.object(cli.trigger, "main", return_value=0) as started:
+            files.write_text(root / "projects.toml", '[projects.real]\npath = "C:/real"\n')
+            other = root / "test-projects.toml"
+            files.write_text(other, '[projects.demo]\npath = "C:/demo"\n')
+            run("pass", "--dry-run", "--data", str(root))
+            self.assertEqual(list(started.call_args.args[0].projects), ["real"])
+            run("pass", "--dry-run", "--projects", str(other), "--data", str(root))
+            self.assertEqual(list(started.call_args.args[0].projects), ["demo"])
+
+    def test_the_data_root_is_never_the_code_or_a_v1_folder(self):
+        """Z16: a data root inside the code folder is refused with exit 1 (it would mix data into the repository)."""
+        with mock.patch.object(cli.trigger, "main") as started:
+            code, _, err = run("pass", "--data", str(support.CODE / "tmp-data"))
+        self.assertEqual(code, 1)
+        self.assertIn("code folder", err)
+        started.assert_not_called()
 
 
 class GitignoreTests(unittest.TestCase):

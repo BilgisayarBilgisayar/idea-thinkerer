@@ -6,8 +6,9 @@ Model: v1's `idle_runner.trigger` up to the run, `acquire_lock`, `recover_lost_r
 as `World`; the tests replace each. The words of every decision, log line and note are v1's, since the shadow
 comparison of SPEC 10 reads them; the new sentences are the environment check's (RECIPE 4.4).
 
-Part 2 (step 28) adds the run itself, the warm pings and the end of the pass. Until then a decision to run ends the
-loop. The pass uses `ctx.clock()`; a file's time is a real time (`# real time:` says so where it is read).
+Part 2 (step 28) is the run itself (`run_task`), the warm pings, STATUS.md, the chained pass and `main`: the command
+line's pass, with its crash notice. The pass uses `ctx.clock()`; a file's time is a real time (`# real time:` says so
+where it is read), and so is the life of a running process.
 """
 from __future__ import annotations
 
@@ -18,9 +19,12 @@ import math
 import os
 import re
 import shutil
+import subprocess
+import sys
 import time
+import traceback
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -29,9 +33,10 @@ from ..config import Config
 from ..store import files, ideas, runs, state
 from ..store import work as work_store
 from ..store.runs import LATEST, RunRecord
-from . import activity, agy, claude, decide, phases, queue, quota, usage, wsl
-from .decide import Decision, Snapshot
-from .phases import Registry, RunResult, RunSpec
+from ..store.work import Work
+from . import activity, agy, bases, calibrate, claude, decide, phases, queue, quota, status, usage, wsl
+from .decide import Decision, Snapshot, Task
+from .phases import Phase, Registry, RunResult, RunSpec
 from .queue import Queue, TaskSource
 from .usage import Reading
 
@@ -61,10 +66,15 @@ class Hooks:
     active: Callable[[Context], Mapping[str, str]] | None = None            # E59
     env_checks: Sequence[Callable[[Context, RunSpec], str | None]] = ()     # E48: the emulator, a package host
     status_sections: Callable[[Context], list[str]] | None = None
+    # What `bases.keep_warm` needs from the flows (step 28): a work's title by its proposal name, id or app; and whether a
+    # step of the work would run in Ubuntu with commands now, with its network and its deny rules (R050).
+    titles: Callable[[Context], Mapping[str, str]] | None = None
+    base_settings: Callable[[Context, Work], tuple[bool, dict[str, Any], list[str]]] | None = None
 
 
-def _no_spawn(ctx: Context) -> None:
-    """The default of `World.spawn` until step 28 (`spawn_pass`): no chained pass."""
+def _spawn(ctx: Context) -> None:
+    """The default of `World.spawn`: the next pass of a keep-going build, started detached (Z15)."""
+    spawn_pass(ctx)
 
 
 @dataclass
@@ -79,7 +89,8 @@ class World:
     ubuntu: Callable[[Context, float], dict[str, Any]] = wsl.status
     find_claude: Callable[[], Path | None] = activity.find_claude
     find_agy: Callable[[], str | None] = agy.find_agy
-    spawn: Callable[[Context], None] = _no_spawn                            # spawn_pass, step 28
+    ubuntu_cached: Callable[[Context], dict[str, Any]] = wsl.cached         # the last check, for STATUS.md: never starts Ubuntu
+    spawn: Callable[[Context], None] = _spawn                               # Z15
 
 
 @dataclass
@@ -100,6 +111,7 @@ class Pass:
     runs_done: int = 0
     last_ok: bool = False
     last_keep_going: bool = False
+    offline: bool = False
 
 
 def say(text: str) -> None:
@@ -389,6 +401,256 @@ def plan(ctx: Context, args: argparse.Namespace, hooks: Hooks, world: World, cfg
                        active=active)
 
 
+# ---- one run (SPEC 5.4) --------------------------------------------------------------------------------
+
+STEP_PHASE = "step"                 # the phase whose first try starts as a copy of a shared start (R039)
+REPLY_WIDTH = 500                   # characters of a run's reply and stderr a record keeps (v1)
+CRASH_NAME = "trigger-crash"
+
+
+def ubuntu_wanted(cfg: Mapping[str, Any], args: argparse.Namespace) -> bool:
+    """Z09: build steps run in Ubuntu's sandbox when `[ubuntu] build_steps` is on, or for a manual `--force --ubuntu` run."""
+    table = cfg.get("ubuntu")
+    on = isinstance(table, Mapping) and table.get("build_steps") is True
+    return on or (_flag(args, "force") and _flag(args, "ubuntu"))
+
+
+def _model_and_effort(task: Task, phase: Phase, cfg: Config, args: argparse.Namespace,
+                      tries: int) -> tuple[str | None, str | None]:
+    """The model and effort given to `phases.build_spec` in place of its own, v1's rules for each player. Claude: `--model` and
+    `--effort`, and medium for a stuck-step review; otherwise the phase's own (None). agy: Gemini's effort table
+    (`queue.gemini_effort`, keyed "unstuck" or "check" for those phases, or by `task.data["effort_key"]`), and the agy model
+    of the job (a step that already failed moves up to the strong one)."""
+    given_model, given_effort = _opt(args, "model"), _opt(args, "effort")
+    base = phases.effort_for(cfg, phase.role)
+    unstuck = phase.checks == "unstuck"
+    if task.player == "gemini":
+        raw = task.data.get("effort_key")
+        key = raw if isinstance(raw, str) else "unstuck" if unstuck else "check" if phase.checks in ("plan", "brief") else None
+        effort: str | None = given_effort or queue.gemini_effort(cfg, phase.job, base, key=key)
+    else:
+        effort = given_effort or ("medium" if unstuck else None)
+    if task.player == "claude":
+        return given_model, effort
+    model = given_model or queue.agy_model(cfg, task.player, phase.job, effort or base,
+                                           kind="check" if phase.checks else None, retry=tries >= 1)
+    return model, effort or base
+
+
+def _brief_name(task: Task, work: Work) -> str:
+    """The brief a step follows: the one its task names, else the one that covers it, else its own (v1)."""
+    named = task.data.get("brief")
+    if isinstance(named, str) and named:
+        return named
+    return work_store.briefs_written(work.dir).get(task.step) or work_store.brief_path(work.dir, task.step).name
+
+
+def _run_record(task: Task, phase: Phase, spec: RunSpec, result: RunResult, ok: bool, note: str,
+                copy: bool) -> RunRecord:
+    """The record of a finished run: v1's fields, the phase, the cost key and the player (E20), and in `extra` what the run's
+    sandbox, denials, commands and copy of a shared start were."""
+    return runs.record(
+        id=result.run_id, kind=task.kind, title=task.title, target=task.target, app=task.app, work=task.work,
+        phase=phase.name, cost_key=phase.cost_key, lane=spec.lane, ok=ok, note=note, stop=result.stop,
+        started=result.started, ended=result.ended, usage_before=result.usage_before, usage_after=result.usage_after,
+        cost_usd=result.cost_usd, model=spec.model, effort=spec.effort, player=task.player, log=result.log or None,
+        sandbox_enabled=result.sandbox_enabled, denials=len(result.denials), ubuntu=result.ubuntu,
+        exit_code=result.exit_code, reply=result.reply[:REPLY_WIDTH], stderr=result.stderr[-REPLY_WIDTH:],
+        base="copy" if copy else "", commands=claude.command_record(result.commands))
+
+
+def _say_result(record: RunRecord) -> None:
+    say(f"{'OK' if record.ok else 'FAILED'}: {record.title[:80]} ({record.stop}; 5-hour usage {record.usage_before} -> "
+        f"{record.usage_after}){' ' + record.note if record.note else ''}")
+
+
+def _note_task(ctx: Context, task: Task) -> None:
+    """Put the task now running into the pass lock, for "what is it doing now"; failing to is never the run's end."""
+    try:
+        state.note_task(ctx, task.title, app=task.app, work=task.work)
+    except (OSError, files.Locked) as err:
+        ctx.log.warning("could not note the running task (%s)", type(err).__name__)
+
+
+def _last_run(ctx: Context, task: Task, phase: Phase, result: RunResult, ok: bool) -> None:
+    """The work's `last_run` (v1's): the page shows it, and items take turns by its time. A run that never reached its player
+    changed nothing, so it isn't one."""
+    if not task.app or not task.work or result.stop.startswith(runs.UNREACHED):
+        return
+    last: dict[str, Any] = {"id": result.run_id, "phase": phase.name, "step": task.step, "stop": result.stop, "ok": ok,
+                            "at": ctx.clock(), "log": result.log, "shell": result.ubuntu}
+    if task.player != "claude":
+        last["player"] = task.player
+    try:
+        work_store.update_item(ctx, task.app, task.work, {"last_run": last})
+    except (OSError, ValueError, files.Locked) as err:          # no item.json, or an unsafe name, or a busy lock
+        ctx.log.warning("could not note %s's last run (%s)", task.work, type(err).__name__)
+
+
+def _note_try(ctx: Context, key: str, verdict: str) -> None:
+    try:
+        runs.note_try(ctx, key, verdict)
+    except (OSError, files.Locked) as err:
+        ctx.log.warning("could not count a try of %s (%s)", key, type(err).__name__)
+
+
+def _fallback_key(task: Task) -> str:
+    """The tries key of a task whose phase can't give one (nobody registered it): `store.runs.tries_key` when the task has
+    what the key of its kind needs, else a key of its own, so a planning bug still counts and can't loop."""
+    try:
+        return runs.tries_key(task.kind, line=task.target, proposal=task.target, work=task.work, phase=task.phase,
+                              step=task.step, app=task.app, key=task.target)
+    except ValueError:
+        return f"{task.kind}:{task.app or task.target}:{task.phase or ''}:{task.step}"
+
+
+def _crash(ctx: Context, task: Task, phase: Phase | None, key: str | None, err: Exception, now: float,
+           records: list[RunRecord]) -> None:
+    """A run that raised instead of finishing: its traceback in `logs\\<date>\\`, a crash record, and a failed try (v1)."""
+    ctx.log.exception("the run of %r crashed", task.title)
+    cost = phase.cost_key if phase is not None else runs.legacy_cost_key({"kind": task.kind, "title": task.title})
+    record = runs.crash_record(
+        kind=task.kind, title=task.title, target=task.target, app=task.app, work=task.work,
+        phase=phase.name if phase is not None else task.phase, cost_key=cost if cost in runs.COST_KEYS else "step",
+        lane="reply" if task.kind == "reply" else "main", error=err, trace_path=None, now=now)
+    trace = ctx.logs / _stamp(now, "%Y-%m-%d") / f"{record.id}.txt"
+    try:
+        files.write_text(trace, "".join(traceback.format_exception(err)))
+        record = replace(record, log=str(trace))
+    except OSError as failed:
+        ctx.log.warning("could not write the traceback (%s)", type(failed).__name__)
+    runs.append(ctx, record)
+    records.append(record)
+    _note_try(ctx, key or _fallback_key(task), "count")
+
+
+def run_task(ctx: Context, task: Task, args: argparse.Namespace, hooks: Hooks, world: World, cfg: Config,
+             reading: Reading | None, now: float, *, decision: Decision | None = None,
+             waits: list[Decision] | None = None) -> list[RunRecord]:
+    """SPEC 5.4: one task on its player. The phase is the registry's (`task.phase`, else its kind); the run's spec is
+    `phases.build_spec` with the model and effort of the player; the environment is checked (E48: a problem ends the run
+    before it starts, as `waits`' decision, and isn't a try); a Claude step starts as a copy of its shared start; the
+    run goes to `world.claude_run` or `world.agy_run`; `phase.settle` says whether it did its job; the record is made by
+    `store.runs.record` and appended, and the try counted (`store.runs.try_verdict`). The records, a shared start's first.
+    An exception anywhere is a crash record and a failed try, so a planning bug can't loop (silent question 1)."""
+    records: list[RunRecord] = []
+    phase: Phase | None = None
+    key: str | None = None
+    try:
+        phase = hooks.registry.get(task.phase or task.kind)
+        key = phase.tries_key(task)
+        _execute(ctx, task, phase, key, args, hooks, world, cfg, reading, now, decision, waits, records)
+    except Exception as err:
+        _crash(ctx, task, phase, key, err, now, records)
+    return records
+
+
+def _execute(ctx: Context, task: Task, phase: Phase, key: str, args: argparse.Namespace, hooks: Hooks, world: World,
+             cfg: Config, reading: Reading | None, now: float, decision: Decision | None, waits: list[Decision] | None,
+             records: list[RunRecord]) -> None:
+    force = _flag(args, "force")
+    tries = runs.attempts(ctx).get(key, 0)
+    if task.player != "claude" and task.player not in AGY_PLAYERS:
+        raise ValueError(f"no player {task.player!r} can run a task")
+    task.data["ubuntu"] = ubuntu_wanted(cfg, args)                  # Z09: for the step's setup to read
+    lane = "reply" if task.kind == "reply" else "main"
+    model, effort = _model_and_effort(task, phase, cfg, args, tries)
+
+    def make_spec() -> RunSpec:
+        return phases.build_spec(ctx, phase, task, failures=tries, model=model, effort=effort, lane=lane)
+
+    spec = make_spec()
+    waiting = environment_wait(ctx, decision if decision is not None else Decision("run", [], task), spec, hooks, world, now)
+    if waiting is not None:
+        say(f"{waiting.action.upper()}: " + "; ".join(waiting.reasons))
+        if waits is not None:
+            waits.append(waiting)
+        return
+    say(f"Running {task.kind}: {task.title[:80]} ...")
+    _note_task(ctx, task)
+    meta_windows = state.meta(ctx).get("own_windows")
+    own = quota.is_own_window(reading, meta_windows if isinstance(meta_windows, list) else [], now)
+    run_cfg = quota.run_config(cfg, own and not force)
+    side = world.ubuntu(ctx, now) if spec.ubuntu else None
+    wrap_after, kill_after = getattr(args, "test_wrap_up_after", None), getattr(args, "test_kill_after", None)
+
+    def claude_run(s: RunSpec) -> RunResult:
+        return world.claude_run(ctx, s, run_cfg, before=reading, ubuntu=side if s.ubuntu else None,
+                                watch_user=not (force or task.keep_going), test_wrap_after=wrap_after,
+                                test_kill_after=kill_after)
+
+    def keep(record: RunRecord) -> None:
+        runs.append(ctx, record)
+        records.append(record)
+
+    work = work_store.load_work(ctx, task.app, task.work) if task.app and task.work else None
+    base: dict[str, Any] | None = None
+    if task.player == "claude" and phase.name == STEP_PHASE and tries == 0 and work is not None:
+        base, base_record = bases.step_base(ctx, task, work, spec, _brief_name(task, work), run_cfg, run=claude_run, now=now)
+        if base_record is not None:
+            keep(base_record)
+        if base is None and base_record is not None and not base_record.stop.startswith("finished"):
+            _say_result(base_record)                    # cut short by quota or the user: the step waits for the next pass
+            return
+        if base is not None and work is not None:
+            task.data["base"], task.data["base_changes"] = base, bases.fork_changes(work, base)
+            spec = make_spec()                          # the phase's prompt reads the copy it is
+            spec.resume = str(base["id"])
+            spec.meta["base"] = base["id"]
+    if task.player == "claude":
+        result = claude_run(spec)
+    else:
+        def read_quota() -> dict[str, Any] | None:
+            text = world.gemini_read()
+            return quota.parse_quota(text, ctx.clock()) if isinstance(text, str) else None
+
+        result = world.agy_run(
+            ctx, spec, run_cfg, before=quota.fresh_quota(ctx.state, now, world.gemini_read), model=spec.model, ubuntu=side,
+            watch_user=False, five_cap=quota.player_limits(cfg, ctx.settings, task.player, now)["five_hour_cap"],
+            test_wrap_after=wrap_after, test_kill_after=kill_after, read_quota=read_quota)
+    copy_failed = base is not None and not result.session_id        # the shared start couldn't be copied: not the step's fault
+    if base is not None and work is not None:
+        try:
+            bases.settle_base(ctx, work, base, result, copy_failed)
+        except (OSError, ValueError, files.Locked) as err:
+            ctx.log.warning("could not settle the shared start (%s)", type(err).__name__)
+    settled = phase.settle(ctx, task, result)
+    record = _run_record(task, phase, spec, result, settled.ok, settled.note, base is not None)
+    keep(record)
+    _note_try(ctx, key, runs.try_verdict(settled.ok, result.stop, did_not_start=copy_failed))
+    _last_run(ctx, task, phase, result, settled.ok)
+    _say_result(record)
+
+
+# ---- the next pass (Z09, Q058, Z15) ----------------------------------------------------------------------
+
+def chain_needed(runs_done: int, max_runs: int, last_ok: bool, last_keep_going: bool, paused: bool, force: bool) -> bool:
+    """Q058: start the next pass right away only when this pass stopped at its run limit, in a whole-project build that is
+    going well (the user's request of 2026-12-03). Any other stop (a limit, a failure, a pause, nothing to do, a manual
+    run) waits for the next 15-minute check."""
+    return not force and not paused and last_ok and last_keep_going and runs_done >= max_runs
+
+
+DETACHED, NEW_GROUP, NO_WINDOW, BREAKAWAY = 0x00000008, 0x00000200, 0x08000000, 0x01000000
+
+
+def spawn_pass(ctx: Context, *, popen: Callable[..., Any] = subprocess.Popen) -> None:
+    """Z15: a new pass, `pythonw.exe -m thinkerer pass --data <root> --soon chain` in v2's folder, detached and without a
+    window, outside the scheduled task's job when it allows (v1's flags). Never raises: a pass that can't start waits for the
+    next scheduled one."""
+    exe = Path(sys.executable).with_name("pythonw.exe")
+    program = str(exe) if exe.exists() else sys.executable
+    command = [program, "-m", "thinkerer", "pass", "--data", str(ctx.data), "--soon", "chain"]
+    for extra in (BREAKAWAY, 0):
+        try:
+            popen(command, cwd=str(ctx.code), close_fds=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                  stderr=subprocess.DEVNULL, creationflags=DETACHED | NEW_GROUP | NO_WINDOW | extra)
+            return
+        except (OSError, ValueError):
+            continue
+    ctx.log.warning("could not start the chained pass; the next scheduled one will")
+
+
 # ---- the pass ------------------------------------------------------------------------------------------
 
 def _recover(p: Pass, label: str, action: Callable[[], object]) -> None:
@@ -426,6 +688,7 @@ def go_offline(p: Pass, now: float) -> None:
     log_decision(p.ctx, d, now)
     state.save_decision(p.ctx, decide.to_dict(d))
     p.decision = d
+    p.offline = True
 
 
 def snapshot(p: Pass, q: Queue, now: float) -> Snapshot:
@@ -460,6 +723,25 @@ def probe(p: Pass, d: Decision, now: float) -> bool:
     return True
 
 
+def go_run(p: Pass, d: Decision, now: float) -> bool:
+    """SPEC 5.1 part 4.4: the decided task runs, its record is kept, and the loop goes round again unless the run was forced,
+    didn't go well, or this was the pass's last run (`max_runs_per_trigger`). True when it goes round again."""
+    task = d.task
+    if task is None:                          # a decision to run always names its task
+        return False
+    ctx, args = p.ctx, p.args
+    waits: list[Decision] = []
+    records = run_task(ctx, task, args, p.hooks, p.world, p.cfg, p.reading, now, decision=d, waits=waits)
+    if waits:                                 # the environment isn't ready (E48): this pass ends; the decision says why
+        p.decision = waits[0]
+        return False
+    p.runs_done += 1
+    p.last_ok = bool(records) and records[-1].ok
+    p.last_keep_going = task.keep_going
+    p.reading = usage.load(ctx.state) or p.reading        # the run's own readings
+    return not (_flag(args, "force") or not p.last_ok or p.runs_done >= p.cfg["runs"]["max_runs_per_trigger"])
+
+
 def step(p: Pass) -> bool:
     """One turn of SPEC 5.1's loop: PAUSE and the settings again (Z13), the upkeep (Z14), the queue, the decision, and a
     probe. True when the loop goes round again."""
@@ -490,7 +772,7 @@ def step(p: Pass) -> bool:
     state.save_decision(ctx, decide.to_dict(d))
     if d.action == "probe":
         return probe(p, d, now)
-    return False                              # a run: step 28 runs it and goes round again
+    return go_run(p, d, now)
 
 
 def body(ctx: Context, args: argparse.Namespace, hooks: Hooks, world: World, *, locked: bool) -> Pass:
@@ -509,10 +791,57 @@ def body(ctx: Context, args: argparse.Namespace, hooks: Hooks, world: World, *, 
     return p
 
 
+def _warm(p: Pass, now: float) -> None:
+    """SPEC 5.1 part 5 (Q064): a copy that only says "ok" renews each waiting shared start. Their records are appended and one
+    `warm` line goes in the decisions log (v1's)."""
+    ctx, world = p.ctx, p.world
+    reading = usage.load(ctx.state) or p.reading
+
+    def ping(spec: RunSpec) -> RunResult:
+        return world.claude_run(ctx, spec, p.cfg, before=reading, ubuntu=world.ubuntu(ctx, now) if spec.ubuntu else None,
+                                watch_user=False)
+
+    titles = p.hooks.titles(ctx) if p.hooks.titles is not None else {}
+    kept = bases.keep_warm(ctx, p.cfg, reading, run=ping, now=now, titles=titles, settings_of=p.hooks.base_settings)
+    if kept:
+        runs.append(ctx, *kept)
+        log_decision(ctx, Decision("warm", [f"kept warm: {r.title}" + ("" if r.ok else f" ({r.note})") for r in kept]), now)
+
+
+def write_status(p: Pass, now: float) -> None:
+    """Z06: STATUS.md from what the pass knows, with the flows' parts (`hooks.status_sections`; one that raises is a problem
+    line, not the end of the page) and the problems of the PC (Ubuntu's last check, `claude.exe`)."""
+    ctx, world = p.ctx, p.world
+    sections: list[str] = []
+    found = list(p.problems)
+    if p.hooks.status_sections is not None:
+        try:
+            sections = list(p.hooks.status_sections(ctx))
+        except Exception as err:
+            ctx.log.exception("the flows' parts of STATUS.md failed")
+            found.append(f"The flows' parts of this page failed: {type(err).__name__}: {err}")
+    listed = status.problems(ctx, p.cfg, found, ubuntu=world.ubuntu_cached(ctx), claude_found=world.find_claude() is not None)
+    status.write(ctx, status.render(ctx, p.cfg, p.reading, p.decision, listed, is_paused(ctx), sections))
+
+
+def finish(p: Pass) -> None:
+    """SPEC 5.1 parts 5 and 6, still under the lock: keep the shared starts warm (not forced, not paused, not offline) and
+    write STATUS.md (an OSError there is logged: the pass is done either way)."""
+    ctx = p.ctx
+    now = ctx.clock()
+    if not p.offline and not _flag(p.args, "force") and not is_paused(ctx):
+        _recover(p, "Keeping the shared starts warm", lambda: _warm(p, now))
+    try:
+        write_status(p, now)
+    except OSError as err:
+        ctx.log.warning("could not write STATUS.md (%s)", type(err).__name__)
+
+
 def run(ctx: Context, args: argparse.Namespace, hooks: Hooks | None = None, world: World | None = None) -> int:
-    """SPEC 5.1's pass, parts 1 to 4.4. A dry run takes no lock and writes nothing; any other pass takes the pass lock
-    (Z11: stale when its process is dead or it is over 3 hours old) and, when another holds it, logs v1's skip, sets
-    `args.locked_out` and ends."""
+    """SPEC 5.1's pass. A dry run takes no lock and writes nothing; any other pass takes the pass lock (Z11: stale when its
+    process is dead or it is over 3 hours old) and, when another holds it, logs v1's skip, sets `args.locked_out` and ends.
+    After the loop: the warm pings, STATUS.md, the lock released, and the next pass when a keep-going build hit its run
+    limit (Q058, Z15)."""
     hooks = Hooks() if hooks is None else hooks
     world = World() if world is None else world
     if _flag(args, "dry_run"):
@@ -525,5 +854,65 @@ def run(ctx: Context, args: argparse.Namespace, hooks: Hooks | None = None, worl
             log_decision(ctx, Decision("skip", [LOCKED]), ctx.clock())
             args.locked_out = True                # main() then leaves busy_until to the pass that runs
             return 0
-        body(ctx, args, hooks, world, locked=False)
+        p = body(ctx, args, hooks, world, locked=False)
+        finish(p)
+    if chain_needed(p.runs_done, p.cfg["runs"]["max_runs_per_trigger"], p.last_ok, p.last_keep_going, is_paused(ctx),
+                    _flag(args, "force")):
+        try:
+            world.spawn(ctx)
+        except Exception:
+            ctx.log.exception("could not start the chained pass")
     return 0
+
+
+# ---- the command line's pass (Z05, Z16) -------------------------------------------------------------------
+
+def status_only(ctx: Context, args: argparse.Namespace, hooks: Hooks, world: World) -> None:
+    """Z05: `--status` rewrites STATUS.md from the last decision and the saved reading, and does nothing else."""
+    now = ctx.clock()
+    p = Pass(ctx, args, hooks, world, False, cfg=load_config(ctx, now), paused=is_paused(ctx))
+    p.reading = usage.load(ctx.state)
+    p.decision = decide.from_dict(state.last_decision(ctx))
+    write_status(p, now)
+    say("STATUS.md updated.")
+
+
+def crashed(ctx: Context, err: BaseException) -> int:
+    """Z16: a pass that crashed outside any run: the traceback in `logs\\<date>\\<stamp>-trigger-crash.txt`, v1's notice at the
+    top of STATUS.md, and the error code 1. Each part is tried even when the one before it failed."""
+    ctx.log.error("the pass crashed", exc_info=err)
+    now = ctx.clock()
+    trace = ctx.logs / _stamp(now, "%Y-%m-%d") / f"{_stamp(now, '%Y%m%d-%H%M%S')}-{CRASH_NAME}.txt"
+    try:
+        files.write_text(trace, "".join(traceback.format_exception(err)))
+    except OSError as failed:
+        ctx.log.warning("could not write the traceback (%s)", type(failed).__name__)
+    try:
+        status.crash_notice(ctx, trace, now)
+    except OSError as failed:
+        ctx.log.warning("could not write the crash notice (%s)", type(failed).__name__)
+    return 1
+
+
+def main(ctx: Context, args: argparse.Namespace, hooks: Hooks | None = None, world: World | None = None) -> int:
+    """Z16, Z05, Z07: what `python -m thinkerer pass` does once it has its context. `--calibrate` prints the table;
+    `--status` rewrites STATUS.md; any other pass records its check (not a dry run), runs, and records its end (not a dry run
+    or a pass another held out). An exception outside a run is `crashed`: exit code 1."""
+    hooks = Hooks() if hooks is None else hooks
+    world = World() if world is None else world
+    if _flag(args, "calibrate"):
+        return calibrate.main(ctx)
+    by = _opt(args, "soon") or ("manual" if _flag(args, "force") else None)
+    dry = _flag(args, "dry_run")
+    try:
+        if _flag(args, "status"):
+            status_only(ctx, args, hooks, world)
+            return 0
+        if not dry:
+            state.record_check(ctx, by, ctx.clock())
+        code = run(ctx, args, hooks, world)
+        if not (dry or _flag(args, "locked_out")):
+            state.record_end(ctx, by, ctx.clock())
+        return code
+    except Exception as err:
+        return crashed(ctx, err)

@@ -24,7 +24,7 @@ from thinkerer import config
 from thinkerer.context import Context
 from thinkerer.engine import queue, trigger, usage
 from thinkerer.engine.decide import Decision, Task
-from thinkerer.engine.phases import RunSpec
+from thinkerer.engine.phases import Phase, Registry, RunResult, RunSetup, RunSpec, Settled
 from thinkerer.engine.usage import Reading, Window
 from thinkerer.store import files, runs, state
 from thinkerer.store import work as work_store
@@ -564,6 +564,61 @@ class Plan(Fixture):
         self.assertEqual((q.tasks, q.held), ([], ["one: held, the tests are running"]))
 
 
+# ---- fakes for a run (step 28) ---------------------------------------------------------------------------
+
+def ok_settle(ctx: Context, task: Task, result: RunResult) -> Settled:
+    return Settled(True)
+
+
+def make_phase(name: str = "propose", *, settle: Any = None, cost_key: str = "propose", role: str = "proposal",
+               job: str | None = None, checks: str | None = None, setup: Any = None, prompt: Any = None,
+               tries_key: Any = None) -> Phase:
+    """A phase of the fake flow: writes nothing, its settle says what the test wants, its tries key is `<kind>:<target>`."""
+    def default_setup(ctx: Context, task: Task) -> RunSetup:
+        return RunSetup(cwd=ctx.data, tools=["Read"])
+
+    return Phase(name=name, flow="test", job=job, role=role, cost_key=cost_key, setup=setup or default_setup,
+                 prompt=prompt or (lambda ctx, task: "do it"), writable=lambda ctx, task: [],
+                 wrap_up_writable=lambda ctx, task: [], settle=settle or ok_settle,
+                 tries_key=tries_key or (lambda task: f"{task.kind}:{task.target}"), checks=checks)
+
+
+def registry(*items: Phase) -> Registry:
+    found = Registry()
+    for item in items:
+        found.register(item)
+    return found
+
+
+class Runner:
+    """A fake `claude_run` or `agy_run`: remembers each call (spec, config, keywords) and answers with a `RunResult`."""
+
+    def __init__(self, stop: str = "finished", **result: Any) -> None:
+        self.calls: list[tuple[RunSpec, Any, dict[str, Any]]] = []
+        self.stop = stop
+        self.result = result
+
+    def __call__(self, ctx: Context, spec: RunSpec, cfg: Any, **kw: Any) -> RunResult:
+        self.calls.append((spec, cfg, kw))
+        n = len(self.calls)
+        fields: dict[str, Any] = dict(run_id=f"20270113-12{n:02d}00-{spec.kind}", stop=self.stop, started=NOW, ended=NOW + 30,
+                                      exit_code=0, usage_before=10.0, usage_after=12.0, reply="done")
+        fields.update(self.result)
+        return RunResult(**fields)
+
+
+class Once:
+    """A task source that gives its tasks to the first turn only (as a task that is done is no longer planned)."""
+    name = "once"
+
+    def __init__(self, *tasks: Task) -> None:
+        self._tasks = list(tasks)
+
+    def tasks(self, ctx: Context, cfg: Any, now: float) -> list[Task]:
+        found, self._tasks = self._tasks, []
+        return found
+
+
 # ---- the pass (Z11, Z13, Z14, Z17) -----------------------------------------------------------------------
 
 class ThePass(Fixture):
@@ -702,17 +757,24 @@ class ThePass(Fixture):
         self.run_pass(trigger.Hooks(sources=[Source([t("a task")])]), world(last_activity=lambda ctx: NOW - 300))
         self.assertEqual(decisions_log(self.ctx), ["skip: you used Claude Code 5 min ago"])
 
-    def test_a_decision_to_run_is_logged_and_saved(self) -> None:
-        """Z13: the task that fits is logged with v1's reasons (the run itself is step 28's), and the loop ends."""
+    def test_a_decision_to_run_is_logged_saved_and_run(self) -> None:
+        """Z13: the task that fits is logged with v1's reasons and saved as the last decision, and then it runs (step 28):
+        one record, and the loop asks again, which finds nothing more to do."""
         self.saved()
-        p = self.run_pass(trigger.Hooks(sources=[Source([t("A proposal")])]))
-        line = decisions_log(self.ctx)[0]
-        self.assertTrue(line.startswith("run: 5-hour usage 10% (resets in 30 min), 7-day 1% (pace line "), line)
-        self.assertTrue(line.endswith("headroom 75%; propose: A proposal (about 5%)"), line)
-        assert p.decision is not None and p.decision.task is not None
+        runner = Runner()
+        p = self.run_pass(trigger.Hooks(sources=[Once(t("A proposal"))], registry=registry(make_phase())),
+                          world(claude_run=runner))
+        lines = decisions_log(self.ctx)
+        self.assertTrue(lines[0].startswith("run: 5-hour usage 10% (resets in 30 min), 7-day 1% (pace line "), lines[0])
+        self.assertTrue(lines[0].endswith("headroom 75%; propose: A proposal (about 5%)"), lines[0])
+        self.assertEqual(lines[1:], ["skip: nothing to do"])
+        self.assertEqual(len(runner.calls), 1)
+        self.assertEqual([r["title"] for r in runs.load(self.ctx)], ["A proposal"])
+        assert p.decision is not None
+        self.assertEqual((p.runs_done, p.last_ok, p.decision.action), (1, True, "skip"))
         saved = state.last_decision(self.ctx)
         assert saved is not None
-        self.assertEqual((saved["action"], saved["task"]["title"]), ("run", "A proposal"))
+        self.assertEqual(saved["action"], "skip")
 
     def test_held_lines_follow_a_skip(self) -> None:
         """Z14's neighbour: why other tasks wait is added to the reasons of a skip, as v1's."""

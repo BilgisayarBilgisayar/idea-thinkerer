@@ -5,9 +5,13 @@ import argparse
 import io
 import math
 import sys
+from pathlib import Path
 from typing import cast
 
 from . import config
+from .context import Context, DataRootError
+from .engine import trigger
+from .store import apps
 
 # v1's 14 main-queue kinds, names unchanged, so "Do it now" and the side-by-side comparison keep matching.
 TASK_KINDS = ("revise", "execute", "project_change", "project_looks", "requests", "manual", "taste",
@@ -25,7 +29,7 @@ FORCE_MESSAGE = ("--model, --effort, --only, --projects, --target, --ubuntu and 
                  "need --force or --dry-run")
 
 # Commands not built yet: the step that builds them. They exit 3, so a scheduled task fails loudly.
-BUILT_IN_STEP = {"pass": "28", "web": "62", "shortcut": "62", "schedule": "30",
+BUILT_IN_STEP = {"web": "62", "shortcut": "62", "schedule": "30",
                  "migrate": "85-86", "unmigrate": "87", "facts": "84", "shadow": "97"}
 
 
@@ -150,6 +154,19 @@ def run_copy_data(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_pass(args: argparse.Namespace) -> int:
+    """`pass`: the context (the data root from --data, THINKERER_DATA or local.toml; none is exit 1 with the reason), the
+    projects file `--projects` names in place of the data root's, and the pass (`trigger.main`)."""
+    try:
+        ctx = Context.load(args.data)
+    except DataRootError as err:
+        print(f"pass: {err}", file=sys.stderr)
+        return 1
+    if args.projects is not None:
+        ctx.projects = apps.read_projects(Path(args.projects))
+    return trigger.main(ctx, args)
+
+
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -164,6 +181,8 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(error)          # prints the usage and exits with code 2
     if args.command == "copy-data":
         return run_copy_data(args)
+    if args.command == "pass":
+        return run_pass(args)
     print(f"{args.command} is built in step {BUILT_IN_STEP[args.command]}", file=sys.stderr)
     return 3
 
