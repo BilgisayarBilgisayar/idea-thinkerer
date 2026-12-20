@@ -10,7 +10,7 @@ from typing import cast
 
 from . import config
 from .context import Context, DataRootError
-from .engine import trigger
+from .engine import schedule, trigger
 from .store import apps
 
 # v1's 14 main-queue kinds, names unchanged, so "Do it now" and the side-by-side comparison keep matching.
@@ -29,7 +29,7 @@ FORCE_MESSAGE = ("--model, --effort, --only, --projects, --target, --ubuntu and 
                  "need --force or --dry-run")
 
 # Commands not built yet: the step that builds them. They exit 3, so a scheduled task fails loudly.
-BUILT_IN_STEP = {"web": "62", "shortcut": "62", "schedule": "30",
+BUILT_IN_STEP = {"web": "62",
                  "migrate": "85-86", "unmigrate": "87", "facts": "84", "shadow": "97"}
 
 
@@ -167,6 +167,22 @@ def run_pass(args: argparse.Namespace) -> int:
     return trigger.main(ctx, args)
 
 
+def run_schedule(args: argparse.Namespace) -> int:
+    """`schedule <action>`: the context (a data root is needed: the task's command names it), then `schedule.main`, with the
+    task's `--name` and `--args`. The tasks are only made, shown, started or removed by what the user typed."""
+    try:
+        ctx = Context.load(args.data)
+    except DataRootError as err:
+        print(f"schedule: {err}", file=sys.stderr)
+        return 1
+    return schedule.main(ctx, args.action, name=args.name, extra_args=args.args or "")
+
+
+def run_shortcut() -> int:
+    """`shortcut`: the desktop shortcut to v2's web page. It needs no data root, only the code folder."""
+    return schedule.make_shortcut(Path(__file__).resolve().parent.parent)
+
+
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -183,6 +199,10 @@ def main(argv: list[str] | None = None) -> int:
         return run_copy_data(args)
     if args.command == "pass":
         return run_pass(args)
+    if args.command == "schedule":
+        return run_schedule(args)
+    if args.command == "shortcut":
+        return run_shortcut()
     print(f"{args.command} is built in step {BUILT_IN_STEP[args.command]}", file=sys.stderr)
     return 3
 

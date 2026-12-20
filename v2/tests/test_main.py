@@ -139,7 +139,7 @@ class ForceOrDryRunTests(unittest.TestCase):
 
 
 class NotBuiltTests(unittest.TestCase):
-    CASES = [(["web"], "62"), (["shortcut"], "62"), (["schedule", "show"], "30"),
+    CASES = [(["web"], "62"),
              (["migrate"], "85"), (["unmigrate"], "87"), (["facts", "."], "84"),
              (["shadow"], "97")]
 
@@ -227,6 +227,52 @@ class PassCommandTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("code folder", err)
         started.assert_not_called()
+
+
+class ScheduleCommandTests(unittest.TestCase):
+    """Step 30: `schedule` and `shortcut` are built. Nothing real is made: `schedule.main` and `schedule.make_shortcut` are fakes."""
+
+    def test_schedule_forwards_the_action_name_and_args(self):
+        """Z01, Z03: `schedule <action> --data ROOT --name N --args=A` (an argument that starts with `--` is joined with `=`) gives `schedule.main` the context, the action, the task's
+        name and its extra arguments; its code is the exit code."""
+        with support.temp_root() as root, mock.patch.object(cli.schedule, "main", return_value=4) as called:
+            code, _, _ = run("schedule", "install", "--data", str(root), "--name", "Test", "--args=--status")
+            self.assertEqual(code, 4)
+            ctx = called.call_args.args[0]
+            self.assertEqual(ctx.data, root.resolve())
+            self.assertEqual(called.call_args.args[1], "install")
+            self.assertEqual(called.call_args.kwargs, {"name": "Test", "extra_args": "--status"})
+            run("schedule", "show", "--data", str(root))
+            self.assertEqual(called.call_args.kwargs, {"name": None, "extra_args": ""})
+
+    def test_schedule_actions_are_the_four(self):
+        """Z03: install, uninstall, show and start; another action or none is refused (exit 2) and nothing is run."""
+        with mock.patch.object(cli.schedule, "main") as called:
+            for argv in (["schedule"], ["schedule", "delete"]):
+                self.assertEqual(run(*argv)[0], 2)
+            called.assert_not_called()
+
+    def test_schedule_with_no_data_root_is_exit_1(self):
+        """Z01: the task's command names the data root, so none given is exit 1 with the reason, and nothing is made."""
+        with mock.patch.object(cli.Context, "load", side_effect=NoDataRoot("No data folder: give --data")), \
+                mock.patch.object(cli.schedule, "main") as called:
+            code, out, err = run("schedule", "show")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("No data folder", err)
+        called.assert_not_called()
+
+    def test_the_shortcut_needs_no_data_root(self):
+        """Z24: `shortcut` makes the shortcut for v2's own folder, with no --data and no data root anywhere."""
+        with mock.patch.object(cli.schedule, "make_shortcut", return_value=0) as called, \
+                mock.patch.object(cli.Context, "load", side_effect=AssertionError("no context needed")):
+            code, _, _ = run("shortcut")
+        self.assertEqual(code, 0)
+        self.assertEqual(called.call_args.args, (support.CODE,))
+
+    def test_the_shortcuts_exit_code_is_the_commands(self):
+        """Z24: a shortcut that couldn't be made is the command's exit code."""
+        with mock.patch.object(cli.schedule, "make_shortcut", return_value=1):
+            self.assertEqual(run("shortcut")[0], 1)
 
 
 class GitignoreTests(unittest.TestCase):
