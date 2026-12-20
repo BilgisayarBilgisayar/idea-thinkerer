@@ -343,6 +343,16 @@ class Usable(unittest.TestCase):
         base = {"id": sid(1), "brief": BRIEF, "model": "m", "used": 1000.0, "created": float("nan")}
         self.assertFalse(bases.base_usable(base, BRIEF, "m", None, 1000.0, 55, brief_changed=5.0))   # created counts as 0
 
+    def test_a_whole_number_too_big_for_a_float_is_not_a_time(self) -> None:
+        """R044 (G3 check S10, RECIPE 8.1): a `used` of 10**400 in item.json makes the base unusable and a `created` of
+        10**400 counts as no time, never an OverflowError."""
+        base = {"id": sid(1), "brief": BRIEF, "model": "m", "used": 10 ** 400}
+        self.assertFalse(bases.well_formed(base))
+        self.assertFalse(bases.base_usable(base, BRIEF, "m", None, 1000.0, 55))
+        base = {"id": sid(1), "brief": BRIEF, "model": "m", "used": 1000.0, "created": 10 ** 400}
+        self.assertFalse(bases.base_usable(base, BRIEF, "m", None, 1000.0, 55, brief_changed=5.0))
+        self.assertTrue(bases.base_usable(base, BRIEF, "m", None, 1000.0, 55))
+
     def test_an_id_that_is_not_a_session_id_is_not_usable(self) -> None:
         """Silent question 2: the id ends up in a path."""
         for ident in ("../x", "base-1", "", "..", "a/b/c/d/e/f/g/h", sid(1) + "\n"):

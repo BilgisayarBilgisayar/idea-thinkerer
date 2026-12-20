@@ -392,6 +392,30 @@ class AgyGate(unittest.TestCase):
         data = json.loads(hooks.read_text(encoding="utf-8"))
         self.assertEqual(data[agy.HOOK_NAME], agy.hook_entry(support.CODE, "python"))
 
+    def test_the_installer_quotes_paths_with_spaces_as_the_engine_does(self) -> None:
+        """R014 (G3 check M3): a Python or a hook folder with a space in its path is put in double quotes, or agy (which
+        hands the command to cmd.exe as written, and skips a hook that fails) would run without the gate; the entry is
+        still the engine's. The hooks are copied to a folder with a space for this."""
+        code = self.root / "my code"
+        (code / "hooks").mkdir(parents=True)
+        for name in ("gate.py", "agy_gate.py"):
+            (code / "hooks" / name).write_bytes((HOOKS / name).read_bytes())
+        spec = importlib.util.spec_from_file_location("v2_hooks_test_spaced_agy_gate", code / "hooks" / "agy_gate.py")
+        assert spec is not None and spec.loader is not None
+        spaced = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(spaced)
+        python = "C:\\Program Files\\Python313\\python.exe"
+        hooks = self.root / "hooks.json"
+        self.assertTrue(spaced.install(hooks, python))
+        command = json.loads(hooks.read_text(encoding="utf-8"))[agy.HOOK_NAME]["PreToolUse"][0]["hooks"][0]["command"]
+        script = (code / "hooks" / "agy_gate.py").resolve().as_posix()
+        self.assertEqual(command, f'"{python}" "{script}"')
+        self.assertEqual(json.loads(hooks.read_text(encoding="utf-8"))[agy.HOOK_NAME],
+                         agy.hook_entry(code.resolve(), python))
+        self.assertTrue(agy_gate.install(hooks, "python"))         # no space anywhere: no quotes
+        command = json.loads(hooks.read_text(encoding="utf-8"))[agy.HOOK_NAME]["PreToolUse"][0]["hooks"][0]["command"]
+        self.assertEqual(command, f"python {(HOOKS / 'agy_gate.py').resolve().as_posix()}")
+
 
 # ---- the heartbeat -----------------------------------------------------------------------------------------------
 

@@ -63,6 +63,13 @@ class Rows(Fixture):
         (row,) = self.rows()
         self.assertEqual((row["type"], row["estimate"]), ("probe", self.ctx.config["costs"].get("probe")))
 
+    def test_an_estimate_that_is_not_a_finite_number_is_none(self) -> None:
+        """Z07 (G3 check N3, RECIPE 8.1): TOML allows nan and inf; such an estimate is none, printed as a dash."""
+        self.add("execute", "step")
+        for bad in (float("nan"), float("inf"), -float("inf")):
+            (row,) = calibrate.rows(self.ctx, {"costs": {"step": bad}})
+            self.assertIsNone(row["estimate"], bad)
+
     def test_a_record_from_v1_has_its_title_read_once(self) -> None:
         """Z07, E20: a record with no stored cost type (v1's) is typed by `runs.cost_key`'s title reading; a record that
         has neither a cost type nor a kind is left out."""

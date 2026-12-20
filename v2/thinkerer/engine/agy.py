@@ -123,9 +123,11 @@ def _rule_path(raw: str, cwd: Path, ubuntu: bool) -> str:
     if re.match(r"^[A-Za-z]:/", p):
         win = p.replace("/", "\\")
         return wsl.to_linux(win) if ubuntu else win
-    if p.startswith("/"):
+    if p.startswith("//"):
         return p if ubuntu else str((cwd / p.lstrip("/")).resolve())
-    resolved = (cwd / p).resolve()
+    # One leading "/" is Claude Code's "from the project's top" (`Read(/raw_data/**)`), on either side: in Ubuntu it is
+    # the run's folder's /mnt path, never Ubuntu's root (G3 check M2; v1 kept "/raw_data", which protected nothing).
+    resolved = (cwd / p.lstrip("/")).resolve()
     return wsl.to_linux(resolved) if ubuntu else str(resolved)
 
 
@@ -271,11 +273,18 @@ def workspace_problem(text: str, spec: RunSpec) -> str | None:
 
 # ---- the write gate's hook ---------------------------------------------------------------------
 
+def command_word(text: str) -> str:
+    """One word of the hook's command: in double quotes when it holds a space. agy hands the command to cmd.exe (Ubuntu:
+    its shell) as written, so an unquoted `C:\\Program Files\\...` would start nothing, and agy skips a hook that fails,
+    which would leave the run without its gate (G3 check M3). A word without a space stays as it is."""
+    return f'"{text}"' if any(c.isspace() for c in text) else text
+
+
 def hook_entry(code: Path, python: str) -> dict[str, Any]:
     """v2's entry for agy's hooks file: the gate (`<code>/hooks/agy_gate.py`) before every tool call."""
     script = (code / "hooks" / "agy_gate.py").as_posix()
     return {"PreToolUse": [{"matcher": "*", "hooks": [
-        {"type": "command", "command": f"{python} {script}", "timeout": HOOK_TIMEOUT}]}]}
+        {"type": "command", "command": f"{command_word(python)} {command_word(script)}", "timeout": HOOK_TIMEOUT}]}]}
 
 
 def _hooks_data(hooks_file: Path, where: str) -> tuple[dict[str, Any], str | None]:
@@ -460,7 +469,7 @@ def agy_commands(log_path: Path | str) -> list[dict[str, Any]]:
         info = su.get("tool_info")
         params = info.get("parameters") if isinstance(info, dict) else None
         cmd = str(params.get("CommandLine") or "") if isinstance(params, dict) else ""
-        if not isinstance(idx, (int, str)):             # an index that can't be a key (a list, a dict)
+        if isinstance(idx, bool) or not isinstance(idx, (int, str)):    # can't be a key (a list); a bool would be 1 or 0
             continue
         if idx not in by_step:
             by_step[idx] = {"cmd": cmd, "ok": None}
@@ -542,15 +551,31 @@ def _read_text(path: Path) -> str:
     return files.read_text(path, "") or ""
 
 
+def _shown(path: str, cwd: Path) -> str:
+    """A changed file as the stop names it: from the run's folder, or whole when there is no way there (an extra folder
+    on another drive, where Windows' relpath raises ValueError; G3 check S9)."""
+    try:
+        return os.path.relpath(path, cwd)
+    except ValueError:
+        return path
+
+
 def _save_reading(ctx: Context, reading: Mapping[str, Any]) -> None:
     """The reading taken after a run goes to `state\\gemini_usage.json`, so the next job sees what this run spent
-    (only a reading with a good `at`, as `quota.fresh_quota` writes them)."""
+    (only a reading with a good `at`, as `quota.fresh_quota` writes them). A newer reading already saved (another lane's,
+    up to `quota.QUOTA_EVERY` seconds newer) is kept: this one was taken before it (G3 check S8). One from further ahead
+    is from a clock that went back, and is replaced."""
     at = claude.number(reading.get("at"))
     if at is None or not 0 < at <= runs.LATEST:
         return
+    path = ctx.state / "gemini_usage.json"
     try:
         with ctx.lock("gemini-usage", stale_after=quota.QUOTA_LOCK_STALE):
-            files.write_json(ctx.state / "gemini_usage.json", reading)
+            saved = files.read_json(path, None)
+            saved_at = claude.number(saved.get("at")) if isinstance(saved, dict) else None
+            if saved_at is not None and at < saved_at <= at + quota.QUOTA_EVERY:
+                return
+            files.write_json(path, reading)
     except (files.Locked, OSError) as err:
         ctx.log.warning("a quota reading was not saved: %s", type(err).__name__)
 
@@ -597,18 +622,21 @@ def run(ctx: Context, spec: RunSpec, cfg: Mapping[str, Any], *, before: dict[str
         hooks_file: Path | None = None, watch_user: bool = False, five_cap: float | None = None,
         test_wrap_after: float | None = None, test_kill_after: float | None = None,
         popen: Callable[..., subprocess.Popen[bytes]] = subprocess.Popen, poll: float = 2.0,
-        read_quota: Callable[[], dict[str, Any] | None] | None = None) -> RunResult:
+        read_quota: Callable[[], dict[str, Any] | None] | None = None,
+        last_activity: Callable[[], float | None] | None = None) -> RunResult:
     """Run agy and watch it (v1's `gemini_run.run`): the same contract as `claude.run`. `before` is the quota reading the
     decision used; `five_cap` the player's 5-hour limit (percent), which is the settings' for `spec.meta["player"]`
     (Gemini unless said) when not given. With `read_quota` the quota is read every `QUOTA_CHECK_EVERY` seconds, and the run
     wraps up at the cap. Unlike a Claude run, a wrap-up ends the process at once (v1). `watch_user` (v1 ignored it: Gemini's
-    quota isn't Claude's) makes the user's use of Claude Code a reason to wrap up, as for a Claude run.
+    quota isn't Claude's) makes the user's use of Claude Code a reason to wrap up, as for a Claude run; `last_activity`
+    gives that use (default: `activity.last_activity`, as `claude.run`'s; G3 check S7).
 
     A run that can't start (no agy, Ubuntu not ready, a hooks file that can't be changed, no free run id, a process that
     won't start) ends with an "error:" stop and leaves nothing behind; those are not tries of the task. A start without
     the runner mark is a RuntimeError (S016), after the run's files are removed."""
     started = time.time()
     player = str(spec.meta.get("player") or "gemini")
+    activity_of = last_activity if last_activity is not None else (lambda: activity.last_activity(ctx))
     if five_cap is None:
         five_cap = quota.player_limits(Config(cfg), ctx.settings, player, started)["five_hour_cap"]
     five_before = five_used(before, player)
@@ -720,7 +748,7 @@ def run(ctx: Context, spec: RunSpec, cfg: Mapping[str, Any], *, before: dict[str
                 active = False
                 if watch_user:
                     try:
-                        active = (activity.last_activity(ctx) or 0) > started
+                        active = (activity_of() or 0) > started
                     except OSError:
                         active = False
                 with lock:
@@ -789,7 +817,7 @@ def run(ctx: Context, spec: RunSpec, cfg: Mapping[str, Any], *, before: dict[str
     # The second check: whatever the gate let through, nothing outside the write lists may change.
     outside = outside_changes(files_before, snapshot([spec.cwd, *spec.add_dirs]), spec)
     if outside:
-        shown = ", ".join(os.path.relpath(p, spec.cwd) for p in outside[:5])
+        shown = ", ".join(_shown(p, spec.cwd) for p in outside[:5])
         stop = f"{WROTE_OUTSIDE} ({shown}{', ...' if len(outside) > 5 else ''})"
 
     after = _reading(ctx, read_quota) if before is not None else None

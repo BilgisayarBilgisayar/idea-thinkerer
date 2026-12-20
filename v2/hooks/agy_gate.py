@@ -115,6 +115,13 @@ def decide(event: dict, env=None) -> dict | None:
     return {"decision": "deny", "reason": reason} if reason else None
 
 
+def _word(text: str) -> str:
+    """A word of the hook's command, in double quotes when it holds a space: agy hands the command to cmd.exe (Ubuntu: its
+    shell) as written, and skips a hook that fails, so an unquoted path with a space would leave runs ungated. The same
+    rule as the engine's `agy.command_word` (this hook imports nothing of the engine)."""
+    return f'"{text}"' if any(c.isspace() for c in text) else text
+
+
 def install(hooks_file: Path, python: str) -> bool:
     """Add or update this hook in an agy hooks.json; True if the file changed."""
     try:
@@ -123,8 +130,8 @@ def install(hooks_file: Path, python: str) -> bool:
             raise ValueError("not an object")
     except FileNotFoundError:
         data = {}
-    entry = {"PreToolUse": [{"matcher": "*", "hooks": [{
-        "type": "command", "command": f"{python} {Path(__file__).resolve().as_posix()}", "timeout": 10}]}]}
+    command = f"{_word(python)} {_word(Path(__file__).resolve().as_posix())}"
+    entry = {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": command, "timeout": 10}]}]}
     if data.get(HOOK_NAME) == entry:
         return False
     data[HOOK_NAME] = entry

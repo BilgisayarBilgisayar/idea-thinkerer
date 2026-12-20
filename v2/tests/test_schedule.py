@@ -386,20 +386,31 @@ class Shortcut(Fixture):
 class DefaultPs(unittest.TestCase):
     """The default `ps` is the only code here that reaches PowerShell; `subprocess.run` is a fake in these."""
 
-    def test_the_script_goes_on_stdin_with_no_window(self) -> None:
-        """Z01: `powershell -NoProfile -NonInteractive -Command -`, the script as input, no console window, a time limit."""
+    def test_the_script_goes_on_stdin_as_utf8_and_runs_whole(self) -> None:
+        """Z01 (G3 check S11): `powershell -NoProfile -NonInteractive -Command <bootstrap>`, the script as UTF-8 input,
+        no console window, a time limit. Windows PowerShell 5.1 read `-Command -` in the console's code page (a path with
+        ç or ı arrived garbled) and line by line (a failed first line didn't stop it, and the exit code was the last
+        line's), so the bootstrap reads stdin as UTF-8 itself, runs it whole, writes its output as UTF-8 and exits with 1
+        when the script's last statement failed, as v1's `-Command <script>` did."""
         calls: list[tuple[list[str], dict[str, Any]]] = []
 
         def fake_run(command: list[str], **kw: Any) -> "subprocess.CompletedProcess[str]":
             calls.append((command, kw))
             return done(0, "out")
 
+        script = "$p = 'C:\\Kullanıcılar\\çalışma\\v2'\nGet-Date"
         with mock.patch.object(schedule.subprocess, "run", fake_run):
-            got = schedule.run_powershell("Get-Date")
+            got = schedule.run_powershell(script)
         self.assertEqual(got.stdout, "out")
         command, kw = calls[0]
-        self.assertEqual(command, ["powershell", "-NoProfile", "-NonInteractive", "-Command", "-"])
-        self.assertEqual(kw["input"], "Get-Date")
+        self.assertEqual(command[:4], ["powershell", "-NoProfile", "-NonInteractive", "-Command"])
+        self.assertEqual(command[4], schedule.BOOTSTRAP)
+        self.assertNotEqual(command[4], "-")
+        boot = schedule.BOOTSTRAP
+        self.assertEqual(boot, "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); Invoke-Expression "
+                               "(([IO.StreamReader]::new([Console]::OpenStandardInput(), [Text.UTF8Encoding]::new($false))"
+                               '.ReadToEnd()) + "`nif (-not `$?) { exit 1 }")')
+        self.assertEqual((kw["input"], kw["encoding"], kw["errors"], kw["text"]), (script, "utf-8", "replace", True))
         self.assertEqual(kw["creationflags"], schedule.NO_WINDOW)
         self.assertTrue(kw["capture_output"])
         self.assertIsNotNone(kw.get("timeout"))

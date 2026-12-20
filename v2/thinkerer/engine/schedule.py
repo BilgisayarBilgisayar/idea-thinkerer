@@ -14,7 +14,7 @@ in v2's folder).
 - Both run on battery when `[runs] run_on_battery` is on, one instance at a time, and are stopped by Windows after `time_limit`.
 
 The PowerShell goes through `ps`, a parameter: a function that runs a script and gives its result. The default runs
-PowerShell with the script on stdin; the tests give a fake that records the scripts and registers nothing. Nothing in G3
+PowerShell with the script on stdin (as UTF-8); the tests give a fake that records the scripts and registers nothing. Nothing in G3
 installs anything: the names differ from v1's, so v1's task keeps working beside v2's.
 """
 from __future__ import annotations
@@ -36,7 +36,16 @@ TS = r"ROOT\Microsoft\Windows\TaskScheduler"
 RESUMED = ("<QueryList><Query Id='0' Path='System'><Select Path='System'>*[System[Provider"
            "[@Name='Microsoft-Windows-Power-Troubleshooter'] and EventID=1]]</Select></Query></QueryList>")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-POWERSHELL = ["powershell", "-NoProfile", "-NonInteractive", "-Command", "-"]
+# Windows PowerShell 5.1 reads a script given as `-Command -` in the console's code page (a path with ç or ı arrives
+# garbled) and runs it line by line (an error that should stop it doesn't). So the command reads stdin as UTF-8 itself and
+# runs it whole, its output in UTF-8 too, and ends with exit code 1 when the script's last statement failed, as v1's
+# `-Command <script>` did (G3 check S11; checked by hand on 2026-12-20, PowerShell 5.1). `-EncodedCommand` would carry
+# the text too, but makes PowerShell write its errors as CLIXML, which `install` and `show` print.
+UTF8 = "[Text.UTF8Encoding]::new($false)"
+LAST_FAILED = '"`nif (-not `$?) { exit 1 }"'            # a PowerShell string: a line added after the script's own
+BOOTSTRAP = (f"[Console]::OutputEncoding = {UTF8}; Invoke-Expression "
+             f"(([IO.StreamReader]::new([Console]::OpenStandardInput(), {UTF8}).ReadToEnd()) + {LAST_FAILED})")
+POWERSHELL = ["powershell", "-NoProfile", "-NonInteractive", "-Command", BOOTSTRAP]
 PS_TIMEOUT = 120.0          # seconds a PowerShell call may take
 BASE_MINUTES = 30           # a pass's time for probes and keeping bases warm, on top of its runs (v1)
 FAILED = 1
@@ -50,8 +59,10 @@ def default_pythonw() -> Path:
 
 
 def run_powershell(script: str) -> subprocess.CompletedProcess[str]:
-    """The default `ps`: the script on PowerShell's stdin, no window. PowerShell missing or taking over `PS_TIMEOUT` seconds is a
-    failed call (exit code 1 and a message), not an exception."""
+    """The default `ps`: the script on PowerShell's stdin as UTF-8, read and run whole by `BOOTSTRAP` (a terminating error
+    stops it; the exit code is 1 when its last statement failed, as v1's), its output read as UTF-8; no window. PowerShell
+    missing or taking over `PS_TIMEOUT`
+    seconds is a failed call (exit code 1 and a message), not an exception."""
     try:
         return subprocess.run(POWERSHELL, input=script, capture_output=True, text=True, encoding="utf-8", errors="replace",
                               creationflags=NO_WINDOW, timeout=PS_TIMEOUT)

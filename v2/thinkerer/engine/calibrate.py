@@ -51,7 +51,7 @@ def rows(ctx: Context, cfg: Mapping[str, Any]) -> list[dict[str, Any]]:
         out.append({"type": key, "model": model, "runs": len(group), "mean": sum(deltas) / len(deltas),
                     "max": max(deltas), "mean_usd": sum(paid) / len(paid) if paid else 0.0,
                     "estimate": estimate if isinstance(estimate, (int, float)) and not isinstance(estimate, bool)
-                    else None})
+                    and math.isfinite(estimate) else None})
     return out
 
 

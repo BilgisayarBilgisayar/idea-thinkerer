@@ -206,8 +206,21 @@ class Check(unittest.TestCase):
             self.assertEqual(calls[0][0], ["wsl.exe", "-d", "Ubuntu-24.04", "-e", "bash", "-s"])
             self.assertEqual(calls[0][1]["input"], wsl.CHECK_SCRIPT.encode())
             self.assertEqual(st, {"ready": True, "why": "", "checked": NOW, "distro": "Ubuntu-24.04", "home": "/home/u",
-                                  "claude": "/home/u/.local/bin/claude", "login": 1000.0})
+                                  "claude": "/home/u/.local/bin/claude", "agy": "", "login": 1000.0})
             self.assertEqual(json.loads((ctx.state / "ubuntu.json").read_text(encoding="utf-8")), st)
+
+    def test_ubuntus_own_agy_is_looked_for_and_saved(self):
+        """R025 (G3 check S4): the check also asks whether Ubuntu has agy (`~/.local/bin/agy`, the one an agy run there
+        starts) and saves its path, or "" without it; Ubuntu is ready for Claude's runs either way."""
+        self.assertIn('[ -x "$HOME/.local/bin/agy" ] && echo agy=yes', wsl.CHECK_SCRIPT)
+        with support.temp_root() as root:
+            ctx = context(root)
+            st = wsl.check(ctx, NOW, run=answering(CHECK_OK + "agy=yes\n"))
+            self.assertEqual((st["ready"], st["agy"]), (True, "/home/u/.local/bin/agy"))
+            self.assertEqual(wsl.cached(ctx)["agy"], "/home/u/.local/bin/agy")
+            st = wsl.check(ctx, NOW, run=answering(CHECK_OK + "agy=no\n"))
+            self.assertEqual((st["ready"], st["agy"]), (True, ""))
+            self.assertEqual(wsl.check(ctx, NOW, run=answering("agy=yes\n"))["agy"], "")      # no home: no place for it
 
     def test_a_distro_from_the_config(self):
         """R025 (step 24): `[ubuntu] distro` is the one asked, and the one saved."""

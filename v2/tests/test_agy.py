@@ -92,6 +92,17 @@ class Rules(unittest.TestCase):
         self.assertEqual(agy.translate_deny(["Read(C:/x/y)", "Read(**/*.env)", "Bash( :*)", "Bash(git push)"], w, False),
                          ["read_file(C:\\x\\y)", "read_file(**/*.env)", "command(git push)"])
 
+    def test_a_rule_from_the_projects_top_is_under_its_folder_on_either_side(self) -> None:
+        """R019 (G3 check M2): `Read(/raw_data/**)` is Claude Code's rule for the project's own raw_data folder (a strict
+        project's extra_deny); in Ubuntu it is that folder's /mnt path, never Ubuntu's /raw_data, as on Windows it is the
+        folder itself. The absolute form (`//c/...`) stays absolute."""
+        w = Path("C:\\Projects\\StrictApp")
+        self.assertEqual(agy.translate_deny(["Read(/raw_data/**)"], w, False), [f"read_file({(w / 'raw_data').resolve()})"])
+        self.assertEqual(agy.translate_deny(["Read(/raw_data/**)", "Read(/outputs/x.csv)"], w, True),
+                         [f"read_file({wsl.to_linux((w / 'raw_data').resolve())})",
+                          f"read_file({wsl.to_linux((w / 'outputs' / 'x.csv').resolve())})"])
+        self.assertEqual(agy.translate_deny(["Read(//c/a/**)"], w, True), ["read_file(/mnt/c/a)"])
+
     def test_protected_files_as_write_denials(self) -> None:
         """R019: a folder's wildcard stands for the folder; other wildcards are left to the gate; Ubuntu paths in Ubuntu."""
         got = agy.protected_deny(["C:\\w\\a\\*", "C:\\w\\b.md", "C:\\w\\d\\*.png", ""], True)
@@ -351,6 +362,26 @@ class Good(Go):
             self.assertIsNone(r.usage_after)            # no decision reading: none is asked for
             self.assertFalse((ctx.state / "gemini_usage.json").exists())
 
+    def test_a_newer_saved_reading_is_kept(self) -> None:
+        """G026 (G3 check S8): when two lanes end close together, the reading taken earlier never replaces a newer one
+        already saved; one as new or newer replaces it, and so does one saved from far ahead (the clock went back)."""
+        now = time.time()
+        mine = {"at": now, "five_hour": {"started": True, "used": 33.0}}
+        with support.temp_root() as root:
+            ctx = context(root)
+            saved = ctx.state / "gemini_usage.json"
+            newer = {"at": now + 60, "five_hour": {"started": True, "used": 40.0}}
+            files.write_json(saved, newer)
+            _, r = self.go(root, ctx=ctx, before={}, read_quota=lambda: mine)
+            self.assertEqual(r.usage_after, 33.0)
+            self.assertEqual(json.loads(saved.read_text(encoding="utf-8")), newer)
+            for other in ({"at": now, "five_hour": {"started": True, "used": 1.0}},
+                          {"at": now + 2 * agy.quota.QUOTA_EVERY, "five_hour": {"started": True, "used": 1.0}},
+                          {"at": "x"}, [1]):
+                files.write_json(saved, other)
+                self.go(root, ctx=ctx, before={}, read_quota=lambda: mine)
+                self.assertEqual(json.loads(saved.read_text(encoding="utf-8")), mine, other)
+
     def test_another_player_uses_its_own_group_and_lane(self) -> None:
         """G026, call (player): `spec.meta["player"]` names the player; its quota group is the one read, the result and the
         lane's current file say who ran it, and the reply lane writes its own file."""
@@ -503,6 +534,18 @@ class Endings(Go):
             _, r = self.go(root, "write_allowed")
             self.assertEqual(r.stop, "finished")
 
+    @unittest.skipUnless(os.name == "nt", "only Windows paths can be on another drive, with no path between them")
+    def test_a_change_on_another_drive_is_named_in_full(self) -> None:
+        """S015 (G3 check S9): a file changed outside the list in an extra folder on another drive than the run's has no
+        path relative to the run's folder (Windows' relpath raises ValueError); it is named in full and the run ends with
+        its stop, nothing left behind."""
+        elsewhere = "D:\\shared\\notes.txt"
+        with support.temp_root() as root, mock.patch.object(agy, "outside_changes", return_value=[elsewhere]):
+            ctx, r = self.go(root)
+            self.assertEqual(r.stop, f"{agy.WROTE_OUTSIDE} ({elsewhere})")
+            self.assertTrue(agy.is_failure(r.stop))
+            self.nothing_left(ctx)
+
     def test_the_stop_when_agy_ends_with_an_error(self) -> None:
         """S017, G028: no answer at all is 'never reached' (not a try), an error after one is a lost connection (not a try),
         a quota error is not a try, any other error is agy's own failure (a try)."""
@@ -586,6 +629,16 @@ class Watching(Go):
             _, r = self.go(root, "slow", watch_user=True)
             self.assertEqual(r.stop, "wrap-up: you started using Claude Code")
             _, r = self.go(root, "short")
+            self.assertEqual(r.stop, "finished")
+
+    def test_the_users_activity_can_be_given(self) -> None:
+        """R022 (G3 check S7): `last_activity` gives the user's last use of Claude Code, as it does for a Claude run;
+        with it the run never looks at Claude Code's own files (`activity.last_activity`)."""
+        with support.temp_root() as root, \
+                mock.patch.object(activity, "last_activity", side_effect=AssertionError("~\\.claude was read")):
+            _, r = self.go(root, "slow", watch_user=True, last_activity=lambda: time.time() + 100)
+            self.assertEqual(r.stop, "wrap-up: you started using Claude Code")
+            _, r = self.go(root, "short", watch_user=True, last_activity=lambda: None)
             self.assertEqual(r.stop, "finished")
 
     def test_killing_in_ubuntu_stops_what_runs_there(self) -> None:
@@ -695,6 +748,28 @@ class HooksFile(unittest.TestCase):
             binary.write_bytes(b"\xff\xfe{}")
             self.assertIsNotNone(agy.ensure_gate_hook(support.CODE, binary, "py"))
             self.assertEqual(binary.read_bytes(), b"\xff\xfe{}")
+
+    def test_a_path_with_spaces_is_quoted_so_the_gate_still_starts(self) -> None:
+        """R023 (G3 check M3): agy hands the hook's command to cmd.exe (or Ubuntu's shell) as it is written, so a Python
+        or a code folder with a space in its path would start nothing, and agy, which skips a hook that fails, would run
+        without its write gate. Each part with a space is put in double quotes; without spaces the command stays
+        `<python> <script>`."""
+        def command(code: Path, python: str) -> str:
+            found: str = agy.hook_entry(code, python)["PreToolUse"][0]["hooks"][0]["command"]
+            return found
+
+        spaced, plain = Path("C:\\My Projects\\thinkerer\\v2"), Path("C:\\x\\v2")
+        python = "C:\\Program Files\\Python313\\python.exe"
+        self.assertEqual(command(spaced, python),
+                         '"C:\\Program Files\\Python313\\python.exe" "C:/My Projects/thinkerer/v2/hooks/agy_gate.py"')
+        self.assertEqual(command(plain, python), '"C:\\Program Files\\Python313\\python.exe" C:/x/v2/hooks/agy_gate.py')
+        self.assertEqual(command(Path("/mnt/c/My Projects/v2"), "python3"),
+                         'python3 "/mnt/c/My Projects/v2/hooks/agy_gate.py"')
+        self.assertEqual(command(plain, "py"), "py C:/x/v2/hooks/agy_gate.py")
+        with support.temp_root() as root:
+            hooks = root / "hooks.json"
+            self.assertIsNone(agy.ensure_gate_hook(spaced, hooks, python))
+            self.assertEqual(json.loads(hooks.read_text(encoding="utf-8"))[agy.HOOK_NAME], agy.hook_entry(spaced, python))
 
     def test_two_lanes_installing_at_once_leave_one_good_entry(self) -> None:
         """R023, silent question 5: the file is replaced whole each time, so threads installing together never leave it
@@ -826,6 +901,21 @@ class Reading(unittest.TestCase):
                 {"cmd": "ls", "ok": True}, {"cmd": "make", "ok": False}, {"cmd": "sleep 9", "ok": None},
                 {"cmd": "x", "ok": False}])
             self.assertEqual(agy.agy_commands(root / "missing.jsonl"), [])
+
+    def test_a_step_index_that_is_true_is_not_step_1(self) -> None:
+        """G026 (G3 check N4): `true` and `false` as a step index are not 1 and 0 (a bool hashes as one); such a step is
+        skipped, as a list or a dict is."""
+        with support.temp_root() as root:
+            log = root / "x.jsonl"
+            steps = [{"step_index": 1, "tool_name": "run_command", "state": "DONE",
+                      "tool_info": {"parameters": {"CommandLine": "ls"}}},
+                     {"step_index": True, "tool_name": "run_command", "state": "ERROR",
+                      "tool_info": {"parameters": {"CommandLine": "rm"}}},
+                     {"step_index": False, "tool_name": "run_command", "state": "DONE",
+                      "tool_info": {"parameters": {"CommandLine": "x"}}}]
+            log.write_text("\n".join(json.dumps({"t": 0, "msg": {"event": "step_update", "step_update": s}})
+                                     for s in steps), encoding="utf-8")
+            self.assertEqual(agy.agy_commands(log), [{"cmd": "ls", "ok": True}])
 
     def test_the_stop_of_a_run_that_ended_with_an_error(self) -> None:
         """S017: v1's `_net_stop` sentences; a stop that isn't "finished", or a success, is kept; a quota word anywhere in

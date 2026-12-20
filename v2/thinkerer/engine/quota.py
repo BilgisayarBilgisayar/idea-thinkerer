@@ -48,12 +48,15 @@ HHMM = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 
 
 def _number(value: Any) -> float | None:
-    """`value` when it is a real, finite number (not a bool, text, NaN or infinity), else None."""
+    """`value` as a float when it is a real, finite number (not a bool, text, NaN or infinity), else None. A whole number
+    too big for a float (10**400 in a file) is none too, never an OverflowError (G3 check S10)."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    if isinstance(value, float) and not math.isfinite(value):
+    try:
+        number = float(value)
+    except OverflowError:
         return None
-    return value
+    return number if math.isfinite(number) else None
 
 
 def _seconds(hhmm: Any) -> int | None:

@@ -141,7 +141,7 @@ def saved_transcripts(ctx: Context, session_id: str, roots: Sequence[Path] | Non
     found: list[Path] = []
     for root in default_roots(ctx) if roots is None else roots:
         try:
-            folders = sorted(p for p in root.iterdir() if _starts(p.name, own) and p.is_dir())
+            folders = sorted(p for p in root.iterdir() if _starts(p.name, own) and p.is_dir() and not _is_link(p))
             found += [f / f"{session_id}.jsonl" for f in folders if (f / f"{session_id}.jsonl").is_file()]
         except OSError:                 # Ubuntu not reachable right now, or no such folder
             continue
@@ -190,8 +190,13 @@ def online(timeout: float = 5.0, *, env: Mapping[str, str] | None = None,
 
 
 def _at(stamp: float | None) -> str:
-    """v1's `local`: "-" for no time, else the local time."""
-    return "-" if not stamp else time.strftime("%Y-%m-%d %H:%M", time.localtime(stamp))
+    """v1's `local`: "-" for no time, else the local time; a time the PC can't show (far beyond any date) is "-" too."""
+    if not stamp:
+        return "-"
+    try:
+        return time.strftime("%Y-%m-%d %H:%M", time.localtime(stamp))
+    except (OverflowError, OSError, ValueError):
+        return "-"
 
 
 def heartbeat_problem(ctx: Context, roots: Sequence[Path] | None = None) -> str | None:

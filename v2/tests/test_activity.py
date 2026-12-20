@@ -250,6 +250,16 @@ class Broken(unittest.TestCase):
             transcript(roots[0] / (activity.transcript_folder(ctx.projects_dir / "app" / "work") ), "a", NOW)
             self.assertIsNone(activity.heartbeat_problem(ctx, roots))
 
+    def test_a_time_that_cant_be_shown_is_a_dash(self):
+        """Z18 (G3 check N2): a session time the PC's local time can't show (a file time far beyond any date, which
+        `time.localtime` refuses) is shown as "-", as STATUS.md's other times are, and the sentence is still made."""
+        for stamp in (1e20, float("inf"), float("nan")):
+            self.assertEqual(activity._at(stamp), "-", stamp)
+        with support.temp_root() as root, mock.patch.object(activity, "newest_transcript", return_value=1e20):
+            ctx, roots = self.setup(root, NOW, None)
+            text = activity.heartbeat_problem(ctx, roots)
+            self.assertTrue(text and text.startswith(self.SENTENCE + "-, but"), text)
+
 
 class Dropping(unittest.TestCase):
     def test_only_v2s_own_folders_are_searched(self):
@@ -325,6 +335,33 @@ class Dropping(unittest.TestCase):
             activity.drop_transcript(ctx, SID, [tr])
             self.assertFalse(ours.exists())
             self.assertTrue((target / "keep.txt").exists())
+
+    def test_a_run_folder_that_is_a_link_is_not_searched(self):
+        """Q044 (G3 check N2): a folder named like one of v2's run folders that is a link (a symlink or a junction) is
+        never searched, so dropping a base conversation can't delete a file the link points at."""
+        with support.temp_root() as root:
+            ctx = context(root)
+            tr = root / "transcripts"
+            tr.mkdir()
+            target = root / "precious"
+            kept = transcript(target, SID, NOW)
+            linked = tr / (activity.transcript_folder(ctx.projects_dir) + "-demo")
+            made = False
+            try:
+                os.symlink(target, linked, target_is_directory=True)
+                made = True
+            except (OSError, NotImplementedError):
+                try:
+                    import _winapi  # type: ignore[import-not-found]
+                    _winapi.CreateJunction(str(target), str(linked))
+                    made = True
+                except (ImportError, OSError, AttributeError):
+                    pass
+            if not made:
+                self.skipTest("this PC lets neither a symlink nor a junction be made: nothing to check")
+            self.assertEqual(activity.saved_transcripts(ctx, SID, [tr]), [])
+            activity.drop_transcript(ctx, SID, [tr])
+            self.assertTrue(kept.exists())
 
 
 class Outside(unittest.TestCase):

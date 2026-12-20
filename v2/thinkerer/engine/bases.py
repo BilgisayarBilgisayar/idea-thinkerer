@@ -62,11 +62,12 @@ def git_output(cwd: Path, args: Sequence[str]) -> str | None:
 
 
 def _time(value: Any) -> float | None:
-    """A time from item.json: a finite number (not a bool) in (0, LATEST], else None (RECIPE 8.1)."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    """A time from item.json: a finite number (not a bool) in (0, LATEST], else None (RECIPE 8.1). The range is checked
+    before the float is made, so a whole number too big for a float (10**400) is none, not an OverflowError (G3 check
+    S10); NaN fails the comparison."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value <= LATEST:
         return None
-    number = float(value)
-    return number if 0 < number <= LATEST else None
+    return float(value)
 
 
 def _count(value: Any, default: int) -> int:

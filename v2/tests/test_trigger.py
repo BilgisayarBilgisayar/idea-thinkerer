@@ -422,10 +422,27 @@ class Environment(Fixture):
     def test_an_agy_run_in_ubuntu_needs_no_windows_agy(self) -> None:
         """E48 (G3 check S4): an agy run in Ubuntu starts Ubuntu's agy, never Windows' agy.exe, so a missing agy.exe doesn't
         hold it back; Ubuntu not being ready still does."""
-        self.assertIsNone(self.check(spec(ubuntu=True), "gemini", find_agy=lambda: None))
-        self.assertIsNone(self.check(spec(ubuntu=True), "agy_claude", find_agy=never))
+        with_agy = {"ready": True, "why": "", "agy": "/home/u/.local/bin/agy"}
+        self.assertIsNone(self.check(spec(ubuntu=True), "gemini", find_agy=lambda: None, ubuntu=lambda c, n: with_agy))
+        self.assertIsNone(self.check(spec(ubuntu=True), "agy_claude", find_agy=never, ubuntu=lambda c, n: with_agy))
         self.assertEqual(self.check(spec(ubuntu=True), "gemini", find_agy=lambda: None,
                                     ubuntu=lambda c, n: {"ready": False, "why": "x"}), "Ubuntu isn't ready: x")
+
+    def test_an_agy_run_in_ubuntu_needs_ubuntus_agy(self) -> None:
+        """E48 (G3 check S4): an agy run in Ubuntu starts `~/.local/bin/agy` there, so an Ubuntu whose check found no agy
+        (or a check from before agy was looked for) holds the run back with "agy isn't installed in Ubuntu", a problem of
+        its own check, kept a day like the others; a Claude run in the same Ubuntu doesn't need it."""
+        for answer in ({"ready": True, "why": ""}, {"ready": True, "why": "", "agy": ""},
+                       {"ready": True, "why": "", "agy": "agy"}, {"ready": True, "why": "", "agy": None}):
+            got = self.check(spec(ubuntu=True), "gemini", ubuntu=lambda c, n, a=answer: a)   # type: ignore[misc]
+            self.assertEqual(got, trigger.NO_UBUNTU_AGY, answer)
+            self.assertIsNone(self.check(spec(ubuntu=True), "claude", ubuntu=lambda c, n, a=answer: a), answer)  # type: ignore[misc]
+        self.assertEqual(trigger.NO_UBUNTU_AGY, "agy isn't installed in Ubuntu")
+        task = Task("execute", "Demo: step 3", 5.0, app="demo", work="w1", player="gemini")
+        trigger.environment_wait(self.ctx, Decision("run", [], task), spec(ubuntu=True), trigger.Hooks(),
+                                 world(ubuntu=lambda c, n: {"ready": True, "why": ""}), NOW)
+        saved = json.loads((self.ctx.state / trigger.ENV_CHECKS).read_text(encoding="utf-8"))
+        self.assertEqual(saved[trigger.NO_UBUNTU_AGY]["check"], trigger.CHECK_UBUNTU_AGY)
 
     def test_ubuntu_must_say_ready_exactly(self) -> None:
         """E48: only `ready: True` is ready; anything else (missing, "yes", 1) is a problem."""

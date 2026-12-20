@@ -50,6 +50,7 @@ command -v bwrap >/dev/null && echo bwrap=yes
 command -v socat >/dev/null && echo socat=yes
 command -v python3 >/dev/null && echo python3=yes
 [ -f "$HOME/.claude/.credentials.json" ] && printf 'login=%s\n' "$(stat -c %Y "$HOME/.claude/.credentials.json")"
+[ -x "$HOME/.local/bin/agy" ] && echo agy=yes
 true
 """
 
@@ -202,7 +203,9 @@ def _text(value: Any) -> str:
 
 def check(ctx: Context, now: float, *, run: Callable[..., Any] = subprocess.run) -> dict[str, Any]:
     """Look inside Ubuntu now and save the answer to `state\\ubuntu.json`. A wsl.exe that is missing, that can't be
-    started or that takes too long is a "not ready" answer with its reason, never an error."""
+    started or that takes too long is a "not ready" answer with its reason, never an error. `agy` is the path of Ubuntu's
+    own agy (the one an agy run there starts), or "" without one; it doesn't change `ready`, which is about Claude's runs
+    (G3 check S4: the pass checks it before an agy run in Ubuntu)."""
     try:
         p = bash(CHECK_SCRIPT, ctx.config, timeout=90, run=run)
         found = parse_check(_text(p.stdout))
@@ -221,6 +224,7 @@ def check(ctx: Context, now: float, *, run: Callable[..., Any] = subprocess.run)
         home = found.get("home", "")
         state: dict[str, Any] = {"ready": ready, "why": why, "checked": now, "distro": distro(ctx.config),
                                  "home": home, "claude": f"{home}/.local/bin/claude" if home else "",
+                                 "agy": f"{home}/.local/bin/agy" if home and found.get("agy") == "yes" else "",
                                  "login": _login(found)}
         if last.get("login_failed") and not ready and why.endswith("expired"):
             state["login_failed"] = last["login_failed"]

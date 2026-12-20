@@ -48,9 +48,11 @@ LOCKED = "another idle run is in progress"                          # v1's
 OFFLINE = "no internet connection: idle runs wait until it's back"  # v1's
 NO_CLAUDE_EXE = "No claude.exe found under .vscode\\extensions"     # the environment check's sentences are new (call 12)
 NO_AGY = "agy isn't installed"
+NO_UBUNTU_AGY = "agy isn't installed in Ubuntu"                     # G3 check S4: new, as the others
 ENV_CHECKS = "env_checks.json"
 ENV_LOCK = "env-checks"
 CHECK_UBUNTU, CHECK_CLAUDE, CHECK_AGY = "ubuntu", "claude.exe", "agy"     # the checks' names in env_checks.json
+CHECK_UBUNTU_AGY = "ubuntu agy"
 ALERT_AFTER = DAY                  # a problem seen this long goes to Needs you, once
 AGY_PLAYERS = ("gemini", "agy_claude")
 LOG_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -314,14 +316,17 @@ def prune_logs(ctx: Context, keep_days: float, now: float) -> int:
 def _environment(ctx: Context, spec: RunSpec, player: str, hooks: Hooks,
                  world: World, now: float) -> Iterator[tuple[str, str | None]]:
     """Each check that applies to this run, in order, as (its name, its problem or None); a check runs only when the one
-    before it was asked for the next. Ubuntu (a run in Ubuntu), `claude.exe` (a Claude run on Windows), agy (an agy run on
-    Windows: one in Ubuntu starts Ubuntu's agy, never agy.exe, G3 check S4), then each of `hooks.env_checks`, named by
-    its place in the list."""
+    before it was asked for the next. Ubuntu (a run in Ubuntu) and, for an agy run there, Ubuntu's own agy (the check's
+    `agy` path: it starts that one, never agy.exe, G3 check S4); `claude.exe` (a Claude run on Windows); agy (an agy run
+    on Windows); then each of `hooks.env_checks`, named by its place in the list."""
     if spec.ubuntu:
         found = world.ubuntu(ctx, now)
         why = found.get("why")
         yield CHECK_UBUNTU, (None if found.get("ready") is True else
                              "Ubuntu isn't ready" + (f": {why}" if isinstance(why, str) and why else ""))
+        if player in AGY_PLAYERS:
+            program = found.get("agy")
+            yield CHECK_UBUNTU_AGY, None if isinstance(program, str) and program.startswith("/") else NO_UBUNTU_AGY
     elif player == "claude":
         yield CHECK_CLAUDE, NO_CLAUDE_EXE if world.find_claude() is None else None
     elif player in AGY_PLAYERS:
@@ -337,7 +342,8 @@ def _environment(ctx: Context, spec: RunSpec, player: str, hooks: Hooks,
 
 def check_environment(ctx: Context, spec: RunSpec, player: str, hooks: Hooks, world: World, now: float) -> str | None:
     """E48: the first problem that would make this run fail before it begins, or None. In order: Ubuntu not ready (a run
-    in Ubuntu), no `claude.exe` (a Claude run on Windows), no agy (an agy run on Windows), then each of
+    in Ubuntu), no agy in Ubuntu (an agy run there), no `claude.exe` (a Claude run on Windows), no agy (an agy run on
+    Windows), then each of
     `hooks.env_checks` (the emulator, a package host). A problem means the run doesn't start and isn't a try. A check
     that raises is a problem too, named by its error type."""
     return next((problem for _name, problem in _environment(ctx, spec, player, hooks, world, now) if problem), None)

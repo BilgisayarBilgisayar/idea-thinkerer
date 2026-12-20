@@ -394,6 +394,13 @@ class OwnWindows(unittest.TestCase):
         self.assertFalse(quota.is_own_window(r, junk, NOW))                          # type: ignore[arg-type]
         self.assertTrue(quota.is_own_window(r, [*junk, NOW + 3600], NOW))            # type: ignore[list-item]
 
+    def test_a_whole_number_too_big_for_a_float_is_ignored(self) -> None:
+        """Q060 (G3 check S10, RECIPE 8.1): a remembered reset of 10**400 in meta.json is ignored like NaN, never an
+        OverflowError."""
+        r = Reading(Window(10.0, NOW + 3600), None, NOW)
+        self.assertFalse(quota.is_own_window(r, [10 ** 400], NOW))
+        self.assertTrue(quota.is_own_window(r, [10 ** 400, NOW + 3600], NOW))
+
 
 class Pages(unittest.TestCase):
     def test_the_pages_limit_values(self) -> None:
@@ -601,6 +608,14 @@ class QuotaGate(unittest.TestCase):
             g["five_hour"] = {"used": 90, "resets_at": bad, "started": True}
             self.assertIsNone(self.gate(g), bad)
         self.assertIsNone(self.gate({"five_hour": "x", "weekly": 5}))
+
+    def test_a_whole_number_too_big_for_a_float_makes_no_window(self) -> None:
+        """G002 (G3 check S10, RECIPE 8.1): a `used` or `resets_at` of 10**400 in gemini_usage.json is no window, as NaN
+        is, never an OverflowError."""
+        for window in ({"used": 10 ** 400, "resets_at": NOW + 3600, "started": True},
+                       {"used": 90, "resets_at": 10 ** 400, "started": True}):
+            self.assertIsNone(self.gate({"five_hour": window}), window)
+            self.assertIsNone(self.gate({"weekly": window}, force=True), window)
 
     def test_minutes_is_v1s(self) -> None:
         """G002: the time sentence's words (v1's common.minutes)."""

@@ -275,3 +275,140 @@ so none of these had to stop. Files changed: `v2\thinkerer\engine\queue.py`, `tr
 Gates: `python -m unittest discover -s v2\tests` from the worktree root: `Ran 1404 tests`, `OK (skipped=2)` (the two
 symlink skips). This includes `mypy --strict`, the sizes check (`trigger.py` is 1,001 lines) and every acceptance test.
 No gate file, acceptance test or manifest was touched.
+
+## Answers (Claude Opus, group fix part 2, 2026-12-20)
+
+Scope: M2, M3, S7's `agy.run` half, S8, S9, S10, S11, S4's Ubuntu half, the hand-offs S1 and S2, and the nits N1–N5;
+then, as planner, items A (step 29's acceptance test) and B (the brief). I checked each case against the code first.
+Each new or changed test was run against the code before the fix: all 17 failed there (the 18th, part 1's S4 test,
+only had its fake Ubuntu given an agy path), and all pass with the fixes. No acceptance test pins any old behaviour I
+changed, so nothing had to stop under RECIPE 6.3. Files changed: `v2\thinkerer\engine\agy.py`, `quota.py`, `bases.py`,
+`calibrate.py`, `activity.py`, `schedule.py`, `wsl.py`, `trigger.py`; `v2\hooks\agy_gate.py`; `v2\tests\test_agy.py`,
+`test_hooks.py`, `test_quota.py`, `test_bases.py`, `test_calibrate.py`, `test_schedule.py`, `test_wsl.py`,
+`test_trigger.py`, `test_activity.py`. As planner: `v2\tests\acceptance\test_step29.py` and `v2\steps\G3-brief.md`.
+
+- **M2 (safety): fixed.** The case is real, and v1's `gemini_run._rule_path` has the same line: `Read(/raw_data/**)`
+  became `read_file(/raw_data)` in Ubuntu. A rule path with one leading `/` now resolves under the run's folder on both
+  sides (in Ubuntu as its `/mnt` path). **Call:** I didn't keep the check's "leave `/mnt/...` and `/tmp` untouched". In
+  Claude Code's rule syntax an absolute path is `//path` and `/tmp` means the project's own `tmp` folder, so treating
+  `/tmp` as Ubuntu's would be the same bug. Absolute rules come as `//c/...` (`claude.rule_path`) and are unchanged, and
+  so is any other `//...` path. Test: `test_agy.Rules.test_a_rule_from_the_projects_top_is_under_its_folder_on_either_side`.
+- **M3 (safety): fixed.** The case is real. A new `agy.command_word` puts each word of the hook's command (the Python,
+  the script) in double quotes when it holds a space, and `agy_gate.install` does the same (its own copy: the hook
+  imports nothing of the engine). Without a space the command stays `<python> <script>` (`acceptance\test_step25.py`
+  is unchanged and green). The quoting is checked against agy itself: the release notes inside this PC's `agy.exe` say
+  hook commands on Windows "are now passed to `cmd.exe` exactly as written", after a fix for commands with double
+  quotes "failing and being silently skipped". So quoting works on the agy installed here. An older agy would skip a
+  quoted command, which is why paths without spaces (this PC's) keep the unquoted form. Tests:
+  `test_agy.HooksFile.test_a_path_with_spaces_is_quoted_so_the_gate_still_starts` and
+  `test_hooks.AgyGate.test_the_installer_quotes_paths_with_spaces_as_the_engine_does`, which copies the hooks to a
+  folder with a space. **Not done:** a live run with a spaced path (for the switch's live checks, G14). Also, cmd.exe
+  still expands `%` and Ubuntu's shell `$` and backticks inside double quotes, and no path here holds them. After any
+  run, the second check (`outside_changes`) still catches a write outside the lists.
+- **S7 (agy half): fixed.** `agy.run` takes `last_activity: Callable[[], float | None] | None = None`, used as
+  `claude.run` uses its own. Test: `test_agy.Watching.test_the_users_activity_can_be_given`, with
+  `activity.last_activity` made to fail if it is called. `trigger` passes `watch_user=False` to agy runs, so I didn't
+  pass the closure there: it would never be read.
+- **S8: fixed.** The case is real: the reading is taken outside the lock (`agy usage` may take up to a minute), and the
+  write didn't look at what was there. Under the lock, a saved `at` in `(at, at + quota.QUOTA_EVERY]` is now kept. A
+  saved reading further ahead than that comes from a clock that went back (as `quota._saved_quota` judges it) and is
+  replaced, as is a broken one. Test: `test_agy.Good.test_a_newer_saved_reading_is_kept`.
+- **S9: fixed.** The case is real: `ntpath.relpath` raises `ValueError` across drives, after `runs.clear_current`. A new
+  `agy._shown` names such a file in full. Test: `test_agy.Endings.test_a_change_on_another_drive_is_named_in_full`
+  (Windows only, with its reason given; it ran here).
+- **S10: fixed.** The case is real in `is_own_window` and `_started` (`float - 10**400` and `float(10**400)` raise),
+  and in `bases._time`. `quota._number` now returns a float and treats `OverflowError` as missing. `bases._time` checks
+  the range before it makes the float (NaN fails the comparison). `right_now` and `run_now_on` behave as before for
+  such a number ("no end", and "off"). Tests: `test_quota.OwnWindows.test_a_whole_number_too_big_for_a_float_is_ignored`,
+  `test_quota.QuotaGate.test_a_whole_number_too_big_for_a_float_makes_no_window` and
+  `test_bases.Usable.test_a_whole_number_too_big_for_a_float_is_not_a_time`.
+- **S11: fixed, not the way the check proposed.** I checked by hand against this PC's Windows PowerShell 5.1 (only
+  echoes and `Get-`/`Unregister-ScheduledTask` of a name that doesn't exist; nothing was registered). With
+  `-Command -`, `'çı'` arrived as `'├з─▒'`. It also showed a second bug: `-Command -` runs the script line by line, so
+  `show`'s first line (`Get-ScheduledTask ... -ErrorAction Stop`) failed, the rest ran, and the exit code was 0. A
+  missing task was reported as found, where v1's `-Command <script>` exits 1. `-EncodedCommand` carries the text, but
+  PowerShell then writes its errors as CLIXML (`#< CLIXML <Objs ...>`), which `install`, `uninstall` and `start` print.
+  So the default `ps` is now `powershell -NoProfile -NonInteractive -Command <schedule.BOOTSTRAP>`, with the script on
+  stdin as UTF-8. The bootstrap sets UTF-8 output, reads stdin as UTF-8 through a `StreamReader`, and runs it with
+  `Invoke-Expression` plus one added line, `if (-not $?) { exit 1 }`. Checked by hand, it gives v1's exit codes in all
+  four cases tried: a failing last statement gives 1, a failure followed by a success gives 0, a `-ErrorAction Stop`
+  failure stops the script and gives 1, and a failing `... | Out-Null` gives 1. Text with ç and ı comes back whole,
+  and errors come as plain text. (A variant with `$ErrorActionPreference = 'Stop'` was dropped: it would stop the wake
+  task's fallback at the `$resume` lines Windows refuses.) `ps` keeps its type, and `acceptance\test_step30.py` is
+  unchanged. Unit test changed: `test_schedule.DefaultPs.test_the_script_goes_on_stdin_with_no_window` pinned
+  `-Command -`. It is now `test_the_script_goes_on_stdin_as_utf8_and_runs_whole` and pins the bootstrap; its input,
+  UTF-8, window and timeout checks stay.
+- **S4 (Ubuntu half): fixed.** What happens today when `~/.local/bin/agy` is missing: `wsl.exe` starts, prints its exec
+  error on stderr and exits non-zero with nothing on stdout. `agy.run` then ends with `net_stop`'s "error: the run
+  never reached Gemini (no internet, or agy couldn't start): <wsl's message>". That is not a try (the same path as the
+  fake's `silent_fail` case), and it is safe: nothing of agy runs. But every pass would start Ubuntu again, keep a
+  record that blames the internet, and never reach Needs you. Now `wsl.CHECK_SCRIPT` also looks for Ubuntu's own agy,
+  and `wsl.check` saves `"agy"` (its path, or "") in `ubuntu.json`, leaving `ready` alone. The environment check gives
+  an agy run in Ubuntu a check of its own after Ubuntu's readiness (`"ubuntu agy"`: "agy isn't installed in Ubuntu", a
+  new sentence). So the run waits, is not a try, and keeps its own day for the 24-hour alert (part 1's M4 mechanism).
+  `agy.run` is unchanged: if the program goes missing between the check and the run, the stop above is still not a
+  try. An `ubuntu.json` saved before this change has no `agy`, so such a run waits for the next check, at most 10
+  minutes. Tests: `test_wsl.Check.test_ubuntus_own_agy_is_looked_for_and_saved` and
+  `test_trigger.Environment.test_an_agy_run_in_ubuntu_needs_ubuntus_agy`. Unit tests changed:
+  `test_wsl.Check.test_the_script_goes_in_on_stdin_to_the_distro_and_the_answer_is_saved` (its exact state gains
+  `"agy": ""`), and part 1's `test_trigger.Environment.test_an_agy_run_in_ubuntu_needs_no_windows_agy` (its fake Ubuntu
+  now has an agy path; its assertions stay).
+- **S1: not a problem in G3, because** nothing in G3 changes `task.privacy` for a check, and v1's G032 skip is what
+  PLAN keeps until E41 (step 40), whose switch in About is what would set a check permission. A field now would be one
+  no G3 line pins (G1/G2: "functions for lines pinned later name only this step's lines"). The same goes for
+  `_assign_final_check`'s `"gemini" in builders`: that is v1's G016, and the last group's family (`item.json["family"]`)
+  only exists with E40 (step 44), while E53 (step 47) changes the final check's rule. No v2 build runs before the switch
+  (G14), so there is no stored format to carry over. **For those briefs:** step 40 keeps the strict app's check
+  permission in a field of its own, read only by `_assign_check` and `_assign_final_check`. It never sets
+  `task.privacy`, which `gemini_allowed`, `pick` and the deny rules read. Step 44 or 47 picks the final checker from the
+  last group's family.
+- **S2: not a problem in G3, because** E52 is step 47's. G3 writes v1's `{"at", "by": "skipped", "run"}`
+  (`lab.record_checked`) as the brief asks ("v1's words stay"), and nothing in G3 reads a reason from `run`. SPEC 5.11
+  puts owed checks in `item.json["owed"]`, not in `checks`, and with no v2 build before the switch there are no skip
+  records to migrate when step 47 adds it. A Claude check of a Gemini-written plan waits on Claude's own gates today,
+  as every Claude run does (v1). RECIPE 7.5 makes it owed only once E52 exists. **For step 47's brief:** record owed
+  checks in `item.json["owed"]`, from both Gemini's spent week (`hold_player_tasks`) and Claude's (the Claude gate under
+  `low`), and never infer "owed" from the `run` text.
+- **N1: not changed, because** Z11 is the line these tests describe ("a lock file made with exclusive create"), and
+  `files.lock` is how Z11's lock is made. Without it they would name no line. `test_features` counts a line wherever it
+  is named, and PLAN, not the docstring, says which step owns it.
+- **N2: fixed (both halves; two lines each).** `saved_transcripts` skips a folder that is a symlink or junction, so
+  `drop_transcript` can't delete through one. `activity._at` shows "-" for a time `time.localtime` refuses, as
+  `status._local` does. Tests: `test_activity.Dropping.test_a_run_folder_that_is_a_link_is_not_searched` (with a
+  junction here, since this account can't make symlinks) and `test_activity.Broken.test_a_time_that_cant_be_shown_is_a_dash`.
+- **N3: fixed (one line).** `calibrate.rows` also needs `math.isfinite(estimate)`. Test:
+  `test_calibrate.Rows.test_an_estimate_that_is_not_a_finite_number_is_none`.
+- **N4: fixed (one line).** A bool step index is skipped, as a list is. Test:
+  `test_agy.Reading.test_a_step_index_that_is_true_is_not_step_1`.
+- **N5: not changed, because** the two commands differ in more than slashes. The engine gives `python.exe` beside the
+  interpreter (`claude.hook_python`, so a pass started by `pythonw` still gives the hook its stdout) and `python3` in
+  Ubuntu. `--install` gives `sys.executable`. cmd.exe takes either slash, so both run. The only effect is that after a
+  hand-run `--install`, the next run rewrites the entry once (atomically, under the hooks file's lock). v2 never calls
+  `--install`. Since M3, both quote the same way.
+- **A (planner): done.** In `acceptance\test_step29.py`, `Files.test_the_hooks_are_v2s_own_and_standalone` keeps the
+  `-I` import probe. For `gate.py` and `agy_gate.py` it now also walks `ast.parse` of the file and fails, naming the
+  lines, on any `ast.Import` whose name's first part is `thinkerer` or any `ast.ImportFrom` whose module's first part
+  is `thinkerer`, anywhere in the file. I checked it on scratch copies of the hooks outside the repository. With a
+  function in `gate.py` that does `from thinkerer.store import files`, the probe passed and the new check failed (line
+  119). With `import thinkerer.engine.agy` under `if __name__ == "__main__":` in `agy_gate.py`, it failed at line 173.
+  The real hooks pass. Only this test changed, and its LF line endings are kept. `MANIFEST.json` is untouched, so
+  `test_acceptance_manifest` fails on step 29's hash (now `7a57727c...`) until the conductor reseals it.
+- **B (planner): done.** `G3-brief.md` ends with `## Brief fix after the group check (Claude Opus, 2026-12-20)`, one
+  line per change: part 1's (step 20's `meta["brief"]`, step 21's `build` order, step 27's `note_environment(check=,
+  passed=)` and its `"check"` field, `load_config`, `pin_run_now`, `recover_lost_runs`' order, step 28's crash rule,
+  and `watch_user` under Run now), part 2's (M2, M3, S4, S7, S8, S9, S11), and the step 29 test change. CRLF is kept.
+
+**Outside my list:**
+- `quota.fresh_quota` can also replace a newer `gemini_usage.json`. It asks agy (up to a minute) outside the lock, then
+  writes unconditionally with `at` set to the turn's `now`, so a reading a lane saved meanwhile is overwritten by an
+  older one. S8's guard would fit there too. It is step 16's code, so I left it.
+- `agy._rule_path` turns Claude Code's home form `Read(~/.ssh/**)` into `<run folder>/~/.ssh` on both sides, so such a
+  rule protects nothing in an agy run. `extra_deny` may hold that form (`test_rules` uses it). v1 has the same line.
+- `wsl.check` now saves Ubuntu's agy path, but `agy.command` still builds `<home>/.local/bin/agy` itself (the same
+  path). Using the saved one would tie the two together.
+
+Gates: `python -m unittest discover -s v2\tests` from the worktree root: `Ran 1419 tests`, `FAILED (failures=1,
+skipped=2)`. The one failure is `test_acceptance_manifest.Manifest.test_sealed_files_keep_their_hash` on
+`test_step29.py`, as expected until the reseal. The two skips are the symlink skips. This includes `mypy --strict`,
+the sizes check (`agy.py` 832 lines, `trigger.py` 1,007) and every other acceptance test. No gate file, manifest, or
+acceptance test other than `test_step29.py` was touched.
