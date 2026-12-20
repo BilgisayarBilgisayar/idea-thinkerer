@@ -5,6 +5,7 @@ The hooks run as processes on a temporary data root; nothing is installed anywhe
 """
 import support  # noqa: F401
 
+import ast
 import importlib.util
 import json
 import os
@@ -54,6 +55,12 @@ class Files(unittest.TestCase):
             r = subprocess.run([sys.executable, "-I", "-c", probe, str(HOOKS / f"{name}.py")], capture_output=True,
                                timeout=60, env=clean_env(), creationflags=NO_WINDOW)
             self.assertEqual(r.returncode, 0, (name, r.stderr))
+            # Loading runs only the top level: an import inside a function or under `if __name__` is found here.
+            tree = ast.parse((HOOKS / f"{name}.py").read_text(encoding="utf-8"))
+            found = [node.lineno for node in ast.walk(tree)
+                     if (isinstance(node, ast.Import) and any(a.name.split(".")[0] == "thinkerer" for a in node.names))
+                     or (isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "thinkerer")]
+            self.assertEqual(found, [], (name, "imports thinkerer at these lines"))
         self.assertEqual(load("agy_gate").HOOK_NAME, agy.HOOK_NAME)
 
     def test_the_engine_and_the_gate_match_paths_alike(self):
