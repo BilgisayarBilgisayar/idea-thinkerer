@@ -70,14 +70,16 @@ def ubuntu_problem(cfg: Mapping[str, Any], ubuntu: Mapping[str, Any] | None) -> 
 
 
 def problems(ctx: Context, cfg: Config, found: Sequence[str], *, ubuntu: Mapping[str, Any] | None,
-             claude_found: bool) -> list[str]:
+             claude_found: bool, heartbeat: str | None = None) -> list[str]:
     """The alerts and health problems for "Needs you", alerts first (v1's `status_problems`): the alerts of `meta.json`, the
-    pass's own `found` (a failed probe, an upkeep that raised), Ubuntu, a missing `claude.exe`, and a last run that
-    failed to start."""
+    pass's own `found` (a failed probe, an upkeep that raised), Ubuntu, a broken activity hook (`heartbeat`: the sentence of
+    `activity.heartbeat_problem`, Z18), a missing `claude.exe`, and a last run that failed to start."""
     out = [f"**Alert:** {a}" for a in state.alerts(ctx)] + list(found)
     ubuntu_line = ubuntu_problem(cfg, ubuntu)
     if ubuntu_line:
         out.append(ubuntu_line)
+    if heartbeat:
+        out.append(heartbeat)
     if not claude_found:
         out.append(NO_CLAUDE)
     last = runs.load(ctx)[-1:]

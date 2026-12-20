@@ -199,6 +199,58 @@ class Heartbeat(unittest.TestCase):
             self.assertEqual(activity.last_activity(ctx, [root / "missing"]), NOW - 100)
 
 
+class Broken(unittest.TestCase):
+    SENTENCE = "The activity hook looks broken: Claude Code sessions were active at "
+
+    def setup(self, root: Path, beat: float | None, session: float | None) -> tuple[Context, list[Path]]:
+        ctx = context(root)
+        tr = root / "transcripts"
+        tr.mkdir()
+        if session is not None:
+            transcript(tr / "C--Work-myproject", "a", session)
+        if beat is not None:
+            ctx.state.mkdir(parents=True)
+            (ctx.state / "heartbeat").write_text(f"{beat:.0f}\n", encoding="utf-8")
+        return ctx, [tr]
+
+    def test_sessions_much_newer_than_the_heartbeat_are_a_problem(self):
+        """Z18: sessions more than HEARTBEAT_LAG (10 minutes) newer than the heartbeat: v1's sentence, with both times
+        and what to check; exactly at the lag it is not yet one."""
+        self.assertEqual(activity.HEARTBEAT_LAG, 600)
+        with support.temp_root() as root:
+            ctx, roots = self.setup(root, NOW - 601, NOW)
+            text = activity.heartbeat_problem(ctx, roots)
+            self.assertTrue(text.startswith(self.SENTENCE + time.strftime("%Y-%m-%d %H:%M", time.localtime(NOW))), text)
+            self.assertIn(", but the heartbeat last fired at " + time.strftime("%Y-%m-%d %H:%M", time.localtime(NOW - 601)), text)
+            self.assertTrue(text.endswith("Check the `hooks` entries in `~/.claude/settings.json` (the Python path in particular), "
+                                          "then use Claude Code once and look here again."), text)
+            (ctx.state / "heartbeat").write_text(f"{NOW - 600:.0f}\n", encoding="utf-8")
+            self.assertIsNone(activity.heartbeat_problem(ctx, roots))
+
+    def test_no_heartbeat_with_a_session_is_a_problem_and_no_session_is_none(self):
+        """Z18: a session and no heartbeat (the dash for it) is a problem; no session is never one; a broken heartbeat file
+        counts as no heartbeat; a heartbeat newer than the session is fine."""
+        with support.temp_root() as root:
+            ctx, roots = self.setup(root, None, NOW)
+            text = activity.heartbeat_problem(ctx, roots)
+            self.assertIn("but the heartbeat last fired at -.", text)
+            ctx.state.mkdir(parents=True)
+            (ctx.state / "heartbeat").write_text("garbage", encoding="utf-8")
+            self.assertIsNotNone(activity.heartbeat_problem(ctx, roots))
+            (ctx.state / "heartbeat").write_text(f"{NOW + 5:.0f}\n", encoding="utf-8")
+            self.assertIsNone(activity.heartbeat_problem(ctx, roots))
+        with support.temp_root() as root:
+            ctx, roots = self.setup(root, NOW - 99999, None)
+            self.assertIsNone(activity.heartbeat_problem(ctx, roots))
+
+    def test_the_runs_own_folders_are_not_sessions(self):
+        """Z18: a transcript in one of v2's own run folders is not the user's session, so it never makes the hook look broken."""
+        with support.temp_root() as root:
+            ctx, roots = self.setup(root, None, None)
+            transcript(roots[0] / (activity.transcript_folder(ctx.projects_dir / "app" / "work") ), "a", NOW)
+            self.assertIsNone(activity.heartbeat_problem(ctx, roots))
+
+
 class Dropping(unittest.TestCase):
     def test_only_v2s_own_folders_are_searched(self):
         """Q044: a saved base conversation is found in v2's run folders only, never the user's or v1's; a bad id

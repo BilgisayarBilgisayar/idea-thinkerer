@@ -54,6 +54,18 @@ class Problems(Fixture):
         self.assertTrue(alert.startswith("**Alert:** ") and alert.endswith(": The weekly pace is high"), alert)
         self.assertEqual(probe, "Usage probe failed: x")
 
+    def test_a_broken_activity_hook_is_listed_after_ubuntu_and_before_claude(self) -> None:
+        """Z18: the activity hook's sentence is one of the problems, after Ubuntu's and before the missing `claude.exe`."""
+        on = copy.deepcopy(self.cfg)
+        on["ubuntu"]["build_steps"] = True
+        sentence = "The activity hook looks broken: Claude Code sessions were active at 2027-01-13 12:00, but the heartbeat last fired at -."
+        listed = status.problems(self.ctx, on, ["found"], ubuntu={"ready": False, "why": "no wsl"}, claude_found=False,
+                                 heartbeat=sentence)
+        self.assertEqual([listed[0], listed[2], listed[3]], ["found", sentence, status.NO_CLAUDE])
+        self.assertTrue(listed[1].startswith("Build steps wait because Ubuntu isn't ready"))
+        self.assertNotIn(sentence, self.problems())
+        self.assertEqual(self.page(found=[sentence]).count(sentence), 1)
+
     def test_a_missing_claude_exe_and_a_last_run_that_failed_to_start(self) -> None:
         """Z06: v1's two health lines."""
         self.add(ok=False, stop="error: the run never reached Claude")

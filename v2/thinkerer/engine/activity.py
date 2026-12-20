@@ -20,6 +20,7 @@ import shutil
 import socket
 import stat
 import threading
+import time
 import tomllib
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -34,6 +35,7 @@ if TYPE_CHECKING:
 
 SESSION_RE = re.compile(r"[0-9a-fA-F][0-9a-fA-F-]{7,}")          # a session id; matched whole
 API_HOST = ("api.anthropic.com", 443)
+HEARTBEAT_LAG = 600                 # seconds: sessions this much newer than the heartbeat mean the hook is broken (Z18)
 _EXTENSION = re.compile(r"anthropic\.claude-code-(\d+)\.(\d+)\.(\d+)-win32-x64")
 
 
@@ -185,6 +187,24 @@ def online(timeout: float = 5.0, *, env: Mapping[str, str] | None = None,
     thread.start()
     thread.join(timeout)
     return answer == [True]
+
+
+def _at(stamp: float | None) -> str:
+    """v1's `local`: "-" for no time, else the local time."""
+    return "-" if not stamp else time.strftime("%Y-%m-%d %H:%M", time.localtime(stamp))
+
+
+def heartbeat_problem(ctx: Context, roots: Sequence[Path] | None = None) -> str | None:
+    """Z18: v1's sentence when the newest session transcript is more than `HEARTBEAT_LAG` seconds newer than the
+    heartbeat (or there is a session and no heartbeat): the activity hook in `~\\.claude\\settings.json` doesn't fire. None
+    otherwise, and with no session at all. File times only; `roots` replaces where transcripts are looked for."""
+    beat, sessions = read_heartbeat(ctx), newest_transcript(ctx, roots)
+    if not sessions or (beat is not None and sessions - beat <= HEARTBEAT_LAG):
+        return None
+    return (f"The activity hook looks broken: Claude Code sessions were active at {_at(sessions)}, but "
+            f"the heartbeat last fired at {_at(beat)}. Idle runs still see your activity through the "
+            "session files. Check the `hooks` entries in `~/.claude/settings.json` (the Python path in "
+            "particular), then use Claude Code once and look here again.")
 
 
 def find_claude(home: Path | None = None) -> Path | None:

@@ -88,6 +88,7 @@ class World:
     gemini_read: Callable[[], str | None] = agy.usage_text
     ubuntu: Callable[[Context, float], dict[str, Any]] = wsl.status
     find_claude: Callable[[], Path | None] = activity.find_claude
+    heartbeat_problem: Callable[[Context], str | None] = activity.heartbeat_problem      # Z18: for STATUS.md
     find_agy: Callable[[], str | None] = agy.find_agy
     ubuntu_cached: Callable[[Context], dict[str, Any]] = wsl.cached         # the last check, for STATUS.md: never starts Ubuntu
     spawn: Callable[[Context], None] = _spawn                               # Z15
@@ -820,7 +821,13 @@ def write_status(p: Pass, now: float) -> None:
         except Exception as err:
             ctx.log.exception("the flows' parts of STATUS.md failed")
             found.append(f"The flows' parts of this page failed: {type(err).__name__}: {err}")
-    listed = status.problems(ctx, p.cfg, found, ubuntu=world.ubuntu_cached(ctx), claude_found=world.find_claude() is not None)
+    try:
+        beat = world.heartbeat_problem(ctx)
+    except Exception:
+        ctx.log.exception("the activity hook's check failed")
+        beat = None
+    listed = status.problems(ctx, p.cfg, found, ubuntu=world.ubuntu_cached(ctx), claude_found=world.find_claude() is not None,
+                             heartbeat=beat)
     status.write(ctx, status.render(ctx, p.cfg, p.reading, p.decision, listed, is_paused(ctx), sections))
 
 

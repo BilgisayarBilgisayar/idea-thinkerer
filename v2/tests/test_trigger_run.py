@@ -554,6 +554,23 @@ class WholePass(Fixture):
             self.go(hooks)
         self.assertIn("The flows' parts of this page failed: RuntimeError: part broke", self.status_text())
 
+    def test_the_activity_hooks_problem_is_on_the_page(self) -> None:
+        """Z18: STATUS.md lists the activity hook's sentence among the problems; a check that raises is logged, and the page
+        is still written."""
+        _pool, hooks = self.pool(1)
+        sentence = "The activity hook looks broken: Claude Code sessions were active at X, but the heartbeat last fired at -."
+        self.go(hooks, world(claude_run=self.runner, spawn=self.spawn, heartbeat_problem=lambda ctx: sentence))
+        text = self.status_text()
+        self.assertIn(f"- {sentence}", text.split("## Usage")[0])
+
+        def raises(ctx: Context) -> str | None:
+            raise OSError("no transcripts")
+
+        (self.ctx.data / "STATUS.md").unlink()
+        with self.assertLogs("thinkerer", "ERROR"):
+            self.go(hooks, world(claude_run=self.runner, spawn=self.spawn, heartbeat_problem=raises))
+        self.assertNotIn("activity hook", self.status_text())
+
     def test_a_dry_run_writes_nothing(self) -> None:
         """Z04: `--dry-run` prints the decision and the candidates and changes no file: no STATUS.md, no check, no log, no
         saved decision, no runs."""

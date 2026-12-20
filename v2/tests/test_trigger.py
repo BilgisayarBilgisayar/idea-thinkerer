@@ -54,7 +54,7 @@ def world(**kw: Any) -> trigger.World:
                                 agy_run=never, gemini_read=lambda: None,
                                 ubuntu=lambda ctx, now: {"ready": True, "why": ""},
                                 find_claude=lambda: Path("C:\\claude.exe"), find_agy=lambda: "C:\\agy.exe",
-                                spawn=never)
+                                heartbeat_problem=lambda ctx: None, spawn=never)
     base.update(kw)
     return trigger.World(**base)
 

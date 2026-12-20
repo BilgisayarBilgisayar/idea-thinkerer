@@ -43,6 +43,22 @@ WRITTEN_BY_RUNS = (GUIDE, CHANGE, MANUAL, FORM)            # protected unless th
 WRAP_UP_MESSAGE = ("Quota wrap-up: stop working now. Write exactly where you stopped and what is half-done under "
                    "'## Notes for the next run' in PROGRESS.md, then stop.")
 
+# Shapes of the only shell commands an audit run may use (the audit skill's own list; v1's `audits.SHELL_ALLOW`, A019). The
+# gate fullmatches the whole command against these, after refusing chaining, pipes and redirection (R015).
+_SHA = r"[0-9a-fA-F]{7,40}"
+_REF = rf"(?:{_SHA}|HEAD)"
+_PATH = r'(?:"[\w .+@/-]+"|[\w.+@/-]+)'       # a quoted path may hold spaces ("Piano Edu.py")
+_PATHS = rf"{_PATH}(?: {_PATH})*"
+AUDIT_SHELL_ALLOW: list[str] = [
+    r"python (?:\$HOME|~)/\.audit/scripts/audit_status\.py status",
+    r"git rev-parse HEAD",
+    rf"git diff (?:--name-only |--stat )?{_REF} {_REF} -- {_PATHS}",
+    rf"git log --oneline {_REF}\.\.{_REF} -- {_PATHS}",
+    rf"git status --short(?: -- {_PATHS})?",
+    rf'git grep -c "" HEAD(?: -- {_PATHS})?',                 # line counts only, never contents
+    rf"git ls-tree --name-only HEAD(?: {_PATH})?",
+]
+
 # v1's known list (runner\tests\test_phase4.py): every {{placeholder}} a template in v2\prompts may use.
 PLACEHOLDERS: frozenset[str] = frozenset({
     "date", "app", "manual_part", "about_me", "form", "refresh", "sources", "commit", "frame", "line", "origin",
