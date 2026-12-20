@@ -176,3 +176,102 @@ Checked by **Gemini Neon** (2026-12-20) under E38, `v2\RECIPE.md` (version 1.1) 
   - The bodies of G3's unit test files (`test_usage.py`, `test_quota.py`, `test_decide.py`, `test_activity.py`, `test_wsl.py`, `test_phases.py`, `test_queue.py`, `test_watch.py`, `test_claude.py`, `test_agy.py:101-852`, `test_bases.py`, `test_trigger.py`, `test_trigger_run.py`, `test_status.py`, `test_calibrate.py`, `test_api.py`, `test_schedule.py`, `test_hooks.py`, `test_main.py`, `test_work.py`), verified by running the suite rather than line-by-line reading.
   - Acceptance test files `test_step14.py`–`test_step20.py`, `test_step22.py`–`test_step24.py`, and `test_step26.py` (previously checked in `e5e807c` and unchanged since `3a20249`).
   - v1's original source and test files outside targeted lookups in `runner\gemini_run.py`, `runner\rules.py`, and `runner\claude_run.py`, and untouched G1/G2 files outside `3a20249..HEAD`.
+
+---
+
+## Answers (Claude Opus, group fix part 1, 2026-12-20)
+
+Scope: M1, M4, M5, M6, M7, S3, S4, S5, S6 and S7's `trigger` half (part 2 has the rest). I checked each case against the
+code before fixing it. Every fix has a test that I ran against HEAD's `queue.py`, `trigger.py` and `phases.py` first: all
+15 new or changed tests failed there, and they pass with the fix. No acceptance test pins any of the old behaviours,
+so none of these had to stop. Files changed: `v2\thinkerer\engine\queue.py`, `trigger.py`, `phases.py`;
+`v2\tests\test_queue.py`, `test_trigger.py`, `test_trigger_run.py`, `test_phases.py`.
+
+- **M1: fixed.** Both cases are real: `limit_active` picked the first new build before `--target` and `held_by_you`
+  dropped it. `queue.build` now runs `collect`, `order`, `--only`, `--target` (or else `held_by_you`), and only then
+  `limit_active`, followed by the players, the quota holds and the skipped checks. When the slots are full, a named
+  target still gets no room (E59 holds). Tests: `test_queue.Build.test_do_it_now_on_the_second_new_build_runs_it` and
+  `test_a_held_new_build_leaves_the_slot_to_the_next`. Unit test changed: `test_the_slot_rule_comes_before_the_filters`
+  is renamed `test_full_slots_keep_a_new_build_out_whatever_the_filters`. Its assertion stays, and it gains a
+  target case. `acceptance\test_step21.py` doesn't pin the order, so there is no conflict.
+  **Brief change (RECIPE 7.4):** in step 21's `build` bullet, move `limit_active` after "`--target` ... or else
+  `held_by_you`". Reason: the slot rule has to choose among builds that may run. Otherwise "Do it now" (Q029) and
+  hold.json starve the next new item.
+  **Left for the planner:** a new build held by another player's quota (`hold_player_tasks`, which runs after the
+  slots) still takes that pass's one new slot. That is only a wait of one pass or a 5-hour window, not a block, so I
+  left it as it is.
+- **M4: fixed.** Both cases are real. `environment_wait` now walks the checks that apply to this run one at a time.
+  It passes `note_environment` the problem found, the check that found it (`check=`) and the checks that passed before
+  it (`passed=`). Each entry in `env_checks.json` keeps its own `first` and now also stores the `"check"` that found
+  it. A passing check clears only its own entries. A check that finds a new problem drops its own old one, which keeps
+  the brief's "a problem that is not the remembered one starts afresh", now per check. A check that didn't run for
+  this run (Ubuntu on a Windows run) leaves its entries alone. A direct `note_environment(ctx, None, now)` still
+  clears the whole file (`acceptance\test_step27.py` is unchanged and green).
+  Tests: `test_trigger.Environment.test_a_run_that_doesnt_check_ubuntu_keeps_its_day` (case 1),
+  `test_two_broken_environments_keep_their_own_days` (case 2), and
+  `NoteEnvironment.test_a_check_that_passes_clears_only_its_own_problem`.
+  Unit test changed: `NoteEnvironment.test_another_problem_starts_its_own_day` pinned "only the problem seen now is
+  kept", which was case 2's bug. It now pins that each problem keeps its own day.
+  **Brief changes (step 27):** `note_environment` gains the keyword-only `check` and `passed`, and the file becomes
+  `{problem: {"first", "alerted", "check"}}`. **Call for the planner:** a flow check in `hooks.env_checks` is named by
+  its position ("flow check N"), and returning None counts as passing, which clears its problem. Once G4/G5 add the
+  emulator and package-host checks, a check that doesn't apply to a run must not return None for that run, or it
+  clears the problem of a run it does apply to (the same bug one level down). That brief should say how a check says
+  "not for this run", for example by widening the type or by registering checks per kind of run.
+- **M5: fixed.** The case is real. `_execute` now catches an exception from `phase.settle` and keeps the run's own
+  record through `_run_record`: the real id, log, usage before and after, cost, model, player and stop, with
+  `ok=False`. The record's note is `crashed while settling: <Type>: <message> (traceback: <path>)`, and the traceback
+  goes to `logs\<date>\<run id>-settle-crash.txt`. The engine also writes the work's `last_run` and counts the try
+  with `runs.try_verdict(False, stop, crashed=True, did_not_start=copy_failed)`.
+  **Call:** the crash counts a try whatever stopped the run. That follows SPEC 5.8 ("a crash inside a run is a failed
+  record and one try"), the brief, and `store.runs.try_verdict`'s own order (crashed counts). It differs from the
+  check's suggestion to count only `finished` runs: a settle bug that recurs after quota stops would otherwise never
+  run out of tries. A copy of a shared start that didn't start still keeps the count unchanged (`did_not_start`).
+  Test: `test_trigger_run.RunATask.test_a_settle_that_raises_keeps_the_runs_own_record`, which uses a Gemini run, so
+  the player is checked too, and a wrap-up stop that still counts.
+  Unit test changed: `test_a_run_that_raises_is_a_crash_record_and_a_try` pinned "the run's own record is lost". It
+  now makes the phase's prompt raise before any run, keeping its crash-record, traceback and try assertions, and
+  checks that no player was called.
+  **Brief change (step 28):** "An exception anywhere in it gives `store.runs.crash_record`" becomes "an exception
+  before the run's result ...; one in `phase.settle` keeps the run's own record, failed, with the crash in its note,
+  and counts a try". This reverses step 28's report call "a crash in `phase.settle` loses the run's own record".
+- **M6: fixed.** The case is real: `decide` bypasses the user-active gate under Run now, but `watch_user` didn't.
+  `_execute` now computes `quota.run_now_on(state.run_now(ctx), reading, now)` and passes
+  `watch_user=not (force or task.keep_going or run_now)`. The shared start's run uses the same closure. Test:
+  `test_trigger_run.RunATask.test_the_user_is_not_watched_under_run_now` covers a set end, the reset passed, and no end
+  with an active window.
+- **M7: fixed.** The case is real: `meta`, which `claude.run` and `agy.run` write into the current file, never held
+  `brief`. `phases.build_spec` now adds `meta["brief"]` when `task.data["brief"]` is a non-empty string.
+  `_settle_work` still confines the name to `steps\` (`files.safe`). Tests:
+  `test_phases.Specs.test_the_brief_a_run_writes_is_in_its_meta`, and
+  `test_trigger.Lost.test_a_brief_run_made_by_build_spec_is_settled_when_lost`, which builds the current file from a
+  `build_spec` spec the way `claude.run` does and checks that the brief becomes its draft. `test_phases`'s exact-meta
+  test is unchanged, since its task names no brief.
+  **Brief change (step 20):** `meta` holds `title`, `app`, `work`, `phase`, `step`, `cost_key`, `player`, and `brief`
+  when the task names one. Without it, step 27's "a half-written brief turned into its draft" can't happen.
+- **S3: fixed.** `load_config` now sets `ctx.config` to the file as read this turn, without the settings
+  (`apply_settings` deep-copies, so the settings never leak into it). Test:
+  `test_trigger.Settings.test_the_context_sees_the_config_file_of_this_turn`. This reverses step 27's report call
+  "leaves `ctx.config` as loaded". The brief's `load_config` line could say so.
+- **S4: fixed for Windows' agy.exe.** `find_agy()` is checked only for an agy run on Windows. A run in Ubuntu gets
+  only Ubuntu's readiness check. Test: `test_trigger.Environment.test_an_agy_run_in_ubuntu_needs_no_windows_agy`
+  (`acceptance\test_step27.py`'s Windows case is unchanged).
+  **Not done:** checking for Ubuntu's own `~/.local/bin/agy`. `wsl.CHECK_SCRIPT` doesn't look for it, and that is
+  wsl and agy code outside this part. I didn't check what `agy.run` does in Ubuntu when that program is missing
+  (whether it counts as a try). It belongs with part 2's agy findings or a later brief.
+- **S5: fixed.** The case is real: `state.pin_run_now` existed (step 11) but nothing called it. A new
+  `trigger.pin_run_now(p, now)` runs in each turn of `step` before the decision, except in a dry run. It pins a null
+  `until` to the active window's reset (`usage.fresh`). `state.pin_run_now` never changes a set end and keeps `at`.
+  Tests: `test_trigger_run.WholePass.test_run_now_with_no_end_is_pinned_to_the_window_the_pass_sees` (the dry run
+  writes nothing, and a set end is unchanged) and `test_run_now_with_no_window_stays_unpinned`.
+- **S6: fixed.** The case is real. `recover_lost_runs` now settles the work together with the new record, then
+  removes the file. If the file can't be removed, the next pass finds the record and neither records nor settles
+  again. Test: `test_trigger.Lost.test_a_file_that_cannot_be_removed_still_settles_the_work_once`. The order is now
+  record, work, file, where the brief listed the file before the work. Nothing reads the file in between, so I
+  recorded it here rather than as a brief change.
+- **S7 (trigger half): fixed.** `_execute`'s `claude_run` passes `last_activity=lambda: world.last_activity(ctx)`.
+  Test: `test_trigger_run.RunATask.test_the_users_activity_comes_from_the_world`. `agy.run`'s half is part 2's.
+
+Gates: `python -m unittest discover -s v2\tests` from the worktree root: `Ran 1404 tests`, `OK (skipped=2)` (the two
+symlink skips). This includes `mypy --strict`, the sizes check (`trigger.py` is 1,001 lines) and every acceptance test.
+No gate file, acceptance test or manifest was touched.

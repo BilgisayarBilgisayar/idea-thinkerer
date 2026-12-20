@@ -305,7 +305,9 @@ def build_spec(ctx: Context, phase: Phase, task: Task, *, failures: int, model: 
                effort: str | None = None, lane: str = "main") -> RunSpec:
     """The `RunSpec` of `phase` on `task`. The kind is the task's (as v1); the prompt, the working folder, the tools
     and the rules come from the phase and its setup; the protected list from the setup's work folder (none without
-    one); the model and effort from `model_for` and `effort_for` unless given (`--model`, `--effort`)."""
+    one); the model and effort from `model_for` and `effort_for` unless given (`--model`, `--effort`). `meta` (which
+    the run's current file holds) names the brief the task gives in `data["brief"]`, so a brief run lost halfway can be
+    settled (S034; G3 check M7)."""
     setup = phase.setup(ctx, task)
     if setup.work_dir is None:
         keep: list[str] = []
@@ -314,6 +316,11 @@ def build_spec(ctx: Context, phase: Phase, task: Task, *, failures: int, model: 
     else:
         keep = protected(setup.work_dir, setup.workdir, allow=setup.may_write, design=setup.design,
                          map_ok=setup.map_ok)
+    meta: dict[str, Any] = {"title": task.title, "app": task.app, "work": task.work, "phase": phase.name,
+                            "step": task.step, "cost_key": phase.cost_key, "player": task.player}
+    brief = task.data.get("brief")
+    if isinstance(brief, str) and brief:
+        meta["brief"] = brief
     return RunSpec(
         kind=task.kind, prompt=phase.prompt(ctx, task), cwd=setup.cwd, tools=list(setup.tools),
         model=model or model_for(ctx.config, phase.role, failures),
@@ -321,6 +328,5 @@ def build_spec(ctx: Context, phase: Phase, task: Task, *, failures: int, model: 
         writable=list(phase.writable(ctx, task)), wrap_up_writable=list(phase.wrap_up_writable(ctx, task)),
         wrap_up_message=WRAP_UP_MESSAGE, deny=list(setup.deny), protected=keep, allow=list(setup.allow),
         shell_allow=list(setup.shell_allow), add_dirs=list(setup.add_dirs), plugin_dir=setup.plugin_dir,
-        meta={"title": task.title, "app": task.app, "work": task.work, "phase": phase.name, "step": task.step,
-              "cost_key": phase.cost_key, "player": task.player},
-        ubuntu=setup.ubuntu, shell=setup.shell, network=dict(setup.network), env_file=setup.env_file, lane=lane)
+        meta=meta, ubuntu=setup.ubuntu, shell=setup.shell, network=dict(setup.network), env_file=setup.env_file,
+        lane=lane)

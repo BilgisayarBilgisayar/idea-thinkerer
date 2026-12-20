@@ -362,13 +362,40 @@ class Build(unittest.TestCase):
             self.assertEqual(titles(self.build(ctx, sources, active=both, target="w1").tasks), ["a", "b"])
             self.assertEqual(self.build(ctx, sources, active=both, target="nothing").tasks, [])
 
-    def test_the_slot_rule_comes_before_the_filters(self):
-        """E59: with the slots full, a new item's build is not in the queue, whatever its band."""
+    def test_do_it_now_on_the_second_new_build_runs_it(self):
+        """E59, Q029 (G3 check M1): with no item started and two new builds planned, "Do it now" on the second one
+        (`--only execute --target appB/w2 --force`) runs it: the slot goes to the build the user named, not to the first
+        in the queue."""
+        with support.temp_root() as root:
+            ctx = context(root)
+            sources = [Source("s", [t("A: step", 9, "execute", app="appA", work="w1"),
+                                    t("B: step", 9, "execute", app="appB", work="w2")])]
+            q = self.build(ctx, sources, only="execute", target="appB/w2", force=True)
+            self.assertEqual(titles(q.tasks), ["B: step"])
+
+    def test_a_held_new_build_leaves_the_slot_to_the_next(self):
+        """E59, Q029 (G3 check M1): a new build held by hold.json doesn't take the pass's one new slot, so the next new
+        build may start; the held one says why it waits."""
+        with support.temp_root() as root:
+            ctx = context(root)
+            ctx.state.mkdir(parents=True)
+            (ctx.state / "hold.json").write_text(json.dumps({"execute:appA/w1": "its tests run"}), encoding="utf-8")
+            sources = [Source("s", [t("A: step", 9, "execute", app="appA", work="w1"),
+                                    t("B: step", 9, "execute", app="appB", work="w2")])]
+            q = self.build(ctx, sources)
+            self.assertEqual(titles(q.tasks), ["B: step"])
+            self.assertEqual(q.held, ["A: step: held, its tests run"])
+
+    def test_full_slots_keep_a_new_build_out_whatever_the_filters(self):
+        """E59: with the slots full, a new item's build is not in the queue, whatever its band (and a target naming it
+        doesn't make room)."""
         with support.temp_root() as root:
             ctx = context(root)
             sources = [Source("s", [t("new", 9, "execute", app="demo", work="w3"), t("idea", 7)])]
             q = self.build(ctx, sources, active={"demo/w1": "waiting", "demo/w2": "building"})
             self.assertEqual(titles(q.tasks), ["idea"])
+            named = self.build(ctx, sources, active={"demo/w1": "waiting", "demo/w2": "building"}, target="demo/w3")
+            self.assertEqual(named.tasks, [])
 
     def test_a_pause_asks_gemini_nothing(self):
         """Q039: while paused no Gemini hold is decided (and agy isn't asked)."""

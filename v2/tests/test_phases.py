@@ -367,6 +367,17 @@ class Specs(unittest.TestCase):
             nothing = phases.build_spec(context(root, cfg={"models": {"execute": "s"}}), phase, TASK, failures=0)
             self.assertEqual((nothing.model, nothing.effort), ("s", None))
 
+    def test_the_brief_a_run_writes_is_in_its_meta(self):
+        """S034, S030 (G3 check M7): a task that names its brief (`task.data["brief"]`) puts it in `meta`, which the run's
+        current file holds, so a brief run lost halfway can be settled; a name that isn't text, or is empty, is left out."""
+        with support.temp_root() as root:
+            named = dataclasses.replace(TASK, data={"brief": "04-06-brief.md"})
+            self.assertEqual(phases.build_spec(self.ctx(root), fake_phase(), named, failures=0).meta["brief"],
+                             "04-06-brief.md")
+            for bad in ("", 4, None, ["x"]):
+                odd = dataclasses.replace(TASK, data={"brief": bad})
+                self.assertNotIn("brief", phases.build_spec(self.ctx(root), fake_phase(), odd, failures=0).meta, bad)
+
     def test_no_work_folder_protects_nothing(self):
         """S004: a phase with no work item (a proposal, an audit) has no protected list from here."""
         def setup(ctx, task):

@@ -342,6 +342,52 @@ class Lost(Fixture):
         self.assertEqual(len(runs.load(self.ctx)), 1)
         self.assertIsNone(runs.read_current(self.ctx, "main"))
 
+    def test_a_file_that_cannot_be_removed_still_settles_the_work_once(self) -> None:
+        """S030 (G3 check S6): when the lost run's file can't be removed, the work item still gets its note, its
+        `last_run` and its draft brief that pass; the next pass removes the file and settles nothing twice."""
+        folder = self.work()
+        brief = work_store.brief_path(folder, 2, 3)
+        files.write_text(brief, "half a brief")
+        runs.write_current(self.ctx, "main", current())
+        path = runs.current_path(self.ctx, "main")
+        real = files.unlink
+
+        def busy(target: Any, *a: Any, **k: Any) -> Any:
+            if Path(target) == path:
+                raise PermissionError("in use")
+            return real(target, *a, **k)
+
+        with mock.patch.object(files, "unlink", busy), self.assertLogs("thinkerer", "WARNING"):
+            trigger.recover_lost_runs(self.ctx, NOW)
+        self.assertTrue(path.exists())
+        self.assertEqual(work_store.draft_path(brief).read_text(encoding="utf-8"), "half a brief")
+        item = work_store.load_item(folder)
+        assert item is not None
+        self.assertEqual(item["last_run"]["stop"], runs.LOST)
+        self.assertEqual(trigger.recover_lost_runs(self.ctx, NOW), [])
+        self.assertFalse(path.exists())
+        self.assertEqual((folder / "PROGRESS.md").read_text(encoding="utf-8").count("stopped unexpectedly"), 1)
+        self.assertEqual(len(runs.load(self.ctx)), 1)
+
+    def test_a_brief_run_made_by_build_spec_is_settled_when_lost(self) -> None:
+        """S030, S034 (G3 check M7): the current file a brief run writes (its spec's `meta`, as `claude.run` and `agy.run`
+        write it) names the brief, so a brief run lost halfway has its half-written brief turned into the draft."""
+        from thinkerer.engine import phases
+        folder = self.work()
+        brief = work_store.brief_path(folder, 2, 3)
+        files.write_text(brief, "half a brief")
+        phase = make_phase(name="brief", cost_key="brief",
+                           setup=lambda ctx, task: RunSetup(cwd=folder, tools=["Read"], work_dir=folder,
+                                                            workdir=folder / "app"))
+        task = Task("execute", "Demo: brief for steps 02-03", 5.0, app="demo", work="w1", phase="brief", step=2,
+                    data={"brief": brief.name})
+        sp = phases.build_spec(self.ctx, phase, task, failures=0)
+        runs.write_current(self.ctx, "main", {"cost_key": sp.kind, **sp.meta, "run_id": "20270113-120000-execute",
+                                              "kind": sp.kind, "pid": dead_pid(), "started": NOW - 60, "lane": "main"})
+        self.assertEqual(len(trigger.recover_lost_runs(self.ctx, NOW)), 1)
+        self.assertFalse(brief.exists())
+        self.assertEqual(work_store.draft_path(brief).read_text(encoding="utf-8"), "half a brief")
+
     def test_a_broken_runs_file_is_set_aside_not_overwritten(self) -> None:
         """S030 (G2's rule): when runs.json can't be read, it is kept aside and the lost run starts a new list."""
         files.write_text(runs.runs_path(self.ctx), "{not a list")
@@ -372,6 +418,14 @@ class Environment(Fixture):
         self.assertEqual(self.check(spec(), hooks=first), "the emulator isn't running")
         both = self.check(spec(ubuntu=True), hooks=first, ubuntu=lambda c, n: {"ready": False, "why": ""})
         self.assertEqual(both, "Ubuntu isn't ready")                                  # no why: no dangling colon
+
+    def test_an_agy_run_in_ubuntu_needs_no_windows_agy(self) -> None:
+        """E48 (G3 check S4): an agy run in Ubuntu starts Ubuntu's agy, never Windows' agy.exe, so a missing agy.exe doesn't
+        hold it back; Ubuntu not being ready still does."""
+        self.assertIsNone(self.check(spec(ubuntu=True), "gemini", find_agy=lambda: None))
+        self.assertIsNone(self.check(spec(ubuntu=True), "agy_claude", find_agy=never))
+        self.assertEqual(self.check(spec(ubuntu=True), "gemini", find_agy=lambda: None,
+                                    ubuntu=lambda c, n: {"ready": False, "why": "x"}), "Ubuntu isn't ready: x")
 
     def test_ubuntu_must_say_ready_exactly(self) -> None:
         """E48: only `ready: True` is ready; anything else (missing, "yes", 1) is a problem."""
@@ -408,6 +462,39 @@ class Environment(Fixture):
         self.assertFalse((self.ctx.state / "env_checks.json").exists())
         self.assertEqual(len(decisions_log(self.ctx)), 1)                        # the pass that may run adds no wait
 
+    def wait(self, sp: RunSpec, now: float, hooks: trigger.Hooks | None = None, **fakes: Any) -> Decision | None:
+        task = Task("execute", "Demo: step 3", 5.0, app="demo", work="w1")
+        return trigger.environment_wait(self.ctx, Decision("run", [], task), sp, hooks or trigger.Hooks(), world(**fakes), now)
+
+    def test_a_run_that_doesnt_check_ubuntu_keeps_its_day(self) -> None:
+        """E48 (G3 check M4, case 1): a Windows run that passes its own checks says nothing about Ubuntu: Ubuntu's problem
+        keeps the time it was first seen, and after 24 hours it goes to Needs you although other runs went fine in between."""
+        broken = {"ubuntu": lambda c, n: {"ready": False, "why": "login expired"}}
+        self.assertIsNotNone(self.wait(spec(ubuntu=True), NOW, **broken))
+        for later in (900, 3600, 12 * 3600):
+            self.assertIsNone(self.wait(spec(), NOW + later, **broken))          # a Windows run starts
+        self.assertIsNotNone(self.wait(spec(ubuntu=True), NOW + DAY, **broken))
+        (alert,) = state.alerts(self.ctx)
+        self.assertTrue(alert.endswith("Ubuntu isn't ready: login expired (for a day now)"), alert)
+        self.assertIsNone(self.wait(spec(ubuntu=True), NOW + DAY + 900))         # Ubuntu passes its check: cleared
+        self.assertFalse((self.ctx.state / "env_checks.json").exists())
+
+    def test_two_broken_environments_keep_their_own_days(self) -> None:
+        """E48 (G3 check M4, case 2): an Android build waiting for the emulator and an Ubuntu build waiting for Ubuntu take
+        turns; each problem keeps its own first time, and each goes to Needs you after its 24 hours."""
+        emulator = trigger.Hooks(env_checks=[lambda c, s: None if s.ubuntu else "the emulator isn't running"])
+        broken = {"ubuntu": lambda c, n: {"ready": False, "why": "login expired"}}
+        for at in (0, 900, 6 * 3600, DAY - 900):
+            self.assertIsNotNone(self.wait(spec(), NOW + at, emulator, **broken))
+            self.assertIsNotNone(self.wait(spec(ubuntu=True), NOW + at + 1, emulator, **broken))
+        self.assertEqual(state.alerts(self.ctx), [])
+        self.wait(spec(), NOW + DAY, emulator, **broken)
+        self.wait(spec(ubuntu=True), NOW + DAY + 1, emulator, **broken)
+        self.assertEqual(len(state.alerts(self.ctx)), 2)
+        texts = " | ".join(state.alerts(self.ctx))
+        self.assertIn("the emulator isn't running (for a day now)", texts)
+        self.assertIn("Ubuntu isn't ready: login expired (for a day now)", texts)
+
 
 class NoteEnvironment(Fixture):
     PROBLEM = "agy isn't installed"
@@ -442,14 +529,33 @@ class NoteEnvironment(Fixture):
         self.assertFalse((self.ctx.state / "env_checks.json").exists())
 
     def test_another_problem_starts_its_own_day(self) -> None:
-        """E48: only the problem seen now is kept; one that went away and came back starts again at its new time."""
+        """E48 (G3 check M4 changed this test: it pinned "only the problem seen now is kept"): each problem keeps its own
+        day, so another problem seen in between neither restarts it nor lends it its time; a problem cleared by its check
+        passing (here, everything cleared) starts again at its new time."""
         trigger.note_environment(self.ctx, "Ubuntu isn't ready: x", NOW)
         trigger.note_environment(self.ctx, self.PROBLEM, NOW + DAY - 10)
-        self.assertEqual(list(self.entries()), [self.PROBLEM])
+        self.assertEqual(sorted(self.entries()), sorted(["Ubuntu isn't ready: x", self.PROBLEM]))
         trigger.note_environment(self.ctx, self.PROBLEM, NOW + DAY + 10)
         self.assertEqual(state.alerts(self.ctx), [])                      # a new day, not the first problem's
+        trigger.note_environment(self.ctx, "Ubuntu isn't ready: x", NOW + DAY + 20)
+        (alert,) = state.alerts(self.ctx)                                 # Ubuntu's day was never restarted
+        self.assertTrue(alert.endswith("Ubuntu isn't ready: x (for a day now)"), alert)
+        trigger.note_environment(self.ctx, None, NOW + DAY + 30)
         trigger.note_environment(self.ctx, "Ubuntu isn't ready: x", NOW + 2 * DAY)
         self.assertEqual(self.entries(), {"Ubuntu isn't ready: x": {"first": NOW + 2 * DAY, "alerted": False}})
+
+    def test_a_check_that_passes_clears_only_its_own_problem(self) -> None:
+        """E48 (G3 check M4): the problems are remembered with the check that found them; a check that passed clears its
+        own, a check that finds a new problem drops its old one, and the others stay."""
+        trigger.note_environment(self.ctx, "Ubuntu isn't ready: x", NOW, check="ubuntu")
+        trigger.note_environment(self.ctx, self.PROBLEM, NOW + 1, check="agy", passed=["claude.exe"])
+        self.assertEqual(sorted(self.entries()), sorted(["Ubuntu isn't ready: x", self.PROBLEM]))
+        trigger.note_environment(self.ctx, None, NOW + 2, passed=["agy"])
+        self.assertEqual(self.entries(), {"Ubuntu isn't ready: x": {"first": NOW, "alerted": False, "check": "ubuntu"}})
+        trigger.note_environment(self.ctx, "Ubuntu isn't ready: y", NOW + 3, check="ubuntu")
+        self.assertEqual(list(self.entries()), ["Ubuntu isn't ready: y"])
+        trigger.note_environment(self.ctx, None, NOW + 4, passed=["ubuntu"])
+        self.assertFalse((self.ctx.state / "env_checks.json").exists())
 
     def test_a_broken_file_or_entry_reads_as_nothing(self) -> None:
         """E48 (call 2, RECIPE 8.1): the file is a cache: broken JSON, a list, an entry that isn't a dict, and a `first` that
@@ -503,6 +609,18 @@ class Settings(Fixture):
         now_cfg = trigger.load_config(self.ctx, NOW)
         self.assertEqual((now_cfg["quota"]["own_window_cap"], now_cfg["quota"].get("right_now")), (90, True))
         self.assertEqual(trigger.load_config(self.ctx, NOW + 61)["quota"]["own_window_cap"], 50)
+
+    def test_the_context_sees_the_config_file_of_this_turn(self) -> None:
+        """Z13 (G3 check S3): `config.toml` changed during a pass reaches `ctx.config` too, which the run's spec (models,
+        efforts), the probe and Ubuntu read, so they agree with the config the gates use."""
+        files.write_text(self.ctx.data / "config.toml", '[models]\nexecute = "haiku"\n')
+        files.write_json(self.ctx.state / "settings.json", {"own_window_cap": 80})
+        cfg = trigger.load_config(self.ctx, NOW)
+        self.assertEqual((cfg["models"]["execute"], self.ctx.config["models"]["execute"]), ("haiku", "haiku"))
+        self.assertEqual((cfg["quota"]["own_window_cap"], self.ctx.config["quota"]["own_window_cap"]), (80, 30))
+        files.write_text(self.ctx.data / "config.toml", '[models]\nexecute = "sonnet"\n')
+        trigger.load_config(self.ctx, NOW)
+        self.assertEqual(self.ctx.config["models"]["execute"], "sonnet")
 
     def test_a_broken_settings_file_is_the_defaults(self) -> None:
         """Z13: settings.json that can't be read gives the config's own values, never an error."""

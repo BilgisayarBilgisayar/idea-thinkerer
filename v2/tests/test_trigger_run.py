@@ -138,21 +138,53 @@ class RunATask(Fixture):
         self.assertEqual(last["id"], "20270113-120200-execute")
 
     def test_a_run_that_raises_is_a_crash_record_and_a_try(self) -> None:
-        """S024: a settle that raises is a crash record with the traceback in `logs\\<date>\\`, a failed try under the
-        phase's key, and no other record; the run's own record is lost with it."""
-        def broken(ctx: Context, task: Task, result: RunResult) -> Settled:
-            raise RuntimeError("settle broke")
+        """S024: a phase that raises before its run (here its prompt) is a crash record with the traceback in
+        `logs\\<date>\\`, a failed try under the phase's key, and no other record; nothing ran. (G3 check M5 moved the
+        settle that raises to the next test: that run did happen, and keeps its own record.)"""
+        def broken(ctx: Context, task: Task) -> str:
+            raise RuntimeError("prompt broke")
 
         with self.assertLogs("thinkerer", "ERROR"):
-            (record,) = self.go(phase=make_phase(settle=broken))
+            (record,) = self.go(phase=make_phase(prompt=broken))
         self.assertTrue(record.id.endswith("-propose-crash"), record.id)
         self.assertEqual((record.ok, record.cost_key, record.phase), (False, "propose", "propose"))
         self.assertIn("RuntimeError", record.note)
         assert record.log is not None
-        self.assertIn("settle broke", Path(record.log).read_text(encoding="utf-8"))
+        self.assertIn("prompt broke", Path(record.log).read_text(encoding="utf-8"))
         self.assertEqual(Path(record.log).parent.name, time.strftime("%Y-%m-%d", time.localtime(NOW)))
         self.assertEqual(self.tries(), {"propose:a.md": 1})
         self.assertEqual(old_ids(self.ctx), [record.id])
+        self.assertEqual(self.runner.calls, [])
+
+    def test_a_settle_that_raises_keeps_the_runs_own_record(self) -> None:
+        """E20, E21, S024 (G3 check M5): the run happened, so its record is its own (id, log, usage, cost, model, player),
+        failed, with a note naming the crash and its traceback in `logs\\<date>\\`; the crash is one try (SPEC 5.8), and the
+        work's `last_run` names the run."""
+        def broken(ctx: Context, task: Task, result: RunResult) -> Settled:
+            raise RuntimeError("settle broke")
+
+        folder = work_store.work_dir(self.ctx, "demo", "w1")
+        work_store.save_item(folder, {"id": "w1", "app": "demo", "kind": "app", "proposal": "a.md"})
+        agy = Runner(cost_usd=0.85, usage_before=20.0, usage_after=26.0, log="C:\\logs\\run.jsonl")
+        task = t("Step", kind="execute", app="demo", work="w1", target="a.md", phase="propose", player="gemini")
+        with self.assertLogs("thinkerer", "ERROR"):
+            (record,) = self.go(task, phase=make_phase(settle=broken, job="step"), w=world(agy_run=agy))
+        self.assertEqual(record.id, "20270113-120100-execute")
+        self.assertEqual((record.ok, record.stop, record.player, record.log, record.cost_usd),
+                         (False, "finished", "gemini", "C:\\logs\\run.jsonl", 0.85))
+        self.assertEqual((record.usage_before, record.usage_after, record.model), (20.0, 26.0, agy.calls[0][0].model))
+        self.assertTrue(record.note.startswith("crashed while settling: RuntimeError: settle broke"), record.note)
+        (trace,) = (self.ctx.logs / time.strftime("%Y-%m-%d", time.localtime(NOW))).glob("*settle-crash.txt")
+        self.assertIn("settle broke", trace.read_text(encoding="utf-8"))
+        self.assertIn(str(trace), record.note)
+        self.assertEqual(self.tries(), {"execute:a.md": 1})
+        self.assertEqual(old_ids(self.ctx), [record.id])
+        last = (work_store.load_item(folder) or {})["last_run"]
+        self.assertEqual((last["id"], last["ok"], last["player"]), (record.id, False, "gemini"))
+        agy.stop = "wrap-up: the 5-hour window nears its end"
+        with self.assertLogs("thinkerer", "ERROR"):
+            self.go(task, phase=make_phase(settle=broken, job="step"), w=world(agy_run=agy))
+        self.assertEqual(self.tries(), {"execute:a.md": 2})              # a crash counts, whatever stopped the run
 
     def test_a_task_nobody_registered_cannot_loop(self) -> None:
         """S024: a task whose phase isn't registered is a crash record and a try under the key of its kind, so it is planned
@@ -222,6 +254,24 @@ class RunATask(Fixture):
         self.go(t("A proposal", target="a.md", keep_going=True))
         self.go()
         self.assertEqual([c[2]["watch_user"] for c in self.runner.calls], [False, False, True])
+
+    def test_the_user_is_not_watched_under_run_now(self) -> None:
+        """E12 (G3 check M6, SPEC 5.2): while "Resume, Run now" is in force every task skips the idle wait, so the run doesn't
+        wrap up when the user uses Claude Code; once its window has reset the user is watched again."""
+        state.set_run_now(self.ctx, NOW + 600, NOW)
+        self.go()
+        self.go(now=NOW + 600)
+        files.unlink(self.ctx.state / "run_now.json")
+        state.set_run_now(self.ctx, None, NOW)
+        self.go()                                                    # no end yet: `reading()`'s window is active
+        self.assertEqual([c[2]["watch_user"] for c in self.runner.calls], [False, True, False])
+
+    def test_the_users_activity_comes_from_the_world(self) -> None:
+        """Z04's neighbour (G3 check S7): the run watches the user through `world.last_activity`, so a test's World (and
+        anything that replaces it) is the only place the run looks, never the real transcripts."""
+        self.go(w=world(claude_run=self.runner, last_activity=lambda ctx: NOW - 5))
+        ((_sp, _cfg, kw),) = self.runner.calls
+        self.assertEqual(kw["last_activity"](), NOW - 5)
 
     def test_the_reply_lane(self) -> None:
         """E20: a task of kind `reply` runs in the reply lane, and its record says so."""
@@ -421,6 +471,26 @@ class WholePass(Fixture):
         hooks = trigger.Hooks(sources=[pool], registry=registry(make_phase(settle=lambda c, k, r: Settled(False, "no"))))
         self.go(hooks)
         self.assertEqual(self.titles(), ["A"])
+
+    def test_run_now_with_no_end_is_pinned_to_the_window_the_pass_sees(self) -> None:
+        """E12 (G3 check S5, SPEC 5.7): "Run now" pressed with no window running has no end; the first pass that sees an
+        active window pins it to that window's reset, so it ends there. A set end is never changed; a dry run writes
+        nothing."""
+        state.set_run_now(self.ctx, None, NOW - 100)
+        self.go(trigger.Hooks(), dry_run=True)
+        self.assertEqual(state.run_now(self.ctx), {"until": None, "at": NOW - 100})
+        self.go(trigger.Hooks())
+        self.assertEqual(state.run_now(self.ctx), {"until": NOW + 1800, "at": NOW - 100})     # `reading()`'s reset
+        state.set_run_now(self.ctx, NOW + 99, NOW)
+        self.go(trigger.Hooks())
+        self.assertEqual(state.run_now(self.ctx), {"until": NOW + 99, "at": NOW})
+
+    def test_run_now_with_no_window_stays_unpinned(self) -> None:
+        """E12 (SPEC 5.7): with no active window seen (no reading), "Run now" keeps waiting for one."""
+        files.unlink(self.ctx.state / "usage.json")
+        state.set_run_now(self.ctx, None, NOW - 100)
+        self.go(trigger.Hooks())
+        self.assertEqual(state.run_now(self.ctx), {"until": None, "at": NOW - 100})
 
     def test_a_forced_pass_runs_one_task(self) -> None:
         """Z09's neighbour: a "Do it now" pass does one run."""

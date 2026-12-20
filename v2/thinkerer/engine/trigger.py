@@ -23,7 +23,7 @@ import subprocess
 import sys
 import time
 import traceback
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -50,6 +50,7 @@ NO_CLAUDE_EXE = "No claude.exe found under .vscode\\extensions"     # the enviro
 NO_AGY = "agy isn't installed"
 ENV_CHECKS = "env_checks.json"
 ENV_LOCK = "env-checks"
+CHECK_UBUNTU, CHECK_CLAUDE, CHECK_AGY = "ubuntu", "claude.exe", "agy"     # the checks' names in env_checks.json
 ALERT_AFTER = DAY                  # a problem seen this long goes to Needs you, once
 AGY_PLAYERS = ("gemini", "agy_claude")
 LOG_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -154,11 +155,14 @@ def _stamp(now: float, fmt: str = "%Y-%m-%d %H:%M") -> str:
 
 def load_config(ctx: Context, now: float) -> Config:
     """Z13: the config file, with the user's settings applied for `now` (day or night, Right now). `ctx.settings` is
-    read again too, so the queue and the gates see a change made on the page between two runs of one pass. `ctx.config`
-    stays as it was loaded."""
+    read again too, so the queue and the gates see a change made on the page between two runs of one pass, and
+    `ctx.config` becomes the file as read now (without the settings), so what reads it (the run's spec, the probe,
+    Ubuntu) agrees with the config the gates use (G3 check S3)."""
     settings = state.settings(ctx)
     ctx.settings = settings
-    return quota.apply_settings(config_module.load(ctx.data, ctx.code), settings, now)
+    raw = config_module.load(ctx.data, ctx.code)
+    ctx.config = raw
+    return quota.apply_settings(raw, settings, now)
 
 
 # ---- the decisions log ---------------------------------------------------------------------------------
@@ -248,7 +252,8 @@ def recover_lost_runs(ctx: Context, now: float) -> list[RunRecord]:
     """S030, Z22: a lane's current file whose `pid` is dead (or that can't be read) is a run lost to a shutdown, a
     power cut, a crash or Order 66. It is recorded in `runs.json` as lost, the file is removed, and a work item gets its
     note and its `last_run`. Not a try. A live `pid` is left alone, so a running reply is never touched. The second call
-    finds no file."""
+    finds no file. The work is settled with the record, even when the file can't be removed (G3 check S6): the next
+    pass finds the record and does neither again."""
     found: list[RunRecord] = []
     for lane in runs.LANES:
         path = runs.current_path(ctx, lane)
@@ -264,11 +269,9 @@ def recover_lost_runs(ctx: Context, now: float) -> list[RunRecord]:
                        for r in runs.load(ctx))             # a pass that failed to remove the file records it once
         if not recorded:
             runs.append(ctx, record)
-        if not _guard(ctx, "removing its file", functools.partial(files.unlink, path)):
-            continue
-        if not recorded:
             _settle_work(ctx, data, record, now)
             found.append(record)
+        _guard(ctx, "removing its file", functools.partial(files.unlink, path))
     return found
 
 
@@ -308,34 +311,41 @@ def prune_logs(ctx: Context, keep_days: float, now: float) -> int:
 
 # ---- the environment (E48) -----------------------------------------------------------------------------
 
-def check_environment(ctx: Context, spec: RunSpec, player: str, hooks: Hooks, world: World, now: float) -> str | None:
-    """E48: the first problem that would make this run fail before it begins, or None. In order: Ubuntu not ready (a run
-    in Ubuntu), no `claude.exe` (a Claude run on Windows), no agy (an agy run), then each of `hooks.env_checks` (the
-    emulator, a package host). A problem means the run doesn't start and isn't a try. A check that raises is a problem
-    too, named by its error type."""
+def _environment(ctx: Context, spec: RunSpec, player: str, hooks: Hooks,
+                 world: World, now: float) -> Iterator[tuple[str, str | None]]:
+    """Each check that applies to this run, in order, as (its name, its problem or None); a check runs only when the one
+    before it was asked for the next. Ubuntu (a run in Ubuntu), `claude.exe` (a Claude run on Windows), agy (an agy run on
+    Windows: one in Ubuntu starts Ubuntu's agy, never agy.exe, G3 check S4), then each of `hooks.env_checks`, named by
+    its place in the list."""
     if spec.ubuntu:
         found = world.ubuntu(ctx, now)
-        if found.get("ready") is not True:
-            why = found.get("why")
-            return "Ubuntu isn't ready" + (f": {why}" if isinstance(why, str) and why else "")
-    elif player == "claude" and world.find_claude() is None:
-        return NO_CLAUDE_EXE
-    if player in AGY_PLAYERS and world.find_agy() is None:
-        return NO_AGY
-    for check in hooks.env_checks:
+        why = found.get("why")
+        yield CHECK_UBUNTU, (None if found.get("ready") is True else
+                             "Ubuntu isn't ready" + (f": {why}" if isinstance(why, str) and why else ""))
+    elif player == "claude":
+        yield CHECK_CLAUDE, NO_CLAUDE_EXE if world.find_claude() is None else None
+    elif player in AGY_PLAYERS:
+        yield CHECK_AGY, NO_AGY if world.find_agy() is None else None
+    for n, check in enumerate(hooks.env_checks, 1):
         try:
             problem = check(ctx, spec)
         except Exception as err:
             ctx.log.exception("an environment check failed")
-            return f"an environment check failed ({type(err).__name__})"
-        if problem:
-            return problem
-    return None
+            problem = f"an environment check failed ({type(err).__name__})"
+        yield f"flow check {n}", problem or None
+
+
+def check_environment(ctx: Context, spec: RunSpec, player: str, hooks: Hooks, world: World, now: float) -> str | None:
+    """E48: the first problem that would make this run fail before it begins, or None. In order: Ubuntu not ready (a run
+    in Ubuntu), no `claude.exe` (a Claude run on Windows), no agy (an agy run on Windows), then each of
+    `hooks.env_checks` (the emulator, a package host). A problem means the run doesn't start and isn't a try. A check
+    that raises is a problem too, named by its error type."""
+    return next((problem for _name, problem in _environment(ctx, spec, player, hooks, world, now) if problem), None)
 
 
 def _env_entries(ctx: Context) -> dict[str, dict[str, Any]]:
-    """`state\\env_checks.json` as {problem: {"first", "alerted"}}. A cache (call 2): a file that is broken, or an entry
-    whose `first` isn't a finite time (not a bool), reads as nothing."""
+    """`state\\env_checks.json` as {problem: {"first", "alerted"[, "check"]}}. A cache (call 2): a file that is broken, or
+    an entry whose `first` isn't a finite time (not a bool), reads as nothing."""
     value = files.read_json(ctx.state / ENV_CHECKS, {})
     if not isinstance(value, dict):
         return {}
@@ -344,37 +354,60 @@ def _env_entries(ctx: Context) -> dict[str, dict[str, Any]]:
         first = _time(entry.get("first")) if isinstance(entry, dict) else None
         if isinstance(problem, str) and first is not None:
             out[problem] = {"first": first, "alerted": entry.get("alerted") is True}
+            if isinstance(entry.get("check"), str):
+                out[problem]["check"] = entry["check"]
     return out
 
 
-def note_environment(ctx: Context, problem: str | None, now: float) -> None:
-    """E48: remember when a problem was first seen. Seen for 24 hours (`now - first >= 86400`) it goes to Needs you once
-    (`"<problem> (for a day now)"`; `alerted` keeps later passes from adding it again). No problem (the check passed)
-    clears the file; a problem that is not the remembered one starts afresh. A write that fails is a warning."""
+def note_environment(ctx: Context, problem: str | None, now: float, *, check: str | None = None,
+                     passed: Collection[str] | None = None) -> None:
+    """E48: remember when each problem was first seen. Seen for 24 hours (`now - first >= 86400`) it goes to Needs you
+    once (`"<problem> (for a day now)"`; `alerted` keeps later passes from adding it again). Each problem keeps its own
+    day (G3 check M4): `check` names the check that found `problem` (its other, older problem is dropped), and `passed`
+    the checks that ran and passed, whose problems are cleared; the checks that didn't run for this run leave theirs.
+    No problem and no `passed` clears the file. A write that fails is a warning."""
     path = ctx.state / ENV_CHECKS
     try:
         with ctx.lock(ENV_LOCK):
-            if problem is None:
+            if problem is None and passed is None:
                 files.unlink(path)
                 return
-            entry = _env_entries(ctx).get(problem)
-            if entry is None or entry["first"] > now:           # new, or seen "in the future": the clock moved
-                entry = {"first": now, "alerted": False}
-            if not entry["alerted"] and now - entry["first"] >= ALERT_AFTER:
-                state.add_alert(ctx, f"{problem} (for a day now)", now)
-                entry["alerted"] = True
-            files.write_json(path, {problem: entry})
+            gone = set(passed or ())
+            kept = {p: e for p, e in _env_entries(ctx).items()
+                    if e.get("check") not in gone and not (check is not None and e.get("check") == check and p != problem)}
+            if problem is not None:
+                entry = kept.get(problem)
+                if entry is None or entry["first"] > now:       # new, or seen "in the future": the clock moved
+                    entry = {"first": now, "alerted": False}
+                if check is not None:
+                    entry["check"] = check
+                if not entry["alerted"] and now - entry["first"] >= ALERT_AFTER:
+                    state.add_alert(ctx, f"{problem} (for a day now)", now)
+                    entry["alerted"] = True
+                kept[problem] = entry
+            if kept:
+                files.write_json(path, kept)
+            else:
+                files.unlink(path)
     except (OSError, files.Locked) as err:
         ctx.log.warning("could not keep the environment check (%s)", type(err).__name__)
 
 
 def environment_wait(ctx: Context, d: Decision, spec: RunSpec, hooks: Hooks, world: World, now: float) -> Decision | None:
-    """E48: the check before a run (step 28's `run_task` calls it once the run's spec is made). Notes the result, and when
-    there is a problem returns the decision that replaces the run: a skip with the reasons so far and
-    `"<task title>: waits, <problem>"`, already logged and saved as the last decision. None when the run may start."""
+    """E48: the check before a run (step 28's `run_task` calls it once the run's spec is made). Notes the result (the
+    problem found, and the checks that passed before it), and when there is a problem returns the decision that replaces
+    the run: a skip with the reasons so far and `"<task title>: waits, <problem>"`, already logged and saved as the last
+    decision. None when the run may start."""
     task = d.task
-    problem = check_environment(ctx, spec, task.player if task else "claude", hooks, world, now)
-    note_environment(ctx, problem, now)
+    problem: str | None = None
+    failed: str | None = None
+    passed: list[str] = []
+    for name, found in _environment(ctx, spec, task.player if task else "claude", hooks, world, now):
+        if found:
+            problem, failed = found, name
+            break
+        passed.append(name)
+    note_environment(ctx, problem, now, check=failed, passed=passed)
     if problem is None:
         return None
     title = (task.title if task else str(spec.meta.get("title") or spec.kind))[:queue.TITLE_WIDTH]
@@ -525,6 +558,21 @@ def _crash(ctx: Context, task: Task, phase: Phase | None, key: str | None, err: 
     _note_try(ctx, key or _fallback_key(task), "count")
 
 
+def _settle_crash(ctx: Context, task: Task, result: RunResult, err: Exception, now: float) -> str:
+    """A settle that raised after its run (G3 check M5): the traceback in `logs\\<date>\\<run id>-settle-crash.txt`, and
+    the note of the run's own record, naming the crash and where its traceback is."""
+    ctx.log.exception("settling the run of %r crashed", task.title)
+    note = f"crashed while settling: {type(err).__name__}: {err}"
+    name = result.run_id if runs.ID_RE.fullmatch(result.run_id) else _stamp(now, "%Y%m%d-%H%M%S")
+    trace = ctx.logs / _stamp(now, "%Y-%m-%d") / f"{name}-settle-crash.txt"
+    try:
+        files.write_text(trace, "".join(traceback.format_exception(err)))
+    except OSError as failed:
+        ctx.log.warning("could not write the traceback (%s)", type(failed).__name__)
+        return note
+    return f"{note} (traceback: {trace})"
+
+
 def run_task(ctx: Context, task: Task, args: argparse.Namespace, hooks: Hooks, world: World, cfg: Config,
              reading: Reading | None, now: float, *, decision: Decision | None = None,
              waits: list[Decision] | None = None) -> list[RunRecord]:
@@ -533,7 +581,9 @@ def run_task(ctx: Context, task: Task, args: argparse.Namespace, hooks: Hooks, w
     before it starts, as `waits`' decision, and isn't a try); a Claude step starts as a copy of its shared start; the
     run goes to `world.claude_run` or `world.agy_run`; `phase.settle` says whether it did its job; the record is made by
     `store.runs.record` and appended, and the try counted (`store.runs.try_verdict`). The records, a shared start's first.
-    An exception anywhere is a crash record and a failed try, so a planning bug can't loop (silent question 1)."""
+    An exception anywhere is a crash record and a failed try, so a planning bug can't loop (silent question 1); one in
+    `phase.settle`, after the run happened, keeps the run's own record instead, failed, with a note naming the crash
+    (G3 check M5)."""
     records: list[RunRecord] = []
     phase: Phase | None = None
     key: str | None = None
@@ -574,11 +624,12 @@ def _execute(ctx: Context, task: Task, phase: Phase, key: str, args: argparse.Na
     run_cfg = quota.run_config(cfg, own and not force)
     side = world.ubuntu(ctx, now) if spec.ubuntu else None
     wrap_after, kill_after = getattr(args, "test_wrap_up_after", None), getattr(args, "test_kill_after", None)
+    run_now = quota.run_now_on(state.run_now(ctx), reading, now)     # Run now skips the idle wait (SPEC 5.2; G3 check M6)
 
     def claude_run(s: RunSpec) -> RunResult:
         return world.claude_run(ctx, s, run_cfg, before=reading, ubuntu=side if s.ubuntu else None,
-                                watch_user=not (force or task.keep_going), test_wrap_after=wrap_after,
-                                test_kill_after=kill_after)
+                                watch_user=not (force or task.keep_going or run_now), test_wrap_after=wrap_after,
+                                test_kill_after=kill_after, last_activity=lambda: world.last_activity(ctx))
 
     def keep(record: RunRecord) -> None:
         runs.append(ctx, record)
@@ -615,7 +666,15 @@ def _execute(ctx: Context, task: Task, phase: Phase, key: str, args: argparse.Na
             bases.settle_base(ctx, work, base, result, copy_failed)
         except (OSError, ValueError, files.Locked) as err:
             ctx.log.warning("could not settle the shared start (%s)", type(err).__name__)
-    settled = phase.settle(ctx, task, result)
+    try:
+        settled = phase.settle(ctx, task, result)
+    except Exception as err:                        # the run happened: its own record, failed, and the crash's try
+        record = _run_record(task, phase, spec, result, False, _settle_crash(ctx, task, result, err, now), base is not None)
+        keep(record)
+        _note_try(ctx, key, runs.try_verdict(False, result.stop, crashed=True, did_not_start=copy_failed))
+        _last_run(ctx, task, phase, result, False)
+        _say_result(record)
+        return
     record = _run_record(task, phase, spec, result, settled.ok, settled.note, base is not None)
     keep(record)
     _note_try(ctx, key, runs.try_verdict(settled.ok, result.stop, did_not_start=copy_failed))
@@ -692,6 +751,21 @@ def go_offline(p: Pass, now: float) -> None:
     p.offline = True
 
 
+def pin_run_now(p: Pass, now: float) -> None:
+    """SPEC 5.7 (G3 check S5): "Run now" pressed with no window running has no end (`until: null`); the first pass that
+    sees an active window pins it to that window's reset, so it ends there. A set end is never changed (`state.pin_run_now`);
+    a file that can't be written is a warning, and the next pass tries again."""
+    ctx = p.ctx
+    saved = state.run_now(ctx)
+    five = usage.fresh(p.reading.five_hour if p.reading else None, now)
+    if saved is None or saved.get("until") is not None or five is None:
+        return
+    try:
+        state.pin_run_now(ctx, five.resets_at)
+    except (OSError, files.Locked) as err:
+        ctx.log.warning("could not pin Run now to the window's reset (%s)", type(err).__name__)
+
+
 def snapshot(p: Pass, q: Queue, now: float) -> Snapshot:
     """What the gates look at: the reading, the user's last activity, the tasks, and the switches (PAUSE, force, the
     own-window rule from `meta.json`, the user's "start windows" switch, Run now)."""
@@ -759,6 +833,8 @@ def step(p: Pass) -> bool:
     if q.skipped and not dry and not p.replanned:
         p.replanned = True                    # plan again (once a pass): the step behind the check comes next
         return True
+    if not dry:
+        pin_run_now(p, now)
     d = decide.decide_with_players(snapshot(p, q, now), p.cfg)
     if q.held and d.action == "skip":
         d.reasons += q.held

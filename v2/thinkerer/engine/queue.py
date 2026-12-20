@@ -559,11 +559,15 @@ def skip_checks(ctx: Context, tasks: list[Task], dry_run: bool) -> tuple[list[Ta
 
 def build(ctx: Context, sources: Sequence[TaskSource], opts: Options, *, cfg: Config, reading: Reading | None,
           now: float, gemini_read: Callable[[], str | None], active: Mapping[str, str] | None = None) -> Queue:
-    """The one queue the pass and `api.queue` both call (SPEC 5.3). In order: every source's tasks, the bands, the slots
-    (E59), `--only` (by kind), `--target` (a task named by hand is never held by hold.json) or else the holds, the players,
-    the other players' quota holds (not while paused), and the skipped checks."""
+    """The one queue the pass and `api.queue` both call (SPEC 5.3). In order: every source's tasks, the bands, `--only`
+    (by kind), `--target` (a task named by hand is never held by hold.json) or else the holds, the slots (E59), the
+    players, the other players' quota holds (not while paused), and the skipped checks.
+
+    The slots come after the filters (G3 check M1; the brief listed them before): the pass's one new item is chosen among
+    the builds that may run, so "Do it now" on a second new build runs that build, and a held new build doesn't keep the
+    next one from starting."""
     tasks, held = collect(ctx, sources, cfg, now)
-    tasks = limit_active(order(tasks), active or {}, cfg["runs"]["max_active_items"])
+    tasks = order(tasks)
     if opts.only:
         tasks = [t for t in tasks if t.kind == opts.only]
     if opts.target:
@@ -571,6 +575,7 @@ def build(ctx: Context, sources: Sequence[TaskSource], opts: Options, *, cfg: Co
     else:
         tasks, lines = held_by_you(ctx, tasks)
         held += lines
+    tasks = limit_active(tasks, active or {}, cfg["runs"]["max_active_items"])
     assign_players(ctx, tasks, cfg, reading, now, gemini_read)
     if not opts.paused:
         tasks, lines = hold_player_tasks(ctx, tasks, cfg, now, opts.force, gemini_read)
