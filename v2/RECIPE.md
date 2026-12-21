@@ -959,47 +959,118 @@ group of each build. Once approved, it is carried into SPEC.md, PLAN.md and FEAT
 
 ### 18.2 The process log (beside section 10's catch log)
 
-Now `v2\steps\PROCESS.md`; in the app, one record per work item next to its catch log, summed across items. It holds:
+Now `v2\steps\PROCESS.md`; in the app, `projects\<app>\work\<id>\process.json` beside `catches.json` (SPEC 5.11),
+one record per work item, summed across items. The runner records only what a program can observe mechanically;
+judgements (`weight`, whether a gap or stop can be automated, and narrative gaps) come from a fixed table for known
+event kinds or from a model run (the group/final check or summary), and `seen` is counted across groups and items
+in the summary rather than stored as a running global total inside each item. It holds:
 
-1. **Gaps:** each decision the conductor had to make because this recipe had no rule: what happened, what was done,
-   how often it has been seen, its weight (high: lost work, a wrong result kept, or a stalled build; medium: wasted quota
-   or a try; low: friction), and whether a program could handle it.
-2. **What each part earns:** per group, how often each part ran and what it caught (the gates, the acceptance tests,
-   the conductor's checks, the retries, every check by the other family).
-3. **When the user was needed:** each stop or step-in, with *by design* or not, whether it could be automated, how often
-   and its weight.
-4. **Cost:** per step, the run's tokens, minutes and, where it can be read, the window %, next to the plan's estimate
-   (4.6), and each module's size next to the brief's guess.
+1. **Gaps:** now, each decision the conductor had to make because this recipe had no rule: what happened, what was
+   done, its weight (high: lost work, a wrong result kept, or a stalled build; medium: wasted quota or a try; low:
+   friction), and whether a program could handle it. In the app, the runner cannot invent ad-hoc rules or judge
+   weight: it logs structured fallback and unexpected events with a stable kind key (untouched-code failure under
+   18.4a, lost connection under 18.4b, leftover process stopped under 18.4d, unexpected skip under 18.4e, broken
+   environment, crash, fall-through check); model checks add any recipe gap they find.
+2. **What each part earns:** per group, the runner records **how often each part ran** (pass, fail and false-alarm
+   counts for the gates, the acceptance tests, the conductor's checks, the retries and every check by the other
+   family) — the denominator section 10 lacks. **What each part caught** is derived from section 10's catch log
+   (`catches.json`) rather than recorded twice; self-reported pre-green catches from step reports (18.4g) are
+   tallied separately so they stay distinct from runner-verified catches (Principle 6).
+3. **When the user was needed:** every `Stage(waits_for="user")` (SPEC 7: stage name, `ask`, wait duration, and
+   *by design* for the six stops of 3.1 vs unplanned under 3.3), plus explicit user step-ins already in the
+   timeline or action journal (Pause, Reverse this, Take it back, Leave it out). Off-app step-ins cannot be seen by
+   the runner; `could it be automated` and `weight` come from a fixed table for known unplanned stop kinds or from
+   the check/summary model.
+4. **Cost:** per run and per phase (not only steps — plans, briefs, checks, fixes and retries count too), linked or
+   aggregated from `runs.json` (minutes, `cost_usd`, and 5-hour window % where readable — noting that window % is
+   noisy across concurrent lanes, window resets and coarse Gemini readings) rather than duplicated, next to the
+   plan's estimate (4.6). Token counts are recorded only where the player reports them (requiring `RunRecord` to
+   keep them; `agy` and cut-off runs may leave them blank). Actual file sizes are recorded per step; comparing a
+   module's size with a brief's guess is optional, only where the brief gives one in a fixed format.
 
 Every group check reads it along with the catch log. The conductor's summary every few groups covers it (section 10).
 
 ### 18.3 From the log to a change (extends section 11)
 
-- A **gap** seen twice, or once with a high weight, becomes a proposed rule.
+- **Who proposes:** now, the conductor (in the summary every few groups, section 10) or a group/final check. In the
+  app, the runner flags when a threshold below is crossed, and a model run (the group/final check or periodic
+  summary) drafts the proposal — the runner never changes this recipe or the app's own code (SPEC 14).
+- A **gap** seen twice, or once with a high weight, becomes a proposed rule (a clear ambiguity or missing mechanical
+  guard in an existing rule may also be proposed once found, 13.5).
 - A **stop for the user** that could have been automated, seen twice or once with a high weight, becomes a proposed
-  automation, with what it would cost and what could go wrong without the user.
-- A **part that catches nothing** over many groups becomes a proposal to drop or merge it. For v2 itself, only after v2
-  is complete (18.1); in the app, only on the log's evidence.
-- Each proposal goes to the user with its evidence (the log's lines). The user decides, as with every change here (13).
+  automation, stating what it would cost and what could go wrong without the user.
+- A **part that catches nothing** (counting pre-green catches under 18.4g as well as section 10 catches) over
+  several completed builds or many groups, weighed against its cost, becomes a proposal to drop or merge it — never
+  a zero-token safety gate (such as privacy or sizes) on zero catches alone. For v2 itself, only after v2 is
+  complete (18.1); in the app, only on the log's evidence.
+- Each proposal is checked by the other family (13.2) and goes to the user with its evidence (the log's lines).
+  **The user decides**, as with every change here (13.1); no stop in 3.1 or 3.3 is automated or removed without the
+  user's yes.
 
 ### 18.4 Rules proposed from G3's log
 
-a. **A gate that fails in code the step didn't touch** (the failing test's module and what it calls are not in the
-   step's diff) is not the builder's try. The step's work is kept. The building family's strong model fixes the old code
-   with a test that fails without the fix, in the same commit as the step, and the catch log names the step that built
-   the old code. (PROCESS P1)
-b. **A run cut off by a lost connection** is resumed (the same session, its work kept) when the connection is back,
-   without waiting for the user. If it can't be resumed, a fresh run starts and keeps the work on disk. Neither is a try.
-   (P2)
-c. **A brief fix's check by the other family** (6.3) doesn't hold up the build: it is owed (7.5) and goes into the next
-   check of that family. (P3)
-d. **Before the conductor's gates,** no process the run started is still alive (in the app, `kill_tree`). (P4)
-e. **Gates never skip in the conductor's run** (privacy, types, sizes, features, clocks, the acceptance manifest), and
-   every skipped test is listed by name against the expected ones (unbuilt steps' acceptance tests and declared
-   environment skips). (P5)
-f. **The privacy gate fails when its deny list is empty** where the conductor runs it. (P6)
-g. **A step's report lists every failure seen before green** (which test, and what it caught), so section 18.2's
-   "what each part earns" counts the catches made before the builder returns. (P8)
+a. **A gate that fails in code the step didn't touch** is not charged as the builder's try and does not discard the
+   step's work, provided the failing test and its module are outside the step's diff and the failure is not caused
+   by the step (verified without re-running the gate hoping a flake turns green, 5.2 — e.g. the step changed nothing
+   in the failing test's import/call path, or the failure reproduces on the commit before the step). The conductor
+   saves the step's work as a patch and resets the work repo first (4.4); the building family's strong model fixes
+   the old code with a test that fails without the fix in **its own fix commit** (not mixed into the step's commit,
+   4.3, with write access to the failing module under 5.3's gate protection), and the catch log names the step that
+   built the old code. The conductor then re-applies the step's patch, runs all gates (5.2), and commits the step
+   alone. If the strong model finds the step did cause the failure, it counts as try 2 of 4.4 for the step; the
+   old-code fix itself is capped under 4.4's tries policy (two failed tries stop in Needs you). (PROCESS P1)
+b. **A run cut off by a lost connection** is not a try (4.4), and its work on disk stays (like a wrap-up cut-short;
+   the conductor still reverts any premature `PROGRESS.md` tick and runs all gates itself, 5.2). Once the internet
+   check passes again (SPEC 5.1), **now** (or when a session is persisted) the conductor resumes the same session
+   without waiting for the user; **in the app**, where normal runs use `--no-session-persistence` (`claude.py`) and
+   `agy` runs do not resume a session, the next pass starts a fresh run keeping the work on disk. It never spins
+   while offline; consecutive connection-loss cuts on the same step stop the pass until the next scheduled pass and
+   go to Needs you if the connection keeps failing across a day (as for a broken environment, 4.4). (P2)
+c. **A brief fix's check by the other family** (6.3): **in the app**, it runs before `MANIFEST.json` is resealed
+   whenever that family can run (waiting out a 5-hour limit, SPEC 5.5), and is deferred as **owed** (7.5) only when
+   that family's **weekly** quota is spent. **Now** (building v2, where starting the other family waits on the user,
+   section 12) — or when owed under 7.5 — the conductor may reseal `MANIFEST.json` and continue the group, recording
+   the brief fix's check as owed for the group check (or next check of that family), provided the fix stays within
+   the step's acceptance test or brief clarification and triggers none of 4.5's user-wait conditions. (P3)
+d. **Before the conductor's gates (5.2),** no process the run started is still alive. Now, builders leave no
+   background process running and the conductor waits for or stops any leftover process before running the gates.
+   In the app, the runner stops any leftover processes of the run **on normal exit as well as kills** — using
+   process-group/job cleanup on Windows and Ubuntu process teardown (`wsl.stop_runs` / sandbox cleanup), since
+   `kill_tree` on the main PID alone misses orphaned Windows grandchildren and detached Ubuntu processes. (P4)
+e. **Active gates never skip in the conductor's run** (for v2: privacy, types, sizes, features, clocks, the
+   acceptance manifest; for an app: its plan's configured gates, excluding only a tool explicitly marked unavailable
+   in the sandbox and noted per 5.1). Any active gate that skips fails the step. Every skipped non-gate test is
+   listed by name and checked against the declared expected skips (unbuilt steps' acceptance tests and declared
+   environment skips with reasons per 5.3); any unexpected skip fails the step. (P5)
+f. **The conductor's privacy gate fails when its deny list is empty** where the conductor runs (on the user's PC or
+   in the app runner). Because the repository is public (SPEC 12) and the deny list is kept out of builders' reach
+   (5.3), builder runs and clones without `v2\local.toml` still run the built-in checks (user paths, emails,
+   key-like strings), while the conductor's own gate run requires a non-empty private deny list (from `v2\local.toml`
+   or outside config, or at least the PC's user name in the app) and fails if none is loaded. (P6)
+g. **A step's report lists every unexpected failure seen after code was written and before green** (not the expected
+   first red run of tests-first, 4.3), in a fixed section (`## Caught before green`, one bullet naming the part —
+   unit test, acceptance test, type check or gate — and what mistake it caught, or `none`). Section 18.2 counts
+   these separately as self-reported pre-green catches (Principle 6) and can cross-check them against the run's
+   command record. (P8)
+h. **Now (building v2, section 12): before every `git push`, the conductor lists commits since `@{u}` made by
+   another agent** (such as any commit carrying `Agent: Antigravity`) and holds the push until each has been
+   reviewed and passed the privacy scan. (In the app, nothing is pushed.) (P10)
+i. **Tightening a brief fix after the other family checks it** (and one short fix-check of that tightening) is part
+   of the same brief-fix round, not a second round (clarifying 6.3). The "at most one brief-fix round per step" cap
+   counts builder challenges to an acceptance test; if planner and checker still disagree after the tightening, 7.4
+   settles it (safety wins; otherwise the brief/spec decides), never looping. (P12)
+
+## Checked by Gemini Neon (2026-12-21)
+- Fixed 18.2 to name `process.json` beside `catches.json` (SPEC 5.11), separate what the deterministic runner can observe mechanically from model/table judgements (`weight`, automability, narrative gaps, off-app step-ins), count `seen` in cross-item summaries rather than per item, avoid measuring twice with section 10 (`catches.json` holds catches; `process.json` holds run/false-alarm counts and separates self-reported pre-green catches) and `runs.json` (link/aggregate duration, `cost_usd` and window % across all phases, not only steps; mark tokens and brief module-size guesses as optional/where available).
+- Fixed 18.3 to name who proposes (now: conductor or group/final check; in the app: model check/summary triggered by the runner's threshold flag, never self-editing the recipe or app code per SPEC 14), align the threshold with 13.5 for clear ambiguities/mechanical guards, require cost-vs-catches evidence across builds (counting pre-green catches and never dropping zero-token safety gates on zero catches alone), and cite 13.2's check by the other family before the user decides.
+- Fixed 18.4a (P1) against 4.3, 4.4 and 5.2: required verifying the step did not cause the failure without re-running flakes, saving the step as a patch before resetting, committing the old-code fix in its own commit rather than mixing it into the step commit, re-running all gates after re-applying the step patch, and bounding retries/misclassified regressions under 4.4.
+- Fixed 18.4b (P2) against `claude.py`'s `--no-session-persistence`, `agy.py` and 4.4: kept partial work on disk with 5.2's tick/gate rules, limited same-session resume to manual/persisted sessions (app runs start a fresh run on the next pass once the internet check passes), and bounded consecutive connection-loss cuts (wait for next pass; 24-hour Needs-you cap).
+- Fixed 18.4c (P3) against 6.3, 7.5 and SPEC 5.5: in the app, brief-fix checks still run before resealing `MANIFEST.json` unless weekly quota is spent (7.5); deferring to the group check is limited to manual v2 building (section 12) or weekly-owed checks, and never bypasses 4.5's user-wait conditions.
+- Fixed 18.4d (P4) against `claude.py`/`agy.py`/`wsl.py`: required process cleanup on normal exit as well as kills, using Windows process-group/job cleanup and Ubuntu teardown rather than `kill_tree` on the main PID alone.
+- Fixed 18.4e (P5) against 5.1 and 5.3: restricted "never skip" to active configured gates (preserving 5.1's noted unavailable sandbox tools such as MATLAB `checkcode`), and made any unexpected non-gate skip fail the step.
+- Fixed 18.4f (P6) against SPEC 12 and 5.3: kept `v2\local.toml` optional for public clones and sandboxed builders (5.3 keeps the deny list out of builders' reach), requiring the non-empty deny list only in the conductor's own privacy gate.
+- Fixed 18.4g (P8) against 4.3.2 (tests-first) and Principle 6: excluded expected TDD red runs, required a fixed `## Caught before green` report section, and kept self-reported pre-green catches separate from section 10 catches.
+- Added 18.4h (P10: pre-push check for unreviewed commits by other agents when building v2, section 12) and 18.4i (P12: clarifying 6.3 so tightening a brief fix after its check stays within the same round and ends under 7.4). Left P11 (wait for G4: only 1 of 4 propagated to a later step, no live-safety risk before group check, and mid-group planner/checker loops risk costing more than a batched group fix while clashing with section 12's no-between-step-review rule), P13 (seen once, medium weight; app runs stay inside the sandbox, and one Windows PowerShell probe is too thin for a general allowlist), and P14 (already automated by the runner in the app; low weight in manual v2 building and bypassing 4.2 would risk building the next brief on an unverified fix) out of 18.4 for now.
 
 ## Checked by Gemini Neon (2026-12-19)
 - Fixed contradiction between 2.2 ("waits for that quota") and 7.5 ("owed") and the `low`-default deadlock: 5-hour waits still wait (SPEC 5.5), while a spent weekly limit for *either* family (not only Gemini) skips the check and marks it owed; clarified that user-disabled checks (2.3) are skipped, not owed, and an owed plan check is noted in the guide book.
