@@ -412,3 +412,52 @@ skipped=2)`. The one failure is `test_acceptance_manifest.Manifest.test_sealed_f
 `test_step29.py`, as expected until the reseal. The two skips are the symlink skips. This includes `mypy --strict`,
 the sizes check (`agy.py` 832 lines, `trigger.py` 1,007) and every other acceptance test. No gate file, manifest, or
 acceptance test other than `test_step29.py` was touched.
+
+---
+
+## Fix check (Gemini Neon, 2026-12-21)
+
+Under RECIPE 4.2c, 7.3 and 7.4. Read `v2\RECIPE.md` 7.3–7.4, both answer sections above, the full diffs of `d84a8b2`,
+`6e83cbb` and `fcf8398`, `v2\steps\G3-brief.md` ("Brief fix after the group check"), `v2\steps\CATCHES.md`, and the
+affected code in `quota.py`, `agy.py`, `agy_gate.py` and `test_step29.py`. Ran `python -m unittest discover -s v2\tests`
+(`Ran 1419 tests`, `OK (skipped=2)` — all gates including `mypy --strict`, `test_acceptance_manifest`, `test_privacy`,
+`test_sizes` and `test_clocks` green) and tested `schedule.run_powershell`'s UTF-8 bootstrap against Windows PowerShell
+5.1 (read-only).
+
+### Musts (7 of 7 accepted)
+- **M1 — Accepted.** `queue.build` now applies `--only` and `--target` (or `held_by_you`) before `limit_active`, keeping E59's slot cap when slots are full; both new tests in `test_queue.py` fail without the fix.
+- **M2 (`safety`) — Accepted.** Single-leading-slash paths (`Read(/raw_data/**)`) resolve under `cwd` on both sides (`/mnt/...` in Ubuntu), and the new test fails without the fix. **Ruling on departure:** agree with not exempting `/tmp` or `/mnt/...` — in Claude Code's rule syntax a single leading `/` is always project-relative and `//` is absolute, so leaving `/tmp` alone would keep the same bug for a project's own `tmp/`. (Minor note: non-drive `//...` like `Read(//etc/...)` currently keeps two slashes in Ubuntu instead of `/etc/...`; tidy alongside the `~` fix below.)
+- **M3 (`safety`) — Accepted.** `agy.command_word` and `agy_gate._word` double-quote any command word containing whitespace while leaving space-free commands unquoted; both tests in `test_agy.py` and `test_hooks.py` fail without the fix.
+- **M4 — Accepted.** `note_environment` keeps per-problem entries with their `"check"` owner and `environment_wait` clears only checks that actually ran and passed (direct `note_environment(ctx, None, now)` still clears all); all three new tests in `test_trigger.py` fail without the fix.
+- **M5 — Accepted.** `_execute` catches exceptions from `phase.settle`, saves `logs\<date>\<run id>-settle-crash.txt`, preserves `result`'s real record/usage/cost/player/log via `_run_record` with `ok=False`, updates `last_run`, and the Gemini test fails without the fix. **Ruling on departure:** agree with counting a try on a settle crash even after a quota/wrap-up stop — it matches SPEC 5.8, `runs.try_verdict`'s precedence (`crashed` before `stop`), and prevents a recurring settle bug on wrapped-up runs from looping forever.
+- **M6 — Accepted.** `_execute` computes `quota.run_now_on(...)` and passes `watch_user=not (force or task.keep_going or run_now)` (covering shared starts too); `test_the_user_is_not_watched_under_run_now` fails without the fix.
+- **M7 — Accepted.** `phases.build_spec` copies a non-empty string `task.data["brief"]` into `spec.meta["brief"]`; both unit and end-to-end recovery tests fail without the fix.
+
+### Shoulds (11 of 11 accepted)
+- **S1 — Accepted (hand-off to steps 40, 44, 47).** Keeping G032/G016 in G3 matches `PLAN.md`, and the hand-off notes pin the guardrails (step 40 adds a dedicated check-permission field without mutating `task.privacy`; steps 44/47 pick the final checker from `item.json["family"]`).
+- **S2 — Accepted (hand-off to step 47).** Deferring E52 matches `PLAN.md` and SPEC 5.11, and the hand-off note pins recording owed checks in `item.json["owed"]` for both families' spent weeks without parsing `"run"`.
+- **S3 — Accepted.** `trigger.load_config` refreshes `ctx.config` to the raw config (without settings), verified by test.
+- **S4 — Accepted.** Windows `find_agy()` runs only for non-Ubuntu agy runs; `wsl.CHECK_SCRIPT`/`wsl.check` probe and save `"agy"` in `ubuntu.json` (without changing `ready`), and `_environment` runs `"ubuntu agy"` (`"agy isn't installed in Ubuntu"`) for Ubuntu agy runs, all with tests.
+- **S5 — Accepted.** `trigger.pin_run_now` runs each turn before `decide` (outside dry runs) and pins `until=None` to the active window's reset, with tests.
+- **S6 — Accepted.** `recover_lost_runs` records and settles work before unlinking the current file, so a failed unlink settles once and doesn't lose work settlement on retry, with test.
+- **S7 — Accepted.** `trigger._execute` passes `last_activity=lambda: world.last_activity(ctx)` to `claude_run`, and `agy.run` accepts `last_activity` (leaving `trigger`'s `watch_user=False` agy call clean), both with tests.
+- **S8 — Accepted.** `agy._save_reading` checks saved `at` under `ctx.lock("gemini-usage")` and keeps a reading up to `QUOTA_EVERY` seconds newer, with test.
+- **S9 — Accepted.** `agy._shown` falls back to the full path on `ValueError` from cross-drive `os.path.relpath`, with a Windows test carrying a skip reason.
+- **S10 — Accepted.** `quota._number` catches `OverflowError` and `bases._time` range-checks before `float(...)`, both with `10**400` tests.
+- **S11 — Accepted. Ruling on departure:** agree with `-Command <schedule.BOOTSTRAP>` reading UTF-8 stdin over `-EncodedCommand`. Tested by hand against this PC's Windows PowerShell 5.1: Turkish UTF-8 round-trips intact, `-ErrorAction Stop` halts and exits 1 with plain-text stderr (no CLIXML), and failing last statements exit 1 (also fixing `-Command -`'s line-by-line exit-code bug).
+
+### Nits (5 of 5 accepted)
+- **N1 — Accepted** (not changed; rationale is fine for a nit).
+- **N2 — Accepted** (both symlink/junction skip in `saved_transcripts` and `localtime` guard in `_at` fixed, with tests).
+- **N3 — Accepted** (`math.isfinite` added in `calibrate.rows`, with test).
+- **N4 — Accepted** (`bool` excluded from `agy_commands` `step_index`, with test).
+- **N5 — Accepted** (not changed; rationale is fine for a nit, and quoting now agrees under M3).
+
+### Second brief fix (`6e83cbb`)
+- **Step 29 acceptance test (`v2\tests\acceptance\test_step29.py`) — Accepted.** Keeps the `-I` import probe and adds an `ast.walk(ast.parse(...))` check over `gate.py` and `agy_gate.py` that fails on any `import thinkerer...` or `from thinkerer... import` anywhere in the file (including inside functions or `if __name__ == "__main__":`); passes on the real gates and the resealed `MANIFEST.json` (`test_step29.py` hash only changed).
+- **`G3-brief.md` ("Brief fix after the group check") — Accepted.** Accurately records every brief-level change from parts 1 and 2 and the step 29 acceptance-test tightening.
+
+### Fixer's two new findings (`CATCHES.md` lines 58–59)
+- **`quota.fresh_quota` can overwrite a newer saved `gemini_usage.json` (`v2/thinkerer/engine/quota.py:470-491`) — `should`; fix now, before G4.** Same concurrent two-lane race as S8 (not data loss or security/privacy). Owned by G3 step 16 (no later step owns `quota.fresh_quota`), and G4 step 32 immediately adds the concurrent reply lane that can hit it; applying S8's lock-side `at < saved_at <= at + QUOTA_EVERY` guard fits cleanly into the same pre-G4 fix commit as the safety finding below.
+- **Home deny rule (`Read(~/.ssh/**)`) becomes `<run folder>/~/.ssh` in agy runs (`v2/thinkerer/engine/agy.py:110-132`) — `must` (`safety`); fix now, before G4.** A deny rule in `extra_deny` silently fails to protect the user's home path in agy runs on both Windows and Ubuntu (same `safety` class as M2). Owned by G3 steps 23/25 (G5 step 39 only emits Claude-style deny rules and relies on `agy._rule_path` to translate them). When fixing: expand `~` / `~/...` against an injectable `home` on Windows (keeping tests off real `Path.home()`) and Ubuntu's home (and Windows' `/mnt/...` home where applicable) in Ubuntu, and strip the extra leading `/` on non-drive `//path` (`p[1:]` in Ubuntu, e.g. `//etc/...` -> `/etc/...`).
+- *(Third "Outside my list" note on `agy.command` building `<home>/.local/bin/agy` directly rather than reading `ubuntu.json["agy"]`: fine as-is, no action needed.)*
