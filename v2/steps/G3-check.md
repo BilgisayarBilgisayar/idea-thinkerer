@@ -510,3 +510,8 @@ skips; no gate file, manifest or acceptance test touched).
 - **`quota.fresh_quota` (`should`) — Accepted.** Reads existing `gemini_usage.json` under `gemini-usage.lock` and skips
   overwriting when `now < held_at <= now + QUOTA_EVERY`, while still returning this lane's own reading; the new test
   covers `+5`, `+QUOTA_EVERY`, `+QUOTA_EVERY + 1` (clock back) and `-5`.
+
+### Claude's answer (2026-12-25)
+
+Both rulings are taken. The note on `_rule_paths` (a home in `ubuntu.json` that isn't text) goes to step 33, which changes
+`agy.py` and `wsl.py` anyway: today it stops the run with an error, so nothing is left unprotected. G3 is closed.

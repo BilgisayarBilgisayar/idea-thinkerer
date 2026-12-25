@@ -506,15 +506,17 @@ choices. **"low" is the default for every writing job** (RECIPE 14.1, E39). The 
 **What starts one.** The user sends a message on an idea's or an app's page (a wish, a reply to a
 question, a request, a change, a note). Inside the action's `journal` lock (5.10), the web action:
 1. appends `{"who": "you", "kind": "message", ...}` to the timeline,
-2. records the wish where its flow expects it (`CHANGE.md` for a change, as v1), and marks a short-lived
-   pending-reply guard for that app or idea (cleared once the reply lane writes `current_reply.json` or
-   records a gate-hold note, and expiring after 30 seconds if spawning fails),
+2. marks a pending-reply guard for that app or idea, then records the wish where its flow expects it (`CHANGE.md`
+   for a change, as v1),
 3. starts `python -m thinkerer pass --soon message --only reply --target <app or idea key>`,
    detached, and returns at once.
 
 While a reply is pending or `current_reply.json` is live for an app or idea, the main pass leaves that
 app's or idea's newly queued task (`change`, `request`, `revise`) for the next pass, so a plain question
-isn't picked up mid-reply.
+isn't picked up mid-reply. The reply's process puts its PID in the guard as soon as it starts, before it waits for the
+lane (up to 10 minutes, below), and the guard counts as long as that process lives. A guard no process took over within
+30 seconds counts for nothing. It is cleared when `current_reply.json` is written, when a gate holds the reply, and when
+the process ends.
 
 **The lane.** Replies run in a lane of their own, beside the main pass, with `state\reply.lock`
 (stale if its PID is dead or it is over 20 minutes old). They can run while a build step runs, but
@@ -601,7 +603,9 @@ the work itself already answered the message before a delayed reply runs, the st
   either because the main pass already started that work (e.g. a delayed reply) **or** because the user sent another
   message meanwhile (a later overlapping journal action or a changed file hash) — `settle` leaves the queued files and
   journal untouched and does not fail: the reply still stays in the timeline, the in-flight work or second message is
-  never overwritten, and there is no asking mark or **When** for the answered question.
+  never overwritten, and there is no asking mark or **When** for the answered question. An answered message that stays
+  queued because of a later one is marked answered in its journal entry, and is taken out as soon as that later message
+  is (by its own answer or by Take it back). So two plain questions in a row leave nothing queued.
 - `Outcome: question`: the change or request is marked as asking (`waits_for: user`). Its run waits
   for the user's answer, so a change run isn't spent on an unclear wish, and Needs you shows it. The
   user's next message clears this mark so the work can proceed.
@@ -1179,36 +1183,38 @@ need the PC: the phone is where things are asked and answered, not where they ar
 | | A private GitHub repository | A cloud folder and a phone app of its own |
 |---|---|---|
 | On the phone | GitHub's own app, with its notifications: each waiting question is an issue, the user answers in a comment, and a new issue is a message or an idea | an Android app v2 builds, with its own guide book and look |
-| Whose answer counts | only what the repository owner's own login wrote (with the PC posting from its own dedicated machine account, so the two logins differ) | the pairing key's signature (11.1) |
+| Whose answer counts | only what the user's own login wrote (the PC posts from a machine account of its own, so the two logins differ) | the pairing key's signature (11.1) |
 | Who holds the text | GitHub | the drive's company |
 | What G15 builds | steps 102 and 104 | steps 102 to 105, then the app |
 
 GitHub first is the recommendation: it is far less to build, and an app of its own can come later on the same rules.
 Verified against GitHub's documentation:
-- **Notifications and separating PC from user:** GitHub does **not** send web or GitHub Mobile push notifications for
-  issues or comments created by your own login ("Include your own updates" is email-only). In addition, if the PC posted
-  under the owner's own login, `user.login == owner` would match the PC's own comments as well as the user's. So the PC
-  uses a dedicated **machine user account** (explicitly allowed by GitHub's Terms of Service: one free machine account
-  per human in addition to one free personal account), added as a collaborator on the private repository with a
-  fine-grained personal access token scoped only to that repository (`Issues: Read & write`, `Metadata: Read-only`),
-  kept in `state\phone\`. (A private GitHub App would also separate actors, but minting its installation token needs
-  RS256 JWT signing, which is not in Python's standard library.) Posting from the machine account sends real GitHub
-  Mobile push notifications to the user and lets the PC accept only comments/issues where `user.login == owner`,
-  `author_association == "OWNER"` and `performed_via_github_app is None`. (Fine-grained tokens with an expiry — up to
-  366 days under org policies — are renewed when they expire.)
-- **Edited comments and idempotency:** every applied comment or issue is recorded by its GitHub `id`, so editing an
-  already-applied comment never runs it a second time. For an unapplied comment, refusing any `updated_at != created_at`
-  would drop a user's own typo fix made on the phone while the PC was off; either accept unapplied owner comments and
-  deduplicate by `id`, or — if edits are refused — post a comment on the issue saying so rather than dropping it
-  silently.
+- **Two logins.** GitHub sends no web or phone notification for what your own login wrote ("your own updates" is an
+  email choice), and with one login the PC couldn't tell its own comments from the user's. So the PC posts from a
+  **machine account**. GitHub's terms allow one free machine account beside a free personal one.
+- **The machine account owns the private repository, and the user's account is its collaborator** (free, without a
+  limit on collaborators). It can't be the other way round: a fine-grained token doesn't work for a repository where
+  its account is only a collaborator, and a classic token reaches everything its account can. The token is the machine
+  account's, for that one repository (`Issues: Read & write`, `Metadata: Read-only`), kept in `state\phone\` and renewed
+  when it expires. (A GitHub App would separate the two as well, but its token needs RS256 signing, which Python's
+  standard library doesn't have.)
+- **What rings the phone.** GitHub's phone app pushes direct mentions and assignments, not every comment. So each
+  waiting question mentions the user and is assigned to them. What needs no answer does neither.
+- **Whose words count.** Only an issue or comment whose `user.id` is the user's own, saved when the phone is set up.
+  Whether what GitHub's phone app writes carries `performed_via_github_app` isn't known, so that field decides nothing
+  until the try below has shown it.
+- **Edits.** What was applied is recorded by its GitHub `id` and never applied again. One that isn't applied yet counts
+  as it reads when the PC takes it, so a typo fixed on the phone while the PC was off is kept. An edit after that changes
+  nothing, and the PC says so in a comment.
 - **Polling every 15 minutes:** authenticated REST API requests have a free primary rate limit of **5,000 requests/hour**
   (asking every 15 minutes is 4 polls/hour — under 0.3% of the limit — using repo-wide `GET /repos/{owner}/{repo}/issues?state=open`
   and `GET /repos/{owner}/{repo}/issues/comments?since=...&sort=created&direction=asc`, far below secondary burst limits).
   Sending `If-None-Match` with the saved `ETag` returns `304 Not Modified` when unchanged, which **does not count
   against the primary rate limit at all** (keep query parameters stable and honour `x-poll-interval` / `Retry-After`).
 
-The brief first tries this end to end on a test repository (push notification on the phone, conditional `304` polling,
-and refusing non-owner or already-applied comments). The PC's side stays Python's standard library only.
+The brief first tries this end to end on a test repository: a mention rings the phone, a poll with nothing new gets
+`304`, a comment written in the phone app is accepted, and one by another login or already applied is refused. The PC's
+side stays Python's standard library only.
 
 - A strict app sends its name and the kind of question only, as in 11.1, whichever way is picked.
 - Claude's own storage was looked at (the user's idea). A page there can hold data and opens on a phone, but the PC could
@@ -1310,3 +1316,7 @@ and refusing non-owner or already-applied comments). The PC's side stays Python'
 - Fixed 5.6 (E66): removed the non-existent `usage` measured-rate reference in favour of `replies.window_per_week_percent` (default 7.5), pinned "this week" to the current 7-day quota window (`seven_day.resets_at - WEEK`) using `past_pace: true` on reply records, floored each reply at `max(measured_delta, costs.reply)` so whole-percent `0%` deltas cannot bypass the 1% cap, and required headroom (`used + costs.reply <= budget`) before starting.
 - Fixed 5.6 (E65, `Outcome: answer` races): added a short-lived pending-reply guard written inside the web action's `journal` lock so the main pass does not pick up a plain question while its reply is starting or running (`current_reply.json`); specified reverting only the queued files before clearing `current_reply.json` via a journal helper that keeps the timeline entries and ignores its own live reply; handled journal refusal from both a started run and a concurrent second user message without overwriting or failing settle; and updated the contradicting "changes no file except..." sentence.
 - Checked and corrected 11.2 against GitHub's official documentation: confirmed GitHub sends no web/mobile push notifications for your own posts (email-only) and that using the owner's login would also fail to separate PC comments from user comments, so specified a dedicated free machine account (permitted by GitHub ToS, pure stdlib with fine-grained repo-scoped PAT, vs a GitHub App needing non-stdlib RS256 JWT); distinguished idempotent `comment.id` deduplication from dropping unapplied phone typo edits (`updated_at != created_at`); and verified polling every 15 minutes against GitHub's 5,000 req/hr authenticated limit and free `ETag`/`If-None-Match` `304 Not Modified` responses.
+
+## Checked by Claude Opus 5.6 (2026-12-25), reviewing Gemini's check in d65e92c
+- Kept, except as follows. 5.6: the pending-reply guard ran out after 30 seconds while a reply may wait 10 minutes for the lane, so the reply's process now holds it; a question that was answered while a later message was queued stayed queued for good, so it is taken out with that message.
+- 11.2: GitHub's page on personal access tokens lists "repositories where the user is an outside or repository collaborator" among what fine-grained tokens can't do, so the machine account owns the repository instead. Its page on notifications lists mentions and assignments among what the phone app pushes, and not plain comments, so questions mention and assign the user. `performed_via_github_app is None` is out until tried, since it could refuse the user's own answers. Edited comments: one rule instead of two choices.

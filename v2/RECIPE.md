@@ -1,13 +1,14 @@
 # The build recipe
 
-**Version 1.2 (2026-12-21), in effect from group G4.** The user approved version 1.0 on 2026-12-19, after
+**Version 1.3 (2026-12-25), in effect from group G4.** The user approved version 1.0 on 2026-12-19, after
 Gemini's check and Claude's review. Version 1.1 added the first two checks that section 11 made from the catch
 log. Version 1.2 adds the process log and the rules that came out of building G3 (section 18); Gemini checked it
-and the user approved it on 2026-12-21, with one change (18.1). Section 17 lists every change. Each brief names
-the version it follows (4.2).
+and the user approved it on 2026-12-21, with one change (18.1). Version 1.3 adds real checks, fixed report sections and
+what to do when a model changes (section 19); the user approved its parts and Gemini checked them on 2026-12-25.
+Section 17 lists every change. Each brief names the version it follows (4.2).
 
 Lines marked **New** were new in this recipe. Since 2026-12-19 they are in SPEC.md (5.4, 5.5, 5.11),
-PLAN.md (the steps that build them) and FEATURES.md (E39–E64), and V2-PROMPT and PLAN point here for the
+PLAN.md (the steps that build them) and FEATURES.md (E39–E64, E67–E70), and V2-PROMPT and PLAN point here for the
 process (14.6). Everything else restates what is already agreed, with the place it was agreed.
 
 This is how an idea becomes a working app: who does what, in what order, what each step must pass,
@@ -946,7 +947,7 @@ lines, then the G2 group check's findings and what came of them.
 | 2026-12-19 | **Version 1.1**, under section 11: the gate `test_clocks.py` (a file's time only against the real clock), and NaN, Infinity and out-of-range numbers in silent question 1 | catch log: the clock mistake three times (step 02, G2 M8, S13); bad numbers twice (G2 M5, S9). Checked by Gemini in the G2 fix check; approved by the user on 2026-12-20 (13.1) |
 | 2026-12-19 | Carried into SPEC.md, PLAN.md and FEATURES.md (E39–E60); V2-PROMPT 6, 7 and 9 and PLAN's "How each step goes" now point here (14.6); the format of a `## Checked by` section moved here from V2-PROMPT 7 (7.1) | one home for the process |
 | 2026-12-21 | **Version 1.2:** the process log (18.2), how a log line becomes a change (18.3), and nine rules from building G3 (18.4). Drafted 2026-12-20, checked by Gemini and approved by the user on 2026-12-21, who set how often the summary comes: every 3 groups, and at once for a single high-weight item (18.1). Carried into SPEC.md, PLAN.md and FEATURES.md (E61–E64) on 2026-12-25 | the user's decision of 2026-12-20 (18.1); the process log of G3 (P1–P12) |
-| 2026-12-25 | **Version 1.3 (waits for Gemini's check):** section 19. The user approved its parts on 2026-12-25; SPEC.md, PLAN.md and FEATURES.md (E68–E70) already carry it, so that Gemini checks them together | Claude Opus 5.6's review of v2 on 2026-12-25, and the user's answers to it |
+| 2026-12-25 | **Version 1.3:** section 19. The user approved its parts, and Gemini checked it with SPEC.md, PLAN.md and FEATURES.md (E67–E70), which carry it, the same day. In effect from G4 | Claude Opus 5.6's review of v2 on 2026-12-25, and the user's answers to it |
 
 ---
 
@@ -1074,10 +1075,10 @@ i. **Tightening a brief fix after the other family checks it** (and one short fi
 
 ---
 
-## 19. Version 1.3: real checks, fuller reports, new models (waits for Gemini's check)
+## 19. Version 1.3: real checks, fuller reports, new models
 
-Drafted by Claude Opus 5.6 on 2026-12-25 from its review of v2; the user approved the parts the same day. Under 13.2
-it takes effect once Gemini has checked it, from the next group (G4 if the check comes before its brief).
+Drafted by Claude Opus 5.6 on 2026-12-25 from its review of v2. The user approved the parts and Gemini checked them the
+same day (13.2). In effect from G4 (13.4).
 
 ### 19.1 Real checks (building v2)
 
@@ -1123,8 +1124,9 @@ each with at least one line, or `none`:
 - **A program checks them.** The builder runs the check alongside the gates before finishing so it can complete its own
   report. **In the app**, the runner runs it as a post-step check (not a failing gate that discards green code or burns
   a try): a section still missing is recorded and named first in the group check's prompt. **Now (building v2)**, the
-  gate checks committed reports from step 31 on before commit so every committed v2 report is complete (if a builder
-  leaves a section out, the conductor fills or notes it without counting a try rather than discarding the step).
+  gate checks reports from step 31 on before the commit, so every committed v2 report has all its sections. If a
+  builder leaves one out, it isn't a try: the conductor puts "not said by the builder" there, never `none` or a guess,
+  and the group check's prompt names it first.
 - **A doubt about safety** (its line starts with `safety`: data, privacy, security, or something that can't be undone)
   is answered before the next step starts, by the **building family's strong model** (2.2): "not a problem, because ...",
   a brief fix (6.3), or a fix with a test in **its own fix commit** (never rewriting history, 4.3) that passes all
@@ -1212,3 +1214,7 @@ test with the PC out of reach (6.4).
 - Fixed 19.2: (a) resolved the contradiction between "a gate" and "not a failed try" (post-step non-blocking check in the app; pre-commit gate in v2 without discarding/charging the step); (b) agree that settling only `safety` doubts mid-group is worth its low cost (1 case in G3 vs 4 general doubts), and pinned who runs it (building family's strong model, own fix commit passing all gates, capped under 4.4) and that the next group check (other family, Principle 2) reviews every mid-group safety-doubt answer and fix.
 - Fixed 19.3 to align with 4.6 (count checks by the other family alongside steps, briefs and fixes in app estimates since 4.6 counts both families' window % toward `stop_at`, while PLAN.md keeps v2's Claude quota separate from Gemini's) and defined re-estimation cumulatively across completed groups with cleanly measurable window % (keeping the 1/3 fix guess until a group check has run).
 - Clarified 19.4 on shared starts (`bases.py`): `base_session` stores `model_id` and invalidates when a run or ping for that alias returns a different `model_id` (or when config names an explicit full model id that differs), so family aliases like `"sonnet"` keep working.
+
+## Reviewed by Claude (2026-12-25)
+- Gemini's changes are kept, with one tightened: a section a builder left out is marked "not said by the builder" (19.2). Filled in by the conductor, it would hide what the group check should look at first.
+- Version 1.3 is in effect from G4.

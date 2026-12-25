@@ -91,7 +91,7 @@ The registry every flow reports to, and the answers at once.
 | Step | What it builds and tests | Done when | Lines | ≈ % |
 |---|---|---|---|---|
 | 31 Stages and Needs you | `flows\registry.py`, `flows\needs.py`: the Flow protocol, urgency order, problems as stages, the completeness tests of SPEC 7 (with fake flows until each flow joins) | the registry test fails for a flow or a user-waiting stage left out | 9 | 6 |
-| 32 Replies | `engine\lanes.py` and `flows\reply.py`: the lane (`current_reply.json`, stale `reply.lock` takeover, per-run gate files, pending-reply guard), its gates (with the 1% of the week past the pace line: E66), the reply run (no shell, single try) and its parse, answers to plain questions (E65, safe journal revert), When, the app's note when a gate holds or a reply fails | every gate row of SPEC 5.6 is a test; the parse rejects a reply without Outcome and reads Rule:; an answered question leaves nothing queued and never clobbers a started run or later message | 4 | 9 |
+| 32 Replies | `engine\lanes.py` and `flows\reply.py`: the lane (`current_reply.json`, stale `reply.lock` takeover, per-run gate files, pending-reply guard), its gates (with the 1% of the week past the pace line: E66), the reply run (no shell, single try) and its parse, answers to plain questions (E65, safe journal revert, two questions in a row), When, the app's note when a gate holds or a reply fails | every gate row of SPEC 5.6 is a test; the parse rejects a reply without Outcome and reads Rule:; an answered question leaves nothing queued and never clobbers a started run or later message | 4 | 9 |
 | 33 Do it now, Resume, per-app activity | Do it now from a reply or its button, Resume's two choices, `app`/`work` on runs for Right now and Last done; the model and program version that really ran, on every record (E67: `runs`, `phases`, `claude`, `agy`, `wsl`, `trigger`, `calibrate`, `bases`) | Resume → Run now skips only the spend zone and the idle wait; a record made by a fake that answers as another model names that model | 4 | 10 |
 | 34 Notifications | `engine\notify.py` (SPEC 5.9, F1): one Windows notification per new waiting stage, opening its place; quiet at night except a stuck step; the Settings switch; text passed to powershell.exe as data | a fake notifier gets one call per new stage, none at night but a stuck step's, none when switched off | 1 | 5 |
 
@@ -236,8 +236,8 @@ As for any app (V2-PROMPT 6.6): the user tries v2 on the copy, then picks.
 
 SPEC 11.1 and 11.2 (F2). After the switch, because it acts on the real data and needs v2 running for real. **Before its
 brief, the user picks where phone and PC meet** (SPEC 11.2). With GitHub, steps 103 and 105 fall away: its own phone app
-is used, and a dedicated free machine account with a repo-scoped fine-grained token stands in for the pairing (so mobile
-notifications work and the PC's posts stay separate from the owner's).
+is used, and a free machine account that owns the repository, with a token for that repository only, stands in for the
+pairing (so the phone gets notifications, and the PC's posts stay apart from the user's). The user makes that account.
 
 | Step | What it builds and tests | Done when | Lines | ≈ % |
 |---|---|---|---|---|

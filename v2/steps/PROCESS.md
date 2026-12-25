@@ -40,6 +40,7 @@ quota or a wasted try), *low* (friction).
 | P16 | 2026-12-25 | the plan | Nothing real ran in v2 before the switch: every test uses a fake Claude, Gemini and Ubuntu | One real Haiku run by hand through `claude.run` (it finished, its gate refused one write, about $0.0009) | 1 | high (a wrong idea of the real programs would have shown only at the switch) | Partly: a script the conductor starts. Proposed 19.1 |
 | P17 | 2026-12-25 | the estimate | PLAN's cost left out the fixes after each group check | Added them, at a third of the steps (G3's share), to be worked out again after each group | 1 | medium | Yes: E69. Proposed 19.3 |
 | P18 | 2026-12-25 | the privacy check | Its word list was empty in this worktree (P6). With the list filled in, the first run raised a false alarm: the account name is also part of an English word | `v2\local.toml` made on this PC, with the name after a separator (`\`, `/`, a space, a quote) | 1 | low | Partly: G4's change to the gate can add the separators itself |
+| P19 | 2026-12-25 | the check before G4 | The check called its GitHub design "verified against the documentation", but a page it relied on says the opposite about one part | The conductor read the pages itself and changed the design | 1 | medium (it would have shown only in G15) | Partly: a claim about an outside program names its page and quotes the sentence, so that a program can look the sentence up. Watch for a second case |
 
 ## 2. What each part earns
 
@@ -61,6 +62,8 @@ What each part of the pipeline caught, per group. A part that catches nothing fo
 | Brief check (Gemini) | 1 (before G3) | 3 (CATCHES: the G3 brief line) | missed P7 |
 | Group check (Gemini) | 1 (G3) | 7 must (2 safety), 11 should, 5 nit; none caught by any gate, acceptance test or conductor check before it | 4 of the 7 musts had been flagged by builders in their reports (P11) |
 | Other family's check of a brief fix (6.3) | 1 (step 29) | 1: the fixed test could be fooled by an import inside a function | |
+| Fix check (Gemini), before G4 | 1 (`b688bcc`) | 0: both fixes accepted, 1 note for step 33 | |
+| Other family's check of the design and recipe 1.3, before G4 | 1 | 2 lines in CATCHES | the conductor's review of it caught 2 more, in what the check itself had added |
 
 ## 3. When the user was needed
 
@@ -75,6 +78,7 @@ recipe asks for it (an approval, starting Gemini by hand now). The rest are cand
 
 | 2026-12-25 | before G4 | The user asked the new model (Opus 5.6) for a review of all of v2, and answered its proposals the same day | no (the user's wish) | partly: a new model version could start a review by itself | 1 | medium: it found the missing real runs, prices and rules above |
 | 2026-12-25 | before G4 | The two G3 findings had been ruled on 2026-12-21 and still waited for a fix, and the user's yes to recipe 1.2 wasn't in any document | no | yes: open findings and approvals not yet carried in are listed when a session starts | 1 | medium |
+| 2026-12-25 | before G4 | Gemini's check of the fixes and of recipe 1.3 was started by the user with a prompt from Claude | yes, for building v2 (RECIPE 12) | in the app, yes: the runner starts the check | every group | low |
 
 ## 4. Cost
 
@@ -112,5 +116,6 @@ boundary):
 | 2026-12-20 13:45 (after group fix part 2) | 91% | 94% | Opus, 359,761 tokens, 166 tool calls, 24.7 min: 8 findings fixed, 2 answered, 3 nits, a brief fix |
 
 | 2026-12-25 11:15 (during the work before G4) | 8% | 2% | Opus 5.6: the review of v2, the two open findings, recipe 1.2 carried in, 1.3 and the design changes drafted; the last reading before it (09:31) was 0% and 1% |
+| 2026-12-25 12:45 (the review of Gemini's check, before G4) | 14% | 3% | the starting point for G4 |
 
 The G3 group fix took about 5% of the week and 34% of a 5-hour window, for 7 must and 11 should.

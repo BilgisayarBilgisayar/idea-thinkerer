@@ -58,6 +58,10 @@ G2 fix review on, planning, checking and fixing run on Opus.
 | 2026-12-20 | 16 | `quota.fresh_quota` asks agy without the lock and then writes, so it can overwrite a newer saved Gemini reading (S8's case, in step 16's code) | Claude (Sonnet) | fixer's own review | a fix and its test (2026-12-25) |
 | 2026-12-20 | 23 | A home deny rule (`Read(~/.ssh/**)`) becomes a folder under the run's folder in agy runs, so it protects nothing (v1 has the same) | Claude (Sonnet) | fixer's own review | a fix and its tests (2026-12-25) |
 | 2026-12-25 | 23 | A deny rule with a wildcard (`Read(/raw_data/*.csv)`, `Read(C:/x/*.mat)`) reached agy without its starting point, so it protected nothing there (the same lines as the home rule; v1 has the same). Whether agy honours a wildcard at all is for real check R1 | Claude (Sonnet) | conductor (fixing the home rule) | a fix and its test, with the home rule |
+| 2026-12-25 | design | E65 and E66 as drafted: a main pass could pick up a plain question while it was being answered, an answer could undo a later message, and replies whose cost reads 0% never counted against the 1% | Claude (Opus 5.6) | plan check | SPEC 5.6 |
+| 2026-12-25 | design | Recipe 1.3 as drafted: a missing report section was both a failing gate and not a try, nobody was named to settle or review a safety doubt, and step 33's estimate left out four of the eight modules it changes | Claude (Opus 5.6) | plan check | RECIPE 19, PLAN |
+| 2026-12-25 | design | The guard added for the first of these ran out after 30 seconds, while a reply may wait 10 minutes; and the first of two questions in a row stayed queued | Gemini | conductor (reviewing the check) | SPEC 5.6 |
+| 2026-12-25 | design | SPEC 11.2 "verified against GitHub's documentation" chose a token that the same documentation says doesn't work for a collaborator, and counted on a phone notification for every comment | Gemini | conductor (reading the pages) | SPEC 11.2 |
 
 The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
 

@@ -117,9 +117,9 @@ answer. Then it runs at once, still within your limits.
 - **Rules from the conversation.** When you write something that should always hold ("this app never
   uses the internet"), Claude's answer offers **Make this a rule**. Rules are listed under About.
 
-If an answer itself has to wait (paused, wrap-up, no window running, Gemini's limits), the page says why and until when. Answers
-are short: about 2% of a window each, at most 10 in one window. Past the week's pace line they still come, until they have
-used 1% of the week (three or four answers); then they wait for the line too.
+If an answer itself has to wait (paused, wrap-up, no window running, Gemini's limits), the page says why and until when.
+Answers are short: about 2% of a window each, at most 10 in one window. Past the week's pace line they still come, until
+they have used 1% of the week (about three answers); then they wait for the line too.
 
 ### Looks, one at a time
 
