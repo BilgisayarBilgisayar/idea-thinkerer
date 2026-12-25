@@ -2,7 +2,8 @@
 
 Written for the builders (Claude builds, Gemini checks each brief) and for the user's approval. It
 puts `SPEC.md` in order: 108 steps in 16 groups. One brief covers each group. Every step is
-at most about 10% of a 5-hour window. The migration and the side-by-side run come last.
+at most about 10% of a 5-hour window. Migration and the side-by-side run come before the switch;
+G16, the new look (steps 90–96) and G15 come after it.
 
 ## How each step goes
 
@@ -29,7 +30,6 @@ reads it again: v2's paths and sections, and no more instructions than the curre
 prompt of a built flow says `lab\`.
 
 **The user's answers** of 2026-12-17 to every item of GUIDE.md's "Before you approve" are built in.
-G15 (answering from the phone) comes after the switch.
 
 **A pause after G4** (the user, 2026-12-25): before G5's brief, very different ways to build compete on small test apps
 (`v2\trials\START.md`), in at most three rounds, about 2 to 3 full windows that the table above doesn't count. What wins changes
@@ -176,7 +176,7 @@ Every page's data as JSON, and every action.
 | 67 An app: Work and Map tabs | the track, steps, guide book and first visual manual, picker, design, hand-over, Earlier work, the map tab's data and "Read the manual" (opening the app's manual from Map) | each stage of the build flow shows on the Work tab | 53 | 9 |
 | 68 An app: About tab and the paperclip | About: audits (with both update buttons and what isn't committed yet: E73, E74), Privacy and Gemini switches (E36), rules (D9), cost, activity, requests and results; the 📎's panel of the app's files (D8: the one attachment place) | the 📎's panel lists every attachment of the app; adding and removing work | 21 | 6 |
 | 69 Settings and Activity | `views\settings.py` (with held back: E25), `views\activity.py` | every setting v1 had is settable | 28 | 8 |
-| 70 Actions on an app | messages (start a reply), map draft, undo, Leave it out, requests, hand-over, audits, pick, guide approval, answers, Privacy and Gemini switches (E36: server-verified confirmation on loosening, 409 while a run is active) | every action checks its input and target | 31 | 8 |
+| 70 Actions on an app | messages (start a reply), map draft, undo, Leave it out, requests, hand-over, audits (including both update buttons: E73), pick, guide approval, answers, Privacy and Gemini switches (E36: server-verified confirmation on loosening, 409 while a run is active) | every action checks its input and target | 31 | 8 |
 | 71 Take it back | every writing action goes through the journal; Take it back on messages, decisions, picks and answers, and its refusals (SPEC 5.10, E33) | each kind of action can be taken back before its run starts, and not after | 0 | 5 |
 
 ### G10. Pages in TypeScript (steps 72–80, about 62% of a window)
@@ -192,7 +192,7 @@ Drawn from the view models; tests on the fixtures (SPEC 2).
 | 76 Work tab and picker | the Work tab and `picker.ts` (one look at a time, keys, ticks: E05) | the picker steps with arrow keys and keeps each note | 0 | 7 |
 | 77 The map stage | `map\*.ts`: the stage, travel inside parts, editing and the draft | v1's mapstage cases pass on the new stage | 10 | 8 |
 | 78 The map's look | one look that works as Board does, with a moon on every block, in Board's and Rooms' colours; the looser seeded layout and live curved arrows (SPEC 8.5); Mind palace carried over (SPEC 8.5, O1, E26) | both colour sets draw every fixture map alike but for colours; no two parts overlap and the spacing minimum holds on every fixture; the same map lays out the same twice; dragging a part redraws its arrows; a saved rooms or sky look shows the default | 1 | 7 |
-| 79 About, Settings, Activity | the About tab (with Privacy and Gemini switches and loosening confirmation: E36), `settings.ts`, `activity.ts` | every Settings choice and About privacy switch posts | 0 | 6 |
+| 79 About, Settings, Activity | the About tab (with audits' two update buttons and "changed, not committed yet": E73, E74; Privacy and Gemini switches and loosening confirmation: E36), `settings.ts`, `activity.ts` | every Settings choice and About privacy switch posts | 0 | 6 |
 | 80 Phone width and appearance | phone layout, day and night appearance, Not connected | pages fit 390 px wide | 0 | 5 |
 
 ### G11. The phone block (steps 81–82, about 9% of a window)
@@ -262,9 +262,9 @@ SPEC 5.13, RECIPE 20. The first group after the switch, and its first trials are
 
 | Step | What it builds and tests | Done when | Lines | ≈ % |
 |---|---|---|---|---|
-| 106 Trials | `flows\trials.py`: the record, building both ways in turn, the numbers, the comparison by the rule written beforehand; its share of the quota | made-up numbers give better, no better and can't tell; a started trial's rule can't change | 0 | 6 |
+| 106 Trials | `flows\trials.py`: the record, mechanical RECIPE 20.3 guard (refusing configs that weaken safety/privacy/sandbox/gates/pre-handover checks), building both ways in turn in `<data>\trials\<id>\` with hidden tests out of builder folders and run post-build with internet off, the numbers, the comparison by the rule written beforehand; its share of the quota | made-up numbers give better, no better and can't tell; a started trial's rule can't change; a trial config touching 20.3 is refused | 0 | 6 |
 | 107 The test apps | 3 or 4 small, different apps (such as a page, a command-line tool, a library with awkward input, something with saved data): promises and hidden tests, each tried on one good and one faulty version | the hidden tests pass on the good version and fail on the faulty one; no builder's folder holds them | 1 | 7 |
-| 108 Mad Scientist | the switch, its words and its robot; a small request built twice, a large build by turns; new ways from the app's own records | never offered for a strict app; only one of the two is handed over; off means no second build | 1 | 6 |
+| 108 Mad Scientist | the switch, its words and its robot (409 while running, never via phone, turned off with open trials stopped when Strict turns on); a small request built twice (Needs-you pick stage when both pass and differ; usual single run if trial share is spent), a large build by turns; new ways from the app's own records checked by the other family, winning app routine in `routine.json` | never offered for a strict app; only one of the two is handed over; off means no second build; turning Strict on stops open trials | 1 | 6 |
 
 ## Appendix: which lines each step pins
 
@@ -408,3 +408,8 @@ not built.
 - Raised step 33 from 8% to 10% (G4: 28% → 30%) and named all eight finished modules E67 touches (`runs`, `phases`, `claude`, `agy`, `wsl`, `trigger`, `calibrate`, `bases`): 8% is too low for E10/E12/E13 plus retrofitting eight finished modules and their tests (G4's brief should keep E10/E12/E13 lean since G3 already built `api.start_task`/`pause`/`resume`/`pin_run_now`, or split E67 if it grows past 10%).
 - Fixed the Cost table math: `225` and `170` were slightly below one-third of `687` (`229`) and `514` (`171`), and the totals rounded differently; with step 33 at 10%, the columns now add up exactly (`689 + 180 + 230 + 45 = 1,144`, about 11.4 windows; `516 + 144 + 172 + 45 = 877`, about 8.8 windows), and noted the RECIPE 4.6/19.3 distinction for app estimates.
 - Aligned step 32 (pending-reply guard and safe journal revert), R1 after G4, step 46 (full E64 scope) and G15 (GitHub machine account + repo-scoped fine-grained PAT) with SPEC.md and RECIPE.md; verified all 105 step `Lines` counts and appendix IDs match FEATURES.md (940 lines, 0 missing/extra/duplicate).
+
+## Checked by Gemini Neon (2026-12-25), reviewing 4eca2d5
+- Verified all PLAN sums and counts: all 16 group headers match their step sums (`711%` total across 108 steps, `538%` after G3; briefs `192` / `156`; fixes `237` / `179`; real checks `45`; totals `1,185` ≈ `11.9` windows and `918` ≈ `9.2` windows), and every step's `Lines` column and appendix ID matches `FEATURES.md` (944 lines: 832 + 36 + 76, 0 missing/extra/duplicate).
+- Updated the intro's stale "come last" / "G15 comes after the switch" lines to match "The order after the switch" (G16, steps 90–96, then G15).
+- Added E73/E74 UI wiring mentions in steps 70 (audit update actions) and 79 (About tab TypeScript) so those builders don't miss them, and aligned steps 106 and 108 with SPEC 5.13's mechanical RECIPE 20.3 guard, hidden-test isolation, Needs-you pick stage, `routine.json` and Strict-on cancellation.

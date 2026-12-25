@@ -655,3 +655,108 @@ a command can't leave the sandbox any more.
   spelling (`/mnt/c/USERS`, `/mnt/C`, `../../OUTSIDE`). Nothing in v2 gives a run a terminal before G6, so it is a rule for step 45 now: a run
   with a terminal has no covered file in its folder (SPEC 13). That also settles a covered file that is there under another case than its
   rule. A strict app's copy holds no data file already.
+
+---
+
+## Fix check by Gemini (2026-12-25)
+
+Checked `git diff 626fa18 HEAD -- v2/thinkerer v2/tests v2/checks v2/hooks`, all answers and R1 results above, and probed all four
+new safety mechanisms with throwaway folders in `%TEMP%` (Windows and WSL2 `Ubuntu-24.04`).
+
+### Must findings (8)
+- **M1 (`safety`): insist.** All five original cases are fixed, but two concrete `..` cases in the new `patterns._in_project`
+  (`v2/thinkerer/engine/patterns.py:193-196`) still drop the deny rule (tried in Python):
+  `patterns.data_patterns(["Read(../demo/raw/**)"], r"<tmp>\x [1]\demo")` returns `[]` (bracketed parent folder in `root[:-up]`
+  parsed as a character class instead of `_literal(name)`, as Claude noted in Doubts), and
+  `patterns.data_patterns(["Read(../../../../../../../../demo/raw/**)"], r"C:\demo")` returns `[]` (`root[:-up]` drops the
+  drive letter instead of `root[:max(1, len(root) - up)]`, unlike `disk_paths:294`). One-line fix in `_in_project`:
+  `[*(_literal(n) for n in root[:max(1, len(root) - up)]), *way[up:]]`.
+- **M2 (`safety`): insist.** All four original cases are fixed and `work_rules` keeping linked work folders' `rules.json` (while
+  failing closed on broken links) is accepted, but `rules._link_rules` (`v2/thinkerer/flows/rules.py:191-223`) misses two-hop
+  links to `shut` entries that `agy._shut_links` already handles. Tried in `%TEMP%` with `_winapi.CreateJunction`:
+  `copies\demo\shortcut -> copies\demo\sub` with `copies\demo\sub\escape_root -> <data_root>` and
+  `copies\demo\sub\escape_state -> <data_root>\state` — `rules.reply_reads(ctx, "demo")` denied neither `shortcut`, nor
+  `<data_root>`, nor `<data_root>\state`, so `copies\demo\shortcut\escape_state\phone\key` matches zero deny rules by requested
+  or resolved path (`kept` also protects all of `ctx.state` instead of only `ctx.state / "reply"`). Propagate `shut` over parent
+  folders as `agy._shut_links` does and narrow `ctx.state` in `kept` to `ctx.state / "reply"`.
+- **M3: accept.** `failed_reply: true` (and `FAILED` fallback) advances `unanswered` cleanly and is tested.
+- **M4: accept.** `-AHEAD <= now - entry["at"] < GUARD_GRACE` holds freshly sent PID-less messages during `queue.collect`.
+- **M5: accept.** `lost` tracking with `TRIES = 2`, atomic `mark` return, `put_back` settled-reply check, and `_left_by_a_death`
+  handle dead reply processes and rollback cleanly without looping.
+- **M6: accept.** `reply.do_now` checks `world.online()` and `api.forced` (built from `trigger.snapshot` + `decide_with_players`)
+  and agrees with the forced pass across all 12 tested cases.
+- **M7: accept.** `agy.workspace_problem` splits only at whole-path starts, handles brackets and spaces on both sides, and passed
+  R1 Check 4.
+- **M8: accept.** `real_check.py` checks JSONL `tool_use` / `step_update` calls via `tried()`, passes `reading=False` in Check 2,
+  splits Check 4 into single-refusal runs, and verifies `Read`, `Glob`, and `Grep` in Check 6.
+
+### Should findings (10)
+- **S1: accept.** `registry.hooks()` and `reply.run` share the `try ... except` calling `trigger.crashed` in `__main__.py`.
+- **S2: accept.** `api.chance` checks `now < end` before returning `"now"` under `run_now=True`.
+- **S3: accept.** `reply._standing` matches app/work names case-insensitively and ideas by whole key segment.
+- **S4: accept.** All four previously unproved step 32 rules now have targeted tests.
+- **S5: accept.** `runs.latest_model_id` filters by `ubuntu=` and `bases.step_base` passes `spec.ubuntu`.
+- **S6: accept.** `bases.step_base` E67 wiring, `NOT_STARTED`, `AgyStream` top-level `model`, and `UNREACHED` clearing `model_id`
+  are all tested.
+- **S7: accept.** `agy.version` caches only non-`None` answers keyed by `(run, tuple(exe))`, and `runs.program` caps to 100 chars
+  without duplicating `"agy "`.
+- **S8: accept.** `notify.check` breaks on the first failed `send` (while skipping bad links) and runs in `trigger.run` after
+  releasing `pass.lock`.
+- **S9: accept.** Broken flows keep `<flow>:*` keys and `listed` preserves keys written after snapshot.
+- **S10: accept.** Open-window warning documented, 20-retry `onexc=` cleanup, ping transcript cleanup, Ubuntu username scrubbing,
+  and Check 5 foreground Python sleeper child in Ubuntu all in place.
+
+### What else I found
+- **Safety probes in `%TEMP%` (Windows and WSL2 `Ubuntu-24.04`):**
+  - *Relative deny rules at any depth:* held across `patterns.data_patterns`, `rules.reply_reads`, `agy.translate_deny`,
+    `agy.whole_paths`, and `agy.gate_state`, except the two `..` cases in `patterns._in_project` insisted on under **M1**.
+  - *Links in `copies\<app>\`:* direct outside junctions, broken outside junctions, links into `projects\<app>\`, and strict
+    copies holding links (`holds_data`) are all caught; the two-hop `shortcut -> sub -> escape` gap is insisted on under **M2**.
+  - *`agy.whole_paths` and `never_read` in `v2\hooks\agy_gate.py`:* held on both Windows and WSL2 Ubuntu. Tried on Windows:
+    `note.decoy.`, `note.decoy..`, `note.decoy `, `held.\far.txt` all open the covered file on NTFS, `os.path.realpath` strips
+    the trailing dots/spaces, and `agy_gate` refuses all of them; `::$DATA`, `\\?\`, `\\.\`, `C:x`, `file:///`, double-quoted
+    JSON, `..`, uppercase, relative paths, non-existent future `.decoy`, and junctions (`esc_link`, `shortcut -> sub -> esc`,
+    `to_held`, `to_self`) are all refused. Tried in WSL2 `Ubuntu-24.04` on `/mnt/c/...`: trailing dots return `FileNotFoundError`
+    on DrvFs, while 8.3 short names (`VERY_L~1.DEC`) DO open the covered file and `_short_name` refuses them; uppercase
+    `NOTE.DECOY` / `HELD/FAR.TXT` open the covered file and `agy_gate` refuses them. One minor hardening note (not a must): for
+    write/edit/move tools (`agy_gate.py:175`), `check_read` checks only `paths(args)` (`PATH_KEYS`) rather than `texts(args)` +
+    `NAMES_A_PATH`, so a hypothetical `move_file({"From": secret, "Destination": allowed})` would miss `"From"`.
+  - *Refusal of `BypassSandbox`:* held across `True`, `"true"`, `"TRUE"`, `" true "`, `1`, `"1"`, `2`, `"yes"`, `"on"`, `[True]`,
+    `{"x": True}`, `'"true"'`, `bypass_sandbox`, and `sandbox: "disable"`, while allowing `False`, `0`, `"0"`, `"false"`, `""`,
+    and `None`.
+- **SPEC 13's rule for step 45 ("no covered file in the folder of a run with a terminal") is NOT enough as written:**
+  1. *`add_dirs` as well as `cwd`:* Ubuntu's sandbox mounts every `add_dir` readable too, so a covered file in any `add_dir` has
+     the same uppercase / 8.3 short-name bypass in `bwrap`. The rule must apply to **every folder the run is given**, not only
+     its `cwd`.
+  2. *Covered files tracked in `.git`:* moving a tracked covered file out of the working tree before a run still leaves its
+     contents inside `.git/objects` (a command can run `git show HEAD:<file>` or `git checkout -- <file>`) and dirties
+     `git status`/`git diff` for the step. If a covered file is tracked in `.git`, moving it out isn't safe — either refuse a
+     terminal run on that repo or build only from a clean/sparse copy without it (as strict apps already do).
+  3. *Crash recovery and concurrent folders:* if a run is killed (Order 66 / power cut) after moving untracked covered files out,
+     recovery must put them back (tracking the stash in `state\`, outside any folder the run can see); and never move files out
+     of a folder shared with a concurrent run (such as `projects\<app>\` while a reply reads it).
+- **Nothing broken by the fixes** in code or tests (the full suite passes with zero failures; the remaining minor SPEC/FEATURES
+  text updates from G4's fixes are already listed by Claude above).
+
+---
+
+## Questions for the user
+
+1. **RECIPE 20.5 in the app (cost of throwaway acceptance-test runs):** Running the planner's strong model to write a throwaway
+   implementation of every step before each brief check (and again when the check edits tests) adds roughly one strong-model run
+   per group in every app v2 builds, which is not yet in `PLAN.md` or `RECIPE 14.7`'s cost table.
+   - **Recommendation:** Keep 20.5 while building v2 (where it already caught 3 bugs in G4's brief cheaply), and for apps v2
+     builds either approve adding its cost (~1 brief-worth per group) to `RECIPE 14.7`, `SPEC 5.11` and `PLAN` step 44, or limit
+     it in the app to groups whose language/brief had a broken acceptance test before.
+2. **Carrying RECIPE 20.4–20.6 into SPEC, PLAN and FEATURES (RECIPE 13.3):** Commit `4eca2d5` carried trials (20.1–20.3,
+   E75–E76) into `SPEC.md`, `PLAN.md` and `FEATURES.md`, while 20.4 (quoting outside-program docs in briefs), 20.5 (running
+   acceptance tests before sealing) and 20.6 (`## Questions for the user` in every check) are only in `RECIPE.md` section 20 so
+   far.
+   - **Recommendation:** Once you approve version 1.4 (and decide question 1), carry 20.4–20.6 into `SPEC 5.11`, `PLAN` steps 44
+     and 47, and `FEATURES.md` in the same commit, as RECIPE 13.3 requires.
+3. **SPEC 13 rule for step 45 (tracked covered files in a terminal run):** Moving covered files out before a run with a terminal
+   and putting them back after does not hide a file tracked in `.git` (`git show HEAD:<file>` still reads it, and moving it out
+   dirties `git status`) and must also cover `add_dirs`, crash recovery, and shared folders.
+   - **Recommendation:** Update SPEC 13 before G6's brief so step 45 checks all folders given to the run (`cwd` and `add_dirs`),
+     refuses a terminal run when a covered file is tracked in `.git` (unless built on a clean copy without it), tracks any
+     temporarily stashed untracked files in `state\` for crash recovery, and never stashes from a folder shared with another run.

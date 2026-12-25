@@ -947,8 +947,8 @@ lines, then the G2 group check's findings and what came of them.
 | 2026-12-19 | **Version 1.1**, under section 11: the gate `test_clocks.py` (a file's time only against the real clock), and NaN, Infinity and out-of-range numbers in silent question 1 | catch log: the clock mistake three times (step 02, G2 M8, S13); bad numbers twice (G2 M5, S9). Checked by Gemini in the G2 fix check; approved by the user on 2026-12-20 (13.1) |
 | 2026-12-19 | Carried into SPEC.md, PLAN.md and FEATURES.md (E39–E60); V2-PROMPT 6, 7 and 9 and PLAN's "How each step goes" now point here (14.6); the format of a `## Checked by` section moved here from V2-PROMPT 7 (7.1) | one home for the process |
 | 2026-12-21 | **Version 1.2:** the process log (18.2), how a log line becomes a change (18.3), and nine rules from building G3 (18.4). Drafted 2026-12-20, checked by Gemini and approved by the user on 2026-12-21, who set how often the summary comes: every 3 groups, and at once for a single high-weight item (18.1). Carried into SPEC.md, PLAN.md and FEATURES.md (E61–E64) on 2026-12-25 | the user's decision of 2026-12-20 (18.1); the process log of G3 (P1–P12) |
-| 2026-12-25 | **Version 1.4, a draft:** section 20, trials (E75, E76) and three rules from G4 (20.4 to 20.6). Waits for Gemini's check and the user's yes | the user's decisions of 2026-12-25; P19, P20, P23, P24 and P25 of the process log |
 | 2026-12-25 | **Version 1.3:** section 19. The user approved its parts, and Gemini checked it with SPEC.md, PLAN.md and FEATURES.md (E67–E70), which carry it, the same day. In effect from G4 | Claude Opus 5.6's review of v2 on 2026-12-25, and the user's answers to it |
+| 2026-12-25 | **Version 1.4, a draft:** section 20, trials (E75, E76) and three rules from G4 (20.4 to 20.6). Waits for Gemini's check and the user's yes | the user's decisions of 2026-12-25; P19, P20, P23, P24 and P25 of the process log |
 
 ---
 
@@ -1220,17 +1220,20 @@ documentation answers all three (P25; P19 was a first case).
 ### 20.5 Acceptance tests pass once before they are sealed
 
 Before the brief check, and again when that check changed them, the acceptance tests run against a small throwaway version of the
-step, written for that alone. Each must pass once, and fail on nothing at all (an empty module). The throwaway version is deleted when the
-group is built, and no builder sees it. In the app a run of the planner's model writes it, and the runner runs the tests.
+step, written for that alone. Each must pass once, and fail on the code as it is before the step (an empty module for a new one).
+The throwaway version stays outside the work repo (never committed) and is deleted before the group's first step starts, so no
+builder ever sees it. In the app a run of the planner's model writes it, and the runner runs the tests.
 
 **Why:** G4's brief had one name that didn't exist, one lookup that could never work and one untrue sentence, all found this way (P20);
 the check's own changes to the tests hadn't been run (P23).
 
 ### 20.6 A check's questions stand in its file
 
-Every check ends with `## Questions for the user`, with at least one line, or `none`. A check without it isn't finished, as with a step
-report (19.2). The conductor passes on each question with a recommendation, and never settles one alone. In the app each becomes a
-question in Needs you.
+Every check ends with `## Questions for the user`, with at least one line (only decisions that belong to the user under 3.3,
+taste, or changing a user decision — never routine calls settled by 7.4), or `none`. Now, a check without that section isn't
+finished; in the app, a missing section is flagged as a post-check gap as with a step report (19.2) rather than silently dropping
+questions. The conductor passes on each question with a recommendation, and never settles one alone. In the app each question
+under 3.3 becomes a question in Needs you.
 
 **Why:** two questions stood only in a chat answer, and one of them was settled without the user (P24).
 
@@ -1277,3 +1280,8 @@ question in Needs you.
 ## Reviewed by Claude (2026-12-25)
 - Gemini's changes are kept, with one tightened: a section a builder left out is marked "not said by the builder" (19.2). Filled in by the conductor, it would hide what the group check should look at first.
 - Version 1.3 is in effect from G4.
+
+## Checked by Gemini Neon (2026-12-25), reviewing 4eca2d5
+- Fixed section 17's Changes table order so Version 1.3 comes before Version 1.4 (draft).
+- Fixed 20.5: required acceptance tests to fail on the code as it is before the step (an empty module for a new one, so steps editing existing modules work), and required the throwaway version to stay outside the work repo and be deleted *before* the group's first step starts (not "when the group is built") so no builder ever sees it.
+- Aligned 20.6 with 3.3, 7.4 and 19.2: limited `## Questions for the user` to user-owned decisions (3.3, taste, or changing a user decision) so checks don't turn routine calls into Needs-you stops, and matched 19.2's post-check handling for a missing section in the app. (Open questions on 20.5's cost in the app and carrying 20.4–20.6 into SPEC/PLAN/FEATURES under 13.3 are in `v2\steps\G4-check.md`.)
