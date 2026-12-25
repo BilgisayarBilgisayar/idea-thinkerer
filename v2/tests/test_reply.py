@@ -916,6 +916,31 @@ class Rules(Base):
             self.assertNotIn(f"Read({claude.rule_path(folder)}/**)", spec.deny)
 
     @unittest.skipUnless(os.name == "nt", "junctions are Windows'")
+    def test_a_link_to_a_folder_that_holds_a_denied_link(self):
+        """E09: it opens the denied one by another path, however many links are in between, in the copy and in the records."""
+        self.project(strict=False)
+        records = self.root / "projects" / "demo"
+        for folder in (self.copy, records):
+            for name, target in {"sub/all": self.root, "sub/state": self.ctx.state, "shortcut": folder / "sub",
+                                 "deep/second": folder / "Sub", "first": folder / "deep", "here": folder,
+                                 "fine": folder / "lib", "lib/fine": folder / "lib2"}.items():
+                self.junction(folder / name, target)
+        (self.ctx.state / "phone").mkdir(parents=True, exist_ok=True)
+        self.junction(self.copy / "phone", self.ctx.state / "phone")
+        spec = self.spec()
+        for folder in (self.copy, records):
+            base = claude.rule_path(folder)
+            for name in ("sub/all", "sub/state", "shortcut", "deep/second", "first", "here"):
+                for rule in (f"Read({base}/{name})", f"Read({base}/{name}/**)"):
+                    self.assertIn(rule, spec.deny)
+            for name in ("fine", "lib/fine"):
+                self.assertNotIn(f"Read({base}/{name}/**)", spec.deny)
+        # where a link leads is denied too, but never a folder the reply itself works in
+        self.assertIn(f"Read({claude.rule_path(self.ctx.state / 'phone')}/**)", spec.deny)
+        for folder in (self.root, self.ctx.state, self.copy, records):
+            self.assertNotIn(f"Read({claude.rule_path(folder)}/**)", spec.deny)
+
+    @unittest.skipUnless(os.name == "nt", "junctions are Windows'")
     def test_a_copy_full_of_links(self):
         """E09: a folder of links in the copy is one rule, and no copy makes more than `FEW_RULES` places."""
         self.project(strict=False)

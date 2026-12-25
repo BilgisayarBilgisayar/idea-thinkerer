@@ -57,6 +57,18 @@ class DataPatternTests(unittest.TestCase):
         self.assertTrue(rules.is_data("a/~x/k", rules.data_patterns(["Read(~x/**)"], demo)))      # only `~/` is your home
         self.assertTrue(rules.is_data("src/a/b/k", rules.data_patterns(["Read(a/b/**)"], demo)))
 
+    def test_a_rule_that_goes_up_and_comes_back_is_never_dropped(self):
+        """E09: also under a folder with a bracket in its name, and with more `..` than there are folders (nothing is above
+        the disk's top)."""
+        for rule, project in (("../demo/raw/**", "C:\\x [1]\\demo"), ("../../x [[]1]/demo/raw/**", "C:\\x [1]\\demo"),
+                              ("../../demo/raw/**", "C:\\demo"), ("../" * 8 + "demo/raw/**", "C:\\demo"),
+                              ("../" * 8 + "x/demo/raw/**", "C:\\x\\demo")):
+            with self.subTest(rule, project=project):
+                patterns = rules.data_patterns([f"Read({rule})"], project)
+                self.assertTrue(rules.is_data("raw/a.txt", patterns))
+                self.assertFalse(rules.is_data("lib/a.txt", patterns))
+        self.assertEqual(rules.data_patterns(["Read(../other/raw/**)"], "C:\\x [1]\\demo"), [])
+
     def test_a_never_read_keeps_the_one_file_it_names(self):
         """E09: `notes/plan.txt` is that file, `data/` a folder of that name anywhere, `*.csv` any such file."""
         patterns = rules.data_patterns(rules.pattern_rules(["notes/plan.txt", "a/b/", "data/", "*.csv"]), never_read=True)

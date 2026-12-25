@@ -191,15 +191,16 @@ def _links(folder: Path, denied: Collection[Path]) -> list[Path]:
 def _link_rules(ctx: Context, folder: Path, links: Sequence[Path], given: Sequence[Path],
                 deny: Sequence[str]) -> list[str]:
     """The rules that deny the `links` in one folder a reply is given (the app's records, or its copy) which lead out of
-    it, to a place a rule covers or reaches into, or nowhere sure. A folder with many of them is denied whole, and with
-    very many in all every link is denied, by the folders they are in, the deepest first. Where a link leads is denied
-    too, unless a folder the reply works with is in it or around it, or there are too many."""
+    it, to a place a rule covers or reaches into, to a folder that holds a denied link, or nowhere sure. A folder with many of
+    them is denied whole, and with very many in all every link is denied, by the folders they are in, the deepest first.
+    Where a link leads is denied too, unless a folder the reply works with is in it or around it, or there are too many."""
     if not links:
         return []
     real = folder.resolve()
     covered = [p.strip("/").split("/") for p in data_patterns([r for r in deny if r.startswith("Read(//")], str(real))]
-    kept = [work.resolve() for work in (*given, ctx.state)]
+    kept = [work.resolve() for work in (*given, ctx.state / "reply")]            # a reply's own folder is in the last
     shut: list[Path] = []
+    inside: dict[Path, str] = {}                                # a link that stays in the folder, and where it leads there
     leads: list[str] = []
     for link in links:
         try:
@@ -209,10 +210,17 @@ def _link_rules(ctx: Context, folder: Path, links: Sequence[Path], given: Sequen
             target, sure = link, False
         if len(links) <= FEW_RULES and sure and target.is_relative_to(real) \
                 and not any(_reaching(c, target.relative_to(real).parts) for c in covered):
+            inside[link] = target.relative_to(real).as_posix().casefold()
             continue
         shut.append(link)
         if sure and not any(target.is_relative_to(k) or k.is_relative_to(target) for k in kept):
             leads.append(_literal(claude.rule_path(target)))
+    more = shut
+    while more:                                                 # through a link to it, a denied one has another path
+        around = {parent.as_posix().casefold() for link in more for parent in link.relative_to(folder).parents}
+        more = [link for link, there in inside.items() if there in around]
+        shut = [*shut, *more]
+        inside = {link: there for link, there in inside.items() if there not in around}
     full = Counter(link.parent for link in shut)
     closed = {link.parent if full[link.parent] > FEW_LINKS else link for link in shut}
     while len(closed) > FEW_RULES:

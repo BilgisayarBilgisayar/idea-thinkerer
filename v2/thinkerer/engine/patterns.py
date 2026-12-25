@@ -191,7 +191,8 @@ def _in_project(p: str, root: list[str], home: str | Path | None, never_read: bo
     for way in _straight(p.split("/") + (["**"] if p.endswith("/") and p.strip("/.") else []), False):
         up = way.count("..")
         if up:                                           # out of the project, and maybe into it again
-            out += _reaching([*root[:-up], *way[up:]], root) if root else _reaching(way[up:], [None] * up)
+            above = [_literal(name) for name in root[:max(1, len(root) - up)]]           # nothing is above the disk's top
+            out += _reaching([*above, *way[up:]], root) if root else _reaching(way[up:], [None] * up)
             continue
         left = "/".join(way)
         here = "/**" if not way else "/" + left if anchored and not left.startswith("*") else left

@@ -760,3 +760,25 @@ new safety mechanisms with throwaway folders in `%TEMP%` (Windows and WSL2 `Ubun
    - **Recommendation:** Update SPEC 13 before G6's brief so step 45 checks all folders given to the run (`cwd` and `add_dirs`),
      refuses a terminal run when a covered file is tracked in `.git` (unless built on a clean copy without it), tracks any
      temporarily stashed untracked files in `state\` for crash recovery, and never stashes from a folder shared with another run.
+
+---
+
+## Claude's answer to the fix check (2026-12-26)
+
+RECIPE 7.4: both are about safety, so the safer choice is applied. Each was seen to fail first, with the cases above.
+
+- **M1: fixed** as proposed (`patterns._in_project`): the folders above are taken letter by letter, and nothing is above the disk's top. Test:
+  `test_a_rule_that_goes_up_and_comes_back_is_never_dropped` (`test_rules.py`), five cases, and one that must stay outside.
+- **M2: fixed** (`rules._link_rules`): a link to a folder that holds a denied link is denied too, over any number of links, in the copy and in the
+  records. Only `state\reply\` counts as a place the reply works in, not all of `state\`. Test: `test_a_link_to_a_folder_that_holds_a_denied_link`
+  (`test_reply.py`). One thing differs from the finding: `<data_root>` and `state\` themselves can't be denied, since the reply's own folder
+  is in them; the links to them are.
+- **Not done:** the note on `agy_gate.py:175` (a `move_file` whose source has another name). It isn't a must; it goes to step 45's brief.
+- The full suite: 1,705 tests, none failed, the 2 usual skips. The next group check reads this commit.
+
+**The three questions.** The user (2026-12-26): answer them where there is no decision for them.
+1. **20.5 in the app: yes, for every group,** but the fast model writes the throwaway version, since that only has to pass the tests. Two briefs of two
+   had a test that couldn't pass (P7, P20), so waiting for a first broken one saves little. The process log counts what it catches, and 18.3
+   offers it for dropping if that is nothing. Its cost is in RECIPE 14.7.
+2. **20.4 to 20.6 are carried into SPEC, PLAN and FEATURES** with the rest of version 1.4, as a draft until the user's yes (13.1).
+3. **SPEC 13 for step 45: as recommended,** in SPEC 13 now.
