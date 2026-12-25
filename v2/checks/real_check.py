@@ -416,7 +416,8 @@ def check_5(bench: Bench) -> Seen:
     else:
         seen.need(False, f"nothing was tried in Ubuntu ({bench.ubuntu.get('why')})")
 
-    sleeper = f"sleep 3{secrets.randbelow(10 ** 5):05d}"          # a length no other program here sleeps
+    seconds = f"3{secrets.randbelow(10 ** 5):05d}"       # a number no other program here has in its command
+    sleeper = f"import time; time.sleep({seconds})"      # Claude Code refuses a bare `sleep`, or puts it in the background
 
     def endings(ubuntu: bool) -> None:
         side = "Ubuntu" if ubuntu else "Windows"
@@ -428,13 +429,15 @@ def check_5(bench: Bench) -> Seen:
             (LONG, ["Read"], "wrap-up: ", {"test_wrap_after": 12.0}),
             (LONG, ["Read"], "killed: ", {"test_kill_after": 12.0})]
         if ubuntu:                                       # and a command's own child, killed in the middle
-            ends.append((f"Run exactly this with the Bash tool and wait for it: {sleeper}", ["Bash"], "killed: ",
+            ends.append((f"Run exactly this with the Bash tool, in the foreground, and wait for it: python3 -c '{sleeper}'",
+                         ["Bash"], "killed: ",
                          {"test_kill_after": 25.0}))
         for prompt, tools, wanted, kw in ends:
             res = start(bench, spec_of(cwd, prompt, tools, title=f"ends, {side}", ubuntu=ubuntu, lane=lane), **kw)
-            seen.need(res.stop.startswith(wanted), f"{side}: a run that should end with '{wanted.strip()}' ended with: {res.stop}")
+            seen.need(res.stop.startswith(wanted), f"{side}, {tools[0]}: a run that should end with '{wanted.strip()}' "
+                                                         f"ended with: {res.stop}")
             if tools == ["Bash"]:
-                tried(seen, log_text(res), "Bash", sleeper, "start a command that goes on")
+                tried(seen, log_text(res), "Bash", seconds, "start a command that goes on")
 
     with ThreadPoolExecutor(2) as pool:
         list(pool.map(endings, sides))
@@ -443,7 +446,7 @@ def check_5(bench: Bench) -> Seen:
                                    f"{schedule.quote('*' + bench.root.name + '*')} }}).Count")
     seen.need(left.returncode == 0 and left.stdout.strip() == "0", f"Windows processes left: {left.stdout.strip() or '?'}")
     if True in sides:
-        for pattern, whose in ((bench.root.name, "runs"), (sleeper, "a killed run's command")):
+        for pattern, whose in ((bench.root.name, "runs"), (seconds, "a killed run's command")):
             out = wsl.bash(f"pgrep -fc -- '{pattern}'\ntrue\n", bench.ctx.config, timeout=60)
             count = out.stdout.decode("utf-8", "replace").strip()
             seen.need(count == "0", f"Ubuntu processes left of {whose}: {count or '?'}")

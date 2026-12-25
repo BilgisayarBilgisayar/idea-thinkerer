@@ -76,6 +76,7 @@ What each part of the pipeline caught, per group. A part that catches nothing fo
 | Brief check (Gemini), G4 | 1 | 10 lines in CATCHES, 5 of them must (3 safety) | the brief was 766 lines; for the trial of short briefs (the user, 2026-12-25) |
 | Group check (Gemini), G4 | 1 | 8 must (2 safety), 10 should, 5 nit; no false alarm | by step: 31 none, 1, 1; 32 five, 3, 3; 33 one, 3, none; 34 none, 2, 1; the real check's script 1, 1, none; an older one (step 25) 1 must |
 | Doubts of G4's fixers about safety, settled by the conductor | 5 | 3 real | P27 |
+| Real check R1 (Claude's part) | 1, then check 5 three times more and check 6 once | 1, in the script itself; v2's own code passed everything that was tried | checks 1 (needs the user) and 4 (Gemini's pace line) are still to run |
 
 ## 3. When the user was needed
 
@@ -141,6 +142,7 @@ boundary):
 | 2026-12-25 14:31 (step 33 built) | 0% (a new window) | 8% | since 14:15: step 33 and answers to the user; the old window ended at 14:30, so its last reading is lost |
 | 2026-12-25 15:00 (step 34, the group check, half of the group fix) | 8% | 9% | Opus, group fix part 1: 347,785 tokens, 47 tool calls, 21.2 min: 10 findings fixed |
 | 2026-12-25 15:30 (the design changes, group fix part 2 under way) | 24% | 12% | Opus, group fix part 2: 261,156 tokens, 96 tool calls, 27.5 min: 9 findings and 2 safety points fixed |
+| 2026-12-25 16:00 (group fix part 2 reviewed, R1 without checks 1 and 4) | 33% | 14% | since 15:00: 25% of a window and 5% of the week, for the design changes, part 2 of the group fix with its review, and R1 |
 
 The G3 group fix took about 5% of the week and 34% of a 5-hour window, for 7 must and 11 should.
 

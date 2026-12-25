@@ -108,6 +108,7 @@ G2 fix review on, planning, checking and fixing run on Opus.
 | 2026-12-25 | 03, 32 | (safety) A relative deny rule such as `Read(secrets/**)` was read as the project's top folder only; Claude Code applies it at any depth (v1 has the same) | Claude (Sonnet), from v1 | fixer's doubt, settled in Claude Code's documentation | a fix and tests |
 | 2026-12-25 | 32 | (safety) Links in the app's own copy weren't looked for, only those in its records | Claude (Sonnet) | fixer's doubt | a fix and tests |
 | 2026-12-25 | 23 | (safety) Gemini's runs held a rule such as `Read(secrets/**)` at the top of the run's folder only | Claude (Sonnet), from v1 | fixer's doubt | a fix and a test; the real check tries it |
+| 2026-12-25 | R1 | The real check's command to be killed was a bare `sleep`, which Claude Code refuses or puts in the background, so the result hung on luck | Claude (Opus 5.6) | real check (its first run) | a fix in the script |
 
 The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
 
@@ -121,4 +122,3 @@ The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
   write, clocks against file times. The first three were already silent questions when G2's brief was written
   without them; the last became a gate (RECIPE 17, version 1.1).
 - **Each family's record:** Claude (Sonnet) built G1–G2; Gemini checked. Nothing yet to compare.
-

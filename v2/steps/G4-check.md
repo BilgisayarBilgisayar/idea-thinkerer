@@ -565,3 +565,22 @@ Whether agy follows a rule with `**/` isn't known from its documentation; the re
 
 `real_check.py` has three more cases in check 6: a file in a deeper folder of a rule's name, a rule with brackets, and a link that leads out
 of the app's copy.
+
+## The first real check, R1 (2026-12-25)
+
+`real_check.py` with the real Claude Code and Ubuntu, in throwaway folders, inside an open window (32% used at its start). Checks 1 and 4
+haven't run yet.
+
+| # | Check | Result |
+|---|---|---|
+| 1 | Windows PowerShell and one real notification | waits for the user, who presses Open |
+| 2 | Claude on Windows | ok, 5 s: the write outside its list was refused, and the stream gave the model, version, session and usage |
+| 3 | Claude in Ubuntu, a shared start | ok, 12 s: the file outside, the Windows program and the site off the list were refused; the ping read 12,130 tokens from the cache |
+| 4 | Gemini on both sides | didn't run: Gemini's week was at 11.9%, over its pace line (2% so early in its week) |
+| 5 | nothing left behind | FAILED once, by the script's own fault; ok twice after it was corrected (60 s) |
+| 6 | a reply beside a main run | ok both times (24 and 17 s): every forbidden read was tried and refused, the deeper folder, the bracket rule and the link among them |
+
+- **Check 5's failure:** Claude Code refuses a bare long `sleep` and starts it in the background, so the run that was to be killed sometimes
+  ended by itself first. The check uses a Python command that waits now. In every run, also the failed one, no process was left.
+- **What a reply costs:** 0 to 1% of a window, $0.06 to $0.07 and 11 seconds, for a short answer on a tiny app. `costs.reply` stays at 2, since a
+  real app has more to read.

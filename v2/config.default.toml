@@ -111,7 +111,8 @@ form = 3                           # Claude's opinion on what a new app should b
                                    # (NEXT-PLAN 4b; a first guess, to measure)
 looks = 20                         # three looks for an item or a project (the v1 value)
 design = 6                         # building the picked design
-reply = 2                          # one answer in a conversation (SPEC 5.6; a first guess, to measure)
+reply = 2                          # one answer in a conversation (SPEC 5.6). Measured 2026-12-25 (R1): a short one on a
+                                   # tiny app took 0-1% ($0.06-0.07, 11 s); a real app has more to read, so 2 stays
 
 [change]                           # SPEC 5.8: the change run (PRODUCT.md 3C)
 ask_above = 75                     # it asks you first if the change would cost more than this, in % of a
