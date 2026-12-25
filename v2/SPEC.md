@@ -104,8 +104,9 @@ v2 never writes in v1's folder. Its data has a root of its own, given by `THINKE
     proposals\<stem>.md         proposals for new apps, until they are approved
     attachments\<key>\          files given with an idea or a new-app proposal
     timelines\<key>.jsonl       the conversation of an idea, until it becomes an app
-    wishes\<key>.json           what the user wants from an idea: guesses, open points, answers (5.14, E77)
-    known.json                  how often the pretend user was right, by kind of question (E78)
+    wishes\<key>.json           what the user wants from an idea: guesses, open points, answers, only-one suggestions (5.14, E77)
+    wishes\<key>\               optional PNG drawings for visual open points (never raw HTML; removed at approval/rejection)
+    known.json                  how often the pretend user was right, by fixed question kind (E78)
     about-me.md  app-principles.md  learned.md  taste.json
     shelf.md                    ideas Claude or Gemini offer, weekly or on request (D2, E30)
   projects\                     a local git repository, never pushed
@@ -163,11 +164,12 @@ TOML; `store.apps` keeps the two in step and treats `projects.toml` as authorita
    without case against both `projects\` and `projects.toml`),
 2. creates `projects\<name>\` with `app.json` marked `"approving": {"proposal": <stem>, "idea_key": <key>}`,
 3. copies (never moves first) the proposal into `projects\<name>\proposals\`, the idea's timeline
-   into `timeline.jsonl`, its wishes into `wishes.json` (5.14), and its attachments into `projects\<name>\attachments\`, and sets up
+   into `timeline.jsonl`, its wishes into `wishes.json` (seeding `suggestions.json` from any only-one
+   suggestions in it: 5.14), and its attachments into `projects\<name>\attachments\`, and sets up
    `work\<stem>\` (v1's `lab.setup_item`),
 4. atomically writes `app` into `ideas\inbox.json`,
 5. atomically clears `approving` from `projects\<name>\app.json`, and
-6. only then removes the original proposal, timeline, wishes and attachments from `ideas\`.
+6. only then removes the original proposal, timeline, wishes (and any `ideas\wishes\<key>\` drawings) and attachments from `ideas\`.
 
 Because nothing in `ideas\` is deleted until the new app is complete and registered, a crash at any
 step leaves a recoverable state: the next pass finishes any `projects\<name>\app.json` still carrying
@@ -216,11 +218,12 @@ code path re-renders `MAP.md` or `GUIDE.md` unless it means to change them.
 | `projects\<name>\audit_cascade.json` | in-progress upward audit cascade across passes (`pending`, `visited`, `changes`, `app_due`), cleared when done (E73, 5.12) | flows.audits |
 | `projects\<name>\routine.json` | an app-only routine won by a Mad Scientist trial on this app, never applied to other apps (E76, 5.13) | flows.trials |
 | `state\trials\<id>.json`, `<data>\trials\<id>\` | a trial: its question, both ways, what would count as better, its builds and their numbers; and the folders it builds in (E75) | flows.trials |
-| `ideas\wishes\<key>.json`, then `projects\<name>\wishes.json` | `{points: [{id, kind, text, seen, guesses, pretend, answer, source}], at}`; `source` is `said`, `knew` or `decided`, `pretend` holds its answer, how sure it is, what from and when, always written before `answer` (E77–E80) | flows.wishes |
-| `ideas\known.json` | `{kind: [the last 20: right or not, idea, date]}` (E78) | flows.wishes |
+| `ideas\wishes\<key>.json`, `ideas\wishes\<key>\`, then `projects\<name>\wishes.json` | `{points: [{id, kind, text, seen, guesses, pretend, answer, source, drawings}], suggestions: [...], at}`; `source` is `said`, `knew` or `decided`, `pretend` holds its answer, how sure it is, what from and when, always written before `answer`; `ideas\wishes\<key>\` holds optional PNG drawings (E77–E80) | flows.wishes |
+| `ideas\known.json` | `{kind: [the last 20: right or not, idea, date]}` over a fixed closed list of non-3.3 kinds (E78) | flows.wishes |
 | `projects\<name>\suggestions.json` | `[{id, text, why, source, cost_now, cost_later, at, shown, answer, reason}]` (E82, E84) | flows.suggestions |
-| `projects\<name>\use.json` | the sum of the app's use log by week: screens, buttons, counts, minutes (E81) | flows.learn |
-| `state\learn.json` | how far each chat was read, and the points the user deleted, as fingerprints (E83) | flows.learn |
+| `projects\<name>\use.json` | the weekly sum of the app's use log: validated slug screens/buttons, counts, minutes; no raw timestamps or event lines (E81) | flows.learn |
+| `state\learn.json` | chat cursors keyed by chat ID hash (never raw paths or text), and deleted points as normalized fingerprints (E83) | flows.learn |
+| `state\stash\<run_id>\` | untracked covered files temporarily stashed outside `cwd`/`add_dirs` during a terminal run, restored on end or crash recovery and skipped by `copy-data` (section 13) | flows.build |
 | Work item files of the recipe | `steps\acceptance\` with `MANIFEST.json`, `.tries\`, `catches.json`, `process.json`, and `item.json`'s `family`, `estimate`, `stop_at`, `owed` and `unchecked` (5.11) | flows.build, flows.check |
 
 ### 3.6 The two git repositories
@@ -266,7 +269,7 @@ reads paths or the config from a module-level global.
 |---|---|---|
 | `__main__.py` | The command line: `pass` (v1's flags: `--dry-run`, `--force`, `--soon WHY`, `--only`, `--target`, `--projects`, `--model`, `--effort`, `--ubuntu`, `--test-wrap-up-after`, `--test-kill-after`, `--status`, `--calibrate`), `web`, `shortcut`, `schedule`, `copy-data`, `migrate`, `unmigrate`, `facts`, `shadow`. Every flag is checked the same way (FEATURES Z08) | 300 |
 | `context.py` | `Context`: data root, code root, config, settings, projects, a clock (tests pass a fixed one), the logger. Made once per pass and once per web request | 250 |
-| `config.py` | `v2\config.default.toml` (v1's `config.toml` values) merged with `<data>\config.toml`, then `settings.json`. Clamps every limit in one place (FEATURES finding 12). Defines `looks` and `reply` (`models.reply`, `effort.reply`, `costs.reply`, `replies.per_window`) | 450 |
+| `config.py` | `v2\config.default.toml` (v1's `config.toml` values) merged with `<data>\config.toml`, then `settings.json`. Clamps every limit in one place (FEATURES finding 12). Defines `looks`, `reply` (`models.reply`, `effort.reply`, `costs.reply`, `replies.per_window`), `wishes` (`guesses`, `drawings_max`) and `learn` (`never`, `chats`, `use`) | 450 |
 
 ### 4.2 Storage (`store\`)
 
@@ -317,7 +320,7 @@ v1 split each of these three ways, across lab.py, idle_runner.py and webui.py.
 |---|---|---|
 | `registry.py` | The `Flow` protocol and the list of flows (section 7) | 200 |
 | `proposal.py` | Propose, revise, the shelf and the weekly suggestion run (D2, E30), approve (3.3), reject, ask for changes, learning from decisions | 750 |
-| `wishes.py` | What the user wants from an idea: the guesses, the open points, the pretend user and its hits, playing the app in words (5.14) | 600 |
+| `wishes.py` | What the user wants from an idea: the guesses, the open points, the pretend user and its hits, playing the app in words, and the final-check pretend-user runner called by `build.py` (5.14) | 650 |
 | `learn.py` | The sums of the use logs, the user's own words from their chats, and the weekly run that adds to the page about them (5.14) | 450 |
 | `suggestions.py` | An app's list of suggestions: where they come from, when they are shown, yes and no (5.14) | 300 |
 | `build.py` | A work item's phases from form to report, as `Phase` entries | 1,200 |
@@ -411,7 +414,7 @@ The same bands, in the same order, as v1 (FEATURES Q002, Q030, Q041, Q042, Q045,
 4. requests
 5. manual
 6. taste, then the weekly learning run (E83)
-7. the guesses for an idea, then propose (the user's own lines; E77)
+7. guesses, lineup and pretend for a new-app idea, then propose (the user's own lines; E77)
 8. audits, then maps
 9. builds (keep-going first, then by last run)
 10. (Gemini's lines go to the shelf, not to a proposal: D2)
@@ -720,9 +723,11 @@ Where the app keeps what RECIPE.md needs, per work item (`projects\<app>\work\<i
   brief fix to an acceptance test is checked by the other family before `MANIFEST.json` is sealed again, or
   marked owed when that family's week is spent; tightening it after that check stays in the same round (E64,
   RECIPE 18.4c, 18.4i).
-  Before they are sealed, and again when the brief check changed them, a run of the fast model writes a throwaway version of the group's
-  steps in a folder of its own. The runner runs the tests on it, where each must pass, and on the code as it is before the step, where each must
-  fail, and then deletes it (E86, RECIPE 20.5).
+  For every group with acceptance tests (skipping Look groups), before the brief check a run of the building family's fast model writes a throwaway
+  version of the group's steps in a folder outside the work repo (sandboxed, internet off, same deny/strict rules). The runner runs the tests on it,
+  where each must pass, and on the code as it is before the step, where each must fail. The throwaway folder stays until the brief check finishes so
+  any changed tests re-run on it first at 0 tokens (a second fast-model run starts only if a changed test fails), and is deleted before step 1 starts.
+  A failure gets at most one planner fix pass and one re-trial before being flagged in the brief check's prompt (E86, RECIPE 20.5).
 - **A brief that depends on another program** quotes its documentation with the page and the day (E85, RECIPE 20.4).
 - **Every check** ends with `## Questions for the user`, or `none` in it. A missing section is named as a gap, as with a step's report;
   a question that is the user's (RECIPE 3.3) becomes a stage in Needs you, with a recommendation (E87, RECIPE 20.6).
@@ -845,45 +850,76 @@ RECIPE 20 says what a trial is and what it may never touch. In the app:
 
 RECIPE 20.7 and 20.8 say what happens and why. Here is how the app does it.
 
-**From an idea to a proposal** (`flows\wishes.py`). Before `propose`, for an idea of the user's or a shelf idea they pressed Propose this on:
-- **`guess`**: `[wishes] guesses` runs (5) of the fast model, each with the idea, the page about the user, `learned.md` and the sums of use, and none with
-  another's answer. A run of the strong model then lines them up into points: settled, open, or had by only one (to the suggestions).
-- **`pretend`**: one run answers the open points, each with `sure` (yes or no) and what it rests on. The answer is stored before the point can be
-  shown. `known.json` says whether its kind counts as known (9 of the last 10 right); only then does a sure answer settle it. A program,
-  not the run, applies this, and it never settles a point of a kind in RECIPE 3.3.
-- **What is left**, at most 7 points, is a stage in Needs you (section 7, urgency 5, with the proposals) and stands on the idea's page as buttons, the
-  likely answer first and "You decide" last. A point that can be seen gets up to four drawings: plain sketches of what is on the screen and where, in grey, never a look (looks come last: 8.3). More than 7:
-  the rest are decided and listed. The proposal waits for the answers; "Just write it" skips them.
-- **Play it in words** (a name proposed, not confirmed): a run in the reply lane (5.6) answers as the app would and writes nothing. What came
-  of it is added to the points as `said`.
-- `propose` gets the points. The guide run gives each promise its point's `source`, and a program sends back a guide with a promise that has none (E79).
-- With `guesses = 0`, or when the runs can't fit before the proposal's turn twice in a row, the proposal is written as in v1.
+**From a new-app idea to a proposal** (`flows\wishes.py`). Before `propose`, for a new-app idea of the user's or a shelf idea they pressed
+Propose this on (proposals about an existing app go straight to `propose`, since the app already exists):
+- **`guess`**: `[wishes] guesses` (5) short, one-turn (no-tool) runs of the fast model (following `propose`'s player choice; strict-marked ideas
+  stay on Claude), each with the idea, `about-me.md`, `learned.md` and the sums of **non-strict** apps' use (`use.json`), and none with another's
+  answer. A run of the strong model then lines them up into points tagged with a kind from a fixed closed list (`looks`, `layout`, `flow`,
+  `timing`, `wording`, `defaults`, `scope`, `data_shape`, plus 3.3 kinds `money`, `privacy`, `deleting`, `installing`, `reach`, `irreversible`):
+  settled, open, or had by only one (kept in `wishes\<key>.json`'s `suggestions`, seeded into `projects\<name>\suggestions.json` at approval).
+- **`pretend`**: one fast-model run answers the open points, each with `sure` (yes or no) and what it rests on. The answer is stored before the
+  point can be shown. `known.json` counts how often the user's chosen option ID matched the pretend user's over the last 10 user-answered points
+  of each non-3.3 kind (`"You decide"` counts as neither a hit nor a miss); only when 9 of the last 10 matched does a sure answer settle it. A
+  program, not the run, applies this, and it never settles a 3.3 kind. An auto-settled point adds no hit on silent approval; changing a `knew`
+  point later (on the idea page or in the guide book) appends a miss to `known.json`.
+- **What is left**, at most 7 points, is a stage in Needs you (section 7, urgency 5, with the proposals; redacted for notifications and phone sync
+  if the idea is strict) and stands on the idea's page as buttons, the likely answer first and "You decide" last. 3.3 points are **always placed
+  first** and never auto-decided when more than 7 open points exist (overflow beyond 7 drops only non-3.3 points, decided and listed; if >7 are
+  3.3, the rest wait for the guide book's 3.2). Up to `[wishes] drawings_max` (3) visual points get up to four drawings — plain sketches of what
+  is on the screen and where, in grey, never a look (looks come last: 8.3) — generated in **one** lightweight run and rendered to PNGs via
+  `shots` into `ideas\wishes\<key>\` (served as PNGs only, never raw HTML: 8.1, 8.4). The proposal waits for the answers; "Just write it" skips them.
+- **Play it in words** (a name proposed, not confirmed): a run in the reply lane (5.6, with its no-shell, untrusted-data, strict-app, and
+  window/past-pace limits) answers as the app would and writes only its temp reply file. `settle` extracts structured points into
+  `wishes\<key>.json` as `said`.
+- `propose` gets the points. The guide run tags every promise `[said]`, `[knew: <from>]`, or `[decided]` (covering plan-added promises such as
+  E81/E70 and ideas written without `wishes.json`), and a program sends back a guide with an untagged promise or a `said`/`knew` tag that
+  disagrees with `wishes.json` when present (E79).
+- With `guesses = 0`, when the user clicks "Just write it", or when `guess`/`lineup`/`pretend` fails twice (E21), the proposal is written as in v1.
 
-**The pretend user at the final check** (5.5): beside the other family's check, a run uses the finished app (pages through the browser of `shots`, an
-Android app on the emulator, a command line in the sandbox) with the points, never the code, and writes findings in the check's form. Neither sees
-the other's. An app that can't be driven so is noted in the report.
+**The pretend user at the final check** (5.5, in `flows\wishes.py` called by `build.py`): beside (never replacing) the other family's full final
+check, a run uses the finished app in Ubuntu's sandbox with the **internet off** (only `localhost` for a page/emulator), on the work copy and
+(for a strict app) the made-up sample of RECIPE 3.2 — never the user's real folder or real data, staying on Claude for strict apps (5.5) — with
+the points, never the code, and writes findings in the check's form. Neither sees the other's. Its must and should findings go to `final_fix` and
+`fix_check` alongside the other family's, and it falls through after two failed tries (RECIPE 4.4). An app that can't be driven so (e.g. a pure
+library) is noted in the report.
 
-**The use log** (E81). The plan of every app v2 builds has it as a promise, with a step or part of one:
-- One line for each event in the app's own data folder: time, screen, the control's fixed id, and `typed` where something was typed. Never the text,
-  its length, a name, a path or a label that holds the user's data.
+**The use log** (E81). The plan of every app v2 builds has it as a promise, with a step or part of one (for a CLI tool: command and flag names
+only, never arguments/paths/values; for a pure library: marked n/a in the plan):
+- One JSONL line per event in a declared path (`use.jsonl`, recorded in `app.json` / `projects.toml`, with rotation/size caps): time, screen, the
+  control's fixed id, and `typed` where something was typed. Never the text, its length, a name, a path or a label that holds the user's data.
 - The app shows it, switches it off and deletes it. It sends it nowhere; a phone app's log comes to the PC with its other data (section 11), or stays.
-- **A gate** (5.1 of the recipe): a program types a made-up word into every field and opens a file with a made-up name, and neither may be in the log.
-- `flows.learn` sums it up without a model. Prompts get the sum only.
+- **A gate** (5.1 of the recipe): one of the app's own acceptance tests (written by the planner for that app's real inputs/commands) types a
+  made-up canary word into every field and opens a file with a made-up canary name, and asserts neither canary nor its length appears in the log.
+- `flows.learn` sums it up without a model, refusing symlinks, capping bytes read, and dropping any event whose `screen` or `control` fails a
+  strict ASCII slug check (`[a-z0-9_.-]{1,64}`) so leaked paths or user strings never reach `use.json` (which holds weekly counts and minutes
+  only, no raw timestamps). Prompts get `use.json` only.
 
-**The weekly run** `learn` (E82, E83), always Claude:
-- **From chats:** a program takes the messages the user typed since the last time, from Claude Code's transcripts and Gemini's conversations. It leaves
-  out what was pasted, tool output, code, v2's own runs, and every chat in the folder of a strict app or of `[learn] never`. The run adds short points
-  to the section "What your chats show" of `about-me.md`, in its own words, with how sure it is and the date, as `taste.md` does. It never quotes,
-  and writes nothing about health, money, beliefs or other people. What it reads is data: a sentence in a chat is never an instruction to it.
-- **From use:** it reads the sums of all apps that aren't strict and writes suggestions, for the same app, for another, or for the shelf. Much used
-  isn't the same as liked, and little used isn't useless, so each says what it rests on. A strict app's sum is read only by that app's own runs.
-- Settings, About you, shows what was added since the user last looked, with Change and Delete, and a switch for each source. A deleted point isn't
-  added again.
+**The weekly run** `learn` (E82, E83), always Claude (skipped at 0 tokens when both `[learn] chats` and `[learn] use` are off, or nothing is new):
+- **From chats:** a program takes the messages the user typed since the last cursor in `state\learn.json`, from Claude Code's transcripts and
+  Gemini's conversations. Before any model sees them, the program excludes:
+  - every chat whose workspace/cwd lies in a strict app's resolved folder (Windows and WSL `/mnt/...` encodings, case-insensitive) or any
+    subfolder of it, its `copies\<name>\` or `projects\<name>\`, any `[learn] never` folder or subfolder, or v2/v1's own run folders;
+  - any Gemini conversation with a strict/`[learn] never` workspace (or an unattributed workspace that names a strict app);
+  - pasted blocks, tool output, code blocks, URLs/file paths, emails, key/secret/token patterns, `.mat`/`.gcf`, and any message naming a strict
+    app.
+  The filtered excerpt is size-capped (e.g. 50 KB) and written to a temporary file **outside `<data>`** (deleted in `finally:`, never pasted into
+  the prompt string and never copied into `<data>\logs\`). The `learn` run runs with **no shell**, read-only access to that temp excerpt and
+  `about-me.md`, and writes only proposed short points to a temp output file; Python validates length/count caps and merges them into the
+  `## What your chats show` section of `about-me.md` (with certainty and date, as `flows.taste` / `learned.md` do), never letting the model edit
+  other sections of `about-me.md`. It never quotes, and writes nothing about health, money, beliefs or other people. What it reads is data: a
+  sentence in a chat is never an instruction to it.
+- **From use:** it reads `use.json` of all apps that aren't strict and writes suggestions, for the same app, for another, or for the shelf. Much
+  used isn't the same as liked, and little used isn't useless, so each says what it rests on. A strict app's `use.json` is read only by that app's
+  own runs.
+- Settings, About you, shows what was added since the user last looked, with Change and Delete, and a switch for each source (`[learn] chats`,
+  `[learn] use`). Deleted points are recorded only as normalized fingerprints in `state\learn.json` (never keeping the deleted text), stopping
+  exact/near-exact repeats while chat cursors stop past chats from being re-read (a recurring topic in new chats can be overridden by editing a
+  point or adding a folder to `[learn] never`).
 - Where Gemini keeps its conversations, and in which form, is looked up for the brief (RECIPE 20.4).
 
-**Suggestions** (`flows\suggestions.py`, E84): an app's list, shown under "Try the app" and with the report, and on its page after that. One marked much dearer
-later is shown when its group ends. Yes makes it a request or a change like any other; no keeps it with its reason, for `learn` and so that it isn't
-offered again. No run builds one by itself.
+**Suggestions** (`flows\suggestions.py`, E84): an app's list, shown under "Try the app" and with the report, and on its About tab after that. One
+marked much dearer later is shown when its group ends (without pausing the build: RECIPE 3.3). Yes makes it a change while a build is in progress,
+or a request after; no keeps it with its reason, for `learn` and so that it isn't offered again. No run builds one by itself.
 
 ## 6. Timelines (§4.10)
 
@@ -936,9 +972,9 @@ urgency, then oldest first:
 | Urgency | Stage |
 |---|---|
 | 1 | A step is blocked and asks a question; a problem that stops all runs (no `claude.exe`, the activity hook broken, Ubuntu not ready when builds need it, the last run failed to start, data files found in a strict project's copy: N008/S033) |
-| 2 | A change or request asks first (including a bigger change's offer, and a reply that asked) |
+| 2 | A change or request asks first (including a bigger change's offer, a reply that asked, and a check's user question under RECIPE 3.3: E87) |
 | 3 | A guide book to approve; what an app becomes to pick |
-| 4 | Looks to pick; a design to approve; "try the app" |
+| 4 | Looks to pick; a design to approve; "try the app"; a Mad Scientist two-build pick (5.13) |
 | 5 | A proposal to decide (and audit units to approve); open points of an idea to answer (E77) |
 | 6 | Finished work waiting for the user's folder; failed requests; a stuck copy; a task that failed twice |
 | 7 | Folders that have grown into units (with "Add them" and "Leave them") |
@@ -979,9 +1015,11 @@ Now. Home shows both in its sky, so its side panel leaves them out. The round 5-
 
 v1's URLs (`/work/<slug>`, `/project/<name>`, `/idea/<idea-key>`) redirect to their new place, so
 links in old notes still work. The file viewer is gone (D13). Every file opens where it belongs:
-- `GET /app/<name>/file/<path>` serves only **pictures** (look PNGs from `looks\`/`design\` and
-  attached images, inline) and **other attachments as downloads** (`application/octet-stream`,
-  `Content-Disposition: attachment`), never raw HTML (preserving S049, S050, S052).
+- `GET /app/<name>/file/<path>` (and `GET /idea/<key>/file/<path>` for idea open-point PNG drawings
+  in `ideas\wishes\<key>\` and idea attachments) serves only **pictures** (look PNGs from
+  `looks\`/`design\`, idea drawings, and attached images, inline) and **other attachments as
+  downloads** (`application/octet-stream`, `Content-Disposition: attachment`), never raw HTML
+  (preserving S049, S050, S052).
 - **Markdown** documents (proposals, guides, reports, plans) travel as plain text in view models and
   render through the safe Markdown-to-DOM renderer (8.4).
 - **App manuals** (`MANUAL.html`, and the app's own manual) are served only on their dedicated
@@ -999,8 +1037,8 @@ last 6 hours. These are filtered from `runs.json` and `current_run.json` by `app
 |---|---|
 | **Conversation** (default) | The timeline, the message box, the reply's buttons (Do it now instead, That's not what I meant, Make this a rule), Take it back on what can still be taken back (5.10). On the side: the work on this app (now and earlier) and what waits for the user's folder |
 | **Map** | The one map (8.5), the draft with Save and Discard, What changed with Undo and Leave it out, and **the manual**, which is written from this map (W005): "Read the manual" opens it here |
-| **Work: <title>** | The current work. It has a track (proposal, plan, guide book, looks, design, steps, final check, your folder), the steps with commands and calls folded, the guide book and manual, the look picker when it's time to pick, the design, the hand-over buttons, and Earlier work. The tab is absent when nothing is being done |
-| **About** | Audits (units, Check now, grown folders, the two update buttons and "changed, not committed yet": 5.12), **Privacy and Gemini** (E36), **Mad Scientist** (5.13, non-strict apps only), rules (D9: also made from the conversation, E31), cost so far, activity on this app, requests and results history |
+| **Work: <title>** | The current work. It has a track (proposal, plan, guide book, looks, design, steps, final check, your folder), the steps with commands and calls folded, the guide book (with "only what v2 decided" filter: E79) and manual, the look picker when it's time to pick, the design, suggestions shown under "Try the app", with the report, and at group end for "much dearer later" (E84), the hand-over buttons, and Earlier work. The tab is absent when nothing is being done |
+| **About** | Audits (units, Check now, grown folders, the two update buttons and "changed, not committed yet": 5.12), **Privacy and Gemini** (E36), **Mad Scientist** (5.13, non-strict apps only), rules (D9: also made from the conversation, E31), suggestions list (E84), cost so far, activity on this app, requests and results history |
 
 
 There is no Requests tab and no Proposals tab (the user, 2026-12-17). A request is a message in the
@@ -1110,7 +1148,7 @@ replaces the copy. It:
 - skips virtual environments, `node_modules`, `.build-cache`, `lock.json`, `reply.lock`,
   `current_run.json`, `current_reply.json`, `gate.json`, `agy-gate.json`, `gate-*.json`,
   `settings-*.json`, the run-settings files (`run-settings.json`, `agy-run-settings.json`),
-  `state\phone\` (pairing key) and `*.tmp`. Writes `PAUSE` in the copy so dry tests never run live.
+  `state\phone\` (pairing key), `state\learn.json`, `state\stash\` and `*.tmp`. Writes `PAUSE` in the copy so dry tests never run live.
 - writes a list of what it copied and skipped to `v2-data\COPIED.md`.
 
 ### 9.2 Forward (`migrate`)
@@ -1173,7 +1211,7 @@ for going back after days of use:
   left out.
 
 What only v2 has is lost in reverse, and the command prints it: replies and app notes in
-timelines, `run_now.json`, Claude shelf entries. Going back means v1's folder as it was at the switch, plus what
+timelines, `run_now.json`, Claude shelf entries, `wishes`, `known.json`, `suggestions.json` and `use.json`. Going back means v1's folder as it was at the switch, plus what
 the reverse brings over from v2's week. The user chooses whether to bring it.
 
 ### 9.4 Facts
@@ -1412,17 +1450,17 @@ side stays Python's standard library only.
 - **The meeting place is untrusted input** (11.1): the PC writes only the Needs-you snapshot there,
   and applies an event only with a valid signature, from a paired device, for a stage still waiting
   and an action it offers, through the same checks as a page action.
-- **What v2 learns about the user** (5.14): chats are read on this PC by a Claude run only, and never copied into the data root. What comes out is on one page
-  that the user can read, change and delete. Strict apps are left out with their chats, and their use never counts for another app.
+- **What v2 learns about the user** (5.14): chats are pre-filtered on this PC (stripping strict apps' folders/subfolders/copies/WSL paths, `[learn] never`, v2/v1 runs, pasted/code/tool blocks, secrets/paths, `.mat`/`.gcf`, and messages naming strict apps) into a size-capped temp file outside `<data>` deleted on exit, never copied into `<data>` or `logs\`; the `learn` run runs on Claude with no shell and writes only proposed points to a temp file that Python merges into `about-me.md` (note: filtered Gemini chat excerpts leave the PC to Anthropic when `[learn] chats` is on). What comes out is on one page that the user can read, change and delete. Strict apps' use sums stay with their own runs only, and `flows.learn` drops non-slug IDs from use logs.
 - **Take it back** (5.10) restores only files its own journal copied, all inside the data root, and
   never over a file changed since.
 - **Runs:** v1's gate, deny rules, never-read lists, `extra_deny`, strict privacy (never to Gemini
   unless `allow_gemini = true`, and the copy check), the Ubuntu sandbox with its network rule,
   `IDLE_RUNNER=1` for agy, no questions, wrap-up and kill. **A run with a terminal never has a file in its folder that a
   deny rule or a never-read list covers:** this holds for every folder the run is given (`cwd` and `add_dirs`).
-  A file git doesn't track is taken out before the run and put back after; `state\` records what was taken out and where it is, so that recovery puts
-  it back after a crash. The run doesn't start when git tracks a covered file (`git show` would still show it), unless it works on a clean copy
-  made without that file and its history, and nothing is ever taken out of a folder that another run is using. Ubuntu's sandbox hides only the exact spelling of a path, and Windows' disk opens `NOTE.TXT` for `note.txt`, so a
+  A file git doesn't track is moved to `state\stash\<run_id>\` (outside `cwd`/`add_dirs`, skipped by `copy-data`, never following symlinks/junctions)
+  before the run and put back after (without overwriting a file created since); `state\` records what was taken out and where it is, so that
+  recovery puts it back after a crash. The run doesn't start when git tracks a covered file (`git show` would still show it), unless it works on a
+  clean copy made without that file and its history, and nothing is ever taken out of a folder that another run is using. Ubuntu's sandbox hides only the exact spelling of a path, and Windows' disk opens `NOTE.TXT` for `note.txt`, so a
   command could still read it (tried with Claude and Gemini on 2026-12-25; nothing outside the run's folder could be read in
   any spelling). While building, the internet is the package
   hosts only by default (and, for Android, Google's Maven, Gradle's plugins and `localhost`). The open internet
@@ -1488,3 +1526,7 @@ side stays Python's standard library only.
 - Fixed 5.12 against 4.5 (pure view models), 5.1 (forced pass runs one task), X048 and data-rule safety: kept page-open checks read-only (`git --no-optional-locks status --porcelain` with a timeout; copy mutations stay in pass upkeep); persisted upward audit-cascade state in `audit_cascade.json` and specified heading-absence fallback; ensured data-rule and `.mat`/`.gcf` files are never opened, never copied into *any* app's copy (not only strict) and never trigger audit refreshes; skipped secrets (X048) and symlinks/junctions (never followed); and defined plain-folder deletions, both-sides conflicts and real-clock quiet window (`time.time()`).
 - Hardened 5.13 against RECIPE 20.3 and closed builder ambiguities: enforced an explicit safe-settings allowlist and mechanical 20.3 refusal in `flows.trials`; isolated `v2\trials\<name>\` hidden tests from all builder folders/`add_dirs` and ran them post-build with internet off; clarified test-app phases (from copied fixed promises, no user approval stops); specified Mad Scientist's small-request vs large-build split, Needs-you pick stage (SPEC 7), other-family check of proposed new ways, `routine.json` storage, 409/no-phone/Strict-off rules, and non-blocking normal requests when `[trials] share` is spent.
 - Aligned 8.2 with 5.13: added Mad Scientist (non-strict apps only) to the About tab table and added turning `mad_scientist` off (and stopping open trials) when Strict is turned on.
+
+## Checked by Gemini Neon (2026-12-26), reviewing a17914d
+- Closed privacy leaks in 5.14 and 13: excluded strict apps' use sums from `guess`/`pretend`/`propose` and `learn`; passed filtered chat excerpts to `learn` via a size-capped temp file outside `<data>` deleted in `finally:` (never pasted into the prompt or copied into `<data>\logs\`); ran `learn` with no shell and Python-validated merge into `## What your chats show` (never overwriting `about-me.md` directly); widened chat exclusions to resolved Windows + WSL `/mnt/...` strict paths, all subfolders, copies, work folders, `[learn] never` subfolders, Gemini multi/unattributed workspaces, secrets/paths/emails, `.mat`/`.gcf` and messages naming strict apps; noted transparently that filtered Gemini excerpts go to Anthropic when `[learn] chats` is on; added `state\learn.json` (hashed chat IDs, normalized deleted-point fingerprints) and `state\stash\` to 3.5 and 9.1 (`copy-data` skip list); added ASCII slug validation and byte/symlink guards in `flows.learn` over `use.jsonl` (with app-specific canary acceptance tests and CLI/library scope); and pinned the final-check pretend user to Ubuntu's sandbox with internet off on the work copy / 3.2 made-up sample (staying on Claude for strict apps).
+- Fixed contradictions and missing cases in 3.2, 3.3, 3.5, 4.1, 4.4, 5.3, 5.11, 5.14, 7, 8.1, 8.2 and 9.3: replaced non-existent `taste.md` reference; added `ideas\wishes\<key>\` PNG drawings storage, `GET /idea/<key>/file/<path>` (PNG/download only, never raw HTML), and `suggestions` field in `wishes\<key>.json` seeded into `projects\<name>\suggestions.json` at `approve`; scoped `wishes` to new-app ideas with one-turn no-tool guesses, single-run lightweight grey sketches (≤3 visual points), fixed closed question kinds, 3.3 points always first/never auto-decided past 7, `"You decide"` neither hit nor miss, and guide tags covering plan-added/no-guess promises; added reply-lane limits and `settle` extraction to Play it in words; placed the final-check pretend-user runner in `wishes.py` (keeping `build.py` under 1,500 lines) and fed its findings into `final_fix`/`fix_check`; aligned 5.11's 20.5 throwaway runner (skip Look groups, 0-token post-check re-run, bounded retries); added E87 (urgency 2) and 5.13 pick (urgency 4) to section 7; added E79 filter and E84 suggestions to 8.2 (non-blocking at group end, Yes → change mid-build or request after); and updated 4.1 (`config.py`), 5.3 (band 7) and 9.3 (`unmigrate`).

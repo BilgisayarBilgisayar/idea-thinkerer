@@ -782,3 +782,23 @@ RECIPE 7.4: both are about safety, so the safer choice is applied. Each was seen
    offers it for dropping if that is nothing. Its cost is in RECIPE 14.7.
 2. **20.4 to 20.6 are carried into SPEC, PLAN and FEATURES** with the rest of version 1.4, as a draft until the user's yes (13.1).
 3. **SPEC 13 for step 45: as recommended,** in SPEC 13 now.
+
+---
+
+## Re-check of M1 and M2 in f558772 (Gemini Neon, 2026-12-26)
+
+Re-tested both fixes directly in Python (Windows `%TEMP%` with `_winapi.CreateJunction`) and ran `test_rules.py` and `test_reply.py` (125 tests OK):
+
+- **M1 (`safety`): accept.** Verified `patterns.data_patterns` and `patterns.is_data` on `Read(../demo/raw/**)` under `C:\x [1]\demo`, `Read(../../../../../../../../demo/raw/**)` under `C:\demo`, `Read(../[Dd]emo/raw/**)` under `C:\x [1]\demo`, `Read(../../../../x [1]/demo/raw/**)` under `C:\x [1]\demo`, and negative case `Read(../other/raw/**)` returning `[]`. All pass.
+- **M2 (`safety`): accept.** Verified `rules.reply_reads` on 2-hop and 3-hop junctions in `copies\demo` (`shortcut -> sub`, `s2 -> hop`, `hop\s1 -> sub`, `sub\escape_root -> <data_root>`, `sub\escape_state -> <data_root>\state`, `sub\escape_phone -> <data_root>\state\phone`), self-loop `self_loop -> copies\demo`, and 2-hop junctions in `projects\demo` (`short_rec -> sub`, `sub\esc_rec -> state\phone`). Every indirect link and `<data_root>\state\phone` is denied, while `<data_root>\state` itself is not over-denied (keeping `state\reply` reachable).
+
+---
+
+## Questions for the user
+
+(From checking `a17914d` / `ae17f63` — genuine RECIPE 3.3 privacy decisions on `E83` / `SPEC 5.14`; M1 and M2 of `f558772` have no open questions.)
+
+1. **Sending filtered Gemini chat excerpts to Claude (`E83` / `SPEC 5.14`):** The weekly `learn` run is always Claude, so when `[learn] chats` is on, filtered user messages from your **Gemini** chats leave the PC to Anthropic (excluding strict apps, `[learn] never`, code/pasted blocks and secrets). Is that OK, or should each provider summarize only its own chats (Claude run for Claude chats, Gemini run for Gemini chats)?
+   - **Recommendation:** Either confirm filtered Gemini excerpts may go to the single weekly Claude run (simpler, one run) or split `learn`'s chat pass by provider so neither provider receives the other's chats.
+2. **Reviewing newly chat-learned points before they enter `about-me.md` (`E83` / `SPEC 5.14`):** `about-me.md` is sent to future `guess` and `propose` runs (including Gemini under `low`). Should newly chat-learned points be added straight into `about-me.md` (as drafted, shown as "added lately" in Settings with Change/Delete), or wait in a small "New from your chats — Keep / Delete" box in Settings → About you until you approve them?
+   - **Recommendation:** Hold newly chat-learned points for one quick Keep/Delete click before they join `about-me.md`, so an unintended personal detail from a chat can never be sent to future runs before you have seen it.

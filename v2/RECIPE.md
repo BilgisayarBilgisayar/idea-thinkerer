@@ -906,7 +906,8 @@ how the app carries the recipe out: phases, records, players.
 | Part | Cost |
 |---|---|
 | Acceptance tests | about one more brief's worth of work per group |
-| Their trial before they are sealed (20.5, version 1.4) | one run of the fast model per group, and a second when the brief check changed them |
+| Their trial before they are sealed (20.5, version 1.4) | one run of the fast model per group with acceptance tests (kept until brief check ends so changed tests re-run at 0 tokens first; a second run only if a changed test fails) |
+| Finding out what the user wants (20.7, version 1.4) | five short no-tool fast-model guesses + one strong lineup + one fast pretend (+ at most one lightweight grey-sketch run for ≤3 visual points) per new-app idea, plus one final-check pretend-user run per build |
 | Fix checks | one short run, only when a must was found |
 | Owed checks | none: they would have run anyway |
 | Strict-app checks (2.3) | the other family's check runs (same as non-strict apps) |
@@ -1120,8 +1121,8 @@ A report that leaves something out looks the same as one with nothing to say, an
 that it can leave important details out of its final report. So every step report has these sections, in this order,
 each with at least one line, or `none`:
 
-`## Built` · `## Calls I made` · `## Doubts` · `## Caught before green` (18.4g) · `## Not tested` · `## Left undone` ·
-`## Tools`
+`## Built` · `## Calls I made` · `## Doubts` · `## Caught before green` (18.4g) · `## Not tested` ·
+`## Ideas this opened` (20.8, from version 1.4 / G5) · `## Left undone` · `## Tools`
 
 - **A program checks them.** The builder runs the check alongside the gates before finishing so it can complete its own
   report. **In the app**, the runner runs it as a post-step check (not a failing gate that discards green code or burns
@@ -1221,11 +1222,16 @@ documentation answers all three (P25; P19 was a first case).
 
 ### 20.5 Acceptance tests pass once before they are sealed
 
-Before the brief check, and again when that check changed them, the acceptance tests run against a small throwaway version of the
-step, written for that alone. Each must pass once, and fail on the code as it is before the step (an empty module for a new one).
-The throwaway version stays outside the work repo (never committed) and is deleted before the group's first step starts, so no
-builder ever sees it. In the app a run of the building family's fast model writes it, for every group, and the runner runs the tests. What this catches is counted
-(18.2), and 18.3 offers it for dropping if that is nothing.
+For every group that has acceptance tests (skipping Look groups, 6.2), before the brief check the acceptance tests run
+against a small throwaway version of the group's steps, written for that alone. Each must pass once, and fail on the code
+as it is before the step (an empty module for a new one). The throwaway version stays outside the work repo (never
+committed, built in the sandbox with the internet off and the same deny/strict rules) and is kept until the brief check
+finishes: if the brief check changed acceptance tests, the runner re-runs them on the existing throwaway first (0 tokens)
+and starts a second fast-model run only if a changed test fails. The throwaway folder is always deleted before the group's
+first step starts, so no builder ever sees it. If a test passes on the before-step code or still fails on the throwaway,
+the planner gets at most one fix pass and one re-trial; if it still fails, the runner flags it in the brief check's prompt
+rather than looping or sealing a broken test. In the app a run of the building family's fast model writes the throwaway,
+and the runner runs the tests. What this catches is counted (18.2), and 18.3 offers it for dropping if that is nothing.
 
 **Why:** G4's brief had one name that didn't exist, one lookup that could never work and one untrue sentence, all found this way (P20);
 the check's own changes to the tests hadn't been run (P23).
@@ -1243,28 +1249,39 @@ under 3.3 becomes a question in Needs you.
 ### 20.7 Finding out what the user wants (adds to 3 and 4.1)
 
 The user's decision of 2026-12-26: v2 gets all the ways that were found for this (`v2\trials\IDEAS.md`), so they weren't tried against each
-other. One path joins them, so that they don't each ask questions of their own:
+other. One path joins them for every **new-app idea** (proposals about an existing app go straight to `propose`, since the app already exists),
+so that they don't each ask questions of their own:
 
-1. **What is known already** is gathered: the page about the user, their earlier decisions, the sums of the use logs.
-2. **Five guesses.** Five runs of the fast model each write what the app should do. None sees another's. A strong run lines them up: what all
-   agree on is settled, what only one had becomes a suggestion (20.8), and the rest are the open points.
-3. **The pretend user,** a run that answers as the user would, takes the open points. For each it says how sure it is and what it knows it from.
-4. **The user gets only what is left:** at most seven points, the ones that change the app most first, as drawings where they can be seen. "You
-   decide" is always an answer. What is under 3.3 (money, privacy, deleting, installing) is always asked.
+1. **What is known already** is gathered: the page about the user, their earlier decisions, and the sums of **non-strict** apps' use logs.
+2. **Five guesses.** Five short, one-turn (no-tool) runs of the fast model each write what the app should do. None sees another's. A strong run
+   lines them up into points tagged with a kind from a fixed list: what all agree on is settled, what only one had becomes a suggestion (20.8),
+   and the rest are the open points.
+3. **The pretend user,** a fast-model run that answers as the user would, takes the open points. For each it says how sure it is and what it
+   knows it from.
+4. **The user gets only what is left:** at most seven points, with any 3.3 points (money, privacy, deleting, installing) **always first** and
+   followed by the points that change the app most. Visual points (at most 3, produced in one lightweight sketch run) get up to four drawings.
+   "You decide" is always an answer. A 3.3 point is **never** auto-decided when more than seven open points exist (any non-3.3 overflow is
+   decided and listed; if more than seven are 3.3, the rest wait for the guide book's 3.2).
    The drawings are plain sketches of what is on the screen and where, without colours or style. The look still comes last (14.2), after the user has
    tried the app.
 5. **The planner decides the small things alone,** and lists them.
-6. The proposal and the guide book follow. In the guide book each point says whether the user **said** it, v2 **knew** it (and from what), or v2
-   **decided** it.
+6. The proposal and the guide book follow. In the guide book each promise says whether the user **said** it, v2 **knew** it (and from what), or
+   v2 **decided** it (including plan-added promises and ideas written without guesses).
 
 Playing the app in a chat before it exists is offered at step 4, and never required.
 
-**When the pretend user may answer for the user:** its answer is written down before the user's. For each kind of question (looks, order, timing,
-words, amounts, ...) a program counts how often the two were the same. It answers alone only in a kind where 9 of the last 10 were. Until
-then it only puts the likely answer first. A point the user changes later counts as a miss.
+**When the pretend user may answer for the user:** its answer is written down before the user's. For each kind in the fixed closed list of
+question kinds (`looks`, `layout`, `flow`, `timing`, `wording`, `defaults`, `scope`, `data_shape` — never the 3.3 kinds) a program counts how
+often the user's chosen option matched the pretend user's. `"You decide"` counts as neither a hit nor a miss. It answers alone only in a kind
+where 9 of the last 10 user-answered points matched. Until then it only puts the likely answer first. An auto-settled point does not add a hit
+on silent approval; if the user changes it later (on the idea page or in the guide book), that appends a miss (so two misses drop the kind below
+9/10 and return it to asking the user).
 
-**It looks for mistakes too** (the user, 2026-12-26): at the final check it uses the finished app as the user would, alone and before anyone fixes,
-while the other family reads the code. The log says who found what. Where a run can't use the app (4.7), the report says so.
+**It looks for mistakes too** (the user, 2026-12-26): at a full final check it uses the finished app as the user would — in the sandbox with the
+internet off, on the work copy (and, for a strict app, the made-up sample of 3.2, never real data; staying on Claude under 2.3/5.5) — alone and
+before anyone fixes, beside (never replacing) the other family's code check. Its must and should findings go to `final_fix` and `fix_check`
+alongside the other family's, and it falls through after two failed tries (4.4). The log says who found what. Where a run can't use the app
+(e.g. a pure library, 4.7), the report says so.
 
 **Measured in use, not beforehand:** questions asked, hits, what the user changed after approving, and which part each point came from. What adds
 nothing comes up under 18.3.
@@ -1277,7 +1294,8 @@ The user's decision of 2026-12-26. While something is built, new ideas come from
   of what was built, what it would cost now, and what it would cost later. It is one of the sections 19.2 checks.
 - In the app they join the suggestions from the guesses (20.7), the pretend user and the use logs in one list for each app.
 - **Nobody builds one without the user's yes** (3.3), and nothing is built only to be offered.
-- The user sees the list when they try the app and with the report. One that would cost much more later is shown when its group ends.
+- The user sees the list when they try the app and with the report. One that would cost much more later is shown when its group ends (without
+  pausing the build: 3.3); saying yes during a build makes it a change, and after a build makes it a request.
 - Each answer is kept, with its reason if the user gave one. A no isn't offered again.
 - Now (building v2): from G5's first step on. The conductor shows them together when a group ends.
 
@@ -1329,3 +1347,9 @@ The user's decision of 2026-12-26. While something is built, new ideas come from
 - Fixed section 17's Changes table order so Version 1.3 comes before Version 1.4 (draft).
 - Fixed 20.5: required acceptance tests to fail on the code as it is before the step (an empty module for a new one, so steps editing existing modules work), and required the throwaway version to stay outside the work repo and be deleted *before* the group's first step starts (not "when the group is built") so no builder ever sees it.
 - Aligned 20.6 with 3.3, 7.4 and 19.2: limited `## Questions for the user` to user-owned decisions (3.3, taste, or changing a user decision) so checks don't turn routine calls into Needs-you stops, and matched 19.2's post-check handling for a missing section in the app. (Open questions on 20.5's cost in the app and carrying 20.4–20.6 into SPEC/PLAN/FEATURES under 13.3 are in `v2\steps\G4-check.md`.)
+
+## Checked by Gemini Neon (2026-12-26), reviewing a17914d
+- Aligned 19.2's ordered list of step-report sections with 20.8 by inserting `## Ideas this opened` between `## Not tested` and `## Left undone`.
+- Tightened 20.5 (and 14.7's cost table): skipped Look groups (no acceptance tests, 6.2), kept the sandboxed/network-off throwaway folder until brief check finishes so changed tests re-run at 0 tokens first (running a second fast-model pass only if a changed test fails) before deleting prior to step 1, and bounded failure to one planner fix + re-trial before flagging in the brief check's prompt.
+- Hardened 20.7 (and added it to 14.7's cost table): scoped the 5-guess path to new-app ideas (existing-app proposals go straight to `propose`) with non-strict use sums only; capped guesses to short one-turn no-tool runs and visual sketches to one lightweight run for at most 3 points; put 3.3 points first so they can never be auto-decided past the 7-point cap; pinned a fixed closed list of question kinds and exact `known.json` hit/miss rules (`"You decide"` neither hit nor miss; auto-settled points don't add silent hits while later user changes append misses); clarified guide tags cover plan-added promises and no-guess builds; and pinned the final-check pretend user to sandboxed/network-off execution on the work copy (and 3.2 made-up sample for strict apps, staying on Claude), feeding its findings into `final_fix`/`fix_check` beside (never replacing) the other family's check.
+- Clarified 20.8 so a "much dearer later" suggestion shown when a group ends does not pause the build (3.3), and saying yes mid-build creates a change (while after a build it creates a request).
