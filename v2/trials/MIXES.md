@@ -15,7 +15,42 @@ Claude (Opus 5.6), 2026-12-26, third version, after the user's third answer. Num
 - The user's idea: not eight mixes, but one stage after the other, and each stage starts from the winner of the one before. They also asked
   whether two options for each place are enough, and why the length of a brief isn't tried.
 
-**Still open:** the stages and their ways, the sizes, and the new estimate.
+- It was getting out of hand, so only one thing is tried before G5: **finding out what the user wants, with all six ways.** What the builder is
+  told is tried on v2's own briefs instead (the user's proposal). Everything else below waits.
+
+## Now, before G5: finding out what is wanted
+
+G5 builds the proposal (steps 35 to 37) and G6 the guide book (step 43), so this has to be known first. Nothing is built for it.
+
+1. The conductor writes three made-up ideas, one or two sentences each, and for each about ten short questions. **The user fills in the answers**
+   and adds what is missing. That is the envelope. (Earlier versions had the conductor draft the answers. Then the envelope would hold
+   the conductor's taste.)
+2. Six ways try to find out what is in it, each twice for each idea, 36 runs in all:
+   - **Today's way:** a proposal from the idea, the page about the user and what earlier decisions taught (`propose.md`); then the plan; then a
+     guide book of 150 to 300 lines with "Before you approve" and "Open questions for you" (`execute_guide.md`).
+   - One run decides alone.
+   - Five guesses in words.
+   - Five guesses and four drawings.
+   - The app is played in a chat first.
+   - The pretend user answers, and only what it is unsure of goes to the user.
+3. A small run holds the envelope and answers only what is asked. A program counts the points (below), the questions, how much the user would have
+   had to read, and the quota.
+4. What wins goes into G5's and G6's briefs. If nothing is clearly better, today's way stays.
+
+About 0.7 of a window, which is a guess. The real check R2 after G6 then shows it on a whole app.
+
+**What the builder is told, on v2's own steps.** This is X2 of `PROCESS.md`, from G6 on: half of a group's steps get a short brief. X1 (effort)
+still runs in G5, and two changes at a time would hide each other. A step that fails with a short brief is tried again with the usual one. Not
+every fault fails at once, so what the group check finds for each step counts too. Steps about privacy, rules and the user's data keep the
+long brief (RECIPE 20.3). A skeleton in code can follow in the same way, and a film set with the pages of G10.
+
+**New ideas** go to the end of this file, without a discussion, until a test shows that one is needed.
+
+---
+
+# Later
+
+Everything from here on waits. Most of it is work for v2's own trials (SPEC 5.13), in idle time.
 
 ## What holds in every build
 
@@ -126,3 +161,7 @@ A change to the recipe, so Gemini checks it (13.2) before G5's brief. For the se
 > conductor shows them together when a group ends; one that would cost much more later is shown at once. Each answer is kept, with its reason
 > if the user gave one, so that v2 learns what they like. In the app the same holds for every app it builds, with the pretend user as a second
 > source.
+
+## New ideas since then
+
+None yet.
