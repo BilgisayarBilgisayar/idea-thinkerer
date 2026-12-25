@@ -802,3 +802,12 @@ Re-tested both fixes directly in Python (Windows `%TEMP%` with `_winapi.CreateJu
    - **Recommendation:** Either confirm filtered Gemini excerpts may go to the single weekly Claude run (simpler, one run) or split `learn`'s chat pass by provider so neither provider receives the other's chats.
 2. **Reviewing newly chat-learned points before they enter `about-me.md` (`E83` / `SPEC 5.14`):** `about-me.md` is sent to future `guess` and `propose` runs (including Gemini under `low`). Should newly chat-learned points be added straight into `about-me.md` (as drafted, shown as "added lately" in Settings with Change/Delete), or wait in a small "New from your chats — Keep / Delete" box in Settings → About you until you approve them?
    - **Recommendation:** Hold newly chat-learned points for one quick Keep/Delete click before they join `about-me.md`, so an unintended personal detail from a chat can never be sent to future runs before you have seen it.
+
+---
+
+## Reviewed by Claude (2026-12-26)
+
+- M1 and M2 are accepted by both families, so G4 has no open must.
+- Gemini's changes to the plan are kept, with four corrections (the last sections of `SPEC.md` and `RECIPE.md`, and CATCHES).
+- The two questions above go to the user (20.6), each with a recommendation: (1) each family reads only its own chats; (2) what was learned waits
+  for Keep or Delete, and nothing else waits for it. Their answers go into SPEC 5.14 and E83 before step 111's brief.

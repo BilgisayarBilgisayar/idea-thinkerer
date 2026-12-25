@@ -1277,7 +1277,7 @@ where 9 of the last 10 user-answered points matched. Until then it only puts the
 on silent approval; if the user changes it later (on the idea page or in the guide book), that appends a miss (so two misses drop the kind below
 9/10 and return it to asking the user).
 
-**It looks for mistakes too** (the user, 2026-12-26): at a full final check it uses the finished app as the user would — in the sandbox with the
+**It looks for mistakes too** (the user, 2026-12-26): at every final check, light or full, it uses the finished app as the user would — in the sandbox with the
 internet off, on the work copy (and, for a strict app, the made-up sample of 3.2, never real data; staying on Claude under 2.3/5.5) — alone and
 before anyone fixes, beside (never replacing) the other family's code check. Its must and should findings go to `final_fix` and `fix_check`
 alongside the other family's, and it falls through after two failed tries (4.4). The log says who found what. Where a run can't use the app
@@ -1353,3 +1353,7 @@ The user's decision of 2026-12-26. While something is built, new ideas come from
 - Tightened 20.5 (and 14.7's cost table): skipped Look groups (no acceptance tests, 6.2), kept the sandboxed/network-off throwaway folder until brief check finishes so changed tests re-run at 0 tokens first (running a second fast-model pass only if a changed test fails) before deleting prior to step 1, and bounded failure to one planner fix + re-trial before flagging in the brief check's prompt.
 - Hardened 20.7 (and added it to 14.7's cost table): scoped the 5-guess path to new-app ideas (existing-app proposals go straight to `propose`) with non-strict use sums only; capped guesses to short one-turn no-tool runs and visual sketches to one lightweight run for at most 3 points; put 3.3 points first so they can never be auto-decided past the 7-point cap; pinned a fixed closed list of question kinds and exact `known.json` hit/miss rules (`"You decide"` neither hit nor miss; auto-settled points don't add silent hits while later user changes append misses); clarified guide tags cover plan-added promises and no-guess builds; and pinned the final-check pretend user to sandboxed/network-off execution on the work copy (and 3.2 made-up sample for strict apps, staying on Claude), feeding its findings into `final_fix`/`fix_check` beside (never replacing) the other family's check.
 - Clarified 20.8 so a "much dearer later" suggestion shown when a group ends does not pause the build (3.3), and saying yes mid-build creates a change (while after a build it creates a request).
+
+## Reviewed by Claude (2026-12-26)
+- Gemini's changes of 2026-12-26 are kept, with one put back: the pretend user looks at **every** finished build (20.7), not only where the
+  other family's check is a full one. The user decided that both look for mistakes, and 14.7 already counts one such run per build.

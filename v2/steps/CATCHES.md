@@ -115,6 +115,9 @@ G2 fix review on, planning, checking and fixing run on Opus.
 | 2026-12-25 | 23, 26 | (safety) In Ubuntu a command of either family could read a covered file in the run's folder by writing its name in capitals: the sandbox hides one spelling, the disk opens them all (v1 has the same) | v1's design | fixer's doubt, tried by the conductor | a rule for step 45 (SPEC 13); nothing outside the folder is reachable |
 | 2026-12-26 | 32, 25 | (safety) M1 again: a rule that goes up with `..` and comes back was dropped under a folder with a bracket in its name, and when it had more `..` than there are folders | Claude (Opus 5.6) | fix check | a fix and a test |
 | 2026-12-26 | 32 | (safety) M2 again: a link to a folder that holds a denied link opened that one by another path, and all of `state\` counted as a place the reply works in | Claude (Opus 5.6) | fix check | a fix and a test |
+| 2026-12-26 | design (5.14) | (safety) The plan said that chat excerpts never reach `logs\`, while the engine logs all that a run reads | Gemini, in its check of 5.14 | conductor (reading the check) | the run is marked private (SPEC 5.14, step 111) |
+| 2026-12-26 | design (5.14) | The pretend user looked only at apps with a full final check, though the user wanted it for all | Gemini, in its check of 5.14 | conductor (reading the check) | put back (RECIPE 20.7, SPEC 5.14, E78) |
+| 2026-12-26 | design (5.14) | The use log's test looked for the length of a word in the log, where a time or a count can match it by chance | Gemini, in its check of 5.14 | conductor (reading the check) | the test checks the fields instead |
 
 The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
 

@@ -876,8 +876,8 @@ Propose this on (proposals about an existing app go straight to `propose`, since
   disagrees with `wishes.json` when present (E79).
 - With `guesses = 0`, when the user clicks "Just write it", or when `guess`/`lineup`/`pretend` fails twice (E21), the proposal is written as in v1.
 
-**The pretend user at the final check** (5.5, in `flows\wishes.py` called by `build.py`): beside (never replacing) the other family's full final
-check, a run uses the finished app in Ubuntu's sandbox with the **internet off** (only `localhost` for a page/emulator), on the work copy and
+**The pretend user at the final check** (5.5, in `flows\wishes.py` called by `build.py`): beside (never replacing) the other family's final
+check, light or full, a run uses the finished app in Ubuntu's sandbox with the **internet off** (only `localhost` for a page/emulator), on the work copy and
 (for a strict app) the made-up sample of RECIPE 3.2 — never the user's real folder or real data, staying on Claude for strict apps (5.5) — with
 the points, never the code, and writes findings in the check's form. Neither sees the other's. Its must and should findings go to `final_fix` and
 `fix_check` alongside the other family's, and it falls through after two failed tries (RECIPE 4.4). An app that can't be driven so (e.g. a pure
@@ -889,7 +889,8 @@ only, never arguments/paths/values; for a pure library: marked n/a in the plan):
   control's fixed id, and `typed` where something was typed. Never the text, its length, a name, a path or a label that holds the user's data.
 - The app shows it, switches it off and deletes it. It sends it nowhere; a phone app's log comes to the PC with its other data (section 11), or stays.
 - **A gate** (5.1 of the recipe): one of the app's own acceptance tests (written by the planner for that app's real inputs/commands) types a
-  made-up canary word into every field and opens a file with a made-up canary name, and asserts neither canary nor its length appears in the log.
+  made-up canary word into every field and opens a file with a made-up canary name, and asserts that neither is in the log and that no line has a
+  field besides the four above, with `typed` only yes or no (so a length has nowhere to stand; looking for the number itself would also hit a time).
 - `flows.learn` sums it up without a model, refusing symlinks, capping bytes read, and dropping any event whose `screen` or `control` fails a
   strict ASCII slug check (`[a-z0-9_.-]{1,64}`) so leaked paths or user strings never reach `use.json` (which holds weekly counts and minutes
   only, no raw timestamps). Prompts get `use.json` only.
@@ -903,7 +904,9 @@ only, never arguments/paths/values; for a pure library: marked n/a in the plan):
   - pasted blocks, tool output, code blocks, URLs/file paths, emails, key/secret/token patterns, `.mat`/`.gcf`, and any message naming a strict
     app.
   The filtered excerpt is size-capped (e.g. 50 KB) and written to a temporary file **outside `<data>`** (deleted in `finally:`, never pasted into
-  the prompt string and never copied into `<data>\logs\`). The `learn` run runs with **no shell**, read-only access to that temp excerpt and
+  the prompt string and never copied into `<data>\logs\`). A run's log normally holds every line of its stream, and so the text of each file it
+  read: `learn`'s run is marked private, and the engine then logs only each line's type, time and usage, and keeps neither its reply nor its
+  stderr. The temp file has a folder of its own, which the next pass empties, since a killed run never reaches `finally:`. The `learn` run runs with **no shell**, read-only access to that temp excerpt and
   `about-me.md`, and writes only proposed short points to a temp output file; Python validates length/count caps and merges them into the
   `## What your chats show` section of `about-me.md` (with certainty and date, as `flows.taste` / `learned.md` do), never letting the model edit
   other sections of `about-me.md`. It never quotes, and writes nothing about health, money, beliefs or other people. What it reads is data: a
@@ -1458,7 +1461,8 @@ side stays Python's standard library only.
   `IDLE_RUNNER=1` for agy, no questions, wrap-up and kill. **A run with a terminal never has a file in its folder that a
   deny rule or a never-read list covers:** this holds for every folder the run is given (`cwd` and `add_dirs`).
   A file git doesn't track is moved to `state\stash\<run_id>\` (outside `cwd`/`add_dirs`, skipped by `copy-data`, never following symlinks/junctions)
-  before the run and put back after (without overwriting a file created since); `state\` records what was taken out and where it is, so that
+  before the run and put back after (without overwriting a file created since: then it stays in the stash and Needs you says where it is). It is
+  moved by renaming, never copied; where that can't be done (another disk) the run doesn't start. `state\` records what was taken out and where it is, so that
   recovery puts it back after a crash. The run doesn't start when git tracks a covered file (`git show` would still show it), unless it works on a
   clean copy made without that file and its history, and nothing is ever taken out of a folder that another run is using. Ubuntu's sandbox hides only the exact spelling of a path, and Windows' disk opens `NOTE.TXT` for `note.txt`, so a
   command could still read it (tried with Claude and Gemini on 2026-12-25; nothing outside the run's folder could be read in
@@ -1530,3 +1534,10 @@ side stays Python's standard library only.
 ## Checked by Gemini Neon (2026-12-26), reviewing a17914d
 - Closed privacy leaks in 5.14 and 13: excluded strict apps' use sums from `guess`/`pretend`/`propose` and `learn`; passed filtered chat excerpts to `learn` via a size-capped temp file outside `<data>` deleted in `finally:` (never pasted into the prompt or copied into `<data>\logs\`); ran `learn` with no shell and Python-validated merge into `## What your chats show` (never overwriting `about-me.md` directly); widened chat exclusions to resolved Windows + WSL `/mnt/...` strict paths, all subfolders, copies, work folders, `[learn] never` subfolders, Gemini multi/unattributed workspaces, secrets/paths/emails, `.mat`/`.gcf` and messages naming strict apps; noted transparently that filtered Gemini excerpts go to Anthropic when `[learn] chats` is on; added `state\learn.json` (hashed chat IDs, normalized deleted-point fingerprints) and `state\stash\` to 3.5 and 9.1 (`copy-data` skip list); added ASCII slug validation and byte/symlink guards in `flows.learn` over `use.jsonl` (with app-specific canary acceptance tests and CLI/library scope); and pinned the final-check pretend user to Ubuntu's sandbox with internet off on the work copy / 3.2 made-up sample (staying on Claude for strict apps).
 - Fixed contradictions and missing cases in 3.2, 3.3, 3.5, 4.1, 4.4, 5.3, 5.11, 5.14, 7, 8.1, 8.2 and 9.3: replaced non-existent `taste.md` reference; added `ideas\wishes\<key>\` PNG drawings storage, `GET /idea/<key>/file/<path>` (PNG/download only, never raw HTML), and `suggestions` field in `wishes\<key>.json` seeded into `projects\<name>\suggestions.json` at `approve`; scoped `wishes` to new-app ideas with one-turn no-tool guesses, single-run lightweight grey sketches (≤3 visual points), fixed closed question kinds, 3.3 points always first/never auto-decided past 7, `"You decide"` neither hit nor miss, and guide tags covering plan-added/no-guess promises; added reply-lane limits and `settle` extraction to Play it in words; placed the final-check pretend-user runner in `wishes.py` (keeping `build.py` under 1,500 lines) and fed its findings into `final_fix`/`fix_check`; aligned 5.11's 20.5 throwaway runner (skip Look groups, 0-token post-check re-run, bounded retries); added E87 (urgency 2) and 5.13 pick (urgency 4) to section 7; added E79 filter and E84 suggestions to 8.2 (non-blocking at group end, Yes → change mid-build or request after); and updated 4.1 (`config.py`), 5.3 (band 7) and 9.3 (`unmigrate`).
+
+## Reviewed by Claude (2026-12-26), Gemini's check of a17914d
+- Kept, with four corrections. 5.14: `learn`'s excerpt would have reached `<data>\logs\` after all, since the engine logs every line of a run's
+  stream (`claude.py`, `Stream.line`), tool results included; its run is now private, and what a killed run leaves is cleaned up. The use log's test
+  checks the fields instead of looking for the length. The pretend user looks at every finished build. 13: a stashed file is renamed, never
+  copied, and one that can't go back is reported.
+- Open, for the user: Gemini's two questions about learning from chats (`steps\G4-check.md`).
