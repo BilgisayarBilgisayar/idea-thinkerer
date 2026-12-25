@@ -906,6 +906,7 @@ how the app carries the recipe out: phases, records, players.
 | Part | Cost |
 |---|---|
 | Acceptance tests | about one more brief's worth of work per group |
+| Their trial before they are sealed (20.5, version 1.4) | one run of the fast model per group, and a second when the brief check changed them |
 | Fix checks | one short run, only when a must was found |
 | Owed checks | none: they would have run anyway |
 | Strict-app checks (2.3) | the other family's check runs (same as non-strict apps) |
@@ -948,7 +949,7 @@ lines, then the G2 group check's findings and what came of them.
 | 2026-12-19 | Carried into SPEC.md, PLAN.md and FEATURES.md (E39–E60); V2-PROMPT 6, 7 and 9 and PLAN's "How each step goes" now point here (14.6); the format of a `## Checked by` section moved here from V2-PROMPT 7 (7.1) | one home for the process |
 | 2026-12-21 | **Version 1.2:** the process log (18.2), how a log line becomes a change (18.3), and nine rules from building G3 (18.4). Drafted 2026-12-20, checked by Gemini and approved by the user on 2026-12-21, who set how often the summary comes: every 3 groups, and at once for a single high-weight item (18.1). Carried into SPEC.md, PLAN.md and FEATURES.md (E61–E64) on 2026-12-25 | the user's decision of 2026-12-20 (18.1); the process log of G3 (P1–P12) |
 | 2026-12-25 | **Version 1.3:** section 19. The user approved its parts, and Gemini checked it with SPEC.md, PLAN.md and FEATURES.md (E67–E70), which carry it, the same day. In effect from G4 | Claude Opus 5.6's review of v2 on 2026-12-25, and the user's answers to it |
-| 2026-12-25 | **Version 1.4, a draft:** section 20, trials (E75, E76) and three rules from G4 (20.4 to 20.6). Waits for Gemini's check and the user's yes | the user's decisions of 2026-12-25; P19, P20, P23, P24 and P25 of the process log |
+| 2026-12-25 | **Version 1.4, a draft:** section 20, trials (E75, E76) and three rules from G4 (20.4 to 20.6); on 2026-12-26 also finding out what the user wants (20.7) and ideas on the way (20.8). Carried into SPEC.md, PLAN.md and FEATURES.md (E77–E87) that day. Waits for Gemini's check of the new parts and the user's yes | the user's decisions of 2026-12-25 and 2026-12-26; P19, P20, P23, P24 and P25 of the process log |
 
 ---
 
@@ -1178,10 +1179,11 @@ test with the PC out of reach (6.4).
 
 ---
 
-## 20. Version 1.4 (draft): trials, and three rules from G4
+## 20. Version 1.4 (draft): trials, three rules from G4, and knowing the user
 
 Drafted by Claude Opus 5.6 on 2026-12-25. The trials are the user's decisions of that day (20.1); how they are carried out, and
-20.4 to 20.6, wait for Gemini's check (13.2) and the user's yes (13.1).
+20.4 to 20.6, wait for Gemini's check (13.2) and the user's yes (13.1). 20.7 and 20.8 are the user's decisions of 2026-12-26, drafted that day by
+Claude Opus 5.6; how they are carried out waits for the same check and yes. Gemini checked 20.1 to 20.6 on 2026-12-25.
 
 ### 20.1 The user's decisions (2026-12-25)
 
@@ -1222,7 +1224,8 @@ documentation answers all three (P25; P19 was a first case).
 Before the brief check, and again when that check changed them, the acceptance tests run against a small throwaway version of the
 step, written for that alone. Each must pass once, and fail on the code as it is before the step (an empty module for a new one).
 The throwaway version stays outside the work repo (never committed) and is deleted before the group's first step starts, so no
-builder ever sees it. In the app a run of the planner's model writes it, and the runner runs the tests.
+builder ever sees it. In the app a run of the building family's fast model writes it, for every group, and the runner runs the tests. What this catches is counted
+(18.2), and 18.3 offers it for dropping if that is nothing.
 
 **Why:** G4's brief had one name that didn't exist, one lookup that could never work and one untrue sentence, all found this way (P20);
 the check's own changes to the tests hadn't been run (P23).
@@ -1236,6 +1239,45 @@ questions. The conductor passes on each question with a recommendation, and neve
 under 3.3 becomes a question in Needs you.
 
 **Why:** two questions stood only in a chat answer, and one of them was settled without the user (P24).
+
+### 20.7 Finding out what the user wants (adds to 3 and 4.1)
+
+The user's decision of 2026-12-26: v2 gets all the ways that were found for this (`v2\trials\IDEAS.md`), so they weren't tried against each
+other. One path joins them, so that they don't each ask questions of their own:
+
+1. **What is known already** is gathered: the page about the user, their earlier decisions, the sums of the use logs.
+2. **Five guesses.** Five runs of the fast model each write what the app should do. None sees another's. A strong run lines them up: what all
+   agree on is settled, what only one had becomes a suggestion (20.8), and the rest are the open points.
+3. **The pretend user,** a run that answers as the user would, takes the open points. For each it says how sure it is and what it knows it from.
+4. **The user gets only what is left:** at most seven points, the ones that change the app most first, as drawings where they can be seen. "You
+   decide" is always an answer. What is under 3.3 (money, privacy, deleting, installing) is always asked.
+5. **The planner decides the small things alone,** and lists them.
+6. The proposal and the guide book follow. In the guide book each point says whether the user **said** it, v2 **knew** it (and from what), or v2
+   **decided** it.
+
+Playing the app in a chat before it exists is offered at step 4, and never required.
+
+**When the pretend user may answer for the user:** its answer is written down before the user's. For each kind of question (looks, order, timing,
+words, amounts, ...) a program counts how often the two were the same. It answers alone only in a kind where 9 of the last 10 were. Until
+then it only puts the likely answer first. A point the user changes later counts as a miss.
+
+**It looks for mistakes too** (the user, 2026-12-26): at the final check it uses the finished app as the user would, alone and before anyone fixes,
+while the other family reads the code. The log says who found what. Where a run can't use the app (4.7), the report says so.
+
+**Measured in use, not beforehand:** questions asked, hits, what the user changed after approving, and which part each point came from. What adds
+nothing comes up under 18.3.
+
+### 20.8 Ideas on the way
+
+The user's decision of 2026-12-26. While something is built, new ideas come from what is there already.
+
+- Every step report has a section `## Ideas this opened`, after `## Not tested`, with at most three lines, or `none`: what is now nearly free because
+  of what was built, what it would cost now, and what it would cost later. It is one of the sections 19.2 checks.
+- In the app they join the suggestions from the guesses (20.7), the pretend user and the use logs in one list for each app.
+- **Nobody builds one without the user's yes** (3.3), and nothing is built only to be offered.
+- The user sees the list when they try the app and with the report. One that would cost much more later is shown when its group ends.
+- Each answer is kept, with its reason if the user gave one. A no isn't offered again.
+- Now (building v2): from G5's first step on. The conductor shows them together when a group ends.
 
 ---
 

@@ -240,7 +240,14 @@ press **Update my folder**, and their git history keeps the version before.
 - **Your projects:** the app works on its own copy and never writes in your folder until you press
   "Update my folder". Audits keep up, every app has a map, and you can make small requests and
   bigger changes.
-- **Learning about you,** attachments, the manual, costs, day and night, the safety rules, Order 66,
+- **Finding out what you want** (new, 12-26): v2 makes five guesses about your idea and asks you only where they differ, at most seven quick
+  questions. The more often it guesses your answers right, the less it asks. The guide book says for each point whether you said it, v2 knew
+  it, or v2 decided it.
+- **Learning about you** (more of it, 12-26): from the looks you pick, your decisions, how you use the apps v2 builds, and what you write to Claude
+  and Gemini. All of it ends up on one page you can read, change and delete, and strict apps are left out.
+- **Suggestions** (new, 12-26): while an app is built or used, ideas for it are collected, also from how you use another app. Nothing is built from
+  them until you say yes.
+- Attachments, the manual, costs, day and night, the safety rules, Order 66,
   and recovery after a crash.
 - **Everything you have made.** Every idea, proposal, plan, conversation, map and look moves to v2.
   A test checks that the facts are the same before and after the move, and after moving back.
@@ -249,9 +256,9 @@ press **Update my folder**, and their git history keeps the version before.
 
 1. **v1 keeps running** the whole time. v2 is built beside it (a separate folder, branch `v2`), on a
    copy of your data, and never writes in v1's folder.
-2. **108 steps in 16 groups** (PLAN.md). Each step is at most about 10% of a window, with its tests.
-   All of it is now estimated at **about 11.9 full 5-hour windows** of Claude's quota, and about 9.2 of them are still to
-   come (12-25). The first figure, 7.6, left out the fixes after each check. It is worked out again after each group.
+2. **112 steps in 16 groups** (PLAN.md). Each step is at most about 10% of a window, with its tests.
+   All of it is now estimated at **about 12.4 full 5-hour windows** of Claude's quota, and about 9.2 of them are still to
+   come (12-26). The first figure, 7.6, left out the fixes after each check. It is worked out again after each group.
    Gemini's checks use Gemini's quota.
 3. **You try v2** on the copy. You **pick its look** from three after the switch.
 4. **Side by side:** for at least a day, v2 makes its decisions on your real data next to v1 without

@@ -1,7 +1,8 @@
 # Idea thinkerer v2: the plan
 
 Written for the builders (Claude builds, Gemini checks each brief) and for the user's approval. It
-puts `SPEC.md` in order: 108 steps in 16 groups. One brief covers each group. Every step is
+puts `SPEC.md` in order: 112 steps in 16 groups. One brief covers each group. A step's number says when it was planned, its
+group when it is built: 109 to 112 belong to G5. Every step is
 at most about 10% of a 5-hour window. Migration and the side-by-side run come before the switch;
 G16, the new look (steps 90–96) and G15 come after it.
 
@@ -13,13 +14,13 @@ FEATURES lines its tests name.
 
 **Cost,** in % of a 5-hour window (worked out again after each group, RECIPE 19.3):
 
-| | All of v2 | Still to do after G3 (2026-12-25) |
+| | All of v2 | Still to do after G4 (2026-12-26) |
 |---|---|---|
-| The steps | 711 | 538 |
-| The 16 briefs, each with its acceptance tests (RECIPE 14.7) | 192 | 156 |
-| The fixes after each group's check: a third of the steps, as G3's took (34 for 102) | 237 | 179 |
-| The real checks R1 (twice) and R2 (RECIPE 19.1) | 45 | 45 |
-| **Together** | **1,185 (about 11.9 full windows)** | **918 (about 9.2 full windows)** |
+| The steps | 751 | 548 |
+| The 16 briefs, each with its acceptance tests (RECIPE 14.7) | 192 | 144 |
+| The fixes after each group's check: a third of the steps, as G3's took (34 for 102) | 250 | 183 |
+| The real checks R1 (twice, one done) and R2 (RECIPE 19.1) | 45 | 40 |
+| **Together** | **1,238 (about 12.4 full windows)** | **915 (about 9.2 full windows)** |
 
 The step estimates follow v1's own (`[costs]`: a step 4–5%, a brief 5–6%). The figure for fixes rests on one group, so it
 is the least certain. Gemini's checks use Gemini's quota, not Claude's (in the app, RECIPE 4.6 and 19.3 count both
@@ -31,9 +32,12 @@ prompt of a built flow says `lab\`.
 
 **The user's answers** of 2026-12-17 to every item of GUIDE.md's "Before you approve" are built in.
 
-**A pause after G4** (the user, 2026-12-25): before G5's brief, very different ways to build compete on small test apps
-(`v2\trials\START.md`), in at most three rounds, about 2 to 3 full windows that the table above doesn't count. What wins changes
-RECIPE and this plan from G5 on; the test apps are step 107's, built earlier.
+**No competition before G5** (the user, 2026-12-26). The pause after G4 for a competition of pipelines ended without one: v2 gets all the ways of
+finding out what the user wants (steps 109 to 112), so there was nothing to choose between. The other ideas wait in `v2\trials\MIXES.md`, for
+trials after the switch (G16). A short brief is tried on half of G6's steps (`PROCESS.md`, X2).
+
+**With G5's first step** the report gate (`test_reports.py`) asks for `## Ideas this opened` too (RECIPE 20.8), and a script runs the test files side by side
+(`PROCESS.md`, P29). Both are the conductor's, in the brief's commit.
 
 **The order after the switch** (the user's answers of 2026-12-25): G16 (trials) comes first, since the pipeline matters most to the
 user. Then the new look (steps 90–96; step 89, trying v2, stays before the switch), then G15. Until its new look, v2 keeps v1's
@@ -108,32 +112,37 @@ Claude on Windows and in Ubuntu (including real stream/`--version` parsing and a
 (including `agy usage --json` and a spaced path), normal-exit/wrap-up/kill cleanup, and a reply beside a run, for real,
 on throwaway folders (RECIPE 19.1; about 5%).
 
-### G5. Ideas and rules (steps 35–40, about 42% of a window)
+### G5. Ideas and rules (steps 35–40 and 109–112, about 76% of a window)
 
-From an idea line to an approved app; the rules every run follows.
+From an idea line to an approved app, knowing the user as well as possible on the way (SPEC 5.14); the rules every run follows. Built in the order
+of the table.
 
 | Step | What it builds and tests | Done when | Lines | ≈ % |
 |---|---|---|---|---|
 | 35 Propose | `flows\proposal.py`: the propose task and prompt, settle, the inbox link, attachments moved, learning from decisions | a fake propose run writes a proposal that reads as PROPOSED | 6 | 7 |
+| 109 Guesses and open points | `flows\wishes.py`: five guesses, lining them up, the open points as a stage with drawings and "You decide", the points for the proposal; approval carries them along (5.14) | five fake guesses give settled, open and only-one points; at most 7 are asked; with no guesses the proposal is written as in v1 | 1 | 9 |
+| 110 The pretend user, and playing an app in words | `flows\wishes.py`: its answer before the user's, the hits by kind, when it may answer alone, a later change as a miss; Play it in words in the reply lane | below 9 of the last 10 it settles nothing, and never a point about money, privacy, deleting or installing; playing writes no file | 2 | 9 |
 | 36 Decide and approve | `flows\proposal.py`: revise, approve (an idea becomes an app: SPEC 3.3), reject, ask for changes, proposals about an app; the approval card with what it becomes already picked (E42) | a crash in the middle of an approval is finished by the next pass | 5 | 8 |
 | 37 The shelf and taste | The shelf with Propose this and Give me ideas, filled by the weekly suggestion run (D2, E30), `flows\taste.py` | a week's run fills the shelf; nothing is proposed without Propose this; a hold on suggestions holds it | 9 | 6 |
+| 111 Learning from chats and use | `flows\learn.py`: the user's own words from Claude's and Gemini's chats, the weekly run and its section of `about-me.md`, the sums of the use logs, what is never read | pasted text, v2's own runs and a strict app's chats never reach the prompt; a deleted point doesn't come back; an app's log is only ever read by the program | 1 | 9 |
+| 112 Suggestions | `flows\suggestions.py`: the list, its four sources, when it is shown, yes as a request, no with its reason; suggestions from one app's use for another | nothing is built without a yes; a no isn't offered again; a strict app's use reaches no other app | 2 | 7 |
 | 38 Rules | `flows\rules.py`: commands, internet, sites, tools, privacy, per work and per app, history, apply to all work, exec rules in prompts; internet while building: the package hosts by default (E58) | v1's rules tests' cases pass; Apply to all work writes the rule once | 50 | 9 |
 | 39 Privacy and data rules | `flows\rules.py`: never-read, extra_deny, data patterns, strict privacy, deny rules for runs | a strict app's data never appears in any run's allowed paths | 14 | 6 |
 | 40 A rule from the conversation, and the privacy switches | the reply's Rule: line, Make this a rule, saving it through `flows\rules.py` with its history (D9, E31); About's Strict and Let Gemini switches (E36): stricter at once, looser only after the confirmation, the copy refreshed for the new data rules; a strict app's own check switch (E41) | a rule made from a message shows under About and in the next run's rules | 3 | 6 |
 
-### G6. Build (steps 41–48, about 66% of a window)
+### G6. Build (steps 41–48, about 70% of a window)
 
 The phases of a piece of work, form to report.
 
 | Step | What it builds and tests | Done when | Lines | ≈ % |
 |---|---|---|---|---|
 | 41 What it becomes | `flows\form.py` and build environments (page, Windows program, Android app, emulator); the gates of an app v2 builds (E60) | v1's buildenv cases pass; each kind's start gate passes on a fixture app | 22 | 7 |
-| 42 Plan and checks | `flows\build.py`: form, plan (drawing the map, and naming the app's language with its reason: E37), plan check by the other family (E19), skipped checks recorded; the test command, packages, reach and promise list (E44) | a Claude plan gets a Gemini check, a strict one gets 'skipped' with its reason; a plan without its language line is sent back (or its test command, or its promise list) | 50 | 8 |
-| 43 The guide book | `flows\guide.py`: the guide phase, drafts, approval with the map, rule changes in the guide; everything asked up front, an owed plan check noted (E43); what a phone side does with the PC off (E70) | an approved guide stays approved after a byte-identical migration; a plan with a phone side but no "works with the PC off" promise is sent back | 12 | 7 |
-| 44 Briefs | `flows\build.py`: the group check of the last group (E38), brief and brief check, groups, efforts, drafts, map code lines; one family per group (E40); the acceptance tests, written, checked and sealed (E45); the silent questions and the recipe version (E56) | a brief never spans function and Look steps; a second group's brief waits for the group check of the first, a one-group item has none; a brief without its acceptance tests or silent questions is sent back | 8 | 9 |
-| 45 Steps | `flows\build.py`: step (with the shared start), ticks, BLOCKED, `flows\investigate.py` and calls; the runner's own gates after each step, ticking only after them (E46); the report's sections, and safety doubts settled before the next step (E68); no covered file in the folder of a run with a terminal (SPEC 13) | a blocked step gets INVESTIGATE.md and a Needs-you stage; a run that says green but isn't is a failed try; a report without a section is named in the group check's prompt | 24 | 10 |
+| 42 Plan and checks | `flows\build.py`: form, plan (drawing the map, and naming the app's language with its reason: E37), plan check by the other family (E19), skipped checks recorded; the test command, packages, reach and promise list (E44); the use log as a promise of every app (E81); a check's questions for the user (E87) | a Claude plan gets a Gemini check, a strict one gets 'skipped' with its reason; a plan without its language line is sent back (or its test command, or its promise list) | 52 | 10 |
+| 43 The guide book | `flows\guide.py`: the guide phase, drafts, approval with the map, rule changes in the guide; everything asked up front, an owed plan check noted (E43); what a phone side does with the PC off (E70); where each point comes from (E79) | an approved guide stays approved after a byte-identical migration; a plan with a phone side but no "works with the PC off" promise is sent back | 13 | 8 |
+| 44 Briefs | `flows\build.py`: the group check of the last group (E38), brief and brief check, groups, efforts, drafts, map code lines; one family per group (E40); the acceptance tests, written, checked and sealed (E45); the silent questions and the recipe version (E56); outside programs quoted (E85); the acceptance tests tried on a throwaway version before they are sealed (E86) | a brief never spans function and Look steps; a second group's brief waits for the group check of the first, a one-group item has none; a brief without its acceptance tests or silent questions is sent back | 10 | 10 |
+| 45 Steps | `flows\build.py`: step (with the shared start), ticks, BLOCKED, `flows\investigate.py` and calls; the runner's own gates after each step, ticking only after them (E46); the report's sections, and safety doubts settled before the next step (E68); no covered file in the folder of a run with a terminal (SPEC 13), with "Ideas this opened" (RECIPE 20.8) | a blocked step gets INVESTIGATE.md and a Needs-you stage; a run that says green but isn't is a failed try; a report without a section is named in the group check's prompt | 24 | 10 |
 | 46 Unstuck and audits in work | unstuck by the other family, audits catch-up, the second check before the report; clean retries (E47); plan changes (E49); failures that aren't the step's (E63); leftover-process/skip/privacy gate checks, pre-green catches and brief-fix resealing/same-round rules (E64) | unstuck runs once per stuck step; a retry starts from the last commit, with the failed try's patch named; a gate that fails in old code costs the step no try and none of its work | 5 | 10 |
-| 47 Final check, fix and report | final check (other family), final fix, report, keep-going behaviour; fix answers and the fix check (E51); owed and unread checks (E52); the final check for every finished build (E53); the catch log (E57); the process log and what comes of the two logs (E61, E62) | a Claude-built app's final check goes to Gemini or is skipped, never to Claude; the report names every check that never ran | 9 | 10 |
+| 47 Final check, fix and report | final check (other family), final fix, report, keep-going behaviour; fix answers and the fix check (E51); owed and unread checks (E52); the final check for every finished build (E53); the catch log (E57); the process log and what comes of the two logs (E61, E62); the pretend user beside the final check (5.14) | a Claude-built app's final check goes to Gemini or is skipped, never to Claude; the report names every check that never ran | 9 | 10 |
 | 48 The manual | `flows\manual.py` | v1's manual cases pass | 10 | 5 |
 
 **Real check R2** follows this group's check: one tiny throwaway app from its proposal to its report, built by v2 itself
@@ -162,7 +171,7 @@ The phases of a piece of work, form to report.
 | 60 Add a folder | `flows\intake.py` (D16): names, checks, the copy first, then projects.toml | v1's intake cases pass, including the '..' and case fixes | 8 | 5 |
 | 61 Costs | `flows\costs.py`: API-price cost of runs and chats, per app and per week, never opening strict folders; the cost stop at twice the estimate, and step splits (E50); the estimate with its fixes, worked out again after each group (E69); a model newer than the price table has no price, never an older one's | v1's costs cases pass; strict chats are never opened; a new estimate never moves the stop the user approved | 15 | 7 |
 
-### G9. Server and view models (steps 62–71, about 72% of a window)
+### G9. Server and view models (steps 62–71, about 73% of a window)
 
 Every page's data as JSON, and every action.
 
@@ -171,7 +180,7 @@ Every page's data as JSON, and every action.
 | 62 The server | `web\server.py`: routes, the shell, security headers, Origin and token, static files, the app file route (pictures and attachment downloads only, never raw look/attachment HTML), `/manual/...` under `MANUAL_CSP`, `POST /api/attach/...`, old URL redirects | v1's security cases pass (Origin null refused, paths and look HTML refused) | 30 | 8 |
 | 63 Side panel and live | `web\live.py`, `views\side.py`: the week column, chips, Gemini, cost, Pause, counts (E22); the 5-hour line and Now on every page but Home (E71) | counts and Needs you agree in one view | 23 | 6 |
 | 64 Home | `views\home.py`: the showpiece's data (D4, E28): tonight's sky with what ran, Right now and Next, and the 5-hour window's use, reset and the reading's age (E71); ▶ Do it now on every Next row (D18, E29); Needs you cards; the apps of tonight; the idea box and the week's shelf | the fixture of every Needs-you case shows on Home; every Next row starts its own task; the 5-hour figure is on Home once, and what runs now only in the sky and as a mark on its app's cover | 6 | 7 |
-| 65 Ideas and an idea | `views\ideas.py`, `views\idea.py`, their actions (add, edit, decide) | an approved idea's page sends you to its app | 15 | 7 |
+| 65 Ideas and an idea | `views\ideas.py`, `views\idea.py`, their actions (add, edit, decide), what v2 understood and the open points (E77, E80) | an approved idea's page sends you to its app | 15 | 8 |
 | 66 Apps and an app: top and conversation | `views\apps.py`, `views\app.py`: covers, tiles and rows, Only what's being worked on, the + tile (D3, D14, D16: E27), Right now and Last done, the Conversation tab | every app in the fixture is on Apps once; the filter hides exactly the apps with nothing being done | 14 | 8 |
 | 67 An app: Work and Map tabs | the track, steps, guide book and first visual manual, picker, design, hand-over, Earlier work, the map tab's data and "Read the manual" (opening the app's manual from Map) | each stage of the build flow shows on the Work tab | 53 | 9 |
 | 68 An app: About tab and the paperclip | About: audits (with both update buttons and what isn't committed yet: E73, E74), Privacy and Gemini switches (E36), rules (D9), cost, activity, requests and results; the 📎's panel of the app's files (D8: the one attachment place) | the 📎's panel lists every attachment of the app; adding and removing work | 21 | 6 |
@@ -179,7 +188,7 @@ Every page's data as JSON, and every action.
 | 70 Actions on an app | messages (start a reply), map draft, undo, Leave it out, requests, hand-over, audits (including both update buttons: E73), pick, guide approval, answers, Privacy and Gemini switches (E36: server-verified confirmation on loosening, 409 while a run is active) | every action checks its input and target | 31 | 8 |
 | 71 Take it back | every writing action goes through the journal; Take it back on messages, decisions, picks and answers, and its refusals (SPEC 5.10, E33) | each kind of action can be taken back before its run starts, and not after | 0 | 5 |
 
-### G10. Pages in TypeScript (steps 72–80, about 62% of a window)
+### G10. Pages in TypeScript (steps 72–80, about 63% of a window)
 
 Drawn from the view models; tests on the fixtures (SPEC 2).
 
@@ -187,7 +196,7 @@ Drawn from the view models; tests on the fixtures (SPEC 2).
 |---|---|---|---|---|
 | 72 Build and base | `web\build.sh`, `main.ts` (router, fetch, notices, live), `parts.ts`, the fixture contract test | `node --test` runs in Ubuntu; the shapes test passes on both sides | 2 | 7 |
 | 73 Side panel and Home | `side.ts`, Home as a showpiece in Tonight (D4, E28) | Home draws every fixture | 8 | 8 |
-| 74 Ideas and an idea | `pages\ideas.ts`, `pages\idea.ts` | the decision buttons post the right actions | 0 | 6 |
+| 74 Ideas and an idea | `pages\ideas.ts`, `pages\idea.ts`, the open points and Play it in words | the decision buttons post the right actions | 0 | 7 |
 | 75 Apps and the conversation | `pages\apps.ts` (covers, tiles, rows, the filter, the + tile), `pages\app.ts` Conversation (Make this a rule, Take it back, the 📎 with its panel) | the reply's buttons and the message box work on fixtures | 0 | 8 |
 | 76 Work tab and picker | the Work tab and `picker.ts` (one look at a time, keys, ticks: E05) | the picker steps with arrow keys and keeps each note | 0 | 7 |
 | 77 The map stage | `map\*.ts`: the stage, travel inside parts, editing and the draft | v1's mapstage cases pass on the new stage | 10 | 8 |
@@ -308,15 +317,19 @@ not built.
 | 33 Do it now, Resume, per-app activity | E10, E12–E13, E67 |
 | 34 Notifications | E32 |
 | 35 Propose | I002–I003, I005, I009–I011 |
+| 109 Guesses and open points | E77 |
+| 110 The pretend user, and playing an app in words | E78, E80 |
 | 36 Decide and approve | E42, E01–E02, I012, P035 |
 | 37 The shelf and taste | E30, L009–L014, L038, S027 |
+| 111 Learning from chats and use | E83 |
+| 112 Suggestions | E82, E84 |
 | 38 Rules | E58, B025–B026, F001, K003, K021, R001, V001–V006, X002–X007, X010–X016, X018–X022, X025, X028–X034, X041, X047–X052, X054, X056, X066, X073 |
 | 39 Privacy and data rules | S001–S002, X001, X008–X009, X017, X023–X024, X026–X027, X036, X040, X053, X055 |
 | 40 A rule from the conversation, and the privacy switches | E41, E31, E36 |
 | 41 What it becomes | E60, B001–B010, B041, B070, F013, R002–R005, S003, S031, Z25–Z26 |
-| 42 Plan and checks | E44, B023–B024, B029, B031, B033–B036, B038–B040, B042–B045, B047, B049–B053, B057–B058, B073, E19, E37, G018–G022, G030–G031, G033, G035–G040, Q048–Q051, S028, X044–X046, X063 |
-| 43 The guide book | E43, E70, S036, W010–W013, W015–W016, W028–W029, W031. Dropped with the user's yes, not built: W016 |
-| 44 Briefs | E40, E45, E56, E38, K020, R037–R038, S034 |
+| 42 Plan and checks | E81, E87, E44, B023–B024, B029, B031, B033–B036, B038–B040, B042–B045, B047, B049–B053, B057–B058, B073, E19, E37, G018–G022, G030–G031, G033, G035–G040, Q048–Q051, S028, X044–X046, X063 |
+| 43 The guide book | E79, E43, E70, S036, W010–W013, W015–W016, W028–W029, W031. Dropped with the user's yes, not built: W016 |
+| 44 Briefs | E85–E86, E40, E45, E56, E38, K020, R037–R038, S034 |
 | 45 Steps | E46, E68, B012, B016–B019, B032, B054–B055, C008–C010, C030, N001–N004, R042, R051–R053, S033, S035 |
 | 46 Unstuck and audits in work | E47, E49, E63–E64, G029 |
 | 47 Final check, fix and report | E51–E53, E57, E61–E62, B020–B022 |

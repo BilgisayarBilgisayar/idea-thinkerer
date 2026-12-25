@@ -20,7 +20,10 @@ Claude (Opus 5.6), 2026-12-26. Numbers are those of `IDEAS.md`, G numbers those 
 - **The use log is for more than the app it comes from.** v2 suggests improvements for one app from how another is used ("this is used a lot in
   app A, app B may benefit"), and uses the logs as a guide for new apps.
 
-## What goes into the design before G5's brief
+## What went into the design before G5's brief
+
+**Carried in on 2026-12-26:** RECIPE 20.7 and 20.8, FEATURES E77 to E84, SPEC 5.14, PLAN steps 109 to 112. Where they differ from this section,
+they are the newer ones.
 
 For FEATURES, SPEC and PLAN (steps 35 to 37 and 43), then Gemini's check. **How the ways are joined is a proposal; that all are in is decided.**
 

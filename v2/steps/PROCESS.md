@@ -228,3 +228,9 @@ recipe into the app. Of the 52 mistakes logged on 2026-12-25 up to then, 23 came
 **The user's answer the same day: yes.** They want to see up to 30 very
 different ways first, wild ones too, and eight go into the competition. A fresh session does it, from `v2\trials\START.md`; the session
 that built G4 closes G4.
+
+**How it ended (the user, 2026-12-26): without a competition.** 43 ways were collected (`v2\trials\IDEAS.md`, `IDEAS-GEMINI.md`). The plan to try them
+grew from 2 or 3 windows to 14 while it was talked over, until the user said it was getting out of hand. They then took all the ways of finding out
+what they want, so there was nothing to choose between, and moved the length of a brief to v2's own steps (X2). The use log, learning from chats and
+"ideas on the way" were carried into the design the same day (RECIPE 20.7 and 20.8, E77 to E84). **For the next such plan:** the smallest test that settles
+the question first, and its cost before the design.

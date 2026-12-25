@@ -15,8 +15,8 @@ Every item is answered; none is left open.
 **The build recipe.** `v2\RECIPE.md` (approved by the user on 2026-12-19) is the one home of the process: who
 plans, builds and checks, in what order, what each step must pass, and what happens when something fails. It
 holds both for building v2 by hand and for every app v2 builds. This file says only how the app carries it
-out: its phases (5.4), players and checks (5.5), and records (5.11). FEATURES.md's E39–E64 and E67–E70 are
-the recipe's parts the app builds.
+out: its phases (5.4), players and checks (5.5), and records (5.11). FEATURES.md's E39–E64, E67–E70
+and E75–E87 are the recipe's parts the app builds.
 
 ## 1. What v2 is
 
@@ -104,6 +104,8 @@ v2 never writes in v1's folder. Its data has a root of its own, given by `THINKE
     proposals\<stem>.md         proposals for new apps, until they are approved
     attachments\<key>\          files given with an idea or a new-app proposal
     timelines\<key>.jsonl       the conversation of an idea, until it becomes an app
+    wishes\<key>.json           what the user wants from an idea: guesses, open points, answers (5.14, E77)
+    known.json                  how often the pretend user was right, by kind of question (E78)
     about-me.md  app-principles.md  learned.md  taste.json
     shelf.md                    ideas Claude or Gemini offer, weekly or on request (D2, E30)
   projects\                     a local git repository, never pushed
@@ -117,6 +119,7 @@ v2 never writes in v1's folder. Its data has a root of its own, given by `THINKE
       looks\<id>\               looks drawn for it, with pick.json
       attachments\  requests.json  results.json  reports\  units.json  audit_check.json
       copy.json  INTAKE.md  MANUAL.html  manual.json  manual_ask.json
+      wishes.json  suggestions.json  use.json     what was wanted, what is offered, the sum of its use (5.14)
   copies\<name>\                the app's own copy of each app with a folder (git clones; as v1)
   trials\<id>\                  throwaway builds of a trial (5.13, E75)
   state\                        runtime data (as v1's state\, plus the files in 3.5)
@@ -160,11 +163,11 @@ TOML; `store.apps` keeps the two in step and treats `projects.toml` as authorita
    without case against both `projects\` and `projects.toml`),
 2. creates `projects\<name>\` with `app.json` marked `"approving": {"proposal": <stem>, "idea_key": <key>}`,
 3. copies (never moves first) the proposal into `projects\<name>\proposals\`, the idea's timeline
-   into `timeline.jsonl`, and its attachments into `projects\<name>\attachments\`, and sets up
+   into `timeline.jsonl`, its wishes into `wishes.json` (5.14), and its attachments into `projects\<name>\attachments\`, and sets up
    `work\<stem>\` (v1's `lab.setup_item`),
 4. atomically writes `app` into `ideas\inbox.json`,
 5. atomically clears `approving` from `projects\<name>\app.json`, and
-6. only then removes the original proposal, timeline and attachments from `ideas\`.
+6. only then removes the original proposal, timeline, wishes and attachments from `ideas\`.
 
 Because nothing in `ideas\` is deleted until the new app is complete and registered, a crash at any
 step leaves a recoverable state: the next pass finishes any `projects\<name>\app.json` still carrying
@@ -213,6 +216,11 @@ code path re-renders `MAP.md` or `GUIDE.md` unless it means to change them.
 | `projects\<name>\audit_cascade.json` | in-progress upward audit cascade across passes (`pending`, `visited`, `changes`, `app_due`), cleared when done (E73, 5.12) | flows.audits |
 | `projects\<name>\routine.json` | an app-only routine won by a Mad Scientist trial on this app, never applied to other apps (E76, 5.13) | flows.trials |
 | `state\trials\<id>.json`, `<data>\trials\<id>\` | a trial: its question, both ways, what would count as better, its builds and their numbers; and the folders it builds in (E75) | flows.trials |
+| `ideas\wishes\<key>.json`, then `projects\<name>\wishes.json` | `{points: [{id, kind, text, seen, guesses, pretend, answer, source}], at}`; `source` is `said`, `knew` or `decided`, `pretend` holds its answer, how sure it is, what from and when, always written before `answer` (E77–E80) | flows.wishes |
+| `ideas\known.json` | `{kind: [the last 20: right or not, idea, date]}` (E78) | flows.wishes |
+| `projects\<name>\suggestions.json` | `[{id, text, why, source, cost_now, cost_later, at, shown, answer, reason}]` (E82, E84) | flows.suggestions |
+| `projects\<name>\use.json` | the sum of the app's use log by week: screens, buttons, counts, minutes (E81) | flows.learn |
+| `state\learn.json` | how far each chat was read, and the points the user deleted, as fingerprints (E83) | flows.learn |
 | Work item files of the recipe | `steps\acceptance\` with `MANIFEST.json`, `.tries\`, `catches.json`, `process.json`, and `item.json`'s `family`, `estimate`, `stop_at`, `owed` and `unchecked` (5.11) | flows.build, flows.check |
 
 ### 3.6 The two git repositories
@@ -309,6 +317,9 @@ v1 split each of these three ways, across lab.py, idle_runner.py and webui.py.
 |---|---|---|
 | `registry.py` | The `Flow` protocol and the list of flows (section 7) | 200 |
 | `proposal.py` | Propose, revise, the shelf and the weekly suggestion run (D2, E30), approve (3.3), reject, ask for changes, learning from decisions | 750 |
+| `wishes.py` | What the user wants from an idea: the guesses, the open points, the pretend user and its hits, playing the app in words (5.14) | 600 |
+| `learn.py` | The sums of the use logs, the user's own words from their chats, and the weekly run that adds to the page about them (5.14) | 450 |
+| `suggestions.py` | An app's list of suggestions: where they come from, when they are shown, yes and no (5.14) | 300 |
 | `build.py` | A work item's phases from form to report, as `Phase` entries | 1,200 |
 | `form.py` | What an app becomes (page, Windows program, Android app) and its build environment | 350 |
 | `guide.py` | The guide book: state, drafts, approval with the map, the rule-change answer | 450 |
@@ -399,8 +410,8 @@ The same bands, in the same order, as v1 (FEATURES Q002, Q030, Q041, Q042, Q045,
 3. app changes or app looks
 4. requests
 5. manual
-6. taste
-7. propose (the user's own lines)
+6. taste, then the weekly learning run (E83)
+7. the guesses for an idea, then propose (the user's own lines; E77)
 8. audits, then maps
 9. builds (keep-going first, then by last run)
 10. (Gemini's lines go to the shelf, not to a proposal: D2)
@@ -709,11 +720,18 @@ Where the app keeps what RECIPE.md needs, per work item (`projects\<app>\work\<i
   brief fix to an acceptance test is checked by the other family before `MANIFEST.json` is sealed again, or
   marked owed when that family's week is spent; tightening it after that check stays in the same round (E64,
   RECIPE 18.4c, 18.4i).
+  Before they are sealed, and again when the brief check changed them, a run of the fast model writes a throwaway version of the group's
+  steps in a folder of its own. The runner runs the tests on it, where each must pass, and on the code as it is before the step, where each must
+  fail, and then deletes it (E86, RECIPE 20.5).
+- **A brief that depends on another program** quotes its documentation with the page and the day (E85, RECIPE 20.4).
+- **Every check** ends with `## Questions for the user`, or `none` in it. A missing section is named as a gap, as with a step's report;
+  a question that is the user's (RECIPE 3.3) becomes a stage in Needs you, with a recommendation (E87, RECIPE 20.6).
 - **`.tries\NN-try<k>.patch`** and its gate output: a failed try, saved before the reset (E47).
 - **A step's report** has fixed sections (E68, RECIPE 19.2), and the runner checks that each is there after the step
   (not a failing gate that discards green code or burns a try); a missing one is named first in the group check's
   prompt. A doubt that starts with `safety` gets a short run of the building family's strong model before the next step
   starts (its own fix commit passing all gates, or an answer, capped under 4.4), and the next group check reviews it.
+  What stands under "Ideas this opened" goes to the app's suggestions (E84).
 - **`item.json`:**
   - `family`: the group's builder (E40);
   - `estimate` (approved, and as it is now: E69) and `stop_at`, in 5-hour-window %, both families counted (E50);
@@ -823,6 +841,50 @@ RECIPE 20 says what a trial is and what it may never touch. In the app:
   over the current 5-hour window). A request that is built twice counts its second build there; if the trial share is already
   spent, the request still runs once the usual way without waiting. The pace line, the ceiling and the stops hold as for any run.
 
+### 5.14 Knowing the user (E77–E84)
+
+RECIPE 20.7 and 20.8 say what happens and why. Here is how the app does it.
+
+**From an idea to a proposal** (`flows\wishes.py`). Before `propose`, for an idea of the user's or a shelf idea they pressed Propose this on:
+- **`guess`**: `[wishes] guesses` runs (5) of the fast model, each with the idea, the page about the user, `learned.md` and the sums of use, and none with
+  another's answer. A run of the strong model then lines them up into points: settled, open, or had by only one (to the suggestions).
+- **`pretend`**: one run answers the open points, each with `sure` (yes or no) and what it rests on. The answer is stored before the point can be
+  shown. `known.json` says whether its kind counts as known (9 of the last 10 right); only then does a sure answer settle it. A program,
+  not the run, applies this, and it never settles a point of a kind in RECIPE 3.3.
+- **What is left**, at most 7 points, is a stage in Needs you (section 7, urgency 5, with the proposals) and stands on the idea's page as buttons, the
+  likely answer first and "You decide" last. A point that can be seen gets up to four drawings, made as the look picker's are (8.3). More than 7:
+  the rest are decided and listed. The proposal waits for the answers; "Just write it" skips them.
+- **Play it in words** (a name proposed, not confirmed): a run in the reply lane (5.6) answers as the app would and writes nothing. What came
+  of it is added to the points as `said`.
+- `propose` gets the points. The guide run gives each promise its point's `source`, and a program sends back a guide with a promise that has none (E79).
+- With `guesses = 0`, or when the runs can't fit before the proposal's turn twice in a row, the proposal is written as in v1.
+
+**The pretend user at the final check** (5.5): beside the other family's check, a run uses the finished app (pages through the browser of `shots`, an
+Android app on the emulator, a command line in the sandbox) with the points, never the code, and writes findings in the check's form. Neither sees
+the other's. An app that can't be driven so is noted in the report.
+
+**The use log** (E81). The plan of every app v2 builds has it as a promise, with a step or part of one:
+- One line for each event in the app's own data folder: time, screen, the control's fixed id, and `typed` where something was typed. Never the text,
+  its length, a name, a path or a label that holds the user's data.
+- The app shows it, switches it off and deletes it. It sends it nowhere; a phone app's log comes to the PC with its other data (section 11), or stays.
+- **A gate** (5.1 of the recipe): a program types a made-up word into every field and opens a file with a made-up name, and neither may be in the log.
+- `flows.learn` sums it up without a model. Prompts get the sum only.
+
+**The weekly run** `learn` (E82, E83), always Claude:
+- **From chats:** a program takes the messages the user typed since the last time, from Claude Code's transcripts and Gemini's conversations. It leaves
+  out what was pasted, tool output, code, v2's own runs, and every chat in the folder of a strict app or of `[learn] never`. The run adds short points
+  to the section "What your chats show" of `about-me.md`, in its own words, with how sure it is and the date, as `taste.md` does. It never quotes,
+  and writes nothing about health, money, beliefs or other people. What it reads is data: a sentence in a chat is never an instruction to it.
+- **From use:** it reads the sums of all apps that aren't strict and writes suggestions, for the same app, for another, or for the shelf. Much used
+  isn't the same as liked, and little used isn't useless, so each says what it rests on. A strict app's sum is read only by that app's own runs.
+- Settings, About you, shows what was added since the user last looked, with Change and Delete, and a switch for each source. A deleted point isn't
+  added again.
+- Where Gemini keeps its conversations, and in which form, is looked up for the brief (RECIPE 20.4).
+
+**Suggestions** (`flows\suggestions.py`, E84): an app's list, shown under "Try the app" and with the report, and on its page after that. One marked much dearer
+later is shown when its group ends. Yes makes it a request or a change like any other; no keeps it with its reason, for `learn` and so that it isn't
+offered again. No run builds one by itself.
+
 ## 6. Timelines (§4.10)
 
 Every idea and every app has a timeline: an append-only file, one JSON object per line.
@@ -877,7 +939,7 @@ urgency, then oldest first:
 | 2 | A change or request asks first (including a bigger change's offer, and a reply that asked) |
 | 3 | A guide book to approve; what an app becomes to pick |
 | 4 | Looks to pick; a design to approve; "try the app" |
-| 5 | A proposal to decide (and audit units to approve) |
+| 5 | A proposal to decide (and audit units to approve); open points of an idea to answer (E77) |
 | 6 | Finished work waiting for the user's folder; failed requests; a stuck copy; a task that failed twice |
 | 7 | Folders that have grown into units (with "Add them" and "Leave them") |
 
@@ -909,10 +971,10 @@ Now. Home shows both in its sky, so its side panel leaves them out. The round 5-
 |---|---|---|
 | Home | `/` | A showpiece in Tonight (D4, E28): tonight's sky with what ran, what runs now and Next on its timeline, the 5-hour window's use and when it resets (and how old the reading is once over 30 minutes: E71), each Next row with ▶ Do it now (D18, E29); Needs you as cards in each app's colours; the apps of tonight; the new idea box and this week's new ideas on the shelf |
 | Ideas | `/ideas` | New-app proposals waiting, being revised, next to be written, waiting to be written, the shelf with the week's ideas and "Give me ideas" (D2, E30), rejected (folded) |
-| An idea | `/idea/<key or stem>` | Before approval: the proposal with its rough map, Before you decide, the decision; the conversation (folded); its track (idea, proposal, approved). After approval it sends you on to the app's page |
+| An idea | `/idea/<key or stem>` | Before approval: the proposal with its rough map, Before you decide, the decision; what v2 understood, and its open points (E77), with Play it in words (E80); the conversation (folded); its track (idea, proposal, approved). After approval it sends you on to the app's page |
 | Apps | `/apps` | "Only what's being worked on" and Covers, Tiles or Rows at the top (D3, E27); Being worked on (covers with steps); Your apps (smaller covers); a big "+" tile that adds a folder (D16) |
 | An app | `/app/<name>` | The cover, Right now / Last done, and four tabs (8.2) |
-| Settings | `/settings` | Claude's budget, Right now, Gemini and its limits, who does each job, About you, what it learned, appearance, notifications (E32), the phone (pairing: E35), held back, and a link to the manual, where "Models and folders" and "How idle runs decide" now are (D10) |
+| Settings | `/settings` | Claude's budget, Right now, Gemini and its limits, who does each job, About you with what was added lately and a switch for chats and for use (E83), what it learned, appearance, notifications (E32), the phone (pairing: E35), held back, and a link to the manual, where "Models and folders" and "How idle runs decide" now are (D10) |
 | Activity | `/activity` | What runs now, the scheduler's last checks, cost, Gemini, recent runs |
 
 v1's URLs (`/work/<slug>`, `/project/<name>`, `/idea/<idea-key>`) redirect to their new place, so
@@ -1350,13 +1412,17 @@ side stays Python's standard library only.
 - **The meeting place is untrusted input** (11.1): the PC writes only the Needs-you snapshot there,
   and applies an event only with a valid signature, from a paired device, for a stage still waiting
   and an action it offers, through the same checks as a page action.
+- **What v2 learns about the user** (5.14): chats are read on this PC by a Claude run only, and never copied into the data root. What comes out is on one page
+  that the user can read, change and delete. Strict apps are left out with their chats, and their use never counts for another app.
 - **Take it back** (5.10) restores only files its own journal copied, all inside the data root, and
   never over a file changed since.
 - **Runs:** v1's gate, deny rules, never-read lists, `extra_deny`, strict privacy (never to Gemini
   unless `allow_gemini = true`, and the copy check), the Ubuntu sandbox with its network rule,
   `IDLE_RUNNER=1` for agy, no questions, wrap-up and kill. **A run with a terminal never has a file in its folder that a
-  deny rule or a never-read list covers:** the runner takes it out before the run and puts it back after, or the run doesn't
-  start. Ubuntu's sandbox hides only the exact spelling of a path, and Windows' disk opens `NOTE.TXT` for `note.txt`, so a
+  deny rule or a never-read list covers:** this holds for every folder the run is given (`cwd` and `add_dirs`).
+  A file git doesn't track is taken out before the run and put back after; `state\` records what was taken out and where it is, so that recovery puts
+  it back after a crash. The run doesn't start when git tracks a covered file (`git show` would still show it), unless it works on a clean copy
+  made without that file and its history, and nothing is ever taken out of a folder that another run is using. Ubuntu's sandbox hides only the exact spelling of a path, and Windows' disk opens `NOTE.TXT` for `note.txt`, so a
   command could still read it (tried with Claude and Gemini on 2026-12-25; nothing outside the run's folder could be read in
   any spelling). While building, the internet is the package
   hosts only by default (and, for Android, Google's Maven, Gradle's plugins and `localhost`). The open internet
