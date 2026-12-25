@@ -184,8 +184,10 @@ run again when a new model comes out. It doesn't show what happens in long proje
 Proposed: the first idle work after the switch; its place in PLAN is settled with G5's brief.
 
 **Experiments on real projects** (the user's idea of 2026-12-25): a switch per project; while it is on, its work may be used to try
-other ways of building, and the conductor may think up new ones that suit that project. The name in the user's message was a
-placeholder. Proposed form, to be settled with G5's brief:
+other ways of building, and the conductor may think up new ones that suit that project. Its name is **Mad Scientist** (the user's
+choice, 2026-12-25), with a line under it such as "Tries unusual ways to build this app. Uses extra quota."; a robot in lab
+goggles from the app's own drawings while it is on. The user accepts the extra tokens and the waiting: the switch is their yes to
+both. Proposed form, to be settled with G5's brief:
 - Off unless the user switches it on; not offered for a strict project. Never part of a trial: privacy, deny rules, the user's data, and
   the checks before work reaches the user's folder.
 - A small request is built twice from the same commit, the usual way and the new way, each in its own work folder, with the same
