@@ -10,11 +10,13 @@ from __future__ import annotations
 import argparse
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from ..store import files, runs, state
 from . import schedule, trigger, usage
+from .decide import TASK_KINDS
 from .queue import Queue
 from .usage import Reading
 
@@ -44,6 +46,25 @@ def next_chance(cfg: Mapping[str, Any], reading: Reading | None, now: float) -> 
     if five is None or five.resets_at <= now:
         return None
     return max(now, five.resets_at - cfg["quota"]["spend_zone_minutes"] * 60)
+
+
+def chance(cfg: Mapping[str, Any], reading: Reading | None, now: float, *, paused: bool = False,
+           run_now: bool = False) -> str:
+    """E11: when the next idle session is, as a reply says it: the spend zone, up to the last moment a run starts."""
+    if paused:
+        return "when you resume"
+    five = usage.fresh(reading.five_hour if reading is not None else None, now)
+    if five is not None:
+        if run_now:
+            return "now"
+        start = five.resets_at - cfg["quota"]["spend_zone_minutes"] * 60
+        end = five.resets_at - cfg["quota"]["min_minutes_left"] * 60
+        first, last = (time.strftime("%H:%M", time.localtime(t)) for t in (start, end))
+        if now < start:
+            return f"in the next idle session, between {first} and {last}"
+        if now < end:
+            return f"in this idle session, before {last}"
+    return "in the last hour of your next 5-hour window"
 
 
 def now_running(ctx: Context) -> dict[str, dict[str, Any]]:
@@ -91,16 +112,27 @@ def start_task(ctx: Context, kind: str, target: str, *, spawn: Callable[[list[st
     """SPEC 5.7's "Do it now": `pass --data <root> --soon ui --force --only <kind> --target <target>`. `kind` is one of the
     14 task kinds; `target` is one non-empty line of at most 400 characters (no CR, LF or NUL), passed as one list item. Raises
     ValueError for anything else, and starts nothing."""
-    from .. import __main__ as cli
-    if not isinstance(kind, str) or kind not in cli.TASK_KINDS:
+    if not isinstance(kind, str) or kind not in TASK_KINDS:
         raise ValueError(f"not a kind of task: {kind!r}")
+    _check_target(target)
+    _start(ctx, _pass_command(ctx, "--soon", "ui", "--force", "--only", kind, "--target", target), spawn)
+
+
+def start_reply(ctx: Context, target: str, *, spawn: Callable[[list[str]], None] | None = None) -> None:
+    """SPEC 5.6: the reply lane's pass for an app or idea, `pass --data <root> --soon message --only reply --target
+    <name>`. The target is checked as `start_task`'s is."""
+    _check_target(target)
+    _start(ctx, _pass_command(ctx, "--soon", "message", "--only", "reply", "--target", target), spawn)
+
+
+def _check_target(target: str) -> None:
+    """One non-empty line of at most 400 characters (no CR, LF or NUL), or ValueError."""
     if not isinstance(target, str) or not target.strip():
         raise ValueError("the target is empty")
     if len(target) > MAX_TARGET:
         raise ValueError(f"the target is longer than {MAX_TARGET} characters")
     if any(ch in target for ch in "\r\n\0"):
         raise ValueError("the target is more than one line")
-    _start(ctx, _pass_command(ctx, "--soon", "ui", "--force", "--only", kind, "--target", target), spawn)
 
 
 def start_pass(ctx: Context, why: str = "ui", *, spawn: Callable[[list[str]], None] | None = None) -> None:

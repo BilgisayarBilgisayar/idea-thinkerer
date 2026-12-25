@@ -3,7 +3,9 @@
 An action is a user action that writes. `action()` copies what its declared paths hold into
 `state\\actions\\<id>\\before\\`, runs the body, then records the `after` hashes, the folders it created and the
 timeline entries it appended. `take_back()` puts it all back, but only while the work it queued has not begun and
-nothing has changed since. Timeline files are left out of the copies and the hashes: they are tracked only by the
+nothing has changed since. `take_out()` (E65) puts back only the files of a message that turned out to be a plain
+question, keeping its timeline entries; one a later action built on is marked `answered` and goes once that one does.
+Timeline files are left out of the copies and the hashes: they are tracked only by the
 `seq` numbers the action reports (`Action.appended`), and removed with `store.timeline.remove`.
 
 Lock order: `journal`, then the file locks (timelines), then `git-*`. `files.lock` isn't re-entrant, so an
@@ -57,6 +59,7 @@ class Action:
     after: dict[str, str | None] = field(default_factory=dict)
     created_dirs: list[str] = field(default_factory=list)
     timeline: list[dict[str, Any]] = field(default_factory=list)  # [{"app" | "idea": name, "seq": n}]
+    answered: bool = False                        # a plain question that a later action built on (take_out)
 
     def appended(self, seq: int, *, app: str | None = None, idea: str | None = None) -> None:
         """Note a timeline entry this action appended (exactly one of `app` and `idea`)."""
@@ -329,7 +332,8 @@ def _load(folder: Path) -> Action | None:
             and (app is None or isinstance(app, str)) and (idea is None or isinstance(idea, str))):
         return None
     return Action(id=ident, kind=kind, label=label, at=float(at), app=app, idea=idea, task=task, paths=paths,
-                  before=before, after=after, created_dirs=created, timeline=list(entries))
+                  before=before, after=after, created_dirs=created, timeline=list(entries),
+                  answered=raw.get("answered") is True)
 
 
 def _order(act: Action) -> tuple[float, str]:
@@ -381,14 +385,40 @@ def _began(ctx: Context, act: Action) -> float | None:
     return min(times) if times else None
 
 
-def _why_not(ctx: Context, act: Action) -> str | None:
+def action_of(ctx: Context, seq: int, *, app: str | None = None, idea: str | None = None) -> Action | None:
+    """The newest action that appended the entry `seq` to the app's or the idea's timeline (exactly one is given)."""
+    if (app is None) == (idea is None):
+        raise ValueError("give exactly one of app and idea")
+    for act in actions(ctx):
+        for entry in act.timeline:
+            owned = (str(entry.get("app", "")).casefold() == app.casefold() if app is not None
+                     else entry.get("idea") == idea)
+            if owned and entry["seq"] == seq:
+                return act
+    return None
+
+
+def _why_began(ctx: Context, act: Action) -> str | None:
     began = _began(ctx, act)
-    if began is not None:
-        return f"Its work began at {time.strftime('%H:%M', time.localtime(began))}; write what you want instead"
-    for other in actions(ctx):
-        if other.id != act.id and _order(other) > _order(act) \
-                and any(_overlap(a, b) for a in act.paths for b in other.paths):
-            return "A later change built on it"
+    if began is None:
+        return None
+    return f"Its work began at {time.strftime('%H:%M', time.localtime(began))}; write what you want instead"
+
+
+BUILT_ON = "A later change built on it"
+
+
+def _built_on(ctx: Context, act: Action) -> bool:
+    return any(other.id != act.id and _order(other) > _order(act)
+               and any(_overlap(a, b) for a in act.paths for b in other.paths) for other in actions(ctx))
+
+
+def _why_not(ctx: Context, act: Action) -> str | None:
+    why = _why_began(ctx, act)
+    if why:
+        return why
+    if _built_on(ctx, act):
+        return BUILT_ON
     cur = runs.read_current(ctx, "reply")
     if cur is not None:
         pid = cur.get("pid")
@@ -478,21 +508,84 @@ def take_back(ctx: Context, action_id: str) -> list[str]:
         _check_record(ctx, act, folder)
         changed = _changed_since(ctx, act)
         if changed:
-            raise JournalError("Changed since, so I won't touch it: " + ", ".join(changed))
-        done: list[str] = []
-        for name, digest in sorted(act.after.items()):
-            if digest is not None and act.before.get(name) is None:
-                files.unlink(ctx.data / name)
-                done.append(name)
-        for name, digest in sorted(act.before.items()):
-            if digest is not None:
-                _restore(files.safe(folder / "before", name), ctx.data / name)
-                done.append(name)
+            raise JournalError(CHANGED + ", ".join(changed))
+        done = _put_files_back(ctx, act, folder)
         touched = _remove_entries(ctx, act)
         _remove_created(ctx, act, touched)
         _rmtree(folder)
-        _commit(ctx, act, touched)
+        _commit(ctx, f"Took back: {act.label}", act, touched)
+        _take_out_answered(ctx)
         return sorted(done)
+
+
+CHANGED = "Changed since, so I won't touch it: "
+
+
+def _put_files_back(ctx: Context, act: Action, folder: Path) -> list[str]:
+    """The action's new files removed and its saved copies put back; the data-relative names."""
+    done: list[str] = []
+    for name, digest in sorted(act.after.items()):
+        if digest is not None and act.before.get(name) is None:
+            files.unlink(ctx.data / name)
+            done.append(name)
+    for name, digest in sorted(act.before.items()):
+        if digest is not None:
+            _restore(files.safe(folder / "before", name), ctx.data / name)
+            done.append(name)
+    return done
+
+
+# ---- taking an answered question out (E65) ------------------------------------------------------
+
+def take_out(ctx: Context, action_id: str) -> tuple[list[str], str]:
+    """Put back the files of a message that was only a question, keeping every timeline entry: (the actions taken out,
+    this one first, "") or ([], why not). Refused, with nothing touched, once its work began or a file changed since; one a
+    later action built on is marked `answered` and is taken out when that one is. A live reply is no reason to refuse."""
+    with ctx.lock("journal", timeout=LOCK_TIMEOUT):
+        try:
+            why = _take_out(ctx, _find(ctx, action_id))
+        except JournalError as err:
+            return [], str(err)
+        return ([], why) if why else ([action_id, *_take_out_answered(ctx)], "")
+
+
+def _take_out(ctx: Context, act: Action) -> str:
+    """`take_out` with the journal lock held: "" when it was taken out, else why not. JournalError for a bad record."""
+    why = _why_began(ctx, act)
+    if why:
+        return why
+    if _built_on(ctx, act):
+        if not act.answered:
+            act.answered = True
+            _write(ctx, act)
+        return BUILT_ON
+    folder = _action_dir(ctx) / act.id
+    _check_record(ctx, act, folder)
+    changed = _changed_since(ctx, act)
+    if changed:
+        return CHANGED + ", ".join(changed)
+    _put_files_back(ctx, act, folder)
+    for rel in sorted(act.created_dirs, key=lambda r: len(_norm(r)), reverse=True):
+        _rmdir(files.safe(ctx.data, rel))          # only an empty one goes: a timeline stays
+    _rmtree(folder)
+    if act.paths:
+        _commit(ctx, f"Only a question, so taken out: {act.label}", act, [])
+    return ""
+
+
+def _take_out_answered(ctx: Context) -> list[str]:
+    """Each action marked `answered` that nothing builds on any more, newest first. One that can't be taken out is left
+    as it is."""
+    out: list[str] = []
+    for act in actions(ctx):
+        if not act.answered:
+            continue
+        try:
+            if not _take_out(ctx, act):
+                out.append(act.id)
+        except (JournalError, OSError, ValueError, files.Locked) as err:
+            ctx.log.warning("an answered question's files were left (%s: %s)", type(err).__name__, err)
+    return out
 
 
 def _remove_entries(ctx: Context, act: Action) -> list[Path]:
@@ -527,14 +620,14 @@ def _remove_created(ctx: Context, act: Action, touched: list[Path]) -> None:
         _rmdir(files.safe(ctx.data, rel))
 
 
-def _commit(ctx: Context, act: Action, touched: list[Path]) -> None:
+def _commit(ctx: Context, message: str, act: Action, touched: list[Path]) -> None:
     by_repo: dict[str, list[Path | str]] = {}
     for path in [*(ctx.data / p for p in act.paths), *touched]:
         repo = history.repo_of(ctx, path)
         if repo is not None and path not in by_repo.setdefault(repo, []):
             by_repo[repo].append(path)
     for repo, paths in by_repo.items():
-        history.commit(ctx, repo, f"Took back: {act.label}", paths)
+        history.commit(ctx, repo, message, paths)
 
 
 # ---- clearing out ------------------------------------------------------------------------------

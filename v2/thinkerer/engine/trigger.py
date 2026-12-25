@@ -35,6 +35,7 @@ from ..store import work as work_store
 from ..store.runs import LATEST, RunRecord
 from ..store.work import Work
 from . import activity, agy, bases, calibrate, claude, decide, phases, queue, quota, status, usage, wsl
+from . import lanes as reply_lanes
 from .decide import Decision, Snapshot, Task
 from .phases import Phase, Registry, RunResult, RunSpec
 from .queue import Queue, TaskSource
@@ -80,6 +81,12 @@ def _spawn(ctx: Context) -> None:
     spawn_pass(ctx)
 
 
+def _start_reply(ctx: Context, target: str) -> None:
+    """The default of `World.start_reply`: a held reply's pass, started detached."""
+    from . import api                   # api imports this module
+    api.start_reply(ctx, target)
+
+
 @dataclass
 class World:
     """The outside world; the tests replace each of these."""
@@ -95,6 +102,7 @@ class World:
     find_agy: Callable[[], str | None] = agy.find_agy
     ubuntu_cached: Callable[[Context], dict[str, Any]] = wsl.cached         # the last check, for STATUS.md: never starts Ubuntu
     spawn: Callable[[Context], None] = _spawn                               # Z15
+    start_reply: Callable[[Context, str], None] = _start_reply              # SPEC 5.6: a reply a gate held
 
 
 @dataclass
@@ -250,14 +258,14 @@ def _settle_work(ctx: Context, current: Mapping[str, Any], record: RunRecord, no
     _guard(ctx, "its last run", last_run)
 
 
-def recover_lost_runs(ctx: Context, now: float) -> list[RunRecord]:
+def recover_lost_runs(ctx: Context, now: float, *, lanes: Sequence[str] = runs.LANES) -> list[RunRecord]:
     """S030, Z22: a lane's current file whose `pid` is dead (or that can't be read) is a run lost to a shutdown, a
     power cut, a crash or Order 66. It is recorded in `runs.json` as lost, the file is removed, and a work item gets its
     note and its `last_run`. Not a try. A live `pid` is left alone, so a running reply is never touched. The second call
     finds no file. The work is settled with the record, even when the file can't be removed (G3 check S6): the next
-    pass finds the record and does neither again."""
+    pass finds the record and does neither again. `lanes`: a reply recovers only its own."""
     found: list[RunRecord] = []
-    for lane in runs.LANES:
+    for lane in lanes:
         path = runs.current_path(ctx, lane)
         if not path.exists():
             continue
@@ -730,10 +738,24 @@ def _recover(p: Pass, label: str, action: Callable[[], object]) -> None:
             p.problems.append(line)
 
 
+def _recover_both_lanes(ctx: Context, now: float) -> None:
+    """The main lane's lost run, and the reply lane's while no live process holds `reply.lock`: between a reply run's end
+    and its settle the run's process is dead and the reply isn't lost."""
+    recover_lost_runs(ctx, now, lanes=("main",))
+    if not runs.current_path(ctx, "reply").exists():
+        return
+    with contextlib.ExitStack() as held:
+        try:
+            held.enter_context(reply_lanes.lane(ctx, wait=0.0))
+        except files.Locked:
+            return
+        recover_lost_runs(ctx, now, lanes=("reply",))
+
+
 def begin(p: Pass, now: float) -> None:
     """SPEC 5.1 part 2, after the lock: lost runs, half-done approvals, `learned.md` (Z17), old logs."""
     ctx = p.ctx
-    _recover(p, "Recovering lost runs", lambda: recover_lost_runs(ctx, now))
+    _recover(p, "Recovering lost runs", lambda: _recover_both_lanes(ctx, now))
     if p.hooks.finish_approvals is not None:
         finish = p.hooks.finish_approvals
         _recover(p, "Finishing a half-done approval", lambda: finish(ctx))
@@ -833,6 +855,7 @@ def step(p: Pass) -> bool:
     p.cfg = load_config(ctx, now)
     if not dry and not p.paused:
         run_upkeep(p)
+        now = ctx.clock()           # the upkeep takes a while, and a message sent meanwhile is held by this turn (E65)
     q = plan(ctx, args, p.hooks, p.world, p.cfg, p.reading, now)
     for task in q.skipped:
         say(queue.skip_note(task))
@@ -913,13 +936,25 @@ def write_status(p: Pass, now: float) -> None:
     status.write(ctx, status.render(ctx, p.cfg, p.reading, p.decision, listed, is_paused(ctx), sections))
 
 
+def _start_waiting_reply(p: Pass, now: float) -> None:
+    """SPEC 5.6: a reply a gate held is started again, one a pass; its process judges its gates itself."""
+    try:
+        owner = reply_lanes.next_waiting(p.ctx, now)
+        if owner is not None:
+            p.world.start_reply(p.ctx, owner.name)
+    except Exception:
+        p.ctx.log.exception("could not start a waiting reply")
+
+
 def finish(p: Pass) -> None:
-    """SPEC 5.1 parts 5 and 6, still under the lock: keep the shared starts warm (not forced, not paused, not offline) and
-    write STATUS.md (an OSError there is logged: the pass is done either way)."""
+    """SPEC 5.1 parts 5 and 6, still under the lock: keep the shared starts warm (not forced, not paused, not offline),
+    start a waiting reply (not paused, not offline) and write STATUS.md (an OSError there is logged: the pass is done either way)."""
     ctx = p.ctx
     now = ctx.clock()
     if not p.offline and not _flag(p.args, "force") and not is_paused(ctx):
         _recover(p, "Keeping the shared starts warm", lambda: _warm(p, now))
+    if not p.offline and not is_paused(ctx):
+        _start_waiting_reply(p, now)
     try:
         write_status(p, now)
     except OSError as err:

@@ -10,13 +10,11 @@ from typing import cast
 
 from . import config
 from .context import Context, DataRootError
-from .engine import schedule, trigger
-from .flows import registry
+from .engine import decide, schedule, trigger
+from .flows import registry, reply
 from .store import apps
 
-# v1's 14 main-queue kinds, names unchanged, so "Do it now" and the side-by-side comparison keep matching.
-TASK_KINDS = ("revise", "execute", "project_change", "project_looks", "requests", "manual", "taste",
-              "propose", "audit", "audit_propose", "audit_setup", "map", "audit_verify", "suggest")
+TASK_KINDS = decide.TASK_KINDS      # v1's 14 main-queue kinds
 REPLY_KIND = "reply"          # the reply lane (SPEC 5.6): also accepted by --only
 SOON_WHY = ("now", "ui", "chain", "wake", "message")
 
@@ -157,7 +155,8 @@ def run_copy_data(args: argparse.Namespace) -> int:
 
 def run_pass(args: argparse.Namespace) -> int:
     """`pass`: the context (the data root from --data, THINKERER_DATA or local.toml; none is exit 1 with the reason), the
-    projects file `--projects` names in place of the data root's, and the pass (`trigger.main`)."""
+    projects file `--projects` names in place of the data root's, and the pass (`trigger.main`). `--only reply` is the
+    reply lane's pass instead (`flows.reply.run`), but for a dry run."""
     try:
         ctx = Context.load(args.data)
     except DataRootError as err:
@@ -165,6 +164,11 @@ def run_pass(args: argparse.Namespace) -> int:
         return 1
     if args.projects is not None:
         ctx.projects = apps.read_projects(Path(args.projects))
+    if getattr(args, "only", None) == REPLY_KIND and not args.dry_run:
+        try:
+            return reply.run(ctx, args.target or "", registry.hooks())
+        except Exception as err:            # Z16, as the main pass: a traceback in the log and a notice in STATUS.md
+            return trigger.crashed(ctx, err)
     return trigger.main(ctx, args, registry.hooks())
 
 

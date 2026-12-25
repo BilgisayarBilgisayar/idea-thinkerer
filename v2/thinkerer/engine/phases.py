@@ -73,7 +73,7 @@ PLACEHOLDERS: frozenset[str] = frozenset({
     "map_code", "built", "map_changes", "wrote", "step_cost", "brief_cost", "ask_above", "map_apply",
     "tag_rule", "with_map", "read_map", "question_part", "feature_sections", "part_list", "guide_arrange",
     "small", "requests", "base", "audits_note", "pictures", "depth_note", "try_note", "checker", "writer",
-    "extra_checks", "read_list", "also"})
+    "extra_checks", "read_list", "also", "whose", "about", "messages", "history", "standing", "folders", "reply_file"})
 
 _PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
 

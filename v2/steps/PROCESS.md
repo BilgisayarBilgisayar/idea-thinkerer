@@ -45,6 +45,7 @@ quota or a wasted try), *low* (friction).
 | P21 | 2026-12-25 | G4's brief | The manifest is sealed as a whole, so it had to be opened for all groups each time a new brief adds its tests | An entry can carry `"sealed": false` until its brief check is reviewed; a step report on an unsealed file fails the gate | every group | medium (an earlier group's test could be changed unseen meanwhile) | Yes: done, in `test_acceptance_manifest.py` |
 | P22 | 2026-12-25 | G4's brief | Reading every document and about a dozen modules whole filled the conductor's context before anything was written, and it was compacted; the user asked what had happened | Since then: only the signatures and sections needed, and every part saved to a file as soon as it is written | 1 | medium (time and quota; nothing was lost) | Partly: a brief's own reading list with line ranges, as the steps have. Watch for a second case |
 | P23 | 2026-12-25 | G4's brief check | The checker changed 4 acceptance files and said itself that they were only read, not run | The conductor ran them on its throwaway version again: 79 pass; 2 gaps in the brief closed | 1 | medium | Yes: the same trial as P20, after the check too |
+| P24 | 2026-12-25 | G4's brief check | The checker's 2 questions for the user stood only in its chat answer, which the conductor can't see, because the conductor's prompt asked for them there. The committed file mentioned one of them, and the conductor settled it without telling the user | The user pasted the answer and decided. From now on a check prompt asks for a section "Questions for the user" in the committed file, and the conductor passes each one on | 1 | medium (a decision that is the user's gets lost) | Yes: a check without that section (or `none` in it) fails, as with a step report. Proposed for the next recipe version |
 
 ## 2. What each part earns
 
@@ -115,6 +116,7 @@ The brief's estimate is in % of a 5-hour window.
 | Step (G4) | Builder, effort | Tokens | Tool calls | Minutes | Brief's estimate | Green at the first try | Notes |
 |---|---|---|---|---|---|---|---|
 | 31 | Sonnet, medium | 123,306 | 21 | 4.1 | 6% | yes | 1 failure before green (an older test unpacked two arguments). Its doubt for step 45's brief: STATUS.md doesn't show N008 |
+| 32 | Sonnet, high | 135,236 | 83 | 19.1 | 9% | yes | 3 failures before green, 4 found by its own reading. It corrected the brief (a message sent during a reply). 5 safety doubts settled before step 33: 4 small fixes by the same builder (198,354 tokens, 21 calls, 5.4 min), which found 2 more: a message sent during a pass's upkeep wasn't guarded |
 
 **Quota readings** (from v1's `state\usage.json`, read with the user's yes of 2026-12-20; from now on at each step
 boundary):
@@ -128,5 +130,19 @@ boundary):
 | 2026-12-25 11:15 (during the work before G4) | 8% | 2% | Opus 5.6: the review of v2, the two open findings, recipe 1.2 carried in, 1.3 and the design changes drafted; the last reading before it (09:31) was 0% and 1% |
 | 2026-12-25 12:45 (the review of Gemini's check, before G4) | 14% | 3% | the starting point for G4 |
 | 2026-12-25 13:52 (step 31) | 28% | 6% | since 12:45: G4's brief, its review and trial, step 31, and answers to the user |
+| 2026-12-25 14:15 (step 32 built) | 38% | 7% | since 13:52: step 32, and answers to the user |
 
 The G3 group fix took about 5% of the week and 34% of a 5-hour window, for 7 must and 11 should.
+
+## 5. Experiments on the pipeline
+
+The user's decision of 2026-12-25: every part may be tried in another form, also one that doesn't look promising, one change at
+a time and with enough trials to trust the result. This relaxes the rule of 2026-12-20 that nothing is dropped until v2 is
+complete. What is measured, and what would change the recipe, is written here before the trial starts. Never part of a trial:
+the checks on privacy, deny rules and the user's data. About 70 steps are left, so only big differences will show.
+
+| # | What is tried | Where | What is compared | What would change the recipe | State |
+|---|---|---|---|---|---|
+| X1 | The builder's effort: medium and high by turns (RECIPE 19.4) | G4 and G5, 10 steps | green at the first try, findings of the group check per step, tokens | as RECIPE 19.4 says, after G5 | running: 31 medium, 32 high |
+| X2 | A short brief: the promises, the acceptance tests and the silent questions, without the design | half of G6's steps, chosen before its brief is written | the same, and tokens for writing the brief | no more musts in the short half, and clearly fewer tokens: briefs get shorter | to be planned with G6's brief |
+| X3 | Smarter reading: a program lists every function and heading with its lines and first sentence (no tokens, never out of date); the brief names functions, not files; after each step a program compares what the builder opened with what it changed or used | after X2, not at the same time | tokens and lines read per step, files opened that weren't needed or were missing from the list, green at the first try | clearly fewer tokens with no more findings: it becomes part of each step | to be planned after X2 |

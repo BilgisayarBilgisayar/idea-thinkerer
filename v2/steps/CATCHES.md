@@ -76,6 +76,11 @@ G2 fix review on, planning, checking and fixing run on Opus.
 | 2026-12-25 | 31 brief | `registry` belonged in `NOT_FLOWS` (not `flows()`), `status_lines` must return one section block for `status.render`, SPEC 7/3.5 signatures lagged calls 2 and 9, and `test_step31.py` missed four fault/clear cases | Claude (Opus 5.6) | brief check | fixes in G4-brief.md, SPEC.md and test_step31.py |
 | 2026-12-25 | 34 brief | (safety) Strict-app toast redaction only mentioned questions (not `data_in_copy` file names or folderless `rules.json` strict apps), and `test_step34.py` didn't test `reply.run`, `registry.hooks().waiting` or truncation | Claude (Opus 5.6) | brief check | fixes in G4-brief.md and test_step34.py |
 | 2026-12-25 | R1 plan | (safety) R1 said the headless conductor sees/clicks the toast, misquoted `schedule.show`, omitted `agy_version`, omitted an anchored `--add-dir` Read/Glob/Grep decoy, and only cleaned up Windows' agy hooks file (not Ubuntu's) | Claude (Opus 5.6) | brief check | fixes in G4-brief.md |
+| 2026-12-25 | 32 brief | A message sent while a reply was being written would never have been answered: the brief took the messages after the last reply, and that one stands before it | Claude (Opus 5.6) | builder (step 32) | the code and the brief |
+| 2026-12-25 | 03, 32 | (safety) A "never read" rule that reaches a project through a wildcard, a parent folder or `~` was skipped, so it protected neither the copy nor the work folders (v1 has the same) | Claude (Sonnet), from v1 | builder's doubt (step 32) | a fix and its tests |
+| 2026-12-25 | 32 brief | (safety) Deny rules in a project's `settings.local.json` weren't counted (v1 has the same) | Claude (Opus 5.6) | builder's doubt (step 32) | a fix and its test |
+| 2026-12-25 | 32 brief | A reply whose process took over 30 seconds to start, or never started, was dropped without a word | Claude (Opus 5.6) | builder's doubt (step 32) | a fix and its test |
+| 2026-12-25 | 28, 32 | A message sent while a pass did its upkeep was dated after the pass's own time, so nothing held its work back | Claude (Sonnet) | builder's own review (step 32's fixes) | a fix and its test |
 
 The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
 

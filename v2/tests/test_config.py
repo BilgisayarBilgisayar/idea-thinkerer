@@ -32,7 +32,7 @@ class LoadTests(unittest.TestCase):
         self.assertEqual((cfg["models"]["looks"], cfg["effort"]["looks"]), ("opus", "high"))
         self.assertEqual(cfg["gemini_effort"]["check"], "high")
         self.assertEqual((cfg["costs"]["looks"], cfg["costs"]["design"], cfg["costs"]["reply"]), (20, 6, 2))
-        self.assertEqual(cfg["replies"], {"per_window": 10})
+        self.assertEqual(cfg["replies"], {"per_window": 10, "past_pace": 1.0, "window_per_week_percent": 7.5})
         self.assertEqual((cfg["models"]["reply"], cfg["effort"]["reply"]), ("opus", "medium"))
 
     def test_a_missing_user_file_gives_the_defaults(self):
@@ -149,6 +149,8 @@ GOOD = [
     ("player", "claude", "claude"), ("player", "balanced", "balanced"), ("player", "agy_claude_low", "agy_claude_low"),
     ("gemini_model", "gemini-4-neon", "gemini-4-neon"),
     ("switch", True, True), ("switch", False, False),
+    ("week_percent", 0, 0), ("week_percent", 1.0, 1.0), ("week_percent", 100, 100),
+    ("positive_number", 7.5, 7.5), ("positive_number", 100, 100),
     ("text", "", ""), ("text", "Ubuntu-24.04", "Ubuntu-24.04"),
 ]
 
@@ -168,6 +170,9 @@ BAD = [
     ("effort", "huge"), ("effort", True), ("player", "agy"), ("player", 1),
     ("gemini_model", "claude-opus"), ("gemini_model", 3),
     ("switch", 1), ("switch", "true"), ("switch", None), ("text", 5), ("text", None),
+    ("week_percent", -1), ("week_percent", 101), ("week_percent", True), ("week_percent", NAN), ("week_percent", "1"),
+    ("positive_number", 0), ("positive_number", -1), ("positive_number", 101), ("positive_number", True),
+    ("positive_number", INF),
     ("nonsense kind", 1),
 ]
 

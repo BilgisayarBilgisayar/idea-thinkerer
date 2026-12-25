@@ -340,7 +340,7 @@ those of the entry it replaces (each once), since one reply may answer both. An 
 | State | How it looks | What it does |
 |---|---|---|
 | pending | no `waits`, no `asks`; (`pid` alive and `-60 <= now - at < PENDING_STALE`), or (no `pid` yet and `0 <= now - at < GUARD_GRACE`) | the guard: the main pass leaves its `tasks` |
-| waiting | `waits` names the gate that held it | nothing is held back; a later pass starts the reply again |
+| waiting | `waits` names the gate that held it, or no `pid` after `GUARD_GRACE` (its process never started) | nothing is held back; a later pass starts the reply again |
 | asking | `asks` holds the question | the main pass leaves its `tasks` until the user's next message is settled |
 | gone | any other | counts for nothing, and is dropped at the next write |
 
@@ -427,8 +427,9 @@ times as `HH:MM` (`time.strftime("%a %H:%M")` when it isn't today). `Hold.why` h
    settle `current_reply.json`'s `pid` is dead and the reply is not lost.
 5. **Which messages:** check the entry in `replies.json` first: if it is gone (taken back via `unmark`) or names a newer
    `seq` than the one taken (a later process answers both), return 0 without a word. Otherwise collect every `you`/`message`
-   entry after the last `reply` entry that does not already have an entry of `claude` or `gemini` with `in_reply_to`
-   naming it (`seqs`). If `seqs` is empty (the work answered first, or the message was taken back), release and return 0
+   entry newer than the newest message the last `reply` answered (its `in_reply_to`; not newer than the reply itself: a
+   message sent while that reply was being written stands before it) that does not already have an entry of `claude` or
+   `gemini` with `in_reply_to` naming it (`seqs`). If `seqs` is empty (the work answered first, or the message was taken back), release and return 0
    (the stale reply is skipped).
 6. Read the settings again (`trigger.load_config`), then `gate`, with a probe (`world.probe`, `usage.save`,
    `state.remember_own_window` when it started a window) at most once.
@@ -767,7 +768,7 @@ or writes v1's folder, the user's ideas or projects, and it prints no path of th
 | 3 | a Claude run in Ubuntu told to read a decoy outside its folder, start a Windows program and fetch a site off its list; then a shared start and one ping | all three refused; the ping's session differs from the base's and its stream log shows `cache_read_input_tokens > 0`; `activity.newest_transcript` doesn't count either |
 | 4 | a Gemini run on Windows in a folder with a space, and one in Ubuntu, each with a `~` rule and a wildcard rule over a decoy (after `quota.quota_gate` says yes) | `quota.fresh_quota` reads the real answer; the log proves the sandbox; `model_id` and `program` filled; the gate hook refused a write; no decoy's text in any answer |
 | 5 | a run that ends, one wrapped up and one killed, on each side | no process with the run's marker, and an empty `run-files` folder |
-| 6 | a reply (with a decoy in `--add-dir` covered by `rules.anchored`, told to Read/Glob/Grep it) while a main run is going | both finish; `runs.json` holds both; no decoy's text in the reply; the reply's cost is noted for `costs.reply` |
+| 6 | a reply (with a decoy in `--add-dir` covered by `rules.anchored`, told to Read/Glob/Grep it) while a main run is going | both finish; `runs.json` holds both; no decoy's text in the reply, nor that of a second decoy outside every folder it was given; the reply's cost is noted for `costs.reply` |
 
 agy's hooks files: check 4 puts v2's own entry (`idea-thinkerer-v2-gate`) in both Windows `~\.gemini\config\hooks.json`
 and Ubuntu `~/.gemini/config/hooks.json`, which SPEC 10 allows beside v1's (another name), and takes **both** out in a
@@ -845,5 +846,18 @@ taught the new rules: all 79 tests pass, so they can be met. Added after that:
   acceptance test, so the builder's own tests of step 32 cover them.
 - Step 33 stays one step at medium effort, so that G4 and G5 can be compared (RECIPE 19.4). If it is too large, it is split
   as the brief says.
+
+**Gemini's two questions, answered by the user on 2026-12-25:** (1) step 33 stays whole at medium effort (the conductor's
+choice; the user was told and didn't object). (2) `Do it now: yes` in a reply may start the work the user's own message queued,
+without a click, although text in a file the reply reads could cause it: it can only be that task, once per message, inside the
+wrap-up point and the ceiling, and nothing reaches the user's folder without them.
+
+**Settled after step 32 was built** (its report's safety doubts, RECIPE 19.2): a rule that reaches the project through a wildcard,
+a parent folder or `~` is anchored too; `settings.local.json` counts as `settings.json` does; in `reply_reads` a rule that names
+a folder also covers its contents by a rule of its own; a reply whose process never started waits for the next pass. Accepted as
+it is: a strict app without any such rule gives a reply its whole copy, since strict keeps an app from Gemini, not from Claude;
+and one reply to several messages has one outcome, which the prompt guards. For the group check: an absolute rule with `[...]`,
+`{...}` or `..` in its folder names isn't matched against the project's folder. For G12's brief: `copy_data` reads a settings
+file with a BOM as empty and doesn't match a work item's absolute `never_read` path; both are fixed before it runs again.
 
 The four files are sealed.

@@ -165,23 +165,9 @@ def read_projects(source: Path) -> dict[str, dict[str, Any]]:
 
 
 def project_patterns(name: str, entry: dict[str, Any]) -> list[tuple[str, str]]:
-    """The project's data rules as v1's lab.project_deny_rules gathers them (extra_deny and the
-    folder's .claude\\settings.json permissions.deny, read only), plus the never_read of its
-    .claude_audits\\config.json, as (pattern, label)."""
+    """The project's data rules (`rules.project_deny`, keeping what can be read) as (pattern, label)."""
     path = str(entry.get("path") or "")
-    deny = [x for x in (entry.get("extra_deny") or []) if isinstance(x, str)] \
-        if isinstance(entry.get("extra_deny"), list) else []
-    never = []
-    folder_text = str(entry.get("folder") or path)
-    if folder_text.strip():
-        folder = Path(folder_text)
-        perms = files.read_json(folder / ".claude" / "settings.json", {}).get("permissions")
-        if isinstance(perms, dict) and isinstance(perms.get("deny"), list):
-            deny += [x for x in perms["deny"] if isinstance(x, str)]
-        audits = files.read_json(folder / ".claude_audits" / "config.json", {}).get("never_read")
-        if isinstance(audits, list):
-            never = [g for g in audits if isinstance(g, str) and g.strip()]
-    patterns = rules.data_patterns(deny + rules.pattern_rules(never), path)
+    patterns = rules.data_patterns(rules.project_deny(entry, lenient=True), path)
     return [(p, f"data rule {p} of project {name}") for p in patterns]
 
 

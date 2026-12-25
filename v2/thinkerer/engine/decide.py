@@ -20,6 +20,9 @@ from . import quota
 from .quota import minutes as minutes
 from .usage import Reading, Window
 
+# v1's 14 main-queue kinds, names unchanged, so "Do it now" and the side-by-side comparison keep matching.
+TASK_KINDS = ("revise", "execute", "project_change", "project_looks", "requests", "manual", "taste",
+              "propose", "audit", "audit_propose", "audit_setup", "map", "audit_verify", "suggest")
 WINDOW = 5 * 3600
 ACTIONS = ("skip", "probe", "run")
 CHAT_PROBE_SLACK = 120        # checks come every 15 minutes, so a reading 2 minutes short of due counts as due
@@ -31,7 +34,7 @@ ACTIVE_PROBE = ("you used Claude Code after the last known reset, so a window is
 
 @dataclass
 class Task:
-    kind: str                     # v1's task kinds (__main__.TASK_KINDS), or "reply"
+    kind: str                     # v1's task kinds (TASK_KINDS), or "reply"
     title: str
     cost: float                   # % of a 5-hour window
     band: int = 0                 # SPEC 5.3's band, 1-12

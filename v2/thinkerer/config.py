@@ -64,6 +64,8 @@ def _limits() -> dict[tuple[str, str], str]:
     add("gemini_effort", "effort", "plan brief guide change map form step report final_check_full "
         "final_check_light unstuck check")
     add("replies", "positive_count", "per_window")
+    add("replies", "week_percent", "past_pace")
+    add("replies", "positive_number", "window_per_week_percent")
     return table
 
 
@@ -130,6 +132,11 @@ def clamp(kind: str, value: Any) -> Any:
         return _number(value, 0, 99)
     if kind == "window_percent":
         return _number(value, 0, 1000)
+    if kind == "week_percent":
+        return _number(value, 0, 100)
+    if kind == "positive_number":
+        number = _number(value, 0, 100)
+        return None if number == 0 else number
     if kind in ("minutes", "hours", "days", "cost"):
         return _number(value, 0)
     if kind == "count":
