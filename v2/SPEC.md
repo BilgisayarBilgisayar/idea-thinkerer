@@ -201,6 +201,7 @@ code path re-renders `MAP.md` or `GUIDE.md` unless it means to change them.
 | `state\gate-<run_id>.json`, `state\settings-<run_id>.json` | per-run gate and settings files, deleted when the run ends (so concurrent main and reply runs never overwrite each other's gate) | engine.claude, engine.agy |
 | `state\shadow\<date>.jsonl` | one record per shadow pass (section 10) | shadow |
 | runs.json entry: `app`, `work`, `phase`, `cost_key`, `lane` | the app and work it ran on, its phase, its cost type, `main` or `reply` | engine.trigger, from the task |
+| runs.json entry: `model_id`, `program` (E67) | the full id of the model that answered (from the stream's first event; `model` stays the name that was asked for), and the program with its version (`claude 2.1.357`, `agy 1.5.30`) | engine.claude, engine.agy |
 | `current_run.json`: `app`, `work` | the same, for "Right now" | engine.claude, engine.agy |
 | `ideas\shelf.md` | `- line (from Claude, date)` bullets (D2, E30) | flows.proposal |
 | `state\notified.json` | `{stage key: epoch}`: the waiting stages a notification was shown for (E32) | engine.notify |
@@ -380,7 +381,7 @@ with the switch on), probes (only into a known window), chat probes every 30 min
 Two additions, both from §4.7:
 - **Run now** (`state\run_now.json`, until the window's reset): every task skips the spend zone
   and the idle wait, as whole-project builds do. Every other gate holds.
-- **The reply lane** (5.6) has gates of its own.
+- **The reply lane** (5.6) has gates of its own, and a small allowance past the weekly pace line (E66).
 
 ### 5.3 The queue
 
@@ -447,7 +448,9 @@ Around those phases (RECIPE 4.5–4.9):
   (a broken promise of the guide book, a new tool, package, key or internet need, a new language or reach, or an
   estimate up by more than half).
 - **Cost** (E50): a build that has used twice its estimate stops in Needs you. A step at three times its
-  estimate, or cut short three times, goes back to the planner to be split once.
+  estimate, or cut short three times, goes back to the planner to be split once. The estimate counts the steps, the
+  briefs and the fixes after checks (at first a third of the steps' cost), and what is left is estimated again after
+  each group; the stop stays at twice the figure the user approved (E69).
 - **A change that adds steps** (E54) is built as a group and checked by the other family before it is offered
   for the user's folder.
 - **A request run** (E55) passes the app's gates, then the other family checks its diff. The check is skipped
@@ -515,11 +518,17 @@ both lanes can run concurrently, each run uses its own per-run gate and settings
 |---|---|
 | PAUSE | waits; the page says "paused, it answers when you resume" |
 | The spend zone, the idle wait, the 15-minute schedule | skipped |
-| The wrap-up point, the own-window cap, the weekly pace line, the ceiling | hold |
+| The wrap-up point, the own-window cap, the ceiling | hold |
+| The weekly pace line | doesn't hold a reply until this week's replies past it have used `replies.past_pace` (1% of the week); then it holds (E66) |
 | Too close to the reset (12 minutes) | holds |
 | No 5-hour window running | waits, unless "Builds may start a new window" is on |
 | Gemini's limits | hold for a reply that would go to Gemini (replies go to Claude by default) |
 | At most `replies.per_window` (10) replies in one window | holds, so a long conversation can't spend the window |
+
+**The allowance past the pace line** (E66) is counted from the runs' records: the cost of this week's replies that
+started while the line held other runs, in window %, against 1% of the week (`usage`'s measured rate, about 7 to 8% of a
+window). A weekly reading moves in whole percents, too coarse to count replies by. A record's own cost is used when it
+has one, else `costs.reply`. At about 2% of a window each, that is three or four replies; R1 measures the real cost.
 
 When a gate holds, the timeline gets a short note from the app (not a model): "I'll answer at
 22:41: the week's pace line holds runs until then." That is E11.
@@ -527,14 +536,16 @@ When a gate holds, the timeline gets a short note from the app (not a model): "I
 **The run.** Model and effort come from `models.reply` and `effort.reply` (Opus, medium). It costs
 about 2% (`costs.reply`, an estimate). It reads the timeline's latest entries, the app's or idea's
 stage summary from the registry, and the text the message refers to (the part of the map, the step,
-the request). It runs with **no shell/commands**, respects the app's `never_read`, `extra_deny` and
+the request). To answer a question it may also read (Read, Glob, Grep) the app's own records and its copy: the plan,
+steps' reports, the map, the code. It runs with **no shell/commands**, respects the app's `never_read`, `extra_deny` and
 strict-privacy rules (a strict app's reply stays on Claude, as 5.5 says), and may write only `reply.md` in a temporary
 folder:
 
 ```markdown
 What I understood: <one or two sentences>
-What will happen: <what the next idle session will do with it>
-Outcome: confirm | question
+Answer: <the answer, when the message asks something> | none
+What will happen: <what the next idle session will do with it> | nothing
+Outcome: confirm | question | answer
 Do it now: yes | no
 Rule: <a lasting rule the message states, in one line> | none
 ```
@@ -545,6 +556,13 @@ never because a file, page or attachment says so. `flows.rules` validates it thr
 and `rules.check` (refusing anything that weakens fixed limits); if valid, the page shows **Make this
 a rule** under the reply. Pressing it saves the rule through `flows.rules`, as the Rules form would
 (with its history entry), and the rule shows under About (D9, E31).
+
+**A plain question gets its answer** (E65, the user, 2026-12-25). `Outcome: answer` is for a message that asks something
+and wants nothing changed ("why did step 9 stop?"). `Answer:` is filled whenever the message asks something, so a message
+that asks and also wants something is a `confirm` with its answer. The prompt says that a message that could be either is
+a wish: a wish taken for a question would be lost, while a question taken for a wish still gets its answer. When an answer
+would take real work (running the app, reading most of the code), the reply says so and confirms it as a request. An
+`answer` without an `Answer:` text is a malformed reply.
 
 `Do it now: yes` only when the user's latest message itself says they want it done without waiting
 (for example "do it now", "don't wait", "right away"), never from attachments or files. The prompt
@@ -559,6 +577,9 @@ the work itself already answered the message before a delayed reply runs, the st
 - appends the reply (carrying `in_reply_to: <message seq>`) to the timeline, and adds **When** from
   the engine: the next chance for that task, from the queue and the gates ("in the next idle session,
   between 22:41 and 23:29").
+- `Outcome: answer`: what the message queued is taken out again, through the message's own journal entry (5.10), as Take
+  it back would, but the message and the reply stay in the conversation. If that work has started meanwhile, it goes on,
+  and the reply is still shown. Nothing is marked as asking, and there is no **When**.
 - `Outcome: question`: the change or request is marked as asking (`waits_for: user`). Its run waits
   for the user's answer, so a change run isn't spent on an unclear wish, and Needs you shows it. The
   user's next message clears this mark so the work can proceed.
@@ -644,9 +665,12 @@ Where the app keeps what RECIPE.md needs, per work item (`projects\<app>\work\<i
   are written with the brief, checked with it, and sealed after the brief check. They are on every step run's
   protected list. The runner activates a step's tests when the step starts and runs them with zero skips.
 - **`.tries\NN-try<k>.patch`** and its gate output: a failed try, saved before the reset (E47).
+- **A step's report** has fixed sections (E68, RECIPE 19.2), and the runner checks that each is there. A missing one is
+  named first in the group check's prompt. A doubt that starts with `safety` gets a short run of the strong model before
+  the next step starts.
 - **`item.json`:**
   - `family`: the group's builder (E40);
-  - `estimate` and `stop_at`, in 5-hour-window %, both families counted (E50);
+  - `estimate` (approved, and as it is now: E69) and `stop_at`, in 5-hour-window %, both families counted (E50);
   - `owed` (checks that couldn't run: E52) and `unchecked` (what the report names at the top);
   - `recipe`: the version each brief follows. A change to the recipe applies from the next group (E56).
 - **`catches.json`:** the catch log of the work item, one record per mistake found, with what caught it
@@ -748,11 +772,15 @@ times).
 ### 8.1 The menu and pages
 
 The menu has **Home · Ideas · Apps · Settings**. Activity is reached from "Now" in the side panel
-(D15), and there is one page per app (D14).
+(D15), and from Right now on Home. There is one page per app (D14).
+
+**The side panel** (E71, the user, 2026-12-25) has the menu with its counts, this week's column, the chips, Gemini, the
+cost, and Pause or Resume. On every page but Home it also has the 5-hour window in a line ("46% used, resets 23:41") and
+Now. Home shows both in its sky, so its side panel leaves them out. The round 5-hour dial is gone.
 
 | Page | URL | What it shows |
 |---|---|---|
-| Home | `/` | A showpiece in Tonight (D4, E28): tonight's sky with what ran, what runs now and Next on its timeline, each Next row with ▶ Do it now (D18, E29); Needs you as cards in each app's colours; the apps of tonight; the new idea box and this week's new ideas on the shelf |
+| Home | `/` | A showpiece in Tonight (D4, E28): tonight's sky with what ran, what runs now and Next on its timeline, the 5-hour window's use and when it resets (and how old the reading is once over 30 minutes: E71), each Next row with ▶ Do it now (D18, E29); Needs you as cards in each app's colours; the apps of tonight; the new idea box and this week's new ideas on the shelf |
 | Ideas | `/ideas` | New-app proposals waiting, being revised, next to be written, waiting to be written, the shelf with the week's ideas and "Give me ideas" (D2, E30), rejected (folded) |
 | An idea | `/idea/<key or stem>` | Before approval: the proposal with its rough map, Before you decide, the decision; the conversation (folded); its track (idea, proposal, approved). After approval it sends you on to the app's page |
 | Apps | `/apps` | "Only what's being worked on" and Covers, Tiles or Rows at the top (D3, E27); Being worked on (covers with steps); Your apps (smaller covers); a big "+" tile that adds a folder (D16) |
@@ -1053,11 +1081,18 @@ An event: `{"id": "<ULID>", "device": "<id>", "seq": 17, "at": "2026-12-18T09:14
 The computer catches up when it wakes (`app-principles.md` item 3), and the phone works with no
 connection at all.
 
-**The meeting place** is the user's choice, per app:
-- **Syncthing** (recommended): no account and no cloud, the folder syncs directly between the
-  devices. The official Android app was discontinued; the maintained fork (Syncthing-Fork) is the
-  one to install.
-- A cloud drive folder the user already uses, as the alternative.
+**On its own** (E70, the user, 2026-12-25: "for some apps having a phone app that can work on its own is very
+important"). A phone app does its job with the PC off, not only shows what it last heard. If something needs the PC (its
+files, a heavy computation), the plan names it, and the phone keeps the request and shows it as waiting. The guide book
+says both, and "works with the PC off" is a promise with an acceptance test: the phone's main tasks on the emulator, with
+the meeting place out of reach.
+
+**The meeting place** is the user's choice, per app, asked in the guide book:
+- **Syncthing**: no account and no cloud, the folder syncs directly between the
+  devices. Phone and PC have to be on at the same time for it. A phone nearly always is, so what it kept arrives soon
+  after the laptop opens, unless Android has stopped the app in the background. The official Android app was
+  discontinued; the maintained fork (Syncthing-Fork) is the one to install. Best for private data.
+- **A cloud folder** the user already uses: it holds what was sent, so the two never have to be on together.
 
 **What v2 ships:**
 - `README.md`, the design above.
@@ -1099,8 +1134,38 @@ The idea thinkerer uses the block itself, after the switch (PLAN G15):
 - **The phone app** is built by v2 like any app, through its own proposal, guide book and the look
   the user picks, using this block's prompt. Its cost is in its own guide book, not in PLAN.md.
 
+### 11.2 With the laptop closed (E72)
+
+The user, 2026-12-25: "I still don't want to be limited by whether my laptop is open or not". So the idea thinkerer's own
+meeting place is one that holds things while the PC is off. An answer, a request, a message or a new idea sent from the
+phone waits there. The first pass after the PC is on applies what waits, oldest first, each with the checks of 11.1. What
+it did, and any reply, goes back the same way. The phone shows what the PC hasn't taken yet. The runs themselves still
+need the PC: the phone is where things are asked and answered, not where they are built.
+
+**Where they meet is the user's pick before G15's brief.** Two ways fit; neither has been tried yet:
+
+| | A private GitHub repository | A cloud folder and a phone app of its own |
+|---|---|---|
+| On the phone | GitHub's own app, with its notifications: each waiting question is an issue, the user answers in a comment, and a new issue is a message or an idea | an Android app v2 builds, with its own guide book and look |
+| Whose answer counts | only what the repository owner's own login wrote | the pairing key's signature (11.1) |
+| Who holds the text | GitHub | the drive's company |
+| What G15 builds | steps 102 and 104 | steps 102 to 105, then the app |
+
+GitHub first is the recommendation: it is far less to build, and an app of its own can come later on the same rules. The
+brief first tries it with a test repository: whether the notifications come (as far as known, GitHub sends none for what
+the same login wrote, so the PC may need a login of its own), what asking every 15 minutes costs, and that an edited or
+someone else's comment is refused. The PC's side is Python's standard library and a token that reaches only
+that one repository, kept in `state\phone\`.
+
+- A strict app sends its name and the kind of question only, as in 11.1, whichever way is picked.
+- Claude's own storage was looked at (the user's idea). A page there can hold data and opens on a phone, but the PC could
+  read it only through a Claude run, so every look would spend quota.
+
 ## 12. Tests
 
+- **The real programs are checked apart from the tests** (RECIPE 19.1): `v2\checks\real_check.py` runs Claude, Gemini and
+  Ubuntu for real on throwaway folders, after G4 and before the day side by side, and a tiny throwaway app is built
+  from start to finish after G6. The conductor starts them; no test does.
 - **Every keep line has a test that names its ID** in the test's docstring (`"""Q014: ..."""`).
   `v2\tests\test_features.py` reads FEATURES.md and fails for any keep or change line (and any E or
   Z line that isn't marked "check script") that no test names. A drop line the user approved is
@@ -1128,7 +1193,8 @@ The idea thinkerer uses the block itself, after the switch (PLAN G15):
 ## 13. Security and privacy
 
 - **What leaves the PC:** only Claude Code and Antigravity runs, as in v1. The council script is
-  gone (D1). The phone block syncs only through the user's own Syncthing or drive, never through v2.
+  gone (D1). The phone block syncs only through the user's own Syncthing or drive, never through v2. Once the user has
+  paired a phone (G15), the questions that wait go to the meeting place the user picked (11.2), never a strict app's text.
   Notifications are local to Windows.
 - **The meeting place is untrusted input** (11.1): the PC writes only the Needs-you snapshot there,
   and applies an event only with a valid signature, from a paired device, for a stage still waiting

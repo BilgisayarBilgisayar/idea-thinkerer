@@ -55,8 +55,9 @@ G2 fix review on, planning, checking and fixing run on Opus.
 | 2026-12-20 | 28 | M6: under Run now, a run still wraps up as soon as the user is active | Claude (Sonnet) | group check | a fix and its test (group fix) |
 | 2026-12-20 | 20 | M7: a run's spec never carries the brief's name, so a half-written brief is never set aside after a crash | Claude (Sonnet) | group check | a fix and its test (group fix) |
 | 2026-12-20 | 16–30 | S1–S11: hand-offs for E41/E52, a stale config mid-pass, agy's environment check in Ubuntu, Run now never pinned, recovery skipped after a failed delete, the real home reachable from a test, a newer Gemini reading overwritten, a cross-drive path crash, huge integers, PowerShell's encoding | Claude (Sonnet) | group check | S3–S11: a fix and a test each (group fix); S1, S2: not a problem in G3, notes for steps 40, 44 and 47 |
-| 2026-12-20 | 16 | `quota.fresh_quota` asks agy without the lock and then writes, so it can overwrite a newer saved Gemini reading (S8's case, in step 16's code) | Claude (Sonnet) | fixer's own review | open (for the fix check) |
-| 2026-12-20 | 23 | A home deny rule (`Read(~/.ssh/**)`) becomes a folder under the run's folder in agy runs, so it protects nothing (v1 has the same) | Claude (Sonnet) | fixer's own review | open (for the fix check) |
+| 2026-12-20 | 16 | `quota.fresh_quota` asks agy without the lock and then writes, so it can overwrite a newer saved Gemini reading (S8's case, in step 16's code) | Claude (Sonnet) | fixer's own review | a fix and its test (2026-12-25) |
+| 2026-12-20 | 23 | A home deny rule (`Read(~/.ssh/**)`) becomes a folder under the run's folder in agy runs, so it protects nothing (v1 has the same) | Claude (Sonnet) | fixer's own review | a fix and its tests (2026-12-25) |
+| 2026-12-25 | 23 | A deny rule with a wildcard (`Read(/raw_data/*.csv)`, `Read(C:/x/*.mat)`) reached agy without its starting point, so it protected nothing there (the same lines as the home rule; v1 has the same). Whether agy honours a wildcard at all is for real check R1 | Claude (Sonnet) | conductor (fixing the home rule) | a fix and its test, with the home rule |
 
 The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
 

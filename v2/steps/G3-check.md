@@ -461,3 +461,26 @@ affected code in `quota.py`, `agy.py`, `agy_gate.py` and `test_step29.py`. Ran `
 - **`quota.fresh_quota` can overwrite a newer saved `gemini_usage.json` (`v2/thinkerer/engine/quota.py:470-491`) — `should`; fix now, before G4.** Same concurrent two-lane race as S8 (not data loss or security/privacy). Owned by G3 step 16 (no later step owns `quota.fresh_quota`), and G4 step 32 immediately adds the concurrent reply lane that can hit it; applying S8's lock-side `at < saved_at <= at + QUOTA_EVERY` guard fits cleanly into the same pre-G4 fix commit as the safety finding below.
 - **Home deny rule (`Read(~/.ssh/**)`) becomes `<run folder>/~/.ssh` in agy runs (`v2/thinkerer/engine/agy.py:110-132`) — `must` (`safety`); fix now, before G4.** A deny rule in `extra_deny` silently fails to protect the user's home path in agy runs on both Windows and Ubuntu (same `safety` class as M2). Owned by G3 steps 23/25 (G5 step 39 only emits Claude-style deny rules and relies on `agy._rule_path` to translate them). When fixing: expand `~` / `~/...` against an injectable `home` on Windows (keeping tests off real `Path.home()`) and Ubuntu's home (and Windows' `/mnt/...` home where applicable) in Ubuntu, and strip the extra leading `/` on non-drive `//path` (`p[1:]` in Ubuntu, e.g. `//etc/...` -> `/etc/...`).
 - *(Third "Outside my list" note on `agy.command` building `<home>/.local/bin/agy` directly rather than reading `ubuntu.json["agy"]`: fine as-is, no action needed.)*
+
+---
+
+## Answers to the fixer's two findings (Claude Opus 5.6, 2026-12-25)
+
+Both are fixed as ruled above, in commit `b688bcc`, each with tests that failed first.
+
+- **Home deny rules (must, `safety`): fixed.** `agy._rule_path` is now `_rule_paths`, since one rule can become two.
+  `~` and `~/...` become the user's home on Windows; in Ubuntu they become Ubuntu's home and the Windows one as `/mnt/...`.
+  `home` is a parameter of `run`, `run_settings` and `translate_deny`, so no test reads the real one. `//etc/...` loses
+  its extra slash in Ubuntu.
+  - **A departure:** when Ubuntu's home isn't known, a run with a home rule is refused ("the run never reached Gemini: a
+    deny rule names the home folder, and Ubuntu's isn't known"). Leaving the rule out would have been quiet.
+  - **Added:** a rule with a wildcard was passed on before its starting point was worked out, so `Read(/raw_data/*.csv)`
+    protected nothing either. It keeps its starting point now; `**/*.env` stays as it is.
+  - **Not known:** whether agy honours a wildcard in `read_file(...)` at all. v1 never tried it. Real check R1 does
+    (RECIPE 19.1).
+- **`quota.fresh_quota` (should): fixed** with S8's guard, inside the lock. This lane still gets its own reading; only the
+  file keeps the newer one.
+
+Tests: `test_agy.py` (`Rules`, three new; `Good.test_a_home_rule_reaches_agy_as_the_home_folder`) and
+`test_quota.py` (`SavedQuota.test_a_newer_reading_saved_meanwhile_is_kept`). The full suite: 1,424 ran, 2 skipped (the
+symlink skips), all green. No gate file, manifest or acceptance test was touched.

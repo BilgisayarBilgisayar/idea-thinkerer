@@ -7,8 +7,28 @@ three looks of their own to pick from at the end, as every app does.
 **On 12-17 you answered every item of "Before you approve".** This version builds your answers in;
 the last section lists them.
 
-Gemini has checked this guide, `FEATURES.md`, `SPEC.md` and `PLAN.md`, and Claude has reviewed its
-changes. Now you approve, or change what you want. No v2 code is written before that.
+You approved this guide before the building began on 2026-12-18. **Changed since then** lists what your later
+answers changed; the sections below already include it.
+
+## Changed since then
+
+**On 12-19 (the build recipe):**
+- An idea needs you six times instead of seven. The proposal comes with what it becomes already picked, and the guide
+  book asks everything else at once.
+- When Claude is short of quota, Gemini writes and Claude checks, instead of everything waiting.
+- After each group of steps, the other model reads all of it before the next group starts.
+- While one app waits for you, the next one can start.
+
+**On 12-21:** every app keeps a log of when it needed you and what each check caught. Every 3 groups you get a summary,
+with proposals for doing it better.
+
+**On 12-25:**
+- A plain question gets its answer right away, and nothing is queued for it.
+- Answers may go past the week's pace line, by up to 1% of the week.
+- Home shows the 5-hour window once, in the sky. The round dial is gone; the week stays in the side panel.
+- A phone app has to work on its own, with the laptop off.
+- What you send the idea thinkerer from your phone waits until the laptop is open.
+- v2 is tried with the real Claude and Gemini twice while it is being built, not only at the switch.
 
 ## What changes for you
 
@@ -80,7 +100,8 @@ Settings shows that hold, and the weekly ideas start once you lift it.)
 ### Your messages are answered right away
 
 In the conversation picture above, the last answer came a minute after the message. When you write
-on an idea's or an app's page, Claude answers at once, but only to **confirm** or to **ask**:
+on an idea's or an app's page, Claude answers at once. If you asked a plain question ("why did step 9 stop?"), you get
+the answer, and that's all. If you want something done, the answer only **confirms** or **asks**:
 - **What I understood.**
 - **What will happen.**
 - **When:** for example "in the next idle session, between 22:41 and 23:29".
@@ -96,9 +117,9 @@ answer. Then it runs at once, still within your limits.
 - **Rules from the conversation.** When you write something that should always hold ("this app never
   uses the internet"), Claude's answer offers **Make this a rule**. Rules are listed under About.
 
-If an answer itself has to wait (paused, the week's pace line, no window running, Gemini's limits),
-the page says why and until when. Answers are short: about 2% of a window each, at most 10 in one
-window.
+If an answer itself has to wait (paused, no window running, Gemini's limits), the page says why and until when. Answers
+are short: about 2% of a window each, at most 10 in one window. Past the week's pace line they still come, until they have
+used 1% of the week (three or four answers); then they wait for the line too.
 
 ### Looks, one at a time
 
@@ -137,7 +158,10 @@ As you asked, Board and Rooms now work the same way and keep their own colours:
 
 Home keeps only Tonight, and is no longer three columns of text:
 - **Tonight's sky** carries everything on its timeline: what ran (the stars on the left), what runs
-  now (the sun), and what comes next in the idle hour.
+  now (the sun), and what comes next in the idle hour. The dome is your 5-hour window, with how much is used and when it
+  resets.
+- **The side panel** keeps the menu, the week and Pause. On the other pages it also says how much of the 5-hour window is
+  used and what runs now.
 - **▶ on every row of Next** starts that task now, whatever its place in the queue.
 - **Needs you** is a row of cards in each app's colours, most urgent first:
   1. a stuck step's question
@@ -166,10 +190,12 @@ it's in your folder. A grown folder can be left.
 - **Answer from your phone:** the same Needs you list on the phone. You can approve, answer a
   question, pick a look or write a message (a strict-privacy app shows only that it needs you and
   stays on the PC). Your answer reaches the PC through the phone block, and
-  the PC checks it exactly as it checks a button on its page. Phone and PC are paired once with a
-  code on Settings, and only the paired phone's answers count. This comes after the switch. The
-  phone app itself is then built by v2 like any app, with its own guide book and three looks for you
-  to pick from.
+  the PC checks it exactly as it checks a button on its page. This comes after the switch.
+- **The laptop can be closed.** What you send waits in the cloud, and the PC takes it, in order, when it is next on. Only
+  the building itself needs the laptop.
+- **How it gets to your phone is your pick,** just before it is built. Either through GitHub's own phone app and a private
+  repository (nothing new to build or install but that app; my recommendation), or through a phone app of its own, which
+  v2 then builds like any app and pairs with a code on Settings.
 
 ### Resume asks how
 
@@ -192,7 +218,8 @@ folders", "How idle runs decide") moves to the app's manual, linked from Setting
 <img src="guide/pictures/phone.png" width="900">
 
 Any app's plan can use it. Watch Companion is the first to need it: after v2 runs, you ask for its
-phone side on its page. The idea thinkerer uses it too, for answering from your phone.
+phone side on its page. A phone app built with it **works on its own**: it does its job with the laptop off and keeps what
+you do, and the laptop catches up when it is next on. If a part of it does need the laptop, its guide book says which.
 
 ### Its history, saved by itself
 
@@ -203,7 +230,7 @@ press **Update my folder**, and their git history keeps the version before.
 ### What stays the same
 
 - **Quota:** runs in the last hour of a window, wrap-up, the week's pace line, waiting while you
-  use Claude, night hours, Do it now, Build the whole project, the dial and the week column.
+  use Claude, night hours, Do it now, Build the whole project, and the week column.
 - **Players:** Claude or Gemini per job, privacy first, the other side checks.
 - **The path of an idea:**
   - inbox → proposal → your decision → plan → plan check → guide book (nothing is built before you
@@ -223,8 +250,9 @@ press **Update my folder**, and their git history keeps the version before.
 1. **v1 keeps running** the whole time. v2 is built beside it (a separate folder, branch `v2`), on a
    copy of your data, and never writes in v1's folder.
 2. **105 steps in 15 groups** (PLAN.md). Each step is at most about 10% of a window, with its tests.
-   Together with the briefs they come to **about 7.6 full 5-hour windows** of Claude's quota; your
-   answers added about 0.6. Gemini's checks of each group's brief use Gemini's quota.
+   All of it is now estimated at **about 11.4 full 5-hour windows** of Claude's quota, and about 8.7 of them are still to
+   come (12-25). The first figure, 7.6, left out the fixes after each check. It is worked out again after each group.
+   Gemini's checks use Gemini's quota.
 3. **You try v2** on the copy, then **pick its look** from three.
 4. **Side by side:** for at least a day, v2 makes its decisions on your real data next to v1 without
    running anything, and they are compared. Every difference must be one this guide explains.

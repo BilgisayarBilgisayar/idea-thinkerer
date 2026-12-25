@@ -9,6 +9,7 @@ and get their own three looks at the end (V2-PROMPT.md section 6, step 6).
 """
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -187,20 +188,6 @@ def icon(svg: str, size: int) -> str:
     return svg.replace("{s}", str(size))
 
 
-def dial() -> str:
-    return """<svg width="180" height="170" viewBox="0 0 180 170">
-<circle cx="90" cy="85" r="66" fill="none" stroke="#1F2C4A" stroke-width="10"/>
-<path d="M 90 19 A 66 66 0 0 1 151 110" fill="none" stroke="#33467a" stroke-width="10"/>
-<path d="M 41 41 A 66 66 0 0 1 75 21" fill="none" stroke="#F2C46D" stroke-width="3" stroke-dasharray="4 4"/>
-<path d="M 75 21 A 66 66 0 0 1 98 19" fill="none" stroke="#F2C46D" stroke-width="4"/>
-<circle cx="47" cy="37" r="5" fill="#F2C46D"/>
-<text x="90" y="92" text-anchor="middle" font-family="Sitka" font-size="26" fill="#E8ECF4">22:06</text>
-<text x="90" y="110" text-anchor="middle" font-size="11" fill="#9AA6BE">Monday</text>
-<text x="90" y="12" text-anchor="middle" font-size="9" fill="#6E7B95">00</text>
-<text x="90" y="166" text-anchor="middle" font-size="9" fill="#6E7B95">12</text>
-</svg>"""
-
-
 def side(active: str, paused: bool = False, resume: bool = False) -> str:
     items = [("Home", "4"), ("Ideas", "1"), ("Apps", ""), ("Settings", "")]
     menu = "".join(f'<a class="{"on" if n == active else ""}">{n}'
@@ -212,6 +199,8 @@ def side(active: str, paused: bool = False, resume: bool = False) -> str:
             + "<div class=pace><span class=p>43%</span><span>22:59, the pace line</span></div>"
             "<div class=open><span class=p>42%</span><span>open now</span></div>"
             "<div class=used><span class=p>41%</span><span>used</span></div>")
+    window = ('<div class=hr></div><div class=row><span class=small>5-hour window</span><span class=small>'
+              '<b style="color:var(--text)">46%</b> used, resets 23:41</span></div>')
     if paused:
         now = ('<div class=row><b>Paused</b><span class="btn main sm">Resume</span></div>'
                '<div class=small>since 18:20 · nothing runs</div>')
@@ -221,6 +210,8 @@ def side(active: str, paused: bool = False, resume: bool = False) -> str:
                     'until the window resets at 23:41, inside your limits (85%, the pace line).</span></div>'
                     '<div class=opt><b>Wait for the usual time</b><span class=small>From 22:41, the last hour '
                     'before the reset, once you have been away from Claude for 20 minutes.</span></div></div>')
+    elif active == "Home":                       # Home's sky says what runs now and shows the 5-hour window (E71)
+        window, now = "", '<div class=row><a class=small>All activity</a><span class="btn sm">Pause</span></div>'
     else:
         now = ('<div class=row><b>Now</b><span class="btn sm">Pause</span></div>'
                '<div class=small><b style="color:var(--text)">Watch Companion</b> · Look step 03 · 6 min</div>'
@@ -230,15 +221,11 @@ def side(active: str, paused: bool = False, resume: bool = False) -> str:
 <div class=brand><div class=bulb>{BULB}</div><b>Idea thinkerer</b></div>
 <nav class=menu>{menu}</nav>
 <div class=hr></div>
-<div class=row><span class=small>5-hour window</span><span class=big>46%</span></div>
-<div style="text-align:center">{dial()}</div>
-<div class=small>Resets at <b style="color:var(--text)">23:41</b>. Idle runs may start from 22:41, up to 85%.</div>
-<div class=hr></div>
 <div class=row><span class=small>This week</span><span class=big>41%</span></div>
 <div class=week style="margin-top:6px">{week}</div>
 <div class=chips><span class=chip>Day: Max</span><span class=chip>Night: Max</span><span class=chip>May start a window</span></div>
 <div class=small style="margin-top:8px">Gemini: 12% of its week · Cost this week $31</div>
-<div class=hr></div>
+{window}<div class=hr></div>
 <div class=now>{now}</div>
 </aside>"""
 
@@ -350,9 +337,8 @@ def home() -> str:
 <div class=win></div><div class=zone></div>
 {hills}
 <svg class=link width="1104" height="500"><path d="M478 250 C520 200 560 170 612 140" fill="none" stroke="#F2C46D" stroke-width="1.5" stroke-dasharray="4 5" opacity=".8"/></svg><div class=nowline></div><div class=orb></div>
-<span class=tag2 style="left:300px;top:184px">your 5-hour window · 46% used</span>
+<span class=tag2 style="left:222px;top:176px;font-size:15px;padding:5px 12px">5-hour window · <b style="color:#F2C46D">46%</b> used · resets 23:41</span>
 <span class=tag2 style="left:536px;top:402px;color:var(--tide)">idle runs may start 22:41</span>
-<span class=tag2 style="left:590px;top:430px">resets 23:41</span>
 <span class=tag2 style="left:440px;top:430px;background:var(--lamp);color:#1b1b1b">now 22:06</span>
 <div class="glass nowc"><div class=k>Right now</div><div style="font:600 19px Sitka,Georgia,serif;margin:2px 0">
 Watch Companion</div><div class=small style="color:#cfd7e6">Look step 03 of 05: the poster wall · writing its tests
@@ -591,13 +577,19 @@ back</span><div style="display:flex;gap:8px;margin-top:8px"><span class="btn sm"
 <span class="btn sm">Set numbers for now…</span></div></div></div>
 <div class=card style="margin-top:18px"><h2>Gemini</h2><div class=small>12% of its week used · its pace line 44% ·
 5-hour limit 80%</div><div class=fold>▸ Its limits</div>
-<div class=fold>▸ Who does each job (all on Claude; checks by the other side)</div></div>
+<div class=fold>▸ Who does each job (Claude first, Gemini when Claude is short; checks by the other side)</div></div>
 </div><div>
 <div class=card><h2>About you</h2><div class=small>What runs know about you, and the Taste section your picks
 teach.</div><div style="margin-top:10px"><span class="btn sm">Edit About you</span> <span class="btn sm">What it
 learned</span></div></div>
 <div class=card style="margin-top:18px"><h2>Appearance</h2><div class=chips><span class=chip>Light by day, dark at
 night</span><span class="chip lamp">Always dark</span><span class=chip>Always light</span></div></div>
+<div class=card style="margin-top:18px"><h2>Notifications</h2><div class=row><span class=small>When something new
+needs you; quiet at night</span><span class="chip lamp">on</span></div></div>
+<div class=card style="margin-top:18px"><h2>Your phone</h2><div class=small>Not paired yet. What you send from it waits
+until this PC is on.</div><div style="margin-top:10px"><span class="btn sm">Pair a phone</span></div></div>
+<div class=card style="margin-top:18px"><h2>Held back on purpose</h2><div class=small>New proposals · suggestions ·
+the piano build, each with its reason</div></div>
 <div class=card style="margin-top:18px"><h2>How it works</h2><div class=small>Models, folders and how idle runs
 decide are in <a>the app's manual</a>.</div></div>
 </div></div>""")
@@ -797,7 +789,7 @@ def reach() -> str:
                     f'<div class=row style="margin-bottom:12px"><b style="font:600 22px Sitka,Georgia,serif">Needs you</b>'
                     f'<span class=count>4</span></div>{phone_cards}'
                     f'<div class=tiny style="position:absolute;bottom:18px;left:0;right:0;text-align:center">'
-                    f'synced 2 min ago · through your Syncthing folder</div></div>')
+                    f'sent 2 min ago · waits for your laptop</div></div>')
     return (f"<!doctype html><html><head><meta charset=utf-8><style>{CSS}</style></head><body>"
             "<div style='padding:28px;display:grid;grid-template-columns:1fr 1fr;gap:28px;align-items:center'>"
             "<div><h2 style='font-size:30px'>A notification on the PC</h2><div class=serif style='font-size:16px;"
@@ -805,8 +797,8 @@ def reach() -> str:
             "to the exact place to answer.</div>" + toast + "</div>"
             "<div style='display:flex;gap:26px;align-items:center'>" + phone_screen +
             "<div><h2 style='font-size:30px'>Answer from your phone</h2><div class=serif style='font-size:16px'>"
-            "The same Needs you list, on the phone. Your answer goes to the PC through the phone block, and the PC "
-            "applies it with the same checks as a button on its page.</div></div></div></div></body></html>")
+            "The same Needs you list, on the phone. With the laptop closed, your answer waits in the cloud. The PC "
+            "takes it when it is next on, with the same checks as a button on its page.</div></div></div></div></body></html>")
 
 
 PAGES = {"home": (home, (1440, 1090)), "apps": (apps, (1440, 1000)), "idea": (idea, (1440, 1000)),
@@ -817,8 +809,8 @@ PAGES = {"home": (home, (1440, 1090)), "apps": (apps, (1440, 1000)), "idea": (id
 
 
 def main() -> None:
-    browser = shots.find_browser()
-    if browser is None:
+    browsers = [p for p in (Path(os.path.expandvars(b)) for b in shots.BROWSERS) if p.is_file()]
+    if not browsers:
         sys.exit("no Edge or Chrome found")
     pages, pictures = HERE / "pages", HERE / "pictures"
     pages.mkdir(exist_ok=True)
@@ -826,7 +818,8 @@ def main() -> None:
     for name, (make, (w, h)) in PAGES.items():
         html = pages / f"{name}.html"
         html.write_text(make(), encoding="utf-8")
-        ok = shots.take(html, pictures / f"{name}.png", (w, h, 1), browser)
+        # The next browser is tried when one takes no picture (Edge doesn't while an update of its own waits).
+        ok = any(shots.take(html, pictures / f"{name}.png", (w, h, 1), b) for b in browsers)
         print(name, "ok" if ok else "FAILED")
 
 

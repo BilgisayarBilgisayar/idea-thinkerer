@@ -36,6 +36,10 @@ quota or a wasted try), *low* (friction).
 | P13 | 2026-12-20 | G3 group fix | To fix S11, the fixer ran harmless commands in the PC's real PowerShell (nothing registered) and found a better fix than the check proposed, which no fake could have shown. The recipe forbids tests from touching the PC but says nothing about a run probing it by hand | Allowed it after the fact; confirmed no task or shortcut changed | 1 | medium (useful, but a run on the real PC is outside the sandbox) | Partly: a list of read-only probes a run may make (in the app, inside the sandbox only). Watch for a second case |
 | P14 | 2026-12-20 | after the group fix | RECIPE 4.2 makes the next brief wait for the fix check, and Gemini is started by hand, so Claude's work stops until the user can start Gemini | Followed the recipe | 1 | low now (the user is here); high in the app overnight | In the app, yes: the runner starts the check. For v2 now, no |
 | P9 | 2026-12-20 | every step | The conductor can't see the quota used (window %), so RECIPE 4.6's estimate-against-actual can't be kept for v2's own build | Recorded tokens and minutes per step (section 4); the user then allowed reading `state\usage.json`, read at each step boundary from now on | every step | low now (high in the app, where 4.6 stops a build) | Yes: done by hand from now on; in the app the runner records it (E20) |
+| P15 | 2026-12-25 | between groups | The models moved from 5.5 to 5.6 during the build. The records say only "opus" and "sonnet", so nothing shows which version built or checked what | Noted by hand here: G1 to G3 were built with 5.5, the work of 2026-12-25 with Opus 5.6 | 1 | medium (costs and each family's record mix two models) | Yes: the record keeps the model that really answered (E67). Proposed 19.4 |
+| P16 | 2026-12-25 | the plan | Nothing real ran in v2 before the switch: every test uses a fake Claude, Gemini and Ubuntu | One real Haiku run by hand through `claude.run` (it finished, its gate refused one write, about $0.0009) | 1 | high (a wrong idea of the real programs would have shown only at the switch) | Partly: a script the conductor starts. Proposed 19.1 |
+| P17 | 2026-12-25 | the estimate | PLAN's cost left out the fixes after each group check | Added them, at a third of the steps (G3's share), to be worked out again after each group | 1 | medium | Yes: E69. Proposed 19.3 |
+| P18 | 2026-12-25 | the privacy check | Its word list was empty in this worktree (P6). With the list filled in, the first run raised a false alarm: the account name is also part of an English word | `v2\local.toml` made on this PC, with the name after a separator (`\`, `/`, a space, a quote) | 1 | low | Partly: G4's change to the gate can add the separators itself |
 
 ## 2. What each part earns
 
@@ -68,6 +72,9 @@ recipe asks for it (an approval, starting Gemini by hand now). The rest are cand
 | 2026-12-20 | step 24 | The internet dropped; the session sat idle until the user typed "please continue" | no | yes (P2) | 1 | medium: a night of quota lost while the user sleeps |
 | 2026-12-20 | after step 30 | Gemini's group check has to be started by the user with a prompt from Claude | yes, for building v2 (RECIPE 12) | in the app, yes: the runner starts the check | every group | low |
 | 2026-12-20 | step 16 | The user asked what happens if the internet drops while they sleep | no (a question, not a stop) | partly: the conductor could say up front what stops an unattended session and how it recovers | 1 | low |
+
+| 2026-12-25 | before G4 | The user asked the new model (Opus 5.6) for a review of all of v2, and answered its proposals the same day | no (the user's wish) | partly: a new model version could start a review by itself | 1 | medium: it found the missing real runs, prices and rules above |
+| 2026-12-25 | before G4 | The two G3 findings had been ruled on 2026-12-21 and still waited for a fix, and the user's yes to recipe 1.2 wasn't in any document | no | yes: open findings and approvals not yet carried in are listed when a session starts | 1 | medium |
 
 ## 4. Cost
 
@@ -103,5 +110,7 @@ boundary):
 | 2026-12-20 12:45 (after G3 and its group check) | 57% | 89% (warning; resets Wed 23 Dec 01:00) | the first reading; G3's own share of the week isn't known |
 | 2026-12-20 13:15 (after group fix part 1) | 70% | 91% | Opus, 255,192 tokens, 100 tool calls, 16.5 min: 10 findings fixed |
 | 2026-12-20 13:45 (after group fix part 2) | 91% | 94% | Opus, 359,761 tokens, 166 tool calls, 24.7 min: 8 findings fixed, 2 answered, 3 nits, a brief fix |
+
+| 2026-12-25 11:15 (during the work before G4) | 8% | 2% | Opus 5.6: the review of v2, the two open findings, recipe 1.2 carried in, 1.3 and the design changes drafted; the last reading before it (09:31) was 0% and 1% |
 
 The G3 group fix took about 5% of the week and 34% of a 5-hour window, for 7 must and 11 should.

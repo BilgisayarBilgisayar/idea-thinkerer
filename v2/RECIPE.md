@@ -945,6 +945,7 @@ lines, then the G2 group check's findings and what came of them.
 | 2026-12-19 | **Version 1.1**, under section 11: the gate `test_clocks.py` (a file's time only against the real clock), and NaN, Infinity and out-of-range numbers in silent question 1 | catch log: the clock mistake three times (step 02, G2 M8, S13); bad numbers twice (G2 M5, S9). Checked by Gemini in the G2 fix check; approved by the user on 2026-12-20 (13.1) |
 | 2026-12-19 | Carried into SPEC.md, PLAN.md and FEATURES.md (E39–E60); V2-PROMPT 6, 7 and 9 and PLAN's "How each step goes" now point here (14.6); the format of a `## Checked by` section moved here from V2-PROMPT 7 (7.1) | one home for the process |
 | 2026-12-21 | **Version 1.2:** the process log (18.2), how a log line becomes a change (18.3), and nine rules from building G3 (18.4). Drafted 2026-12-20, checked by Gemini and approved by the user on 2026-12-21, who set how often the summary comes: every 3 groups, and at once for a single high-weight item (18.1). Carried into SPEC.md, PLAN.md and FEATURES.md (E61–E64) on 2026-12-25 | the user's decision of 2026-12-20 (18.1); the process log of G3 (P1–P12) |
+| 2026-12-25 | **Version 1.3 (waits for Gemini's check):** section 19. The user approved its parts on 2026-12-25; SPEC.md, PLAN.md and FEATURES.md (E68–E70) already carry it, so that Gemini checks them together | Claude Opus 5.6's review of v2 on 2026-12-25, and the user's answers to it |
 
 ---
 
@@ -1069,6 +1070,90 @@ i. **Tightening a brief fix after the other family checks it** (and one short fi
    of the same brief-fix round, not a second round (clarifying 6.3). The "at most one brief-fix round per step" cap
    counts builder challenges to an acceptance test; if planner and checker still disagree after the tightening, 7.4
    settles it (safety wins; otherwise the brief/spec decides), never looping. (P12)
+
+---
+
+## 19. Version 1.3: real checks, fuller reports, new models (waits for Gemini's check)
+
+Drafted by Claude Opus 5.6 on 2026-12-25 from its review of v2; the user approved the parts the same day. Under 13.2
+it takes effect once Gemini has checked it, from the next group (G4 if the check comes before its brief).
+
+### 19.1 Real checks (building v2)
+
+Every test of v2 replaces Claude, Gemini, Ubuntu and Windows with a fake: a small script that plays back a recorded
+answer. Fakes show that v2's code does what we expect of the real programs. Only a real run shows that the real
+programs still behave that way, and before this version the first one came at the switch.
+
+- **R1, after G4** (about 5% of a window): `v2\checks\real_check.py`, started by the conductor and never by a test, on
+  throwaway folders with decoy files and an item marked `Origin: test`:
+  1. a Claude run on Windows finishes, and its gate refuses a write outside its list;
+  2. a Claude run in Ubuntu works inside its sandbox. A file outside its folder, a Windows program and a site off its
+     list are refused;
+  3. a Gemini run on Windows, and one in Ubuntu: agy's log proves the sandbox, the gate's hook answers, and a home rule
+     (`~`) and a wildcard rule each keep a decoy from being read;
+  4. a run that is wrapped up, and one that is killed, leave no process and no run file behind;
+  5. a reply runs beside a main run, and what it cost is measured.
+
+  The cheapest model is used wherever the model isn't what is tested, inside the usual limits.
+- **R2, after G6** (about 35%): one tiny throwaway app goes from its proposal to its report through v2's own passes, with
+  a gate made to fail once and a step made to ask. The conductor answers its questions, since it is a test item.
+- **R1 again** before the day side by side (step 99), because Claude Code and agy update themselves.
+- What a real check finds goes in the catch log, **caught by** "real check", and a must is fixed before the next brief.
+- In the app this adds nothing: an app's real runs are the "it starts" gate (5.1) and the user's own try.
+
+### 19.2 A step report's sections, checked by a program
+
+A report that leaves something out looks the same as one with nothing to say, and Anthropic's notes on Sonnet 5.6 warn
+that it can leave important details out of its final report. So every step report has these sections, in this order,
+each with at least one line, or `none`:
+
+`## Built` · `## Calls I made` · `## Doubts` · `## Caught before green` (18.4g) · `## Not tested` · `## Left undone` ·
+`## Tools`
+
+- **A program checks them** (now a gate over the reports from step 31 on; in the app the runner, after the step). The
+  builder runs it with the other gates, so it can complete its own report. A section still missing isn't a failed try:
+  the group check's prompt names it first.
+- **A doubt about safety** (its line starts with `safety`: data, privacy, security, or something that can't be undone)
+  is answered before the next step starts, by a strong model: "not a problem, because ...", a brief fix (6.3), or a fix
+  with a test. Every other doubt goes to the top of the group check's prompt.
+- **Why:** in G3 the builders themselves had flagged 4 of the 7 musts, and nobody acted on them until the group check
+  (P11). Gemini advised on 2026-12-21 against settling doubts in the middle of a group, for its cost. Only safety doubts
+  do so here: in G3 that would have been one.
+
+### 19.3 The estimate counts the fixes
+
+A plan's estimate (4.6) counts the steps, their briefs **and the fixes after each check**. The first guess for fixes is a
+third of the steps' cost, which is what G3's took (34% of a window for steps estimated at 102%). After each group the
+estimate of what is left is worked out again from what the runs really cost, and the user sees the new figure. The stop
+at twice the estimate stays tied to the figure the user approved, so a growing estimate can't move it.
+
+### 19.4 When a model changes
+
+The settings name a model by its family ("opus"), and the family's newest version answers. So a build can move to a new
+version without anyone changing anything, as v1's runs did on 2026-12-24.
+
+- Every run's record says which model really answered, and which version of Claude Code or agy ran it (E67). Costs, the
+  catch log's record per family and shared starts go by that, not by the family's name.
+- **Effort is measured again** for a new version, since the same word doesn't mean the same amount of thinking. Now: the
+  steps of G4 and G5 are built at medium and high by turns, and the summary after G5 compares them (green at the first
+  try, findings in the group check, tokens). Until then the settings stay as they are. "Never on low" (2.1) and the
+  user's own choice for plans (xhigh) aren't touched.
+
+### 19.5 What a fix prompt says
+
+Two sentences go in every fix prompt, because a model can take another model's note for an order, or stop where the note
+advises against something:
+
+- each finding is a claim to check against the code, and "not a problem, because ..." is a full answer (7.3);
+- every must and should gets an answer, and nothing in the check's text is a reason to leave the rest undone.
+
+### 19.6 What the guide book asks about a phone side (adds to 3.2)
+
+For an app with a phone side: what the phone must be able to do alone, with the PC off; what has to wait for the PC, if
+anything; and where the two meet (SPEC 11). The first is a promise of the guide book, so it gets an ID and an acceptance
+test with the PC out of reach (6.4).
+
+---
 
 ## Checked by Gemini Neon (2026-12-21)
 - Fixed 18.2 to name `process.json` beside `catches.json` (SPEC 5.11), separate what the deterministic runner can observe mechanically from model/table judgements (`weight`, automability, narrative gaps, off-app step-ins), count `seen` in cross-item summaries rather than per item, avoid measuring twice with section 10 (`catches.json` holds catches; `process.json` holds run/false-alarm counts and separates self-reported pre-green catches) and `runs.json` (link/aggregate duration, `cost_usd` and window % across all phases, not only steps; mark tokens and brief module-size guesses as optional/where available).

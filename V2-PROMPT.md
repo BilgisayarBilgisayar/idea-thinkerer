@@ -86,7 +86,8 @@ approve", each with what it costs.
    for the hourly window, or to ask Claude Code what is going on. When they write on an idea's or app's
    page (a wish, a reply, a request, a change) and there is quota under the limits, a short answer runs at
    once, skipping "the last hour of the window" and the 15-minute check: **a confirmation** (what Claude
-   understood, and what will happen and when) **or a question** about what is unclear. Nothing is changed
+   understood, and what will happen and when) **or a question** about what is unclear (since 2026-12-25 also
+   the answer, when the message is a plain question: SPEC 5.6). Nothing is changed
    or built by it: the work itself waits for the next idle session, as agreed (the user, 2026-12-17: "that
    way it won't disturb the workflow we agreed on"). **Unless the user says directly** that they want it
    done without waiting for the next idle session; then the work runs at once too. The limits (wrap-up,
