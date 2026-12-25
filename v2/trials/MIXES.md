@@ -1,7 +1,7 @@
-# Mixing the ideas
+# Stage by stage: how the ideas are tried
 
-Claude (Opus 5.6), 2026-12-26, second version, after the user's second answer. Numbers are those of `IDEAS.md`, G numbers those of
-`IDEAS-GEMINI.md`. The first version (four switches in eight chosen mixes) is in git, `3bc1cbb`.
+Claude (Opus 5.6), 2026-12-26, third version, after the user's third answer. Numbers are those of `IDEAS.md`, G numbers those of
+`IDEAS-GEMINI.md`. Earlier versions are in git: four switches in eight mixes (`3bc1cbb`), three parts in all eight combinations (`7ab8187`).
 
 ## Decided by the user (2026-12-26)
 
@@ -12,12 +12,14 @@ Claude (Opus 5.6), 2026-12-26, second version, after the user's second answer. N
 - v2's own steps collect suggestions too, from G5 on (text for the recipe at the end).
 - More quota is fine. **They said so before the new estimate below.**
 
-**Still open:** the design with three parts, the wild ones, the sizes, and the new estimate.
+- The user's idea: not eight mixes, but one stage after the other, and each stage starts from the winner of the one before. They also asked
+  whether two options for each place are enough, and why the length of a brief isn't tried.
 
-## What every mix has
+**Still open:** the stages and their ways, the sizes, and the new estimate.
 
-- **A skeleton in real code** before the real parts are built (11).
-- **Two who look for mistakes,** each alone and on the same version, before anyone fixes: the other family reads the code, the pretend user uses
+## What holds in every build
+
+- **Two who look for mistakes** (from stage 4 on), each alone and on the same version, before anyone fixes: the other family reads the code, the pretend user uses
   the app (7, 6). The log says who found what: only one, only the other, or both. So the worth of each shows without a switch.
 - **The pretend user learns the user.** It has a page about the user that they approved, never the envelope. After each round the user's marks
   and answers are compared with what it had guessed, and a miss becomes a line on its page. The page is the same for all builds of a round.
@@ -25,56 +27,54 @@ Claude (Opus 5.6), 2026-12-26, second version, after the user's second answer. N
   now and later. Counted: how many got a yes.
 - Everything RECIPE 20.3 protects.
 
-## The three parts that are tried
+## The stages
 
-| Part | With it | Without it |
+Each stage tries several ways of doing one job. All of them start from the same saved point, the best result of the stage before. The winner
+goes on. **(today)** marks what the recipe does now.
+
+| Stage | Ways that compete | What decides |
 |---|---|---|
-| **Guesses** (1, 5) | five guesses in words, four drawings, questions where they differ | one run decides alone |
-| **Film set** (14) | first a front that works on made-up data | the real app at once |
-| **Regrow** (G23, 17) | free at first, then locked step by step; the worst parts are deleted and grown anew | strict from the start; mistakes are mended in place |
+| **1. Finding out what is wanted** | proposal and guide with questions (today) · one run decides alone · five guesses in words (5) · five guesses and four drawings (1, 5) · play the app in a chat first (4) · the pretend user answers, only what it is unsure of goes to the user (6) | wishes found, questions asked. **Nothing is built** |
+| **2. What the builder is told** | a long brief (today) · a short brief: promises, tests, silent questions · a skeleton in real code (11) · a film set (14) · only tests (13, G8) · only the wishes | hidden tests, quota |
+| **3. Who builds, and how** | a cheap builder step by step (today) · one strong model in one session (26) · the strong model makes one slice, cheap ones the rest (18) · the cheapest again and again with an empty memory (13) · free first, strict later (G23) · three at once, the best two mixed (20) | hidden tests, quota |
+| **4. Who finds the mistakes** | the other family reads the code (today) · the pretend user (7) · the burglar (24) · a program that plays at random against a list of laws (10) | how many of the faults planted by us are found (G11), and real ones. **All look at the same app, nothing is built** |
+| **5. How mistakes are mended** | mended in place (today) · the worst parts deleted and grown anew (17) · the text corrected and everything printed again (12) · the other family changes the code itself, without a report (23) | what is right afterwards, what broke, quota. **All start from the same app with the same list** |
 
-Three parts give exactly eight combinations, and all eight are built:
+**Within a stage it is a knockout,** so that quota goes to the good ones: every way once on the small app; the best three on the middle app; the
+best two once more on both. Stages 1, 4 and 5 are cheap and can be repeated more often.
 
-| Mix | Guesses | Film set | Regrow |
-|---|---|---|---|
-| 1 | – | – | – |
-| 2 | yes | – | – |
-| 3 | – | yes | – |
-| 4 | – | – | yes |
-| 5 | yes | yes | – |
-| 6 | yes | – | yes |
-| 7 | – | yes | yes |
-| 8 | yes | yes | yes |
+**Rules, fixed before the first build:** what counts as clearly better; when two are about equal, the cheaper one wins.
 
-**A part that suffers from the one before it.** Three guards:
-1. Each part is built behind a start with guesses and behind one without, equally often. A weak start pulls both sides down alike.
-2. All combinations exist, so it shows when a part helps only after another one (compare 5 with 2, and 3 with 1).
-3. Each stage is measured when it ends, not only the finished app: wishes found after the start, what is right on the screen after the film
-   set, hidden tests after the build. A bad end can be traced to where it began.
+In stage 4 the user's decision stands: the other family and the pretend user both look. The stage shows what each finds alone, what both find
+together, and whether a third one is worth adding.
 
-One build can still be bad luck. That is what the second app and the later rounds are for.
+**What this can miss, and the guard:**
+1. A way can lose its own stage and still be the best one together with a later stage. So a close second is kept, and at the end it is put into
+   the finished pipeline once in the winner's place.
+2. A lucky build can win. So nothing is decided by one build, except who is clearly last.
+3. A good stage doesn't have to mean a good app. The final shows that.
 
-## Beside the eight
+## The final
 
-- **Two measures:** today's recipe, and One sitting (26). The question for One sitting is up to which size it is good enough.
-- **Three wild ones** that can't be a part of a mix, because they change everything. They build the small app only; one that does well goes on.
-  Proposed, for the user to change:
-  - Treadmill (13): the cheapest model, no memory, only an exam.
-  - Litter (20): many at once, nobody plans.
-  - Only the text is repaired (12): code is never touched, only printed again.
+The whole winning pipeline against today's recipe and One sitting, on all three apps, with the change order afterwards. The user marks these
+without knowing which is which. Only here is the large app built.
+
+## Why the length of a brief wasn't in the earlier versions
+
+It belongs here: 23 of the 52 mistakes of 2026-12-25 came from briefs. The earlier versions had replaced the brief by a skeleton in every mix
+without saying so. Now a long brief, a short one and none at all compete in stage 2. This answers X2 of `PROCESS.md` before G6.
+
+Fine settings come after a stage is won, since they only matter for its winner: how much the builder reads (X3), how large a step is (C2), which
+model and effort (C1, X1), what a check asks (C3), who writes the tests (C4). They are tried on v2's own steps, as planned there.
 
 ## Where the 43 ideas went
 
 | | Ideas | |
 |---|---|---|
-| In every mix | 6, 7, 8 (as suggestions), 11 | 4 |
-| Tried as parts | 1, 5, 14, 17, G23 | 5 |
-| A measure | 26 | 1 |
-| Wild | 12, 13, 20 | 3 |
-| Used to make the hidden tests | 10, 31, G7, G11 | 4 |
-| Not tried now | 2, 3, 4, 9, 15, 16, 18, 19, 21, 22, 23, 24, 25, 27, 28, 29, 30, 32, 33, 34, G10, G13, G21, G26, G29, G30 | 26 |
-
-They weren't that close to each other: 26 are left out, not merged. They stay on the list for later trials.
+| Compete in a stage | 1, 4, 5, 6, 7, 10, 11, 12, 13, 14, 17, 18, 20, 23, 24, 26, G23 | 17 |
+| In every build | 8 (as suggestions) | 1 |
+| Used to make the hidden tests | 31, G7, G11 | 3 |
+| Not tried now | 2, 3, 9, 15, 16, 19, 21, 22, 25, 27, 28, 29, 30, 32, 33, 34, G10, G13, G21, G26, G29, G30 | 22 |
 
 ## Points for finding out what the user wants
 
@@ -103,15 +103,19 @@ Nothing exists yet. For comparison: v2 so far is 34 steps and about 14,200 lines
 
 After each build comes one change order nobody knew about, given to a fresh session. The old tests must still pass.
 
-| Round | What | About |
-|---|---|---|
-| 1 | eight mixes and two measures, small and middle app; three wild ones, small app | 5 to 6 windows |
-| 2 | the large app: the best mix, the same with one part taken out, and both measures | 5 to 6 windows |
-| 3 | the best mix and both measures, two more builds of the small and the middle app | 3 windows |
-| | **Together** | **about 14 windows, nearly three weeks of quota** |
+| Part | About |
+|---|---|
+| Stage 1: six ways, two apps, three times each | 0.7 of a window |
+| Stage 2: six ways, knockout | 1.5 windows |
+| Stage 3: six ways, knockout | 1.5 windows |
+| Stage 4: four ways, two apps, twice each | 0.6 of a window |
+| Stage 5: four ways, two apps, twice each | 0.6 of a window |
+| **The stages together** | **about 5 windows, one week of quota** |
+| The final: three ways, three apps, once each | about 6 windows, a bit over a week |
 
-`START.md` said 2 to 3 windows. This counts every way as dear as today's recipe, so it may be less. **Proposed: stop after round 1, about a
-week, show the user the results, and let them decide about the rest.**
+Guesses behind this: building without checks and fixes is half of what a step costs; a start costs 2% of a window, a search for mistakes 4%,
+a round of mending a third of the building. `START.md` said 2 to 3 windows for everything. After every stage the user hears what won and
+what it cost, and can stop there.
 
 ## Suggestions in v2's own steps (the user's yes of 2026-12-26)
 
