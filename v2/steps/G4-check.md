@@ -811,3 +811,5 @@ Re-tested both fixes directly in Python (Windows `%TEMP%` with `_winapi.CreateJu
 - Gemini's changes to the plan are kept, with four corrections (the last sections of `SPEC.md` and `RECIPE.md`, and CATCHES).
 - The two questions above go to the user (20.6), each with a recommendation: (1) each family reads only its own chats; (2) what was learned waits
   for Keep or Delete, and nothing else waits for it. Their answers go into SPEC 5.14 and E83 before step 111's brief.
+- **The user's answers (2026-12-26):** (1) each AI writes small notes in its own chats and v2 collects those, so no chat is read or sent anywhere; they use
+  Gemini on the web, not in Antigravity, so its notes are pasted in. (2) Yes: Keep or Delete first. And yes to version 1.4. All in SPEC 5.14 now.

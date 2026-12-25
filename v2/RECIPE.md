@@ -950,7 +950,7 @@ lines, then the G2 group check's findings and what came of them.
 | 2026-12-19 | Carried into SPEC.md, PLAN.md and FEATURES.md (E39–E60); V2-PROMPT 6, 7 and 9 and PLAN's "How each step goes" now point here (14.6); the format of a `## Checked by` section moved here from V2-PROMPT 7 (7.1) | one home for the process |
 | 2026-12-21 | **Version 1.2:** the process log (18.2), how a log line becomes a change (18.3), and nine rules from building G3 (18.4). Drafted 2026-12-20, checked by Gemini and approved by the user on 2026-12-21, who set how often the summary comes: every 3 groups, and at once for a single high-weight item (18.1). Carried into SPEC.md, PLAN.md and FEATURES.md (E61–E64) on 2026-12-25 | the user's decision of 2026-12-20 (18.1); the process log of G3 (P1–P12) |
 | 2026-12-25 | **Version 1.3:** section 19. The user approved its parts, and Gemini checked it with SPEC.md, PLAN.md and FEATURES.md (E67–E70), which carry it, the same day. In effect from G4 | Claude Opus 5.6's review of v2 on 2026-12-25, and the user's answers to it |
-| 2026-12-25 | **Version 1.4, a draft:** section 20, trials (E75, E76) and three rules from G4 (20.4 to 20.6); on 2026-12-26 also finding out what the user wants (20.7) and ideas on the way (20.8). Carried into SPEC.md, PLAN.md and FEATURES.md (E77–E87) that day. Waits for Gemini's check of the new parts and the user's yes | the user's decisions of 2026-12-25 and 2026-12-26; P19, P20, P23, P24 and P25 of the process log |
+| 2026-12-25 | **Version 1.4:** section 20, trials (E75, E76) and three rules from G4 (20.4 to 20.6); on 2026-12-26 also finding out what the user wants (20.7) and ideas on the way (20.8). Carried into SPEC.md, PLAN.md and FEATURES.md (E77–E87) that day. Checked by Gemini and approved by the user on 2026-12-26. In effect from G5 | the user's decisions of 2026-12-25 and 2026-12-26; P19, P20, P23, P24 and P25 of the process log |
 
 ---
 
@@ -1180,11 +1180,11 @@ test with the PC out of reach (6.4).
 
 ---
 
-## 20. Version 1.4 (draft): trials, three rules from G4, and knowing the user
+## 20. Version 1.4: trials, three rules from G4, and knowing the user
 
-Drafted by Claude Opus 5.6 on 2026-12-25. The trials are the user's decisions of that day (20.1); how they are carried out, and
-20.4 to 20.6, wait for Gemini's check (13.2) and the user's yes (13.1). 20.7 and 20.8 are the user's decisions of 2026-12-26, drafted that day by
-Claude Opus 5.6; how they are carried out waits for the same check and yes. Gemini checked 20.1 to 20.6 on 2026-12-25.
+Drafted by Claude Opus 5.6 on 2026-12-25. The trials are the user's decisions of that day (20.1), and 20.7 and
+20.8 those of 2026-12-26. Gemini checked 20.1 to 20.6 on 2026-12-25 and the rest on 2026-12-26 (13.2), and the user approved all of it that day (13.1).
+In effect from G5.
 
 ### 20.1 The user's decisions (2026-12-25)
 

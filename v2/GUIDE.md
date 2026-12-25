@@ -243,8 +243,9 @@ press **Update my folder**, and their git history keeps the version before.
 - **Finding out what you want** (new, 12-26): v2 makes five guesses about your idea and asks you only where they differ, at most seven quick
   questions. The more often it guesses your answers right, the less it asks. The guide book says for each point whether you said it, v2 knew
   it, or v2 decided it.
-- **Learning about you** (more of it, 12-26): from the looks you pick, your decisions, how you use the apps v2 builds, and what you write to Claude
-  and Gemini. All of it ends up on one page you can read, change and delete, and strict apps are left out.
+- **Learning about you** (more of it, 12-26): from the looks you pick, your decisions, how you use the apps v2 builds, and short notes from your
+  chats. v2 doesn't read the chats: Claude keeps such notes already, and Gemini's you paste in. A note is used only after you press Keep. All of it
+  ends up on one page you can read, change and delete, and strict apps are left out.
 - **Suggestions** (new, 12-26): while an app is built or used, ideas for it are collected, also from how you use another app. Nothing is built from
   them until you say yes.
 - Attachments, the manual, costs, day and night, the safety rules, Order 66,

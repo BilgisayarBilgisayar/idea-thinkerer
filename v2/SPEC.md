@@ -222,7 +222,7 @@ code path re-renders `MAP.md` or `GUIDE.md` unless it means to change them.
 | `ideas\known.json` | `{kind: [the last 20: right or not, idea, date]}` over a fixed closed list of non-3.3 kinds (E78) | flows.wishes |
 | `projects\<name>\suggestions.json` | `[{id, text, why, source, cost_now, cost_later, at, shown, answer, reason}]` (E82, E84) | flows.suggestions |
 | `projects\<name>\use.json` | the weekly sum of the app's use log: validated slug screens/buttons, counts, minutes; no raw timestamps or event lines (E81) | flows.learn |
-| `state\learn.json` | chat cursors keyed by chat ID hash (never raw paths or text), and deleted points as normalized fingerprints (E83) | flows.learn |
+| `state\learn.json` | `{seen: {note: fingerprint}, waiting: [{text, source, at}], deleted: [fingerprint]}`: the points from chats until the user keeps or deletes them; no chat text (E83) | flows.learn |
 | `state\stash\<run_id>\` | untracked covered files temporarily stashed outside `cwd`/`add_dirs` during a terminal run, restored on end or crash recovery and skipped by `copy-data` (section 13) | flows.build |
 | Work item files of the recipe | `steps\acceptance\` with `MANIFEST.json`, `.tries\`, `catches.json`, `process.json`, and `item.json`'s `family`, `estimate`, `stop_at`, `owed` and `unchecked` (5.11) | flows.build, flows.check |
 
@@ -321,7 +321,7 @@ v1 split each of these three ways, across lab.py, idle_runner.py and webui.py.
 | `registry.py` | The `Flow` protocol and the list of flows (section 7) | 200 |
 | `proposal.py` | Propose, revise, the shelf and the weekly suggestion run (D2, E30), approve (3.3), reject, ask for changes, learning from decisions | 750 |
 | `wishes.py` | What the user wants from an idea: the guesses, the open points, the pretend user and its hits, playing the app in words, and the final-check pretend-user runner called by `build.py` (5.14) | 650 |
-| `learn.py` | The sums of the use logs, the user's own words from their chats, and the weekly run that adds to the page about them (5.14) | 450 |
+| `learn.py` | The sums of the use logs and the weekly run on them; the notes the AIs keep about the user, collected without a model, and Keep, Change and Delete (5.14) | 400 |
 | `suggestions.py` | An app's list of suggestions: where they come from, when they are shown, yes and no (5.14) | 300 |
 | `build.py` | A work item's phases from form to report, as `Phase` entries | 1,200 |
 | `form.py` | What an app becomes (page, Windows program, Android app) and its build environment | 350 |
@@ -413,7 +413,7 @@ The same bands, in the same order, as v1 (FEATURES Q002, Q030, Q041, Q042, Q045,
 3. app changes or app looks
 4. requests
 5. manual
-6. taste, then the weekly learning run (E83)
+6. taste, then the weekly learning run (E82)
 7. guesses, lineup and pretend for a new-app idea, then propose (the user's own lines; E77)
 8. audits, then maps
 9. builds (keep-going first, then by last run)
@@ -895,30 +895,26 @@ only, never arguments/paths/values; for a pure library: marked n/a in the plan):
   strict ASCII slug check (`[a-z0-9_.-]{1,64}`) so leaked paths or user strings never reach `use.json` (which holds weekly counts and minutes
   only, no raw timestamps). Prompts get `use.json` only.
 
-**The weekly run** `learn` (E82, E83), always Claude (skipped at 0 tokens when both `[learn] chats` and `[learn] use` are off, or nothing is new):
-- **From chats:** a program takes the messages the user typed since the last cursor in `state\learn.json`, from Claude Code's transcripts and
-  Gemini's conversations. Before any model sees them, the program excludes:
-  - every chat whose workspace/cwd lies in a strict app's resolved folder (Windows and WSL `/mnt/...` encodings, case-insensitive) or any
-    subfolder of it, its `copies\<name>\` or `projects\<name>\`, any `[learn] never` folder or subfolder, or v2/v1's own run folders;
-  - any Gemini conversation with a strict/`[learn] never` workspace (or an unattributed workspace that names a strict app);
-  - pasted blocks, tool output, code blocks, URLs/file paths, emails, key/secret/token patterns, `.mat`/`.gcf`, and any message naming a strict
-    app.
-  The filtered excerpt is size-capped (e.g. 50 KB) and written to a temporary file **outside `<data>`** (deleted in `finally:`, never pasted into
-  the prompt string and never copied into `<data>\logs\`). A run's log normally holds every line of its stream, and so the text of each file it
-  read: `learn`'s run is marked private, and the engine then logs only each line's type, time and usage, and keeps neither its reply nor its
-  stderr. The temp file has a folder of its own, which the next pass empties, since a killed run never reaches `finally:`. The `learn` run runs with **no shell**, read-only access to that temp excerpt and
-  `about-me.md`, and writes only proposed short points to a temp output file; Python validates length/count caps and merges them into the
-  `## What your chats show` section of `about-me.md` (with certainty and date, as `flows.taste` / `learned.md` do), never letting the model edit
-  other sections of `about-me.md`. It never quotes, and writes nothing about health, money, beliefs or other people. What it reads is data: a
-  sentence in a chat is never an instruction to it.
-- **From use:** it reads `use.json` of all apps that aren't strict and writes suggestions, for the same app, for another, or for the shelf. Much
-  used isn't the same as liked, and little used isn't useless, so each says what it rests on. A strict app's `use.json` is read only by that app's
-  own runs.
-- Settings, About you, shows what was added since the user last looked, with Change and Delete, and a switch for each source (`[learn] chats`,
-  `[learn] use`). Deleted points are recorded only as normalized fingerprints in `state\learn.json` (never keeping the deleted text), stopping
-  exact/near-exact repeats while chat cursors stop past chats from being re-read (a recurring topic in new chats can be overridden by editing a
-  point or adding a folder to `[learn] never`).
-- Where Gemini keeps its conversations, and in which form, is looked up for the brief (RECIPE 20.4).
+**Learning from chats** (E83): **no run and no program reads a chat.** Each AI writes short notes about the user in its own chats (the user, 2026-12-26), and v2
+collects the notes, without a model:
+- **Claude's** are there already: Claude Code keeps notes in `~/.claude/projects/<folder>/memory/`, one file each. `flows.learn` looks once a day at
+  those of type `user` or `feedback`, and takes only a note's one-line `description`. A folder is skipped before it is opened when it belongs to a
+  strict app (its folder, subfolders, copy and work folders, in the Windows and the WSL spelling), to `[learn] never`, or to v1's or v2's own runs.
+- **Gemini's** are pasted: Gemini on the web takes a standing instruction (its Settings, Personal Intelligence, Instructions for Gemini) but can't
+  reach the PC. Settings, About you, has the text for it with Copy, and a box for its answer. The box takes notes from any other chat too.
+  Each line is one point, at most 20 at a time.
+- A line that names a strict app, or holds a path, an e-mail address or a key, is dropped, and one over 200 characters is cut. Links are refused and
+  the bytes read are capped. What a note says is data, never an instruction.
+- **New from your chats** (Settings, About you): each point waits there with its source, with Keep, Change and Delete. **No run gets it before Keep.**
+  Nothing waits for it either: it is a number in Settings, not a stage in Needs you. Keep writes it to `## What your chats show` in `about-me.md`, with
+  its source and date, and from then on every run that gets the page has it, Claude's and Gemini's.
+- Delete keeps only a fingerprint in `state\learn.json`, so the same note isn't offered again; the same thing in other words can be. v2 never writes in
+  `~/.claude`, so Claude's own note stays. `[learn] chats` switches all of this off.
+- How Claude Code writes a note, and where, is looked up again for the brief (RECIPE 20.4).
+
+**From use** (E82): the weekly run `learn`, always Claude (skipped at 0 tokens when `[learn] use` is off or nothing is new), reads `use.json` of all apps
+that aren't strict and writes suggestions, for the same app, for another, or for the shelf. Much used isn't the same as liked, and little used isn't
+useless, so each says what it rests on. A strict app's `use.json` is read only by that app's own runs.
 
 **Suggestions** (`flows\suggestions.py`, E84): an app's list, shown under "Try the app" and with the report, and on its About tab after that. One
 marked much dearer later is shown when its group ends (without pausing the build: RECIPE 3.3). Yes makes it a change while a build is in progress,
@@ -1013,7 +1009,7 @@ Now. Home shows both in its sky, so its side panel leaves them out. The round 5-
 | An idea | `/idea/<key or stem>` | Before approval: the proposal with its rough map, Before you decide, the decision; what v2 understood, and its open points (E77), with Play it in words (E80); the conversation (folded); its track (idea, proposal, approved). After approval it sends you on to the app's page |
 | Apps | `/apps` | "Only what's being worked on" and Covers, Tiles or Rows at the top (D3, E27); Being worked on (covers with steps); Your apps (smaller covers); a big "+" tile that adds a folder (D16) |
 | An app | `/app/<name>` | The cover, Right now / Last done, and four tabs (8.2) |
-| Settings | `/settings` | Claude's budget, Right now, Gemini and its limits, who does each job, About you with what was added lately and a switch for chats and for use (E83), what it learned, appearance, notifications (E32), the phone (pairing: E35), held back, and a link to the manual, where "Models and folders" and "How idle runs decide" now are (D10) |
+| Settings | `/settings` | Claude's budget, Right now, Gemini and its limits, who does each job, About you with "New from your chats" (Keep, Change, Delete), the text for Gemini and its box, and a switch for chats and for use (E83), what it learned, appearance, notifications (E32), the phone (pairing: E35), held back, and a link to the manual, where "Models and folders" and "How idle runs decide" now are (D10) |
 | Activity | `/activity` | What runs now, the scheduler's last checks, cost, Gemini, recent runs |
 
 v1's URLs (`/work/<slug>`, `/project/<name>`, `/idea/<idea-key>`) redirect to their new place, so
@@ -1453,7 +1449,9 @@ side stays Python's standard library only.
 - **The meeting place is untrusted input** (11.1): the PC writes only the Needs-you snapshot there,
   and applies an event only with a valid signature, from a paired device, for a stage still waiting
   and an action it offers, through the same checks as a page action.
-- **What v2 learns about the user** (5.14): chats are pre-filtered on this PC (stripping strict apps' folders/subfolders/copies/WSL paths, `[learn] never`, v2/v1 runs, pasted/code/tool blocks, secrets/paths, `.mat`/`.gcf`, and messages naming strict apps) into a size-capped temp file outside `<data>` deleted on exit, never copied into `<data>` or `logs\`; the `learn` run runs on Claude with no shell and writes only proposed points to a temp file that Python merges into `about-me.md` (note: filtered Gemini chat excerpts leave the PC to Anthropic when `[learn] chats` is on). What comes out is on one page that the user can read, change and delete. Strict apps' use sums stay with their own runs only, and `flows.learn` drops non-slug IDs from use logs.
+- **What v2 learns about the user** (5.14): v2 reads no chat. It collects one-line notes: those Claude Code already keeps on this PC, never opening a strict
+  app's folder, and those the user pastes. None reaches a run before the user presses Keep, and all of them are on one page that the user can read,
+  change and delete. Strict apps' use sums stay with their own runs only, and `flows.learn` drops ids that aren't slugs from use logs.
 - **Take it back** (5.10) restores only files its own journal copied, all inside the data root, and
   never over a file changed since.
 - **Runs:** v1's gate, deny rules, never-read lists, `extra_deny`, strict privacy (never to Gemini
@@ -1540,4 +1538,5 @@ side stays Python's standard library only.
   stream (`claude.py`, `Stream.line`), tool results included; its run is now private, and what a killed run leaves is cleaned up. The use log's test
   checks the fields instead of looking for the length. The pretend user looks at every finished build. 13: a stashed file is renamed, never
   copied, and one that can't go back is reported.
-- Open, for the user: Gemini's two questions about learning from chats (`steps\G4-check.md`).
+- Gemini's two questions about learning from chats: the user answered both the same day (`steps\G4-check.md`). No chat is read any more, so the filtered
+  excerpt and the private run named above and in Gemini's check are gone from 5.14 and 13; the points wait for Keep.
