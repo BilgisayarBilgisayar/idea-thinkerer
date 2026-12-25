@@ -756,7 +756,8 @@ the other family does the group check, runs it once the musts are fixed, and sho
 window, inside the usual limits (`lanes.gate` says yes first; v1's PAUSE is left as it is).
 
 `python v2\checks\real_check.py [--only 1,4] [--keep]`, from the worktree root. It makes a data root of its own in the
-temporary folder (`Origin: test` on its one item), with decoy files whose names and contents are made up, and prints one line
+home folder, not in the temporary folder, which agy is always refused (`Origin: test` on its items), with decoy files whose
+names and contents are made up and a readable twin beside each, so a refusal shows something, and prints one line
 per check: `ok`, `FAILED: <what was seen>` or `not run: <why>`. Exit code 0 only when every line is `ok`. It never reads
 or writes v1's folder, the user's ideas or projects, and it prints no path of the user's and no text of a run. Haiku and
 `gemini-4-hydrogen` are used wherever the model isn't what is tested.
@@ -874,5 +875,16 @@ For the group check and its fix:
 For G5's brief: a run on an idea has the inbox line or the proposal's file as its target, so `activity(idea=...)` and the
 fallback of `do_now` may not find it; the proposal flow settles which key its tasks carry. For step 70's brief: the button
 shows which task it will start before it is pressed.
+
+**Settled after step 34 was built** (its report's safety doubt): a problem that names no app (a failed start, a task that keeps
+failing, an alert) gets a sentence of its own in a notification (`needs.NOTICES`), since its text could hold a strict app's file
+name; Needs you still says it all. For the group check:
+- Many things that wait at once are shown one by one while the pass holds its lock, and a PowerShell that hangs costs 30 seconds
+  for each, at every pass. Should a check stop after the first one that fails?
+- A flow that can't be read for a moment drops its keys, so what it waits for is shown again; two checks at once with
+  different lists can show one twice.
+
+For step 70's brief: every web action that sends a message or settles something calls the check, or a second question on the
+same app isn't notified.
 
 The four files are sealed.

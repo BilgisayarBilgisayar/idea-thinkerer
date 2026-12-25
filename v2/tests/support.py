@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 TESTS = Path(__file__).resolve().parent
@@ -19,7 +20,23 @@ REPO = CODE.parent                  # the repository (worktree) root
 if str(CODE) not in sys.path:
     sys.path.insert(0, str(CODE))
 
+from thinkerer.engine import notify  # noqa: E402
+
 NOW = 1_800_000_000.0               # a fixed moment, for clocks in tests
+
+
+def no_toast(cmd, **_kw):
+    """In place of `subprocess.run` in `notify.toast`: no test ever shows a real notification."""
+    return subprocess.CompletedProcess(cmd, 1)
+
+
+# `World.notify` and `notify.check` default to `toast` itself, so it is its own default that is replaced
+notify.toast.__kwdefaults__["run"] = no_toast
+
+
+def hhmm(t: float) -> str:
+    """The local time of `t` as the night settings have it."""
+    return time.strftime("%H:%M", time.localtime(t))
 
 
 def fixed_clock(value: float = NOW):

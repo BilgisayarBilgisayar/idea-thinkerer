@@ -36,6 +36,7 @@ from ..store.runs import LATEST, RunRecord
 from ..store.work import Work
 from . import activity, agy, bases, calibrate, claude, decide, phases, queue, quota, status, usage, wsl
 from . import lanes as reply_lanes
+from . import notify as notices
 from .decide import Decision, Snapshot, Task
 from .phases import Phase, Registry, RunResult, RunSpec
 from .queue import Queue, TaskSource
@@ -74,6 +75,7 @@ class Hooks:
     # step of the work would run in Ubuntu with commands now, with its network and its deny rules (R050).
     titles: Callable[[Context], Mapping[str, str]] | None = None
     base_settings: Callable[[Context, Work], tuple[bool, dict[str, Any], list[str]]] | None = None
+    waiting: Callable[[Context], Sequence[notices.Waiting]] | None = None   # E32: what a notification is shown for
 
 
 def _spawn(ctx: Context) -> None:
@@ -103,6 +105,7 @@ class World:
     ubuntu_cached: Callable[[Context], dict[str, Any]] = wsl.cached         # the last check, for STATUS.md: never starts Ubuntu
     spawn: Callable[[Context], None] = _spawn                               # Z15
     start_reply: Callable[[Context, str], None] = _start_reply              # SPEC 5.6: a reply a gate held
+    notify: notices.Sender = notices.toast                                  # SPEC 5.9
 
 
 @dataclass
@@ -947,9 +950,23 @@ def _start_waiting_reply(p: Pass, now: float) -> None:
         p.ctx.log.exception("could not start a waiting reply")
 
 
+def check_notifications(ctx: Context, hooks: Hooks, world: World) -> None:
+    """SPEC 5.9: a notification for each thing that newly waits, at the end of a pass and of a reply. The settings are
+    read again, since the switch or the night hours may have changed during a run. A fault is logged, never the end of
+    what called it."""
+    if hooks.waiting is None:
+        return
+    try:
+        ctx.settings = state.settings(ctx)
+        notices.check(ctx, hooks.waiting(ctx), now=ctx.clock(), send=world.notify)
+    except Exception:
+        ctx.log.exception("the notifications failed")
+
+
 def finish(p: Pass) -> None:
     """SPEC 5.1 parts 5 and 6, still under the lock: keep the shared starts warm (not forced, not paused, not offline),
-    start a waiting reply (not paused, not offline) and write STATUS.md (an OSError there is logged: the pass is done either way)."""
+    start a waiting reply (not paused, not offline), write STATUS.md (an OSError there is logged: the pass is done either
+    way) and show the notifications."""
     ctx = p.ctx
     now = ctx.clock()
     if not p.offline and not _flag(p.args, "force") and not is_paused(ctx):
@@ -960,6 +977,7 @@ def finish(p: Pass) -> None:
         write_status(p, now)
     except OSError as err:
         ctx.log.warning("could not write STATUS.md (%s)", type(err).__name__)
+    check_notifications(ctx, p.hooks, p.world)
 
 
 def run(ctx: Context, args: argparse.Namespace, hooks: Hooks | None = None, world: World | None = None) -> int:

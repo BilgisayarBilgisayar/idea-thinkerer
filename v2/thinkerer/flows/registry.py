@@ -181,7 +181,9 @@ def check(flows: Sequence[Flow], modules: Sequence[str], not_flows: Mapping[str,
 
 
 def hooks(found: Sequence[Flow] | None = None) -> trigger.Hooks:
-    """What the flows give a pass: every flow as a source of tasks, and their section of STATUS.md."""
+    """What the flows give a pass: every flow as a source of tasks, their section of STATUS.md, and what waits for a
+    notification."""
     from . import needs              # needs imports this module
     given = list(flows() if found is None else found)
-    return trigger.Hooks(sources=given, status_sections=lambda ctx: needs.status_lines(ctx, given))
+    return trigger.Hooks(sources=given, status_sections=lambda ctx: needs.status_lines(ctx, given),
+                         waiting=lambda ctx: needs.for_notify(ctx, given))

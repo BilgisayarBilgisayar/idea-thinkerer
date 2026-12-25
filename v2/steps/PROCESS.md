@@ -118,6 +118,7 @@ The brief's estimate is in % of a 5-hour window.
 | 31 | Sonnet, medium | 123,306 | 21 | 4.1 | 6% | yes | 1 failure before green (an older test unpacked two arguments). Its doubt for step 45's brief: STATUS.md doesn't show N008 |
 | 32 | Sonnet, high | 135,236 | 83 | 19.1 | 9% | yes | 3 failures before green, 4 found by its own reading. It corrected the brief (a message sent during a reply). 5 safety doubts settled before step 33: 4 small fixes by the same builder (198,354 tokens, 21 calls, 5.4 min), which found 2 more: a message sent during a pass's upkeep wasn't guarded |
 | 33 | Sonnet, medium | 223,146 | 34 | 7.4 | 10% | yes | 3 failures before green, 1 found by its own reading. It narrowed the brief for safety (a reply starts only what its own messages queued). 2 safety doubts, settled without a code change; 2 smaller faults found by the conductor wait for the group fix |
+| 34 | Sonnet, high | 226,041 | 38 | 5.5 | 5% | yes | 2 failures before green (the type check; the stub report). 1 safety doubt, settled by the conductor in needs.py with a test (about 15 lines); 3 smaller doubts go to the group check |
 
 **Quota readings** (from v1's `state\usage.json`, read with the user's yes of 2026-12-20; from now on at each step
 boundary):
@@ -145,7 +146,7 @@ the checks on privacy, deny rules and the user's data. About 70 steps are left, 
 
 | # | What is tried | Where | What is compared | What would change the recipe | State |
 |---|---|---|---|---|---|
-| X1 | The builder's effort: medium and high by turns (RECIPE 19.4) | G4 and G5, 10 steps | green at the first try, findings of the group check per step, tokens | as RECIPE 19.4 says, after G5 | running: 31 medium, 32 high, 33 medium |
+| X1 | The builder's effort: medium and high by turns (RECIPE 19.4) | G4 and G5, 10 steps | green at the first try, findings of the group check per step, tokens | as RECIPE 19.4 says, after G5 | running: 31 medium, 32 high, 33 medium, 34 high; the group check of G4 comes next |
 | X2 | A short brief: the promises, the acceptance tests and the silent questions, without the design | half of G6's steps, chosen before its brief is written | the same, and tokens for writing the brief | no more musts in the short half, and clearly fewer tokens: briefs get shorter | to be planned with G6's brief |
 | X3 | Smarter reading: a program lists every function and heading with its lines and first sentence (no tokens, never out of date); the brief names functions, not files; after each step a program compares what the builder opened with what it changed or used | after X2, not at the same time | tokens and lines read per step, files opened that weren't needed or were missing from the list, green at the first try | clearly fewer tokens with no more findings: it becomes part of each step | to be planned after X2 |
 
@@ -165,3 +166,19 @@ part. "Update audits" starts the refresh that exists (A023) now instead of in th
 depends on them" also checks the audits of the parts that use the changed ones, then the level above, up to an audit of the
 whole app; it stops going up where an audit didn't change. New for this: a program that lists which part uses which (no
 tokens) and the audit of the whole app. Steps 58, 59, 68 and 70.
+
+**Added by the user the same day:** idle runs keep refreshing audits by themselves, as now. The app should also notice changes
+made outside it. What v1 does (kept in the design): each pass takes over what was committed in the user's folder, and the
+audits it touches become out of date (P015, P017, A025). Not seen: changes that aren't committed, and later changes in a folder without git
+(P029). To carry in with the buttons: compare each file's date and size with a saved list, and only for those that differ the
+content's fingerprint, since a date can change while the content doesn't (a checkout, a copy, a sync). In a git folder `git status`
+does this already. A file under a data rule is compared by date and size only, never opened. Uncommitted changes show as "changed,
+not committed yet" and don't start a refresh, so no audit describes half-finished work; a folder without git gets its changes
+taken into the copy.
+
+**A test bench of small apps** (the user's idea of 2026-12-25: build small apps to test the experiments on). A few small, different
+apps, each with fixed promises and acceptance tests the builder never sees. The same app is built in both forms of an
+experiment, so only the form differs; on v2's own steps every step is different, which hides small effects. Each form runs at
+least three times per app, since one model answers differently each time. It is good idle work, because nobody waits for it, and it can
+run again when a new model comes out. It doesn't show what happens in long projects, so X1 to X3 go on with v2's own steps.
+Proposed: the first idle work after the switch; its place in PLAN is settled with G5's brief.

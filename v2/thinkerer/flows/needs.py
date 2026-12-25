@@ -14,9 +14,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ..engine import activity, status, wsl
+from ..engine import activity, notify, status, wsl
 from ..store import runs, state
-from . import registry
+from . import registry, rules
 from .registry import Stage, StageKind, Thing
 
 if TYPE_CHECKING:
@@ -26,6 +26,16 @@ if TYPE_CHECKING:
 
 SHOWN_FILES = 5                 # data files named in one line (v1)
 SHOWN_WHAT = 80                 # characters of a failed task's name (v1)
+STRICT_TEXT = "asks you something"      # all a notification says about a strict app
+# What a notification says for a problem whose text comes from elsewhere (an error, an alert, a task's name) and names no
+# app: it could hold a file name of a strict one. The page behind Open says it all.
+NOTICE_TITLE = "Idea thinkerer"
+NOTICES: Mapping[str, str] = {
+    "alert": "Something needs a look.",
+    "start_failed": "The last run failed to start.",
+    "failed_twice": "A task keeps failing and waits for you to look at it.",
+}
+_MARKDOWN_LINK = re.compile(r"!?\[([^\]]*)\]\([^()]*\)")
 
 STAGES: Mapping[str, StageKind] = {
     "alert": StageKind("user", "**Alert:** {text}", "/activity"),
@@ -166,3 +176,42 @@ def status_lines(ctx: Context, flows: Sequence[registry.Flow] | None = None) -> 
     lines = ["- " + re.sub(r"\s+", " ", n.stage.ask or "").strip() for n in waiting(ctx, flows)
              if n.flow != "needs" or n.key.startswith("needs:broken-")]
     return ["## Waiting for you\n\n" + "\n".join(lines)] if lines else []
+
+
+def _line(text: str, width: int) -> str:
+    """`text` on one line, cut to `width` characters with an ellipsis."""
+    line = " ".join(text.split())
+    return line if len(line) <= width else line[:width - 1] + "\u2026"
+
+
+def _plain(ask: str) -> str:
+    """A question without its Markdown marks: bold, code and links (a link's words stay, its address goes)."""
+    return _MARKDOWN_LINK.sub(r"\1", ask).replace("**", "").replace("`", "")
+
+
+def _strict(ctx: Context, app: str) -> bool:
+    try:
+        return rules.strict_app(ctx, app)
+    except Exception:                               # what can't be told is kept out
+        ctx.log.exception("couldn't tell whether %s is strict", app)
+        return True
+
+
+def for_notify(ctx: Context, flows: Sequence[registry.Flow] | None = None) -> list[notify.Waiting]:
+    """What a notification says for each need (SPEC 5.9), in the list's order. A strict app's says only that it asks
+    something, whatever the stage: Windows keeps old notifications, and a question or a file name may be private. A
+    problem that names no app, but whose text comes from elsewhere, gets a sentence of its own (`NOTICES`)."""
+    out = []
+    strict: dict[str, bool] = {}
+    for need in waiting(ctx, flows):
+        app = need.stage.app
+        if app is not None and app not in strict:
+            strict[app] = _strict(ctx, app)
+        title, text = app or need.title, _plain(need.stage.ask or "")
+        if app is not None and strict[app]:
+            text = STRICT_TEXT
+        elif app is None and need.flow == FLOW.name and need.stage.name in NOTICES:
+            title, text = NOTICE_TITLE, NOTICES[need.stage.name]
+        out.append(notify.Waiting(need.key, _line(title, notify.MAX_TITLE), _line(text, notify.MAX_TEXT),
+                                  need.stage.link or "", stuck=need.stage.name == "blocked"))
+    return out

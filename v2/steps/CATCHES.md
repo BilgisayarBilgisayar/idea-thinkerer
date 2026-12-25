@@ -85,6 +85,8 @@ G2 fix review on, planning, checking and fixing run on Opus.
 | 2026-12-25 | 33 brief | "Doing it now, as you asked." is written although the pass can still skip the task (too close to the reset, no room left) | Claude (Opus 5.6) | builder's doubt (step 33) | waits for the group fix |
 | 2026-12-25 | 33 brief | The model that answered last isn't kept apart for Windows and Ubuntu, so two Claude Code versions would make shared starts be built again for nothing | Claude (Opus 5.6) | conductor (reading the step's code) | waits for the group fix |
 | 2026-12-25 | 33 brief | Runs on an idea may not show on the idea's page: their target is a file or an inbox line, not the idea's key | Claude (Opus 5.6) | builder's doubt (step 33) | goes into G5's brief |
+| 2026-12-25 | 34 brief | (safety) A notification about a failed start, a failed task or an alert carries no app, so its text could have shown a strict app's file name | Claude (Opus 5.6) | builder's doubt (step 34) | a fix and its test |
+| 2026-12-25 | G4 brief (R1) | The real check's folder was to be in the temporary folder, which agy is always refused: Gemini would have read nothing at all, and "no decoy was read" would have proved nothing | Claude (Opus 5.6) | conductor (writing the script) | the brief and the script: a folder in the home folder, and a readable twin beside every decoy |
 
 The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
 

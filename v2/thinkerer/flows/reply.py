@@ -576,8 +576,9 @@ def _do_it_now(ctx: Context, owner: lanes.Owner, seq: int, queued: list[Mapping[
 def run(ctx: Context, target: str, hooks: trigger.Hooks | None = None, world: trigger.World | None = None, *,
         lane_wait: float = lanes.LANE_WAIT) -> int:
     """The reply lane's pass for one app or idea (`pass --only reply --target <name>`): 0. `hooks` gives the queue a Do it
-    now of the reply looks in."""
+    now of the reply looks in, and what waits for a notification once the reply is over (a question it asked, say)."""
     world = trigger.World() if world is None else world
+    hooks = trigger.Hooks() if hooks is None else hooks
     owner = lanes.owner_of(ctx, target)
     if owner is None:
         ctx.log.warning("no app or idea %r to reply to", target)
@@ -597,7 +598,8 @@ def run(ctx: Context, target: str, hooks: trigger.Hooks | None = None, world: tr
         _fail(ctx, owner, seq)
     else:
         if queued:
-            _do_it_now(ctx, owner, seq, queued, hooks or trigger.Hooks(), world)
+            _do_it_now(ctx, owner, seq, queued, hooks, world)
+    trigger.check_notifications(ctx, hooks, world)
     return 0
 
 
