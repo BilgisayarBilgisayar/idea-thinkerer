@@ -3,8 +3,9 @@
 Decided by the user on 2026-12-25: building v2 pauses after G4, and very different ways to build an app compete before G5. The user
 wants to see wild ideas first: 30 if there are that many good ones, fewer if not. Eight of them go into the competition.
 
-**Since 2026-12-26** the ideas are found (`IDEAS.md`, `IDEAS-GEMINI.md`), and `MIXES.md` says what was decided about them and what is still
-open. Where it differs from the rules below (the sizes of the apps, the ways, the rounds, the estimate), it is the newer one.
+**Called off by the user on 2026-12-26.** The ideas are found (`IDEAS.md`, `IDEAS-GEMINI.md`). v2 gets all the ways of finding out what the user
+wants, so nothing has to be chosen before G5. `MIXES.md` says what goes into the design before G5's brief, and what waits for v2's own trials.
+Don't start the competition below.
 
 ## Why
 

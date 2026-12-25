@@ -1,6 +1,6 @@
-# Stage by stage: how the ideas are tried
+# What came of the ideas
 
-Claude (Opus 5.6), 2026-12-26, third version, after the user's third answer. Numbers are those of `IDEAS.md`, G numbers those of
+Claude (Opus 5.6), 2026-12-26. Numbers are those of `IDEAS.md`, G numbers those of
 `IDEAS-GEMINI.md`. Earlier versions are in git: four switches in eight mixes (`3bc1cbb`), three parts in all eight combinations (`7ab8187`).
 
 ## Decided by the user (2026-12-26)
@@ -15,36 +15,43 @@ Claude (Opus 5.6), 2026-12-26, third version, after the user's third answer. Num
 - The user's idea: not eight mixes, but one stage after the other, and each stage starts from the winner of the one before. They also asked
   whether two options for each place are enough, and why the length of a brief isn't tried.
 
-- It was getting out of hand, so only one thing is tried before G5: **finding out what the user wants, with all six ways.** What the builder is
-  told is tried on v2's own briefs instead (the user's proposal). Everything else below waits.
+- It was getting out of hand, so the list stopped growing. What the builder is told is tried on v2's own briefs.
+- **No competition before G5.** v2 gets all the ways of finding out what the user wants, so there is nothing to choose between.
+- **The use log is for more than the app it comes from.** v2 suggests improvements for one app from how another is used ("this is used a lot in
+  app A, app B may benefit"), and uses the logs as a guide for new apps.
 
-## Now, before G5: finding out what is wanted
+## What goes into the design before G5's brief
 
-G5 builds the proposal (steps 35 to 37) and G6 the guide book (step 43), so this has to be known first. Nothing is built for it.
+For FEATURES, SPEC and PLAN (steps 35 to 37 and 43), then Gemini's check. **How the ways are joined is a proposal; that all are in is decided.**
 
-1. The conductor writes three made-up ideas, one or two sentences each, and for each about ten short questions. **The user fills in the answers**
-   and adds what is missing. That is the envelope. (Earlier versions had the conductor draft the answers. Then the envelope would hold
-   the conductor's taste.)
-2. Six ways try to find out what is in it, each twice for each idea, 36 runs in all:
-   - **Today's way:** a proposal from the idea, the page about the user and what earlier decisions taught (`propose.md`); then the plan; then a
-     guide book of 150 to 300 lines with "Before you approve" and "Open questions for you" (`execute_guide.md`).
-   - One run decides alone.
-   - Five guesses in words.
-   - Five guesses and four drawings.
-   - The app is played in a chat first.
-   - The pretend user answers, and only what it is unsure of goes to the user.
-3. A small run holds the envelope and answers only what is asked. A program counts the points (below), the questions, how much the user would have
-   had to read, and the quota.
-4. What wins goes into G5's and G6's briefs. If nothing is clearly better, today's way stays.
+**One path from an idea to a proposal,** in which each way does what it is good at:
+1. **What is known already** is gathered: the page about the user, their earlier decisions, the sums of the use logs.
+2. **Five guesses,** made with that. What all five agree on is settled. What only one had goes to the suggestions.
+3. **The pretend user answers what they disagree on,** says how sure it is and where it knows it from.
+4. **Only what it is unsure of goes to the user:** as drawings where it can be seen, in a few words where it can't.
+5. **One run decides the small things alone,** and lists them.
+6. **Playing the app in a chat** is offered on the idea's page, never required.
+7. The proposal and the guide book follow as today. The guide says for each point whether the user said it, v2 knew it, or v2 decided it, so that
+   the user knows where to look instead of searching up to 300 lines.
 
-About 0.7 of a window, which is a guess. The real check R2 after G6 then shows it on a whole app.
+**It is measured in use, not beforehand.** The pretend user writes its answer down before the user gives theirs, and a program counts the hits.
+Counted too: questions asked, what the user changed afterwards, and which way each point came from. A way that never adds anything shows up there.
+
+**The use log** (first decided on 2026-12-25, `PROCESS.md` section 5; **not in FEATURES, SPEC or PLAN yet**):
+- Every app v2 builds keeps it by itself: buttons, pages, time; that something was typed, never what.
+- Its sum is used in four places: improvements for the same app, improvements for another app, new apps, and the page about the user.
+- Much used isn't the same as liked: it can also mean too many clicks. Little used isn't the same as useless: nobody restores a backup every
+  week. So a log gives suggestions with their reason, never changes.
+- Proposed: a strict app's log stays with that app and never counts for another.
+- There is nothing to learn from until the first apps with a log are in use.
 
 **What the builder is told, on v2's own steps.** This is X2 of `PROCESS.md`, from G6 on: half of a group's steps get a short brief. X1 (effort)
 still runs in G5, and two changes at a time would hide each other. A step that fails with a short brief is tried again with the usual one. Not
 every fault fails at once, so what the group check finds for each step counts too. Steps about privacy, rules and the user's data keep the
-long brief (RECIPE 20.3). A skeleton in code can follow in the same way, and a film set with the pages of G10.
+long brief (RECIPE 20.3).
 
-**New ideas** go to the end of this file, without a discussion, until a test shows that one is needed.
+**Also to be changed then:** PLAN's paragraph "A pause after G4" (the competition is off; the test apps stay with step 107), and the recipe text
+on suggestions at the end of this file.
 
 ---
 
