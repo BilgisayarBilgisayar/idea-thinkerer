@@ -109,6 +109,9 @@ G2 fix review on, planning, checking and fixing run on Opus.
 | 2026-12-25 | 32 | (safety) Links in the app's own copy weren't looked for, only those in its records | Claude (Sonnet) | fixer's doubt | a fix and tests |
 | 2026-12-25 | 23 | (safety) Gemini's runs held a rule such as `Read(secrets/**)` at the top of the run's folder only | Claude (Sonnet), from v1 | fixer's doubt | a fix and a test; the real check tries it |
 | 2026-12-25 | R1 | The real check's command to be killed was a bare `sleep`, which Claude Code refuses or puts in the background, so the result hung on luck | Claude (Opus 5.6) | real check (its first run) | a fix in the script |
+| 2026-12-25 | 23, 25 | (safety) agy ignores every deny rule with a wildcard, so in a Gemini run `Read(**/*.mat)` or a folder's name below the top protected nothing (v1 has the same) | Claude (Sonnet), from v1 | real check | a fix by the strong model: whole paths before the run, and the gate during it |
+| 2026-12-25 | 25 | (safety) A command of Gemini's may ask to run outside its sandbox. The gate didn't look at that, and the rule meant to forbid it (`unsandboxed(*)`) is one agy calls invalid and ignores; only the missing person to say yes stood in between | Claude (Sonnet), from v1 | conductor (reading the real check's logs) | in the same fix |
+| 2026-12-25 | R1 | In Ubuntu Gemini declined the forbidden write in words and never tried it, so the gate there wasn't shown to answer | Claude (Opus 5.6) | real check (its own "never tried") | the prompt asks it to call the tool all the same |
 
 The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
 

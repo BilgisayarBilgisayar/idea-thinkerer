@@ -209,3 +209,19 @@ both. Proposed form, to be settled with G5's brief:
 - Costs besides tokens: quota that other work then waits for, and the user's time if both versions have to be compared. So a trial
   gets a share of the quota, and planned work goes first.
 Order: the test apps first, since they compare most cleanly; real projects then show whether it holds in long, untidy work.
+
+**The use log and the chats** (the user's answers of 2026-12-25, for FEATURES, SPEC and PLAN with G5's brief):
+- **Every app v2 builds keeps track of its own use,** without the user having to tell anything: which buttons and pages, how long, how
+  it is used in general. The words the user types aren't kept, only that something was typed. Proposed besides: the log stays on the
+  user's devices, the user can look at it, switch it off and delete it; a program sums it up, and only the sum goes into prompts.
+- **v2 learns from the user's chats with Claude and with Gemini** as well: they say there what they feel and want, more than in any
+  app. The project that is under a data agreement is left out, whole folder and all chats in it.
+
+**Whether to pause v2 after G4** and try very different pipelines first (the user's question of 2026-12-25). The conductor's proposal: yes,
+with a fixed limit. Three small test apps with hidden tests; about eight very different ways to build them; the best four, then the
+best two against the recipe, three builds each; the user tries the results, since no test measures "useful" or "creative"; three
+rounds, then G5. A rough estimate: 2 to 3 full windows, about half a week's quota. It has to come before G6, which builds the
+recipe into the app. Of the 52 mistakes logged on 2026-12-25 up to then, 23 came from the briefs, so that is where to start.
+**The user's answer the same day: yes.** They want to see up to 30 very
+different ways first, wild ones too, and eight go into the competition. A fresh session does it, from `v2\trials\START.md`; the session
+that built G4 closes G4.

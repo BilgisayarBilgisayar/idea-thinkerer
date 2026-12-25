@@ -31,6 +31,10 @@ prompt of a built flow says `lab\`.
 **The user's answers** of 2026-12-17 to every item of GUIDE.md's "Before you approve" are built in.
 G15 (answering from the phone) comes after the switch.
 
+**A pause after G4** (the user, 2026-12-25): before G5's brief, very different ways to build compete on small test apps
+(`v2\trials\START.md`), in at most three rounds, about 2 to 3 full windows that the table above doesn't count. What wins changes
+RECIPE and this plan from G5 on; the test apps are step 107's, built earlier.
+
 **The order after the switch** (the user's answers of 2026-12-25): G16 (trials) comes first, since the pipeline matters most to the
 user. Then the new look (steps 90–96; step 89, trying v2, stays before the switch), then G15. Until its new look, v2 keeps v1's
 design. Science and fine-tuning as a second kind of work get a plan of their own after that.
