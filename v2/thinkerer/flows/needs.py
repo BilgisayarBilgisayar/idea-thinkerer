@@ -1,0 +1,168 @@
+"""Needs you (SPEC 7; G4 brief, step 31): every stage that waits for the user, from every flow, and the flow "needs",
+which makes the PC's and the app's own problems into stages. Model: v1's `webui.needs_list` and
+`idle_runner.status_problems`.
+
+Nothing here writes, and nothing starts Ubuntu or any other process: a problem that has gone is no stage any more, so it
+leaves the list by itself.
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from ..engine import activity, status, wsl
+from ..store import runs, state
+from . import registry
+from .registry import Stage, StageKind, Thing
+
+if TYPE_CHECKING:
+    from ..config import Config
+    from ..context import Context
+    from ..engine.decide import Task
+
+SHOWN_FILES = 5                 # data files named in one line (v1)
+SHOWN_WHAT = 80                 # characters of a failed task's name (v1)
+
+STAGES: Mapping[str, StageKind] = {
+    "alert": StageKind("user", "**Alert:** {text}", "/activity"),
+    "ubuntu": StageKind("user", "{text}", "/settings"),
+    "hook_broken": StageKind("user", "{text}", "/activity"),
+    "no_claude": StageKind("user", "{text}", "/activity"),
+    "start_failed": StageKind("user", "The last run failed to start: {stop}", "/activity"),
+    "data_in_copy": StageKind("user", "No run starts on `{where}`: it holds files that {app}'s rules mark as data "
+                              "({files}). Take them out of the project's git history, or out of its rules if they "
+                              "aren't data; then the app makes a fresh copy.", "/app/{app}?tab=about"),
+    "failed_twice": StageKind("user", "The {kind} task for \u201c{what}\u201d failed {n} times and is skipped until "
+                              "someone looks at it (logs in `logs\\`).", "/activity"),
+}
+
+
+@dataclass(frozen=True)
+class Need:
+    key: str                      # "<flow>:<thing key>:<stage name>"
+    flow: str
+    title: str
+    stage: Stage
+
+
+@dataclass(frozen=True)
+class CopyData:                   # N008: a strict app's copy that holds data files
+    app: str
+    where: str                    # the copy, as the user knows it ("copies\\demo")
+    files: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class _Problem(Thing):
+    """A thing of the flow "needs": what `things` found, so `stage` doesn't look again."""
+    name: str = "alert"
+    since: float = 0.0
+    values: Mapping[str, str] = field(default_factory=dict)
+
+
+def _since(stamp: Any) -> float:
+    """A time read from a file; anything that isn't a good one is 0."""
+    if isinstance(stamp, bool) or not isinstance(stamp, (int, float)) or not 0 < stamp <= runs.LATEST:
+        return 0.0
+    return float(stamp)
+
+
+@dataclass
+class Problems:
+    """The flow "needs": what is wrong with the PC or the app itself."""
+    name: str = "needs"
+    stages: Mapping[str, StageKind] = field(default_factory=lambda: STAGES)
+    ubuntu: Callable[[Context], dict[str, Any]] = wsl.cached
+    find_claude: Callable[[], Path | None] = activity.find_claude
+    heartbeat: Callable[[Context], str | None] = activity.heartbeat_problem
+    copy_data: Callable[[Context], Iterable[CopyData]] = lambda ctx: ()      # nothing, until step 45 (S033)
+
+    def things(self, ctx: Context) -> Iterable[Thing]:
+        found: dict[str, _Problem] = {}
+
+        def add(key: str, name: str, title: str, since: float = 0.0, app: str | None = None,
+                **values: str) -> None:
+            found[key] = _Problem(key, title, app, name=name, since=since, values=values)
+
+        for text in state.alerts(ctx):
+            digest = hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:10]
+            add(f"alert-{digest}", "alert", "Alert", text=text)
+        last_check = self.ubuntu(ctx)
+        line = status.ubuntu_problem(ctx.config, last_check)                                   # N006
+        if line:
+            add("ubuntu", "ubuntu", "Ubuntu isn't ready", _since(last_check.get("checked")), text=line)
+        broken = self.heartbeat(ctx)
+        if broken:
+            add("hook_broken", "hook_broken", "The activity hook", text=broken)
+        if self.find_claude() is None:
+            add("no_claude", "no_claude", "Claude Code", text=status.NO_CLAUDE)
+        for last in runs.load(ctx)[-1:]:
+            stop = last.get("stop")
+            if isinstance(stop, str) and stop.startswith("error"):
+                add("start_failed", "start_failed", "The last run", _since(last.get("ended")), stop=stop)
+        for copy in self.copy_data(ctx):                                                       # N008
+            files = ", ".join(copy.files[:SHOWN_FILES])
+            if len(copy.files) > SHOWN_FILES:
+                files += f" and {len(copy.files) - SHOWN_FILES} more"
+            add(f"data-{copy.app}-{copy.where}", "data_in_copy", copy.app, app=copy.app, where=copy.where,
+                files=files)
+        for key, n in runs.attempts(ctx).items():                                              # E16
+            if n >= ctx.config["runs"]["max_attempts"]:
+                kind, _, what = key.partition(":")
+                what = what[:SHOWN_WHAT]
+                add(f"failed-{key}", "failed_twice", what, kind=kind, what=what, n=str(n))
+        return list(found.values())
+
+    def stage(self, ctx: Context, thing: Thing) -> Stage:
+        if not isinstance(thing, _Problem):
+            raise ValueError(f"not a problem: {thing.key}")
+        return registry.make(self, thing, thing.name, since=thing.since, **thing.values)
+
+    def tasks(self, ctx: Context, cfg: Config, now: float) -> list[Task]:
+        return []
+
+
+FLOW = Problems()
+
+
+def _broken(name: str) -> Need:
+    """The one need that stands for a flow that couldn't be read (E14: nothing goes missing silently)."""
+    stage = Stage("alert", "user", f"The {name} part of this list couldn't be read.", "/activity",
+                  registry.URGENCY["alert"])
+    return Need(f"needs:broken-{name}:alert", "needs", stage.ask or "", stage)
+
+
+def _of(ctx: Context, flow: registry.Flow) -> list[Need]:
+    """One flow's needs. A flow that raises, or gives a stage it doesn't list or one that asks nothing, is broken."""
+    try:
+        out = []
+        for thing in flow.things(ctx):
+            stage = flow.stage(ctx, thing)
+            if stage.name not in flow.stages or (stage.waits_for == "user" and not (stage.ask and stage.link)):
+                ctx.log.error("the flow %s gave a bad stage: %r", flow.name, stage)
+                return [_broken(flow.name)]
+            if stage.waits_for == "user":
+                out.append(Need(f"{flow.name}:{thing.key}:{stage.name}", flow.name, thing.title, stage))
+        return out
+    except Exception:
+        ctx.log.exception("the flow %s couldn't be read", flow.name)
+        return [_broken(flow.name)]
+
+
+def waiting(ctx: Context, flows: Sequence[registry.Flow] | None = None) -> list[Need]:
+    """Needs you (E15): the most urgent first, then the oldest, then by key."""
+    found = registry.flows() if flows is None else flows
+    needs = [need for flow in found for need in _of(ctx, flow)]
+    return sorted(needs, key=lambda n: (n.stage.urgency, n.stage.since, n.key))
+
+
+def status_lines(ctx: Context, flows: Sequence[registry.Flow] | None = None) -> list[str]:
+    """STATUS.md's section for what waits, or []. The problems of the flow "needs" are left out, since
+    `status.problems` lists them already; a broken flow is not among those, so it stays."""
+    lines = ["- " + re.sub(r"\s+", " ", n.stage.ask or "").strip() for n in waiting(ctx, flows)
+             if n.flow != "needs" or n.key.startswith("needs:broken-")]
+    return ["## Waiting for you\n\n" + "\n".join(lines)] if lines else []

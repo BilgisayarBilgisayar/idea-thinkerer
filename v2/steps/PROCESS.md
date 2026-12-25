@@ -112,6 +112,10 @@ The brief's estimate is in % of a 5-hour window.
 | 30 | Sonnet | 160,235 | 38 | 9.8 | 6% | |
 | **G3** | | **about 2.93 M** (step 24's first part not counted) | | **about 2.6 h** | **102%** | |
 
+| Step (G4) | Builder, effort | Tokens | Tool calls | Minutes | Brief's estimate | Green at the first try | Notes |
+|---|---|---|---|---|---|---|---|
+| 31 | Sonnet, medium | 123,306 | 21 | 4.1 | 6% | yes | 1 failure before green (an older test unpacked two arguments). Its doubt for step 45's brief: STATUS.md doesn't show N008 |
+
 **Quota readings** (from v1's `state\usage.json`, read with the user's yes of 2026-12-20; from now on at each step
 boundary):
 
@@ -123,5 +127,6 @@ boundary):
 
 | 2026-12-25 11:15 (during the work before G4) | 8% | 2% | Opus 5.6: the review of v2, the two open findings, recipe 1.2 carried in, 1.3 and the design changes drafted; the last reading before it (09:31) was 0% and 1% |
 | 2026-12-25 12:45 (the review of Gemini's check, before G4) | 14% | 3% | the starting point for G4 |
+| 2026-12-25 13:52 (step 31) | 28% | 6% | since 12:45: G4's brief, its review and trial, step 31, and answers to the user |
 
 The G3 group fix took about 5% of the week and 34% of a 5-hour window, for 7 must and 11 should.

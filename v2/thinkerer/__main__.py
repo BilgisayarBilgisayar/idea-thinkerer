@@ -11,6 +11,7 @@ from typing import cast
 from . import config
 from .context import Context, DataRootError
 from .engine import schedule, trigger
+from .flows import registry
 from .store import apps
 
 # v1's 14 main-queue kinds, names unchanged, so "Do it now" and the side-by-side comparison keep matching.
@@ -164,7 +165,7 @@ def run_pass(args: argparse.Namespace) -> int:
         return 1
     if args.projects is not None:
         ctx.projects = apps.read_projects(Path(args.projects))
-    return trigger.main(ctx, args)
+    return trigger.main(ctx, args, registry.hooks())
 
 
 def run_schedule(args: argparse.Namespace) -> int:

@@ -1,0 +1,187 @@
+"""The registry every flow joins (SPEC 7; G4 brief, step 31): a flow's stages as data, the order and the links of the
+user-waiting ones, the check that nothing is left out, and the hooks a pass gets.
+
+A flow is a module of this folder with a `FLOW`. It describes its stages as data (`stages`), so `check` can read them
+without a fixture for each; `make` builds a `Stage` from that data.
+"""
+from __future__ import annotations
+
+import importlib
+import re
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Protocol
+from urllib.parse import quote, unquote
+
+from ..engine import trigger
+
+if TYPE_CHECKING:
+    from ..config import Config
+    from ..context import Context
+    from ..engine.decide import Task
+
+WAITS = ("user", "app", "done")
+# A user-waiting stage's place in Needs you (E15), by its name alone: two flows can't disagree.
+URGENCY: Mapping[str, int] = {
+    name: place for place, names in enumerate((
+        ("blocked", "no_claude", "hook_broken", "ubuntu", "start_failed", "data_in_copy", "alert"),
+        ("asks", "reply_asks", "request_asks"),
+        ("guide_unapproved", "form_unchosen"),
+        ("looks_pick", "design_unapproved", "try_app"),
+        ("proposal", "audit_units"),
+        ("result_waits", "request_failed", "copy_stuck", "failed_twice"),
+        ("folders_grown",),
+    ), start=1) for name in names}
+PAGES: Mapping[str, tuple[str, ...]] = {
+    "/": (), "/ideas": (), "/idea": (), "/apps": (), "/app": ("conversation", "map", "work", "about"), "/settings": (),
+    "/activity": ()}
+NOT_FLOWS: Mapping[str, str] = {
+    "registry": "the registry itself",
+    "rules": "only the pattern functions until step 38",
+}
+_NAMED = ("/idea", "/app")            # pages that are one thing's: they need its name in the path
+_LINK = re.compile(r"(?P<path>[^?#]*)(?:\?tab=(?P<tab>[^#]*))?(?:#(?P<anchor>[A-Za-z0-9_-]+))?")
+_PLACEHOLDER = re.compile(r"\{(\w+)\}")
+
+
+@dataclass(frozen=True)
+class Thing:
+    key: str                      # unique within its flow: "<app>/<work>", an idea's key, ...
+    title: str
+    app: str | None = None
+    work: str | None = None
+    idea: str | None = None
+
+
+@dataclass(frozen=True)
+class StageKind:                  # what a flow says about one of its stages, as data
+    waits_for: str
+    ask: str = ""                 # for "user": the sentence, with {placeholders}
+    link: str = ""                # for "user": page, tab and anchor, with {placeholders}
+
+
+@dataclass(frozen=True)
+class Stage:                      # SPEC 7
+    name: str
+    waits_for: str
+    ask: str | None = None
+    link: str | None = None
+    urgency: int = 0
+    since: float = 0.0
+    app: str | None = None
+
+
+class Flow(Protocol):
+    name: str                     # its module's name
+    stages: Mapping[str, StageKind]
+
+    def things(self, ctx: Context) -> Iterable[Thing]: ...
+
+    def stage(self, ctx: Context, thing: Thing) -> Stage: ...
+
+    def tasks(self, ctx: Context, cfg: Config, now: float) -> list[Task]: ...      # queue.TaskSource's
+
+
+def _fill(template: str, values: Mapping[str, str], encode: bool) -> str:
+    """The template with each {name} replaced once (a value's own braces stay as they are)."""
+    def value(found: re.Match[str]) -> str:
+        if found[1] not in values:
+            raise ValueError(f"no value for {{{found[1]}}}")
+        return quote(values[found[1]], safe="") if encode else values[found[1]]
+
+    return _PLACEHOLDER.sub(value, template)
+
+
+def make(flow: Flow, thing: Thing, name: str, *, since: float, **values: str) -> Stage:
+    """The stage `name` of `thing`, from the flow's description of it. ValueError for a name the flow doesn't list, a
+    user-waiting one with no place in URGENCY, a placeholder without a value, or a filled link `link_problem` refuses."""
+    kind = flow.stages.get(name)
+    if kind is None:
+        raise ValueError(f"the flow {flow.name} has no stage {name!r}")
+    own = {"app": thing.app, "title": thing.title, "work": thing.work, "idea": thing.idea}
+    given = {**values, **{k: v for k, v in own.items() if v is not None}}
+    if kind.waits_for != "user":
+        return Stage(name, kind.waits_for, since=since, app=thing.app)
+    if name not in URGENCY:
+        raise ValueError(f"the stage {name!r} has no place in URGENCY")
+    link = _fill(kind.link, given, True)
+    problem = link_problem(link)
+    if problem:
+        raise ValueError(f"bad link {link!r}: {problem}")
+    return Stage(name, kind.waits_for, _fill(kind.ask, given, False), link, URGENCY[name], since, thing.app)
+
+
+def link_problem(link: str) -> str | None:
+    """Why `link` isn't a place in the app's own pages, or None."""
+    if not link.isprintable() or " " in link or "\\" in link:
+        return "it has a space, a backslash or a control character"
+    found = _LINK.fullmatch(link)
+    if found is None:
+        return "only ?tab= and then #anchor may follow the path"
+    path, tab = found["path"], found["tab"]
+    if path in PAGES and path not in _NAMED:
+        page = path
+    else:
+        page, _, name = path.rpartition("/")
+        if page not in _NAMED or unquote(name) in ("", ".", ".."):
+            return "no such page"
+    if tab is not None and tab not in PAGES[page]:
+        return "the page has no such tab"
+    return None
+
+
+def module_names() -> list[str]:
+    """The .py files of this folder, without __init__."""
+    return sorted(p.stem for p in Path(__file__).parent.glob("*.py") if p.stem != "__init__")
+
+
+def flows() -> list[Flow]:
+    """The `FLOW` of every module that has one, by module name. An import that fails is raised."""
+    modules = (importlib.import_module(f"{__package__}.{name}") for name in module_names())
+    return [module.FLOW for module in modules if hasattr(module, "FLOW")]
+
+
+def _stage_problem(name: str, kind: StageKind) -> str | None:
+    if kind.waits_for not in WAITS:
+        return f"waits for {kind.waits_for!r}, not one of {', '.join(WAITS)}"
+    if kind.waits_for != "user":
+        return None
+    if not kind.ask:
+        return "has no question"
+    if not kind.link:
+        return "has no link"
+    if name not in URGENCY:
+        return "has no place in URGENCY"
+    problem = link_problem(_PLACEHOLDER.sub("x", kind.link))
+    return f"has a bad link ({problem})" if problem else None
+
+
+def check(flows: Sequence[Flow], modules: Sequence[str], not_flows: Mapping[str, str] = NOT_FLOWS) -> list[str]:
+    """One line per thing that is left out or wrong (E14); [] when all is well."""
+    names = [f.name for f in flows]
+    out = [f"the module {m} has no flow and no reason in NOT_FLOWS" for m in modules
+           if m not in names and m not in not_flows]
+    for name in not_flows:
+        if name not in modules:
+            out.append(f"NOT_FLOWS names {name}, which is no module")
+        elif name in names:
+            out.append(f"NOT_FLOWS names {name}, which is a flow")
+    for name in dict.fromkeys(names):
+        if name not in modules:
+            out.append(f"the flow {name} is no module of flows")
+        if names.count(name) > 1:
+            out.append(f"two flows are named {name}")
+    for flow in flows:
+        for name, kind in flow.stages.items():
+            problem = _stage_problem(name, kind)
+            if problem:
+                out.append(f"the stage {name} of {flow.name} {problem}")
+    return out
+
+
+def hooks(found: Sequence[Flow] | None = None) -> trigger.Hooks:
+    """What the flows give a pass: every flow as a source of tasks, and their section of STATUS.md."""
+    from . import needs              # needs imports this module
+    given = list(flows() if found is None else found)
+    return trigger.Hooks(sources=given, status_sections=lambda ctx: needs.status_lines(ctx, given))

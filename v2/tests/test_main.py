@@ -205,7 +205,8 @@ class PassCommandTests(unittest.TestCase):
         with support.temp_root() as root, mock.patch.object(cli.trigger, "main", return_value=7) as started:
             code, _, _ = run("pass", "--dry-run", "--only", "map", "--data", str(root))
             self.assertEqual(code, 7)
-            ctx, args = started.call_args.args
+            ctx, args, hooks = started.call_args.args
+            self.assertIn("needs", [source.name for source in hooks.sources])
             self.assertEqual(ctx.data, root.resolve())
             self.assertEqual((args.dry_run, args.only, args.force), (True, "map", False))
 
