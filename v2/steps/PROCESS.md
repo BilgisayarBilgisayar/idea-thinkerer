@@ -182,3 +182,19 @@ experiment, so only the form differs; on v2's own steps every step is different,
 least three times per app, since one model answers differently each time. It is good idle work, because nobody waits for it, and it can
 run again when a new model comes out. It doesn't show what happens in long projects, so X1 to X3 go on with v2's own steps.
 Proposed: the first idle work after the switch; its place in PLAN is settled with G5's brief.
+
+**Experiments on real projects** (the user's idea of 2026-12-25): a switch per project; while it is on, its work may be used to try
+other ways of building, and the conductor may think up new ones that suit that project. The name in the user's message was a
+placeholder. Proposed form, to be settled with G5's brief:
+- Off unless the user switches it on; not offered for a strict project. Never part of a trial: privacy, deny rules, the user's data, and
+  the checks before work reaches the user's folder.
+- A small request is built twice from the same commit, the usual way and the new way, each in its own work folder, with the same
+  acceptance tests. The better one is handed over as usual; the user is asked only when both pass and look or work differently. A
+  large build isn't doubled: its groups take turns.
+- New ideas come from the project's own records (which steps failed, what checks keep finding, where the tokens went), one at a
+  time. What is measured and what would count as better is written down before the start; a program compares the numbers.
+- What works may become that project's own routine. It changes the recipe for all only once it has held on the test apps or on
+  other projects too.
+- Costs besides tokens: quota that other work then waits for, and the user's time if both versions have to be compared. So a trial
+  gets a share of the quota, and planned work goes first.
+Order: the test apps first, since they compare most cleanly; real projects then show whether it holds in long, untidy work.
