@@ -359,7 +359,8 @@ those of the entry it replaces (each once), since one reply may answer both. An 
 - **The guard** (SPEC 5.6). `queue.build` (called by `trigger.plan` and `api.queue`) applies `lanes.leave_for_next` on
   the queue's tasks right after `--only`/`--target` and `held_by_you`, and **before** `limit_active`, `assign_players`,
   `hold_player_tasks` and `skip_checks` (so a guarded unstarted build never consumes a slot and starves another build or
-  records a premature skip, G3 M1): a task is left out while an owner in `busy` has it in `tasks` (the same kind, and the
+  records a premature skip, G3 M1). `lanes` imports `queue` at the top, so `queue.build` imports `lanes` inside the
+  function. A task is left out while an owner in `busy` has it in `tasks` (the same kind, and the
   target is one of `queue.task_targets(task)`),
   with the line `"<title>: left for the next pass, a reply is being written"` or `"<title>: waits for your answer in the
   conversation"`. For an approved idea the kind is `execute`, so its whole building pauses while the reply is written, as v1
@@ -475,7 +476,8 @@ times as `HH:MM` (`time.strftime("%a %H:%M")` when it isn't today). `Hold.why` h
   `reply.spec` raises `RulesUnreadable` if any `projects\<app>\work\*\rules.json` exists and is unreadable or malformed.
   `copy_data` keeps its own behaviour.
 - **A strict app's copy that holds a data file isn't given** (`rules.is_data` over the names of its files, skipping `.git`;
-  strict means `privacy == "strict"` in `projects.toml` or any work item's `rules.json`; a copy that is a symlink/junction,
+  strict is what one function says, `rules.strict_app(ctx: Context, app: str) -> bool`: `privacy == "strict"` in
+  `projects.toml` or in any work item's `rules.json`, and True when one of them can't be read; step 34 uses the same; a copy that is a symlink/junction,
   contains one, or raises `OSError` while walking is withheld too): the reply then reads only the app's records. Likewise,
   if any `projects\<app>\work\<id>\repo\` or `work\requests\` of a strict app holds a data file (or is unreadable/a link),
   `spec.deny` adds `Read(<claude.rule_path(folder)>/**)` for it so `projects\<app>\` cannot expose it. A strict app's reply
@@ -546,7 +548,8 @@ A message's `task` with a kind that doesn't exist; an idea whose queued target i
 sides of its limit; the allowance (three go, the fourth waits; 0% readings; a last
 week's record; one that never reached Claude); the guard in each state, with a dead PID and with a second message; the parse
 on good and bad replies; `send` with a wish that raises; two questions in a row; an answered question whose work began, whose
-file changed, and with a later message; the deny rules of a strict app in the `spec`, anchored to its copy (a top rule, an anywhere rule, a plain name), a copy that holds a data file, and a broken rules file; a whole `run`
+file changed, and with a later message; the deny rules of a strict app in the `spec`, anchored to its copy (a top rule, an anywhere rule, a plain name), a copy that holds a data file, is a link or can't be walked, a broken rules
+file, a malformed `extra_deny` and a project folder that isn't there; a whole `run`
 with a fake `claude_run` that writes `reply.md`; a held reply started again by the next pass.
 
 **Done when** (PLAN): every gate row of SPEC 5.6 is a test; the parse rejects a reply without Outcome and reads Rule:; an
@@ -709,8 +712,7 @@ def for_notify(ctx: Context, flows: Sequence[Flow] | None = None) -> list[notify
 - **The text.** `for_notify` makes a `Waiting` of each `Need`: the title is the app's name, or the need's title without
   one (cut to `MAX_TITLE` with `…`); the text is the stage's ask as plain text (Markdown marks `**`, `` ` `` and links
   taken off, one line, cut to `MAX_TEXT` with `…`); `stuck` is a stage named `blocked`. A strict app's notification — for
-  **every** stage of that app (strict in `projects.toml` via `apps.project_section`, in any of its `work\*\rules.json`, or
-  fail-closed when `projects.toml` or a `rules.json` can't be read) — says only what kind of thing waits (`"asks you
+  **every** stage of that app (strict is what `rules.strict_app` of step 32 says) — says only what kind of thing waits (`"asks you
   something"`), never the question or confidential file names: a toast stays in Windows' own history.
 - **`page_url`**: `http://127.0.0.1:<port>` + the link. ValueError unless the link starts with one `/`, holds no `\`, no
   control character and no space, and the port is a whole number from 1 to 65535.
@@ -831,3 +833,17 @@ must is fixed before G5's brief. The measured cost of a reply goes in `config.de
 
 - **Outside programs (Claude Code, agy, Windows):** Not verified against live binaries or real 2026-12-16 / 2026-12-24 logs (off-limits under `C:\Projects\_claude\logs\`): (1) whether Claude Code enforces anchored `Read(//c/...)` deny rules uniformly across `Read`, `Glob` and `Grep` inside `--add-dir` (third-party summaries report `Read` rules apply best-effort to `Grep`/`Glob`, while `Grep(path)`/`Glob(path)` are ignored — official page quote not verified; R1 check 6 verifies it live); (2) exact JSON shape of agy's `init` event (`msg["init"]["model"]` vs `msg["model"]`) and `agy --version` output format (R1 check 4); (3) Windows PowerShell 5.1 `ToastNotificationManager` protocol-activation click with `{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe` on Windows 11 (R1 check 1).
 - **Acceptance tests against a real implementation:** Steps 31–34 are not built yet, so the four acceptance files were verified by static review against the brief and existing v2 modules (and the full suite passes with them skipped).
+
+## Reviewed by Claude (Opus 5.6, 2026-12-25)
+
+Every finding is accepted, and every change kept. The four files were then run against the conductor's throwaway version,
+taught the new rules: all 79 tests pass, so they can be met. Added after that:
+
+- `queue.build` now calls `lanes`, which imports `queue`: the brief says which of the two imports the other inside a function.
+- One function, `rules.strict_app`, says whether an app is strict. Steps 32 and 34 would each have worked it out.
+- Three of the new refusals (a copy that is a link, a malformed `extra_deny`, a project folder that isn't there) have no
+  acceptance test, so the builder's own tests of step 32 cover them.
+- Step 33 stays one step at medium effort, so that G4 and G5 can be compared (RECIPE 19.4). If it is too large, it is split
+  as the brief says.
+
+The four files are sealed.

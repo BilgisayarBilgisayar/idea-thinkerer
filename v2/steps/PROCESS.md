@@ -44,6 +44,7 @@ quota or a wasted try), *low* (friction).
 | P20 | 2026-12-25 | G4's brief | The conductor wrote the acceptance tests against code that doesn't exist yet, so nothing showed whether they can pass (P7 was such a test) | Tried all four files against a small throwaway version in its own scratch folder; the builders don't see it. It found 1 name that doesn't exist in both the brief and the tests, 1 lookup that could never work and 1 untrue sentence (CATCHES) | 2 (P7) | high (a guard that holds nothing, with green tests) | Yes, in part: a run writes the throwaway version, a program runs the tests on it. Proposed for the next recipe version: before the brief check, every acceptance test has passed once on a throwaway version |
 | P21 | 2026-12-25 | G4's brief | The manifest is sealed as a whole, so it had to be opened for all groups each time a new brief adds its tests | An entry can carry `"sealed": false` until its brief check is reviewed; a step report on an unsealed file fails the gate | every group | medium (an earlier group's test could be changed unseen meanwhile) | Yes: done, in `test_acceptance_manifest.py` |
 | P22 | 2026-12-25 | G4's brief | Reading every document and about a dozen modules whole filled the conductor's context before anything was written, and it was compacted; the user asked what had happened | Since then: only the signatures and sections needed, and every part saved to a file as soon as it is written | 1 | medium (time and quota; nothing was lost) | Partly: a brief's own reading list with line ranges, as the steps have. Watch for a second case |
+| P23 | 2026-12-25 | G4's brief check | The checker changed 4 acceptance files and said itself that they were only read, not run | The conductor ran them on its throwaway version again: 79 pass; 2 gaps in the brief closed | 1 | medium | Yes: the same trial as P20, after the check too |
 
 ## 2. What each part earns
 
@@ -67,7 +68,8 @@ What each part of the pipeline caught, per group. A part that catches nothing fo
 | Other family's check of a brief fix (6.3) | 1 (step 29) | 1: the fixed test could be fooled by an import inside a function | |
 | Fix check (Gemini), before G4 | 1 (`b688bcc`) | 0: both fixes accepted, 1 note for step 33 | |
 | Other family's check of the design and recipe 1.3, before G4 | 1 | 2 lines in CATCHES | the conductor's review of it caught 2 more, in what the check itself had added |
-| Conductor's trial of the acceptance tests on a throwaway version (P20) | 1 (G4's brief) | 3 lines in CATCHES | the first time it was done |
+| Conductor's trial of the acceptance tests on a throwaway version (P20) | 2 (G4's brief, before and after its check) | 3 lines in CATCHES, then 2 gaps in the brief | the first time it was done |
+| Brief check (Gemini), G4 | 1 | 10 lines in CATCHES, 5 of them must (3 safety) | the brief was 766 lines; for the trial of short briefs (the user, 2026-12-25) |
 
 ## 3. When the user was needed
 
