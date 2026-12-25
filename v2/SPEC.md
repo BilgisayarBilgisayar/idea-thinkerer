@@ -15,8 +15,8 @@ Every item is answered; none is left open.
 **The build recipe.** `v2\RECIPE.md` (approved by the user on 2026-12-19) is the one home of the process: who
 plans, builds and checks, in what order, what each step must pass, and what happens when something fails. It
 holds both for building v2 by hand and for every app v2 builds. This file says only how the app carries it
-out: its phases (5.4), players and checks (5.5), and records (5.11). FEATURES.md's E39–E60 are the recipe's
-parts the app builds.
+out: its phases (5.4), players and checks (5.5), and records (5.11). FEATURES.md's E39–E64 and E67–E70 are
+the recipe's parts the app builds.
 
 ## 1. What v2 is
 
@@ -201,7 +201,7 @@ code path re-renders `MAP.md` or `GUIDE.md` unless it means to change them.
 | `state\gate-<run_id>.json`, `state\settings-<run_id>.json` | per-run gate and settings files, deleted when the run ends (so concurrent main and reply runs never overwrite each other's gate) | engine.claude, engine.agy |
 | `state\shadow\<date>.jsonl` | one record per shadow pass (section 10) | shadow |
 | runs.json entry: `app`, `work`, `phase`, `cost_key`, `lane` | the app and work it ran on, its phase, its cost type, `main` or `reply` | engine.trigger, from the task |
-| runs.json entry: `model_id`, `program` (E67) | the full id of the model that answered (from the stream's first event; `model` stays the name that was asked for), and the program with its version (`claude 2.1.357`, `agy 1.5.30`) | engine.claude, engine.agy |
+| runs.json entry: `model_id`, `program` (E67), `past_pace` (E66) | the full id of the model that answered (from the stream's first event; `model` stays the name that was asked for), the program with its version (`claude 2.1.357`, `agy 1.5.30`), and `past_pace: true` on reply runs that started past the weekly pace line | engine.claude, engine.agy, engine.lanes |
 | `current_run.json`: `app`, `work` | the same, for "Right now" | engine.claude, engine.agy |
 | `ideas\shelf.md` | `- line (from Claude, date)` bullets (D2, E30) | flows.proposal |
 | `state\notified.json` | `{stage key: epoch}`: the waiting stages a notification was shown for (E32) | engine.notify |
@@ -449,8 +449,9 @@ Around those phases (RECIPE 4.5–4.9):
   estimate up by more than half).
 - **Cost** (E50): a build that has used twice its estimate stops in Needs you. A step at three times its
   estimate, or cut short three times, goes back to the planner to be split once. The estimate counts the steps, the
-  briefs and the fixes after checks (at first a third of the steps' cost), and what is left is estimated again after
-  each group; the stop stays at twice the figure the user approved (E69).
+  briefs, the checks by the other family (4.6 counts both families' window %) and the fixes after checks (at first a
+  third of the steps' cost), and what is left is estimated again after each group from the cumulative measurable cost
+  so far; the stop stays at twice the figure the user approved (E69).
 - **A change that adds steps** (E54) is built as a group and checked by the other family before it is offered
   for the user's folder.
 - **A request run** (E55) passes the app's gates, then the other family checks its diff. The check is skipped
@@ -474,7 +475,10 @@ code the step didn't touch (E63). After
 builds, applied to everything. Proposals no longer count a quota cut, as v1 did. A failed step's changes are
 saved to `.tries\` and its work repo goes back to the last commit before the next try (RECIPE 4.4, E47). A run
 whose environment fails the check before it (the sandbox, Ubuntu, the emulator, a package host) doesn't start
-and isn't a try (E48).
+and isn't a try (E48). Under RECIPE 18.4a–b (E63), a gate failing in code the step didn't touch saves the step's work as
+a patch, resets the work repo, lets the building family's strong model fix the old code with a test in its own commit
+(capped at two tries), then re-applies the step and re-runs all gates; a lost connection keeps the work on disk,
+continues on the next pass once online, and goes to Needs you only after 24 hours.
 
 ### 5.5 Players and checks
 
@@ -500,11 +504,17 @@ choices. **"low" is the default for every writing job** (RECIPE 14.1, E39). The 
 ### 5.6 Replies (§4.7)
 
 **What starts one.** The user sends a message on an idea's or an app's page (a wish, a reply to a
-question, a request, a change, a note). The web action:
+question, a request, a change, a note). Inside the action's `journal` lock (5.10), the web action:
 1. appends `{"who": "you", "kind": "message", ...}` to the timeline,
-2. records the wish where its flow expects it (`CHANGE.md` for a change, as v1),
+2. records the wish where its flow expects it (`CHANGE.md` for a change, as v1), and marks a short-lived
+   pending-reply guard for that app or idea (cleared once the reply lane writes `current_reply.json` or
+   records a gate-hold note, and expiring after 30 seconds if spawning fails),
 3. starts `python -m thinkerer pass --soon message --only reply --target <app or idea key>`,
    detached, and returns at once.
+
+While a reply is pending or `current_reply.json` is live for an app or idea, the main pass leaves that
+app's or idea's newly queued task (`change`, `request`, `revise`) for the next pass, so a plain question
+isn't picked up mid-reply.
 
 **The lane.** Replies run in a lane of their own, beside the main pass, with `state\reply.lock`
 (stale if its PID is dead or it is over 20 minutes old). They can run while a build step runs, but
@@ -525,10 +535,18 @@ both lanes can run concurrently, each run uses its own per-run gate and settings
 | Gemini's limits | hold for a reply that would go to Gemini (replies go to Claude by default) |
 | At most `replies.per_window` (10) replies in one window | holds, so a long conversation can't spend the window |
 
-**The allowance past the pace line** (E66) is counted from the runs' records: the cost of this week's replies that
-started while the line held other runs, in window %, against 1% of the week (`usage`'s measured rate, about 7 to 8% of a
-window). A weekly reading moves in whole percents, too coarse to count replies by. A record's own cost is used when it
-has one, else `costs.reply`. At about 2% of a window each, that is three or four replies; R1 measures the real cost.
+**The allowance past the pace line** (E66) is counted from `runs.json` over the **current 7-day quota window**
+(`started >= seven_day.resets_at - WEEK`, never calendar Monday–Sunday): all reply records in this week marked
+`past_pace: true` (set when the reply started while the pace line held other runs, including failed or cut-short
+replies, excluding only `"error: the run never reached..."` which spent nothing). Because 5-hour readings move in
+whole percents and small replies often show `0%` delta, each counted reply contributes `max(measured_delta, costs.reply)`
+(or `costs.reply` when readings are missing), so `0%` readings can't bypass the cap (a concurrent main run errs on the
+stricter side). The weekly allowance `replies.past_pace` (default `1.0`% of the week) converts to window % via
+`replies.window_per_week_percent` (default `7.5`, matching `[change]`'s 7–8% note and updated with calibration;
+`engine\usage.py` holds no rate of its own). Before starting a past-pace reply, the gate checks headroom
+(`used + costs.reply <= budget`, as Q019 does) so the last reply doesn't routinely start with nearly nothing left; an
+unusually long single reply can still slightly overshoot `costs.reply` before finishing, bounded by the reply run's own
+limits. At about 2% of a window each, that is three replies; R1 measures the real cost.
 
 When a gate holds, the timeline gets a short note from the app (not a model): "I'll answer at
 22:41: the week's pace line holds runs until then." That is E11.
@@ -577,9 +595,13 @@ the work itself already answered the message before a delayed reply runs, the st
 - appends the reply (carrying `in_reply_to: <message seq>`) to the timeline, and adds **When** from
   the engine: the next chance for that task, from the queue and the gates ("in the next idle session,
   between 22:41 and 23:29").
-- `Outcome: answer`: what the message queued is taken out again, through the message's own journal entry (5.10), as Take
-  it back would, but the message and the reply stay in the conversation. If that work has started meanwhile, it goes on,
-  and the reply is still shown. Nothing is marked as asking, and there is no **When**.
+- `Outcome: answer`: **before** clearing `current_reply.json`, what the message queued is taken out again through a
+  journal helper (5.10) that restores only the action's files, keeps the message and the reply in the timeline, ignores
+  this reply's own live `current_reply.json`, and removes the journal folder once reverted. If the journal refuses —
+  either because the main pass already started that work (e.g. a delayed reply) **or** because the user sent another
+  message meanwhile (a later overlapping journal action or a changed file hash) — `settle` leaves the queued files and
+  journal untouched and does not fail: the reply still stays in the timeline, the in-flight work or second message is
+  never overwritten, and there is no asking mark or **When** for the answered question.
 - `Outcome: question`: the change or request is marked as asking (`waits_for: user`). Its run waits
   for the user's answer, so a change run isn't spent on an unclear wish, and Needs you shows it. The
   user's next message clears this mark so the work can proceed.
@@ -590,7 +612,8 @@ the work itself already answered the message before a delayed reply runs, the st
 - "That's not what I meant" puts a reply box under it. The user's next message starts another reply.
 
 The work itself (the change run, the request, the revision) still runs in the next idle session.
-The reply changes no file except the timeline and the asking mark.
+The reply changes no file except the timeline, the asking mark, and (for `Outcome: answer`) reverting
+the message's own queued files through the journal when nothing has started or built on them.
 
 Every message, and every reply's button, is a user action and can be taken back while its work has
 not started (5.10).
@@ -663,11 +686,15 @@ Where the app keeps what RECIPE.md needs, per work item (`projects\<app>\work\<i
   A plan without its language line, test command or promise list is sent back (E44).
 - **Acceptance tests:** `steps\acceptance\` with `MANIFEST.json`, each file's hash and its step (E45). They
   are written with the brief, checked with it, and sealed after the brief check. They are on every step run's
-  protected list. The runner activates a step's tests when the step starts and runs them with zero skips.
+  protected list. The runner activates a step's tests when the step starts and runs them with zero skips. A
+  brief fix to an acceptance test is checked by the other family before `MANIFEST.json` is sealed again, or
+  marked owed when that family's week is spent; tightening it after that check stays in the same round (E64,
+  RECIPE 18.4c, 18.4i).
 - **`.tries\NN-try<k>.patch`** and its gate output: a failed try, saved before the reset (E47).
-- **A step's report** has fixed sections (E68, RECIPE 19.2), and the runner checks that each is there. A missing one is
-  named first in the group check's prompt. A doubt that starts with `safety` gets a short run of the strong model before
-  the next step starts.
+- **A step's report** has fixed sections (E68, RECIPE 19.2), and the runner checks that each is there after the step
+  (not a failing gate that discards green code or burns a try); a missing one is named first in the group check's
+  prompt. A doubt that starts with `safety` gets a short run of the building family's strong model before the next step
+  starts (its own fix commit passing all gates, or an answer, capped under 4.4), and the next group check reviews it.
 - **`item.json`:**
   - `family`: the group's builder (E40);
   - `estimate` (approved, and as it is now: E69) and `stop_at`, in 5-hour-window %, both families counted (E50);
@@ -679,13 +706,17 @@ Where the app keeps what RECIPE.md needs, per work item (`projects\<app>\work\<i
   - `parts`: per group, how often each part ran and how it ended (passed, failed, false alarm). What a part caught
     is read from `catches.json`, never written twice; what a step's report says it caught before green is counted
     apart;
-  - `stops`: each time a stage waited for the user, with its name, how long, and whether it was a planned stop;
+  - `stops`: each time a stage waited for the user (stage name, ask, wait duration, planned vs unplanned) plus explicit
+    user step-ins already in the timeline or action journal (Pause, Reverse this, Take it back, Leave it out);
   - `events`: the runner's fallbacks and unexpected events, each with a fixed kind (a gate failing in old code, a lost
     connection, a leftover process, an unexpected skip, a broken environment, a crash, a check that fell through);
+  - weights and "could it be automated" come from a fixed table for known kinds or from a check/summary run, never
+    ad-hoc runner judgements;
   - the cost per phase is summed from `runs.json` when it is shown, not stored here.
 
-  Every 3 groups, and in the report, both logs are summed up for the user. What crosses RECIPE 18.3's thresholds
-  becomes a proposal the user decides on (E62).
+  Every 3 groups, and in the report, both logs are summed up for the user; a single high-weight item does not wait for
+  the summary and is put to the user at once (RECIPE 18.1). When a threshold in RECIPE 18.3 is crossed, a check or
+  summary run (never the runner) drafts the proposal, the other family checks it, and the user decides (E62).
 
 **The runner is the conductor** (E46). After every step or fix run, it runs the plan's test command and the
 other gates itself, in Ubuntu's sandbox with the internet off (only `localhost` for the emulator). It ticks
@@ -694,7 +725,8 @@ the step in `PROGRESS.md` only when they pass, and reverts a tick the run wrote.
 - no skip or silenced type error is without its reason;
 - the gate files are unchanged;
 - the run left no process behind, on a normal end too (E64);
-- no active gate skipped, and the privacy gate had names to look for (E64).
+- no active gate skipped, every skipped non-gate test was an expected skip, and the privacy gate had names to look for
+  (E64).
 
 ## 6. Timelines (§4.10)
 
@@ -1147,15 +1179,36 @@ need the PC: the phone is where things are asked and answered, not where they ar
 | | A private GitHub repository | A cloud folder and a phone app of its own |
 |---|---|---|
 | On the phone | GitHub's own app, with its notifications: each waiting question is an issue, the user answers in a comment, and a new issue is a message or an idea | an Android app v2 builds, with its own guide book and look |
-| Whose answer counts | only what the repository owner's own login wrote | the pairing key's signature (11.1) |
+| Whose answer counts | only what the repository owner's own login wrote (with the PC posting from its own dedicated machine account, so the two logins differ) | the pairing key's signature (11.1) |
 | Who holds the text | GitHub | the drive's company |
 | What G15 builds | steps 102 and 104 | steps 102 to 105, then the app |
 
-GitHub first is the recommendation: it is far less to build, and an app of its own can come later on the same rules. The
-brief first tries it with a test repository: whether the notifications come (as far as known, GitHub sends none for what
-the same login wrote, so the PC may need a login of its own), what asking every 15 minutes costs, and that an edited or
-someone else's comment is refused. The PC's side is Python's standard library and a token that reaches only
-that one repository, kept in `state\phone\`.
+GitHub first is the recommendation: it is far less to build, and an app of its own can come later on the same rules.
+Verified against GitHub's documentation:
+- **Notifications and separating PC from user:** GitHub does **not** send web or GitHub Mobile push notifications for
+  issues or comments created by your own login ("Include your own updates" is email-only). In addition, if the PC posted
+  under the owner's own login, `user.login == owner` would match the PC's own comments as well as the user's. So the PC
+  uses a dedicated **machine user account** (explicitly allowed by GitHub's Terms of Service: one free machine account
+  per human in addition to one free personal account), added as a collaborator on the private repository with a
+  fine-grained personal access token scoped only to that repository (`Issues: Read & write`, `Metadata: Read-only`),
+  kept in `state\phone\`. (A private GitHub App would also separate actors, but minting its installation token needs
+  RS256 JWT signing, which is not in Python's standard library.) Posting from the machine account sends real GitHub
+  Mobile push notifications to the user and lets the PC accept only comments/issues where `user.login == owner`,
+  `author_association == "OWNER"` and `performed_via_github_app is None`. (Fine-grained tokens with an expiry — up to
+  366 days under org policies — are renewed when they expire.)
+- **Edited comments and idempotency:** every applied comment or issue is recorded by its GitHub `id`, so editing an
+  already-applied comment never runs it a second time. For an unapplied comment, refusing any `updated_at != created_at`
+  would drop a user's own typo fix made on the phone while the PC was off; either accept unapplied owner comments and
+  deduplicate by `id`, or — if edits are refused — post a comment on the issue saying so rather than dropping it
+  silently.
+- **Polling every 15 minutes:** authenticated REST API requests have a free primary rate limit of **5,000 requests/hour**
+  (asking every 15 minutes is 4 polls/hour — under 0.3% of the limit — using repo-wide `GET /repos/{owner}/{repo}/issues?state=open`
+  and `GET /repos/{owner}/{repo}/issues/comments?since=...&sort=created&direction=asc`, far below secondary burst limits).
+  Sending `If-None-Match` with the saved `ETag` returns `304 Not Modified` when unchanged, which **does not count
+  against the primary rate limit at all** (keep query parameters stable and honour `x-poll-interval` / `Retry-After`).
+
+The brief first tries this end to end on a test repository (push notification on the phone, conditional `304` polling,
+and refusing non-owner or already-applied comments). The PC's side stays Python's standard library only.
 
 - A strict app sends its name and the kind of question only, as in 11.1, whichever way is picked.
 - Claude's own storage was looked at (the user's idea). A page there can hold data and opens on a phone, but the PC could
@@ -1250,3 +1303,10 @@ that one repository, kept in `state\phone\`.
 
 ## Checked by Claude Opus 5.5 (2026-12-17), reviewing Gemini's check of 5e82f33
 - Nothing to change. The E36 hardening matches X006, X007, X022, X029, X033, X054 and X066, and the steps add up to 670%.
+
+## Checked by Gemini Neon (2026-12-25)
+- Updated the intro's recipe E-line range from `E39–E60` to `E39–E64 and E67–E70`, and added `past_pace` (E66) to 3.5's `runs.json` entry row.
+- Updated 5.4 and 5.11 to carry all of recipe 1.2 (section 18) and 1.3 (section 19): added 18.4a–b workflow summary in 5.4, 18.4c/i brief-fix resealing and same-round rule, 18.4e expected-skips check, 18.2 user step-ins and table/model judgements in `process.json`, 18.1 immediate high-weight proposals written by a check/summary (never the runner) and checked by the other family, 19.2 non-failing report check + building-family strong-model safety-doubt settlement reviewed by the group check, and 19.3 checks + cumulative measurable re-estimation in 5.4 Cost.
+- Fixed 5.6 (E66): removed the non-existent `usage` measured-rate reference in favour of `replies.window_per_week_percent` (default 7.5), pinned "this week" to the current 7-day quota window (`seven_day.resets_at - WEEK`) using `past_pace: true` on reply records, floored each reply at `max(measured_delta, costs.reply)` so whole-percent `0%` deltas cannot bypass the 1% cap, and required headroom (`used + costs.reply <= budget`) before starting.
+- Fixed 5.6 (E65, `Outcome: answer` races): added a short-lived pending-reply guard written inside the web action's `journal` lock so the main pass does not pick up a plain question while its reply is starting or running (`current_reply.json`); specified reverting only the queued files before clearing `current_reply.json` via a journal helper that keeps the timeline entries and ignores its own live reply; handled journal refusal from both a started run and a concurrent second user message without overwriting or failing settle; and updated the contradicting "changes no file except..." sentence.
+- Checked and corrected 11.2 against GitHub's official documentation: confirmed GitHub sends no web/mobile push notifications for your own posts (email-only) and that using the owner's login would also fail to separate PC comments from user comments, so specified a dedicated free machine account (permitted by GitHub ToS, pure stdlib with fine-grained repo-scoped PAT, vs a GitHub App needing non-stdlib RS256 JWT); distinguished idempotent `comment.id` deduplication from dropping unapplied phone typo edits (`updated_at != created_at`); and verified polling every 15 minutes against GitHub's 5,000 req/hr authenticated limit and free `ETag`/`If-None-Match` `304 Not Modified` responses.

@@ -787,6 +787,7 @@ Every mistake found is one line in `v2\steps\CATCHES.md` (in the app, one record
 - group check
 - fix check
 - final check
+- real check
 - conductor
 - the user
 - in use
@@ -824,7 +825,7 @@ gate should never need a model to catch it again.
 | Builder | a Sonnet subagent, one at a time (never many at once) | a step run in Ubuntu's sandbox |
 | Gates run by | the conductor, before each commit | the runner, after each step (5.2) |
 | Acceptance tests kept by | the hash gate and the commit check | the protected list |
-| After each step | the conductor also reads the step's report. **This is extra:** the app has no review between steps, and the catch log shows whether it catches anything the group check would miss | nothing between steps |
+| After each step | the conductor also reads the step's report. **This is extra:** the app has no general review between steps, and the catch log shows whether it catches anything the group check would miss | a mechanical check of the report's sections, and strong-model settlement of any `safety` doubt (19.2); no general review between steps |
 | Commits | the `v2` branch, pushed after the scan and after reviewing other agents' commits (18.4h) | the work folder's repo (`work\<id>\app\` or `repo\`), handed over to `copies\<name>\` as one commit at the end; never pushed |
 
 ---
@@ -1086,18 +1087,27 @@ programs still behave that way, and before this version the first one came at th
 
 - **R1, after G4** (about 5% of a window): `v2\checks\real_check.py`, started by the conductor and never by a test, on
   throwaway folders with decoy files and an item marked `Origin: test`:
-  1. a Claude run on Windows finishes, and its gate refuses a write outside its list;
-  2. a Claude run in Ubuntu works inside its sandbox. A file outside its folder, a Windows program and a site off its
-     list are refused;
-  3. a Gemini run on Windows, and one in Ubuntu: agy's log proves the sandbox, the gate's hook answers, and a home rule
-     (`~`) and a wildcard rule each keep a decoy from being read;
-  4. a run that is wrapped up, and one that is killed, leave no process and no run file behind;
-  5. a reply runs beside a main run, and what it cost is measured.
+  1. `wsl.check` runs for real first (verifying `CHECK_SCRIPT` finds `home`, `claude`, `agy`, `bwrap`, `socat`, `python3`
+     and `login`), and read-only Windows PowerShell checks run with zero tokens: `schedule.show` on a missing non-ASCII
+     name (UTF-8 bootstrap) and one real `engine\notify.py` toast;
+  2. a Claude run on Windows finishes, its gate refuses a write outside its list, and the real stream parses `model_id`,
+     `program` version (`--version`), `session_id` and `rate_limit_event` usage;
+  3. a Claude run in Ubuntu works inside its sandbox (a file outside its folder, a Windows program and a site off its
+     list are refused), plus one tiny Haiku shared start and `--fork-session` ping (`bases.py`) verifying real forking
+     and that `activity.newest_transcript` ignores the idle run folder;
+  4. a Gemini run on Windows (including a throwaway folder path with a space, covering the quoted hook command), and one
+     in Ubuntu: `agy usage --json` parses through `quota.fresh_quota`, agy's log proves the sandbox, its stream/version
+     give `model_id` and `program`, the gate's hook answers, and a home rule (`~`) and a wildcard rule each keep a decoy
+     from being read;
+  5. a run that ends normally, one that is wrapped up, and one that is killed (on Windows and in Ubuntu) leave no
+     process and no run file behind (18.4d);
+  6. a reply runs beside a main run, and what it cost is measured.
 
   The cheapest model is used wherever the model isn't what is tested, inside the usual limits.
 - **R2, after G6** (about 35%): one tiny throwaway app goes from its proposal to its report through v2's own passes, with
   a gate made to fail once and a step made to ask. The conductor answers its questions, since it is a test item.
-- **R1 again** before the day side by side (step 99), because Claude Code and agy update themselves.
+- **R1 again** before the day side by side (step 99), because Claude Code and agy update themselves, plus one zero-token
+  `shots` check on a throwaway HTML page (step 53's browser picture path).
 - What a real check finds goes in the catch log, **caught by** "real check", and a must is fixed before the next brief.
 - In the app this adds nothing: an app's real runs are the "it starts" gate (5.1) and the user's own try.
 
@@ -1110,22 +1120,30 @@ each with at least one line, or `none`:
 `## Built` · `## Calls I made` · `## Doubts` · `## Caught before green` (18.4g) · `## Not tested` · `## Left undone` ·
 `## Tools`
 
-- **A program checks them** (now a gate over the reports from step 31 on; in the app the runner, after the step). The
-  builder runs it with the other gates, so it can complete its own report. A section still missing isn't a failed try:
-  the group check's prompt names it first.
+- **A program checks them.** The builder runs the check alongside the gates before finishing so it can complete its own
+  report. **In the app**, the runner runs it as a post-step check (not a failing gate that discards green code or burns
+  a try): a section still missing is recorded and named first in the group check's prompt. **Now (building v2)**, the
+  gate checks committed reports from step 31 on before commit so every committed v2 report is complete (if a builder
+  leaves a section out, the conductor fills or notes it without counting a try rather than discarding the step).
 - **A doubt about safety** (its line starts with `safety`: data, privacy, security, or something that can't be undone)
-  is answered before the next step starts, by a strong model: "not a problem, because ...", a brief fix (6.3), or a fix
-  with a test. Every other doubt goes to the top of the group check's prompt.
+  is answered before the next step starts, by the **building family's strong model** (2.2): "not a problem, because ...",
+  a brief fix (6.3), or a fix with a test in **its own fix commit** (never rewriting history, 4.3) that passes all
+  conductor gates (5.2), capped under 4.4's tries policy (two failed tries stop in Needs you). The next **group check**
+  (the other family, Principle 2) reviews every mid-group safety-doubt answer and fix so the building family never has
+  the last word on safety. Every other doubt goes to the top of the group check's prompt.
 - **Why:** in G3 the builders themselves had flagged 4 of the 7 musts, and nobody acted on them until the group check
   (P11). Gemini advised on 2026-12-21 against settling doubts in the middle of a group, for its cost. Only safety doubts
   do so here: in G3 that would have been one.
 
 ### 19.3 The estimate counts the fixes
 
-A plan's estimate (4.6) counts the steps, their briefs **and the fixes after each check**. The first guess for fixes is a
-third of the steps' cost, which is what G3's took (34% of a window for steps estimated at 102%). After each group the
-estimate of what is left is worked out again from what the runs really cost, and the user sees the new figure. The stop
-at twice the estimate stays tied to the figure the user approved, so a growing estimate can't move it.
+A plan's estimate (4.6) counts the steps, their briefs, **checks by the other family** (`[costs] check`, since 4.6 counts
+both families' window % toward `stop_at`; PLAN.md's table for v2 separates Claude's quota from Gemini's checks) **and the
+fixes after each check**. The first guess for fixes is a third of the steps' cost, which is what G3's took (34% of a
+window for steps estimated at 102%). After each group the estimate of what is left is worked out again from the
+cumulative actual-vs-estimated cost of completed groups whose window % was cleanly measurable (keeping the initial
+one-third guess for fixes until at least one group check has run), and the user sees the new figure. The stop at twice
+the estimate stays tied to the figure the user approved, so a growing estimate can't move it.
 
 ### 19.4 When a model changes
 
@@ -1133,7 +1151,9 @@ The settings name a model by its family ("opus"), and the family's newest versio
 version without anyone changing anything, as v1's runs did on 2026-12-24.
 
 - Every run's record says which model really answered, and which version of Claude Code or agy ran it (E67). Costs, the
-  catch log's record per family and shared starts go by that, not by the family's name.
+  catch log's record per family and shared starts go by that, not by the family's name. For shared starts (`bases.py`),
+  `base_session` stores `model_id` and is invalidated whenever a run or ping for that model alias returns a different
+  `model_id` (or when config names an explicit full model id that differs).
 - **Effort is measured again** for a new version, since the same word doesn't mean the same amount of thinking. Now: the
   steps of G4 and G5 are built at medium and high by turns, and the summary after G5 compares them (green at the first
   try, findings in the group check, tokens). Until then the settings stay as they are. "Never on low" (2.1) and the
@@ -1185,3 +1205,10 @@ test with the PC out of reach (6.4).
 - For the user: an unplanned package now stops the build for the user's yes (4.5, 9), where the draft
   let it go on as a call. That is the safer reading, and the guide book asks for the packages up
   front (3.2), so it should be rare.
+
+## Checked by Gemini Neon (2026-12-25)
+- Added `real check` to section 10's `Caught by` list (matching 19.1) and updated section 12's `After each step` row so it does not contradict 19.2.
+- Expanded 19.1 (R1) to cover what the fakes cannot show at near-zero extra cost: real `wsl.check`, read-only PowerShell checks (`schedule.show` with a non-ASCII name and one `notify.py` toast), real stream/`agy usage --json`/`--version` parsing (`model_id`, `program`, `rate_limit_event`), a spaced throwaway path on Windows agy (closing G3 M3's live-run gap), a tiny Haiku shared start + `--fork-session` ping (`bases.py` + `activity.newest_transcript`), normal-exit process cleanup on Windows and Ubuntu (18.4d), and a zero-token `shots` check on R1's step 99 re-run.
+- Fixed 19.2: (a) resolved the contradiction between "a gate" and "not a failed try" (post-step non-blocking check in the app; pre-commit gate in v2 without discarding/charging the step); (b) agree that settling only `safety` doubts mid-group is worth its low cost (1 case in G3 vs 4 general doubts), and pinned who runs it (building family's strong model, own fix commit passing all gates, capped under 4.4) and that the next group check (other family, Principle 2) reviews every mid-group safety-doubt answer and fix.
+- Fixed 19.3 to align with 4.6 (count checks by the other family alongside steps, briefs and fixes in app estimates since 4.6 counts both families' window % toward `stop_at`, while PLAN.md keeps v2's Claude quota separate from Gemini's) and defined re-estimation cumulatively across completed groups with cleanly measurable window % (keeping the 1/3 fix guess until a group check has run).
+- Clarified 19.4 on shared starts (`bases.py`): `base_session` stores `model_id` and invalidates when a run or ping for that alias returns a different `model_id` (or when config names an explicit full model id that differs), so family aliases like `"sonnet"` keep working.

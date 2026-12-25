@@ -14,14 +14,15 @@ FEATURES lines its tests name.
 
 | | All of v2 | Still to do after G3 (2026-12-25) |
 |---|---|---|
-| The steps | 687 | 514 |
+| The steps | 689 | 516 |
 | The 15 briefs, each with its acceptance tests (RECIPE 14.7) | 180 | 144 |
-| The fixes after each group's check: a third of the steps, as G3's took (34 for 102) | 225 | 170 |
+| The fixes after each group's check: a third of the steps, as G3's took (34 for 102) | 230 | 172 |
 | The real checks R1 (twice) and R2 (RECIPE 19.1) | 45 | 45 |
-| **Together** | **about 1,140, or 11.4 full windows** | **about 870, or 8.7 full windows** |
+| **Together** | **1,144 (about 11.4 full windows)** | **877 (about 8.8 full windows)** |
 
 The step estimates follow v1's own (`[costs]`: a step 4–5%, a brief 5–6%). The figure for fixes rests on one group, so it
-is the least certain. Gemini's checks use Gemini's quota, not Claude's.
+is the least certain. Gemini's checks use Gemini's quota, not Claude's (in the app, RECIPE 4.6 and 19.3 count both
+families' window % toward the build's estimate and stop).
 
 **Prompts.** `v2\prompts\` holds copies of v1's, and 18 of them still name `lab\`. The step that first uses a prompt
 reads it again: v2's paths and sections, and no more instructions than the current models need. Its tests fail while a
@@ -83,19 +84,21 @@ Scheduling, quota and runs, with fakes for Claude, agy and Windows.
 | 29 Hooks | `v2\hooks\`: gate.py, agy_gate.py, heartbeat.py, statusline.py, with their tests, resolving v2's data root via `--data`, `THINKERER_DATA` or `v2\local.toml` | v1's gate tests' cases pass | 24 | 5 |
 | 30 Engine API and Windows tasks | `engine\api.py` (queue, next chance, now, start a task, pass, pause, resume) and `engine\schedule.py` | `api.queue` equals the pass's queue for the same data; task XML matches v1's settings | 4 | 6 |
 
-### G4. Stages, Needs you and replies (steps 31–34, about 28% of a window)
+### G4. Stages, Needs you and replies (steps 31–34, about 30% of a window)
 
 The registry every flow reports to, and the answers at once.
 
 | Step | What it builds and tests | Done when | Lines | ≈ % |
 |---|---|---|---|---|
 | 31 Stages and Needs you | `flows\registry.py`, `flows\needs.py`: the Flow protocol, urgency order, problems as stages, the completeness tests of SPEC 7 (with fake flows until each flow joins) | the registry test fails for a flow or a user-waiting stage left out | 9 | 6 |
-| 32 Replies | `engine\lanes.py` and `flows\reply.py`: the lane (`current_reply.json`, stale `reply.lock` takeover, per-run gate files), its gates (with the 1% of the week past the pace line: E66), the reply run (no shell, single try) and its parse, answers to plain questions (E65), When, the app's note when a gate holds or a reply fails | every gate row of SPEC 5.6 is a test; the parse rejects a reply without Outcome and reads Rule:; an answered question leaves nothing queued | 4 | 9 |
-| 33 Do it now, Resume, per-app activity | Do it now from a reply or its button, Resume's two choices, `app`/`work` on runs for Right now and Last done; the model and program version that really ran, on every record (E67: `runs`, `claude`, `agy`, `calibrate`, `bases`) | Resume → Run now skips only the spend zone and the idle wait; a record made by a fake that answers as another model names that model | 4 | 8 |
+| 32 Replies | `engine\lanes.py` and `flows\reply.py`: the lane (`current_reply.json`, stale `reply.lock` takeover, per-run gate files, pending-reply guard), its gates (with the 1% of the week past the pace line: E66), the reply run (no shell, single try) and its parse, answers to plain questions (E65, safe journal revert), When, the app's note when a gate holds or a reply fails | every gate row of SPEC 5.6 is a test; the parse rejects a reply without Outcome and reads Rule:; an answered question leaves nothing queued and never clobbers a started run or later message | 4 | 9 |
+| 33 Do it now, Resume, per-app activity | Do it now from a reply or its button, Resume's two choices, `app`/`work` on runs for Right now and Last done; the model and program version that really ran, on every record (E67: `runs`, `phases`, `claude`, `agy`, `wsl`, `trigger`, `calibrate`, `bases`) | Resume → Run now skips only the spend zone and the idle wait; a record made by a fake that answers as another model names that model | 4 | 10 |
 | 34 Notifications | `engine\notify.py` (SPEC 5.9, F1): one Windows notification per new waiting stage, opening its place; quiet at night except a stuck step; the Settings switch; text passed to powershell.exe as data | a fake notifier gets one call per new stage, none at night but a stuck step's, none when switched off | 1 | 5 |
 
-**Real check R1** follows this group's check: Claude on Windows and in Ubuntu, Gemini on both, a wrap-up, a kill, and a
-reply beside a run, for real, on throwaway folders (RECIPE 19.1; about 5%).
+**Real check R1** follows this group's check: real `wsl.check` and read-only PowerShell checks (`schedule.show`, `notify`),
+Claude on Windows and in Ubuntu (including real stream/`--version` parsing and a Haiku `--fork-session`), Gemini on both
+(including `agy usage --json` and a spaced path), normal-exit/wrap-up/kill cleanup, and a reply beside a run, for real,
+on throwaway folders (RECIPE 19.1; about 5%).
 
 ### G5. Ideas and rules (steps 35–40, about 42% of a window)
 
@@ -121,7 +124,7 @@ The phases of a piece of work, form to report.
 | 43 The guide book | `flows\guide.py`: the guide phase, drafts, approval with the map, rule changes in the guide; everything asked up front, an owed plan check noted (E43); what a phone side does with the PC off (E70) | an approved guide stays approved after a byte-identical migration; a plan with a phone side but no "works with the PC off" promise is sent back | 12 | 7 |
 | 44 Briefs | `flows\build.py`: the group check of the last group (E38), brief and brief check, groups, efforts, drafts, map code lines; one family per group (E40); the acceptance tests, written, checked and sealed (E45); the silent questions and the recipe version (E56) | a brief never spans function and Look steps; a second group's brief waits for the group check of the first, a one-group item has none; a brief without its acceptance tests or silent questions is sent back | 8 | 9 |
 | 45 Steps | `flows\build.py`: step (with the shared start), ticks, BLOCKED, `flows\investigate.py` and calls; the runner's own gates after each step, ticking only after them (E46); the report's sections, and safety doubts settled before the next step (E68) | a blocked step gets INVESTIGATE.md and a Needs-you stage; a run that says green but isn't is a failed try; a report without a section is named in the group check's prompt | 24 | 10 |
-| 46 Unstuck and audits in work | unstuck by the other family, audits catch-up, the second check before the report; clean retries (E47); plan changes (E49); failures that aren't the step's (E63); what the runner makes sure of before its gates (E64) | unstuck runs once per stuck step; a retry starts from the last commit, with the failed try's patch named; a gate that fails in old code costs the step no try and none of its work | 5 | 10 |
+| 46 Unstuck and audits in work | unstuck by the other family, audits catch-up, the second check before the report; clean retries (E47); plan changes (E49); failures that aren't the step's (E63); leftover-process/skip/privacy gate checks, pre-green catches and brief-fix resealing/same-round rules (E64) | unstuck runs once per stuck step; a retry starts from the last commit, with the failed try's patch named; a gate that fails in old code costs the step no try and none of its work | 5 | 10 |
 | 47 Final check, fix and report | final check (other family), final fix, report, keep-going behaviour; fix answers and the fix check (E51); owed and unread checks (E52); the final check for every finished build (E53); the catch log (E57); the process log and what comes of the two logs (E61, E62) | a Claude-built app's final check goes to Gemini or is skipped, never to Claude; the report names every check that never ran | 9 | 10 |
 | 48 The manual | `flows\manual.py` | v1's manual cases pass | 10 | 5 |
 
@@ -233,7 +236,8 @@ As for any app (V2-PROMPT 6.6): the user tries v2 on the copy, then picks.
 
 SPEC 11.1 and 11.2 (F2). After the switch, because it acts on the real data and needs v2 running for real. **Before its
 brief, the user picks where phone and PC meet** (SPEC 11.2). With GitHub, steps 103 and 105 fall away: its own phone app
-is used, and its login stands in for the pairing.
+is used, and a dedicated free machine account with a repo-scoped fine-grained token stands in for the pairing (so mobile
+notifications work and the PC's posts stay separate from the owner's).
 
 | Step | What it builds and tests | Done when | Lines | ≈ % |
 |---|---|---|---|---|
@@ -376,3 +380,8 @@ not built.
 ## Checked by Gemini 4 Neon (2026-12-17), reviewing 5e82f33
 - Updated the step total in Cost from 668% to 670% (matching step 40's +2%).
 - Updated steps 67, 68, 70 and 79 so the Map tab's "Read the manual" and About's Privacy and Gemini switches (with server-verified loosening confirmation and 409 while running) are built in the view models, actions and TypeScript pages.
+
+## Checked by Gemini Neon (2026-12-25)
+- Raised step 33 from 8% to 10% (G4: 28% → 30%) and named all eight finished modules E67 touches (`runs`, `phases`, `claude`, `agy`, `wsl`, `trigger`, `calibrate`, `bases`): 8% is too low for E10/E12/E13 plus retrofitting eight finished modules and their tests (G4's brief should keep E10/E12/E13 lean since G3 already built `api.start_task`/`pause`/`resume`/`pin_run_now`, or split E67 if it grows past 10%).
+- Fixed the Cost table math: `225` and `170` were slightly below one-third of `687` (`229`) and `514` (`171`), and the totals rounded differently; with step 33 at 10%, the columns now add up exactly (`689 + 180 + 230 + 45 = 1,144`, about 11.4 windows; `516 + 144 + 172 + 45 = 877`, about 8.8 windows), and noted the RECIPE 4.6/19.3 distinction for app estimates.
+- Aligned step 32 (pending-reply guard and safe journal revert), R1 after G4, step 46 (full E64 scope) and G15 (GitHub machine account + repo-scoped fine-grained PAT) with SPEC.md and RECIPE.md; verified all 105 step `Lines` counts and appendix IDs match FEATURES.md (940 lines, 0 missing/extra/duplicate).

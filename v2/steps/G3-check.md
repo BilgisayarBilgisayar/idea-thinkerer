@@ -484,3 +484,29 @@ Both are fixed as ruled above, in commit `b688bcc`, each with tests that failed 
 Tests: `test_agy.py` (`Rules`, three new; `Good.test_a_home_rule_reaches_agy_as_the_home_folder`) and
 `test_quota.py` (`SavedQuota.test_a_newer_reading_saved_meanwhile_is_kept`). The full suite: 1,424 ran, 2 skipped (the
 symlink skips), all green. No gate file, manifest or acceptance test was touched.
+
+---
+
+## Fix check of `b688bcc` (Gemini Neon, 2026-12-25)
+
+Under RECIPE 7.3. Checked the full diff of `b688bcc` (`v2\thinkerer\engine\agy.py`, `quota.py`, `v2\tests\test_agy.py`,
+`test_quota.py`), `v2\steps\CATCHES.md`, and ran `python -m unittest discover -s v2\tests` (1,424 tests OK, 2 symlink
+skips; no gate file, manifest or acceptance test touched).
+
+- **Home deny rules (`must`, `safety`) — Accepted.** `agy._rule_paths` expands `~` and `~/...` against an injectable
+  `home` (default `Path.home()`) on Windows and against both `ubuntu_home` and the `/mnt/...` Windows home in Ubuntu;
+  non-drive `//path` (`Read(//etc/ssl/**)`, `Read(//etc/*.conf)`) drops its extra leading slash in Ubuntu; `home` is
+  plumbed through `run`, `run_settings` and `translate_deny` so tests never touch the real home.
+  - **Ruling on departure (refusing an Ubuntu run with a home rule when Ubuntu's home isn't known) — Accepted.** Failing
+    closed before `claim_run` (returning `UNREACHED`, leaving nothing on disk, counting no try) is strictly safer than
+    silently dropping the Ubuntu half of `Read(~/.ssh/**)` (RECIPE 7.4). *(Minor non-blocking note: `_rule_paths` checks
+    `not ubuntu_home or not ubuntu_home.startswith("/")`; `wsl.status` always stores a string, though guarding
+    `not isinstance(ubuntu_home, str)` would also harden against a corrupted non-string `"home"` in `ubuntu.json`.)*
+  - **Ruling on added wildcard fix — Accepted.** Previously `_rule_path` returned any pattern containing `*` or `?` raw
+    before expanding `~`, drives, `./` or `/`, so `Read(/raw/*.csv)`, `Read(./raw/a?.csv)`, `Read(C:/x/*.mat)`,
+    `Read(~/keys/*.pem)` and `Read(//etc/*.conf)` all lost their starting point in agy runs. `_rule_paths` and `_under`
+    now resolve the base without calling `.resolve()` on the wildcard tail while leaving unanchored patterns (`**/*.env`)
+    intact. Verifying whether agy itself honours wildcards inside `read_file(...)` belongs in real check R1 (RECIPE 19.1).
+- **`quota.fresh_quota` (`should`) — Accepted.** Reads existing `gemini_usage.json` under `gemini-usage.lock` and skips
+  overwriting when `now < held_at <= now + QUOTA_EVERY`, while still returning this lane's own reading; the new test
+  covers `+5`, `+QUOTA_EVERY`, `+QUOTA_EVERY + 1` (clock back) and `-5`.

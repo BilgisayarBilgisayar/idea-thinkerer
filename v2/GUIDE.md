@@ -117,7 +117,7 @@ answer. Then it runs at once, still within your limits.
 - **Rules from the conversation.** When you write something that should always hold ("this app never
   uses the internet"), Claude's answer offers **Make this a rule**. Rules are listed under About.
 
-If an answer itself has to wait (paused, no window running, Gemini's limits), the page says why and until when. Answers
+If an answer itself has to wait (paused, wrap-up, no window running, Gemini's limits), the page says why and until when. Answers
 are short: about 2% of a window each, at most 10 in one window. Past the week's pace line they still come, until they have
 used 1% of the week (three or four answers); then they wait for the line too.
 
@@ -250,7 +250,7 @@ press **Update my folder**, and their git history keeps the version before.
 1. **v1 keeps running** the whole time. v2 is built beside it (a separate folder, branch `v2`), on a
    copy of your data, and never writes in v1's folder.
 2. **105 steps in 15 groups** (PLAN.md). Each step is at most about 10% of a window, with its tests.
-   All of it is now estimated at **about 11.4 full 5-hour windows** of Claude's quota, and about 8.7 of them are still to
+   All of it is now estimated at **about 11.4 full 5-hour windows** of Claude's quota, and about 8.8 of them are still to
    come (12-25). The first figure, 7.6, left out the fixes after each check. It is worked out again after each group.
    Gemini's checks use Gemini's quota.
 3. **You try v2** on the copy, then **pick its look** from three.
@@ -295,3 +295,7 @@ press **Update my folder**, and their git history keeps the version before.
 
 ## Checked by Gemini 4 Neon (2026-12-17), reviewing 5e82f33
 - Nothing to change. Matches SPEC.md and PLAN.md on the privacy/Gemini switches, tabs, Map-tab manual, and looser map with live arrows.
+
+## Checked by Gemini Neon (2026-12-25)
+- Restored `wrap-up` in the list of reasons an answer may wait under "Your messages are answered right away", matching SPEC 5.6 and E11.
+- Updated the remaining quota estimate under "How it gets built" from about 8.7 to about 8.8 full 5-hour windows to match PLAN.md's corrected Cost table (877%).
