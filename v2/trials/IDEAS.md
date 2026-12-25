@@ -2,8 +2,8 @@
 
 Claude (Opus 5.6), 2026-12-25, for the competition in `START.md`. You pick eight. Nothing is built before that.
 
-Numbers 1 to 30 were written before `ideas-conductor.md` was opened; 31 to 34 are what was really different there. All of it, the
-recommendation too, was written before `IDEAS-GEMINI.md` was opened.
+Numbers 1 to 30 were written before `ideas-conductor.md` was opened; 31 to 34 are what was really different there. Everything up to the
+last section was written before `IDEAS-GEMINI.md` was opened. The last section compares the two lists and changes one of the eight.
 
 **Cost** is a guess, against today's recipe on the same small app: low is clearly less, middle about the same, high clearly more.
 
@@ -240,3 +240,27 @@ the app. Then Two doors (32), if you don't mind being needed often, and Litter (
 2. **The estimate looks too low.** Round 1 is 18 builds (nine ways, two apps), round 3 is 27 (three ways, three apps, three builds), and
    round 2 about ten. That is about 55 builds. In three full windows each could use about 5% of a window, and one single step of today's
    recipe is estimated at 4 to 10%. The first two builds will show it; cutting round 3 to two builds each would save nine.
+
+## Together with Gemini's list
+
+Written after both lists were finished. G numbers are those of `IDEAS-GEMINI.md`.
+
+**The same, or nearly:** 1 = G3, 2 = G2, 7 = G28, 8 = G24, 9 = G6, 13 = G8 (without the empty memory), 14 = G1, 16 = G4, 17 = G22, 19 = G14,
+20 = G16, 21 = G12, 22 = G18, 23 = G20 (by small slices instead of the whole app), 24 = G15, 26 = G19, 28 = G25, 31 = G9, 32 = G27, 33 = G5,
+34 = G17.
+
+**Only in Gemini's:** G7 Messy data zoo, G10 State table, G11 Planted bugs, G21 Core first, G23 Hot, then cold, G26 Field guide, G29 Surprise
+box. G13 (The postmortem first) and G30 (A better one each night) are from the earlier session's list; this list folded them into 15 and 22.
+
+**Only here:** 3, 4, 5, 6, 10, 11, 12, 15, 18, 25, 27, 29, 30.
+
+That makes 43 different ways.
+
+**Both recommend:** One sitting (26), Film set (14), Blind twins (19), and a pretend user who lives with the app (7).
+**Only Gemini:** Three times from nothing (16), Slow twin (31), Burglar (24), Too much, then cut (8).
+**Only this list:** Five guesses (5), Frame first (11), Treadmill (13), New grains (17).
+
+**The eight I recommend now:** 26, 14, 19, 7, 5, 11, 17 and 8. Too much, then cut takes the place of Treadmill. Gemini's list showed a gap in
+mine: none of my eight tried to surprise you with something you would like, and that is half of what v2 is for. Treadmill goes because
+its exam is close to the acceptance tests that today's recipe already has. For 8, Gemini's form is the better one: the other family does
+the cutting, so you aren't needed. Next in line: Burglar (24), then Treadmill (13).
