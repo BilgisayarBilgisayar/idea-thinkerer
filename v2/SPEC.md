@@ -511,12 +511,13 @@ question, a request, a change, a note). Inside the action's `journal` lock (5.10
 3. starts `python -m thinkerer pass --soon message --only reply --target <app or idea key>`,
    detached, and returns at once.
 
-While a reply is pending or `current_reply.json` is live for an app or idea, the main pass leaves that
-app's or idea's newly queued task (`change`, `request`, `revise`) for the next pass, so a plain question
-isn't picked up mid-reply. The reply's process puts its PID in the guard as soon as it starts, before it waits for the
+While a reply is pending or `current_reply.json` is live for an app or idea, the main pass leaves the task its
+message queued (the same kind and target as the action's `task`, 5.10; for an approved idea that is its whole building,
+as v1 pauses it while a change waits) for the next pass, so a plain question isn't picked up mid-reply. The reply's process puts its PID in the guard as soon as it starts, before it waits for the
 lane (up to 10 minutes, below), and the guard counts as long as that process lives. A guard no process took over within
-30 seconds counts for nothing. It is cleared when `current_reply.json` is written, when a gate holds the reply, and when
-the process ends.
+30 seconds counts for nothing. It is cleared when the reply is settled (not when its run ends: until then the main pass
+could still start the work that a plain question is about to take back), when a gate holds the reply, and when the process
+ends.
 
 **The lane.** Replies run in a lane of their own, beside the main pass, with `state\reply.lock`
 (stale if its PID is dead or it is over 20 minutes old). They can run while a build step runs, but

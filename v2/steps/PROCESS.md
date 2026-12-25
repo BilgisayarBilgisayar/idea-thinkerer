@@ -41,6 +41,9 @@ quota or a wasted try), *low* (friction).
 | P17 | 2026-12-25 | the estimate | PLAN's cost left out the fixes after each group check | Added them, at a third of the steps (G3's share), to be worked out again after each group | 1 | medium | Yes: E69. Proposed 19.3 |
 | P18 | 2026-12-25 | the privacy check | Its word list was empty in this worktree (P6). With the list filled in, the first run raised a false alarm: the account name is also part of an English word | `v2\local.toml` made on this PC, with the name after a separator (`\`, `/`, a space, a quote) | 1 | low | Partly: G4's change to the gate can add the separators itself |
 | P19 | 2026-12-25 | the check before G4 | The check called its GitHub design "verified against the documentation", but a page it relied on says the opposite about one part | The conductor read the pages itself and changed the design | 1 | medium (it would have shown only in G15) | Partly: a claim about an outside program names its page and quotes the sentence, so that a program can look the sentence up. Watch for a second case |
+| P20 | 2026-12-25 | G4's brief | The conductor wrote the acceptance tests against code that doesn't exist yet, so nothing showed whether they can pass (P7 was such a test) | Tried all four files against a small throwaway version in its own scratch folder; the builders don't see it. It found 1 name that doesn't exist in both the brief and the tests, 1 lookup that could never work and 1 untrue sentence (CATCHES) | 2 (P7) | high (a guard that holds nothing, with green tests) | Yes, in part: a run writes the throwaway version, a program runs the tests on it. Proposed for the next recipe version: before the brief check, every acceptance test has passed once on a throwaway version |
+| P21 | 2026-12-25 | G4's brief | The manifest is sealed as a whole, so it had to be opened for all groups each time a new brief adds its tests | An entry can carry `"sealed": false` until its brief check is reviewed; a step report on an unsealed file fails the gate | every group | medium (an earlier group's test could be changed unseen meanwhile) | Yes: done, in `test_acceptance_manifest.py` |
+| P22 | 2026-12-25 | G4's brief | Reading every document and about a dozen modules whole filled the conductor's context before anything was written, and it was compacted; the user asked what had happened | Since then: only the signatures and sections needed, and every part saved to a file as soon as it is written | 1 | medium (time and quota; nothing was lost) | Partly: a brief's own reading list with line ranges, as the steps have. Watch for a second case |
 
 ## 2. What each part earns
 
@@ -64,6 +67,7 @@ What each part of the pipeline caught, per group. A part that catches nothing fo
 | Other family's check of a brief fix (6.3) | 1 (step 29) | 1: the fixed test could be fooled by an import inside a function | |
 | Fix check (Gemini), before G4 | 1 (`b688bcc`) | 0: both fixes accepted, 1 note for step 33 | |
 | Other family's check of the design and recipe 1.3, before G4 | 1 | 2 lines in CATCHES | the conductor's review of it caught 2 more, in what the check itself had added |
+| Conductor's trial of the acceptance tests on a throwaway version (P20) | 1 (G4's brief) | 3 lines in CATCHES | the first time it was done |
 
 ## 3. When the user was needed
 

@@ -1,6 +1,9 @@
 """The gate on acceptance tests (RECIPE 6): every one is listed in MANIFEST.json with its step; once the
 manifest is sealed after the brief check, a file that differs from its hash fails.
 
+A new group's files carry `"sealed": false` until the other family has checked their brief, so the groups before them
+stay sealed meanwhile. The conductor takes the mark away when it seals them, and a step can't be reported before that.
+
 Hashes are of the file's bytes with "\\r\\n" read as "\\n", so git's line-ending setting on Windows
 doesn't change them.
 """
@@ -34,6 +37,7 @@ class Manifest(unittest.TestCase):
             self.assertIsNotNone(m, name)
             self.assertEqual(entry["step"], m.group(1), name)
             self.assertRegex(entry["sha256"], r"^[0-9a-f]{64}$")
+            self.assertIn(entry.get("sealed", False), (False,), f"{name}: only `false` is written, until it is sealed")
 
     def test_the_manifest_names_its_recipe(self):
         """The recipe version the tests were written under, and whether they are sealed yet."""
@@ -45,7 +49,14 @@ class Manifest(unittest.TestCase):
         if not self.data["sealed"]:
             self.skipTest("the manifest isn't sealed yet (before the brief check)")
         for name, entry in self.data["files"].items():
-            self.assertEqual(digest(ACCEPTANCE / name), entry["sha256"], name)
+            if "sealed" not in entry:
+                self.assertEqual(digest(ACCEPTANCE / name), entry["sha256"], name)
+
+    def test_no_step_is_built_on_an_unsealed_test(self):
+        """RECIPE 4.2e: the manifest is sealed before the group's first step, so a report beside an unsealed file fails."""
+        built = [name for name, entry in self.data["files"].items()
+                 if "sealed" in entry and (support.CODE / "steps" / f"{entry['step']}-report.md").exists()]
+        self.assertEqual(built, [])
 
 
 if __name__ == "__main__":
