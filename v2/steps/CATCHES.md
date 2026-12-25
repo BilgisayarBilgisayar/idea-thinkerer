@@ -87,6 +87,26 @@ G2 fix review on, planning, checking and fixing run on Opus.
 | 2026-12-25 | 33 brief | Runs on an idea may not show on the idea's page: their target is a file or an inbox line, not the idea's key | Claude (Opus 5.6) | builder's doubt (step 33) | goes into G5's brief |
 | 2026-12-25 | 34 brief | (safety) A notification about a failed start, a failed task or an alert carries no app, so its text could have shown a strict app's file name | Claude (Opus 5.6) | builder's doubt (step 34) | a fix and its test |
 | 2026-12-25 | G4 brief (R1) | The real check's folder was to be in the temporary folder, which agy is always refused: Gemini would have read nothing at all, and "no decoy was read" would have proved nothing | Claude (Opus 5.6) | conductor (writing the script) | the brief and the script: a folder in the home folder, and a readable twin beside every decoy |
+| 2026-12-25 | 32 | M1 (safety): deny rules with `..`, `[...]` or `{a,b}` were dropped, so a strict app's data could be read or copied | Claude (Sonnet) | group check | a fix and five tests |
+| 2026-12-25 | 32 | M2 (safety): whole paths in `never_read` were mangled, a linked project folder wasn't matched, and links in an app's records led out of it | Claude (Sonnet) | group check | a fix and five tests |
+| 2026-12-25 | 32 | M3: a message whose reply had failed was answered again with the next one | Claude (Sonnet) | group check | a fix and a test |
+| 2026-12-25 | 32 brief | M4: a message dated just after the pass's own time counted as waiting, so its work could start before the reply | Claude (Opus 5.6) | group check | a fix and a test |
+| 2026-12-25 | 32 brief | M5: a reply whose process died left the message without an answer or a note; a failed send could wipe a question | Claude (Opus 5.6) | group check | a fix and eight tests |
+| 2026-12-25 | 33 brief | M6: "Doing it now" was said without looking whether the pass would skip (known since step 33) | Claude (Opus 5.6) | builder's doubt, then group check | a fix and its tests |
+| 2026-12-25 | 25 | M7: agy's log line was split at spaces, so every Gemini run in a folder with a space in its path was killed; no test had such a path | Claude (Sonnet) | group check (reading the real check's script) | a fix and tests |
+| 2026-12-25 | R1 | M8: four parts of the real check could say ok without the forbidden thing having been tried | Claude (Opus 5.6) | group check | the run's log now has to show each try |
+| 2026-12-25 | 31 | S1: a flow that can't be imported ended a pass with a bare traceback | Claude (Sonnet) | group check | a fix and a test |
+| 2026-12-25 | 32 | S2: "now" was promised in the last 12 minutes of a window, when nothing starts | Claude (Sonnet) | group check | a fix and a test |
+| 2026-12-25 | 32 | S3: what waits on one idea was matched by a part of its key | Claude (Sonnet) | group check | a fix and a test |
+| 2026-12-25 | 32 | S4: four rules had no test that would fail without them | Claude (Sonnet) | group check | four tests |
+| 2026-12-25 | 33 | S5: the model that answered last wasn't kept apart for Windows and Ubuntu (known since step 33) | Claude (Opus 5.6) | conductor, then group check | a fix and a test |
+| 2026-12-25 | 33 | S6: four more rules without a test that would fail; an acceptance test's docstring named one it doesn't call | Claude (Sonnet) | group check | tests |
+| 2026-12-25 | 33 | S7: one failed question for agy's version was remembered for good, and long versions were dropped | Claude (Sonnet) | group check | a fix and tests |
+| 2026-12-25 | 34 | S8: notifications that hang held the pass's lock 30 seconds each | Claude (Sonnet) | builder's doubt, then group check | a fix and tests |
+| 2026-12-25 | 34 | S9: a flow that couldn't be read once made its notifications come again | Claude (Sonnet) | builder's doubt, then group check | a fix and tests |
+| 2026-12-25 | R1 | S10: the real check's cleanup had no retries and could leave a conversation behind or print Ubuntu's user name | Claude (Opus 5.6) | group check | a fix |
+| 2026-12-25 | 03, 32 | (safety) A relative deny rule such as `Read(secrets/**)` was read as the project's top folder only; Claude Code applies it at any depth (v1 has the same) | Claude (Sonnet), from v1 | fixer's doubt, settled in Claude Code's documentation | a fix and tests |
+| 2026-12-25 | 32 | (safety) Links in the app's own copy weren't looked for, only those in its records | Claude (Sonnet) | fixer's doubt | a fix and tests |
 
 The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
 

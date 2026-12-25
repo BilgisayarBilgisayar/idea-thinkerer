@@ -46,6 +46,9 @@ quota or a wasted try), *low* (friction).
 | P22 | 2026-12-25 | G4's brief | Reading every document and about a dozen modules whole filled the conductor's context before anything was written, and it was compacted; the user asked what had happened | Since then: only the signatures and sections needed, and every part saved to a file as soon as it is written | 1 | medium (time and quota; nothing was lost) | Partly: a brief's own reading list with line ranges, as the steps have. Watch for a second case |
 | P23 | 2026-12-25 | G4's brief check | The checker changed 4 acceptance files and said itself that they were only read, not run | The conductor ran them on its throwaway version again: 79 pass; 2 gaps in the brief closed | 1 | medium | Yes: the same trial as P20, after the check too |
 | P24 | 2026-12-25 | G4's brief check | The checker's 2 questions for the user stood only in its chat answer, which the conductor can't see, because the conductor's prompt asked for them there. The committed file mentioned one of them, and the conductor settled it without telling the user | The user pasted the answer and decided. From now on a check prompt asks for a section "Questions for the user" in the committed file, and the conductor passes each one on | 1 | medium (a decision that is the user's gets lost) | Yes: a check without that section (or `none` in it) fails, as with a step report. Proposed for the next recipe version |
+| P25 | 2026-12-25 | G4's group check | Three safety faults (two musts, and the depth of relative rules) came from remembering how Claude Code reads a deny rule; its documentation answers all three | The conductor and the fixer read the page and quoted it in the answers | 1 (P19 is close) | high (a strict app's data could be read) | Partly: the brief quotes the sentence with its page and day. RECIPE 20.4 (draft) |
+| P26 | 2026-12-25 | after the group check | Of its 18 musts and shoulds, 4 had been known since the steps were built (builders' doubts, the conductor's own reading) and waited for it, as 18.4 says; none was about safety | Kept: they were fixed in one go with the others | 2 (P11) | low (nothing was built on them meanwhile) | No change proposed |
+| P27 | 2026-12-25 | G4's group fix | The fixer's safety doubts came after its fix. Two were real (relative rules at any depth; links in the copy), one wasn't (links made in Ubuntu) | The conductor settled them from the documentation and with a small test before part 2, and part 2 fixes the two | 1 | medium | Partly: 19.2's rule for doubts about safety holds for a fixer's answers too. Watch for a second case |
 
 ## 2. What each part earns
 
@@ -71,6 +74,8 @@ What each part of the pipeline caught, per group. A part that catches nothing fo
 | Other family's check of the design and recipe 1.3, before G4 | 1 | 2 lines in CATCHES | the conductor's review of it caught 2 more, in what the check itself had added |
 | Conductor's trial of the acceptance tests on a throwaway version (P20) | 2 (G4's brief, before and after its check) | 3 lines in CATCHES, then 2 gaps in the brief | the first time it was done |
 | Brief check (Gemini), G4 | 1 | 10 lines in CATCHES, 5 of them must (3 safety) | the brief was 766 lines; for the trial of short briefs (the user, 2026-12-25) |
+| Group check (Gemini), G4 | 1 | 8 must (2 safety), 10 should, 5 nit; no false alarm in part 1 | by step: 31 none, 1, 1; 32 five, 3, 3; 33 one, 3, none; 34 none, 2, 1; the real check's script 1, 1, none; an older one (step 25) 1 must |
+| Doubts of G4's fixer, settled by the conductor | 4 | 2 real, both safety | P27 |
 
 ## 3. When the user was needed
 
@@ -134,6 +139,7 @@ boundary):
 | 2026-12-25 13:52 (step 31) | 28% | 6% | since 12:45: G4's brief, its review and trial, step 31, and answers to the user |
 | 2026-12-25 14:15 (step 32 built) | 38% | 7% | since 13:52: step 32, and answers to the user |
 | 2026-12-25 14:31 (step 33 built) | 0% (a new window) | 8% | since 14:15: step 33 and answers to the user; the old window ended at 14:30, so its last reading is lost |
+| 2026-12-25 15:00 (step 34, the group check, half of the group fix) | 8% | 9% | Opus, group fix part 1: 347,785 tokens, 47 tool calls, 21.2 min: 10 findings fixed |
 
 The G3 group fix took about 5% of the week and 34% of a 5-hour window, for 7 must and 11 should.
 
@@ -146,7 +152,7 @@ the checks on privacy, deny rules and the user's data. About 70 steps are left, 
 
 | # | What is tried | Where | What is compared | What would change the recipe | State |
 |---|---|---|---|---|---|
-| X1 | The builder's effort: medium and high by turns (RECIPE 19.4) | G4 and G5, 10 steps | green at the first try, findings of the group check per step, tokens | as RECIPE 19.4 says, after G5 | running: 31 medium, 32 high, 33 medium, 34 high; the group check of G4 comes next |
+| X1 | The builder's effort: medium and high by turns (RECIPE 19.4) | G4 and G5, 10 steps | green at the first try, findings of the group check per step, tokens | as RECIPE 19.4 says, after G5 | running: 31 medium, 32 high, 33 medium, 34 high. Musts, shoulds and nits of the group check: 31: 0, 1, 1; 33: 1, 3, 0 (medium); 32: 5, 3, 3; 34: 0, 2, 1 (high). Step 32 was by far the largest, so this says little yet |
 | X2 | A short brief: the promises, the acceptance tests and the silent questions, without the design | half of G6's steps, chosen before its brief is written | the same, and tokens for writing the brief | no more musts in the short half, and clearly fewer tokens: briefs get shorter | to be planned with G6's brief |
 | X3 | Smarter reading: a program lists every function and heading with its lines and first sentence (no tokens, never out of date); the brief names functions, not files; after each step a program compares what the builder opened with what it changed or used | after X2, not at the same time | tokens and lines read per step, files opened that weren't needed or were missing from the list, green at the first try | clearly fewer tokens with no more findings: it becomes part of each step | to be planned after X2 |
 

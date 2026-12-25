@@ -1,7 +1,7 @@
 # Idea thinkerer v2: the plan
 
 Written for the builders (Claude builds, Gemini checks each brief) and for the user's approval. It
-puts `SPEC.md` in order: 105 steps in 15 groups. One brief covers each group. Every step is
+puts `SPEC.md` in order: 108 steps in 16 groups. One brief covers each group. Every step is
 at most about 10% of a 5-hour window. The migration and the side-by-side run come last.
 
 ## How each step goes
@@ -14,11 +14,11 @@ FEATURES lines its tests name.
 
 | | All of v2 | Still to do after G3 (2026-12-25) |
 |---|---|---|
-| The steps | 689 | 516 |
-| The 15 briefs, each with its acceptance tests (RECIPE 14.7) | 180 | 144 |
-| The fixes after each group's check: a third of the steps, as G3's took (34 for 102) | 230 | 172 |
+| The steps | 711 | 538 |
+| The 16 briefs, each with its acceptance tests (RECIPE 14.7) | 192 | 156 |
+| The fixes after each group's check: a third of the steps, as G3's took (34 for 102) | 237 | 179 |
 | The real checks R1 (twice) and R2 (RECIPE 19.1) | 45 | 45 |
-| **Together** | **1,144 (about 11.4 full windows)** | **877 (about 8.8 full windows)** |
+| **Together** | **1,185 (about 11.9 full windows)** | **918 (about 9.2 full windows)** |
 
 The step estimates follow v1's own (`[costs]`: a step 4–5%, a brief 5–6%). The figure for fixes rests on one group, so it
 is the least certain. Gemini's checks use Gemini's quota, not Claude's (in the app, RECIPE 4.6 and 19.3 count both
@@ -30,6 +30,10 @@ prompt of a built flow says `lab\`.
 
 **The user's answers** of 2026-12-17 to every item of GUIDE.md's "Before you approve" are built in.
 G15 (answering from the phone) comes after the switch.
+
+**The order after the switch** (the user's answers of 2026-12-25): G16 (trials) comes first, since the pipeline matters most to the
+user. Then the new look (steps 90–96; step 89, trying v2, stays before the switch), then G15. Until its new look, v2 keeps v1's
+design. Science and fine-tuning as a second kind of work get a plan of their own after that.
 
 ## The steps
 
@@ -142,15 +146,15 @@ The phases of a piece of work, form to report.
 | 53 Three looks | `flows\looks.py`: the looks run (every screen), settle, pictures (`shots`; it waits for the picture to be written before the page's folder goes, since Edge 159 ends at once and saves it a moment later, where v1 found none; when one browser takes none, the next is tried), app looks | a looks run that writes DESIGN.md early has it removed | 15 | 7 |
 | 54 The pick and the design | the pick with notes and combining, taste notes, a note that asks for a function goes through the change flow (E18), design, approval, try the app, the picker's data (E05) | a function note adds a function step before Look steps | 13 | 8 |
 
-### G8. Apps, copies, requests and audits (steps 55–61, about 49% of a window)
+### G8. Apps, copies, requests and audits (steps 55–61, about 52% of a window)
 
 | Step | What it builds and tests | Done when | Lines | ≈ % |
 |---|---|---|---|---|
-| 55 The app's copies | `flows\handover.py`: ensure, refresh, view, problems, the strict copy check | v1's copies cases pass; `_claude` is used in place | 7 | 6 |
+| 55 The app's copies | `flows\handover.py`: ensure, refresh, view, problems, the strict copy check; changes made outside the app (E74, SPEC 5.12) | v1's copies cases pass; `_claude` is used in place; a changed date alone takes nothing over; a data file is never opened | 8 | 7 |
 | 56 Hand-over | results, Put it in a new folder (registers a built-here app: E04), Update my folder, Leave it out, delivered results, folder checks by path parts | a sibling folder like `_claude-old` is accepted; one path for every result | 41 | 9 |
 | 57 Requests | `flows\requests.py`: batches, the fresh copy, settle, try again, discard; the request run's diff check and its skip rule (E55) | v1's request cases pass | 10 | 8 |
 | 58 Audits: setup and refresh | `flows\audits.py`: units by rule, setup proposal, setup run, refresh, notes | v1's audits cases pass | 15 | 7 |
-| 59 Audits: checks and growth | verify, the two pins, grown folders (add or leave), Check now, audits in work folders | a grown folder can be left and leaves Needs you | 15 | 7 |
+| 59 Audits: checks and growth | verify, the two pins, grown folders (add or leave), Check now, audits in work folders; which part uses which, updating upward, the whole app's audit (E73, SPEC 5.12) | a grown folder can be left and leaves Needs you; an audit that tells others nothing new stops the way up; parts that use each other end | 16 | 9 |
 | 60 Add a folder | `flows\intake.py` (D16): names, checks, the copy first, then projects.toml | v1's intake cases pass, including the '..' and case fixes | 8 | 5 |
 | 61 Costs | `flows\costs.py`: API-price cost of runs and chats, per app and per week, never opening strict folders; the cost stop at twice the estimate, and step splits (E50); the estimate with its fixes, worked out again after each group (E69); a model newer than the price table has no price, never an older one's | v1's costs cases pass; strict chats are never opened; a new estimate never moves the stop the user approved | 15 | 7 |
 
@@ -166,7 +170,7 @@ Every page's data as JSON, and every action.
 | 65 Ideas and an idea | `views\ideas.py`, `views\idea.py`, their actions (add, edit, decide) | an approved idea's page sends you to its app | 15 | 7 |
 | 66 Apps and an app: top and conversation | `views\apps.py`, `views\app.py`: covers, tiles and rows, Only what's being worked on, the + tile (D3, D14, D16: E27), Right now and Last done, the Conversation tab | every app in the fixture is on Apps once; the filter hides exactly the apps with nothing being done | 14 | 8 |
 | 67 An app: Work and Map tabs | the track, steps, guide book and first visual manual, picker, design, hand-over, Earlier work, the map tab's data and "Read the manual" (opening the app's manual from Map) | each stage of the build flow shows on the Work tab | 53 | 9 |
-| 68 An app: About tab and the paperclip | About: audits, Privacy and Gemini switches (E36), rules (D9), cost, activity, requests and results; the 📎's panel of the app's files (D8: the one attachment place) | the 📎's panel lists every attachment of the app; adding and removing work | 21 | 6 |
+| 68 An app: About tab and the paperclip | About: audits (with both update buttons and what isn't committed yet: E73, E74), Privacy and Gemini switches (E36), rules (D9), cost, activity, requests and results; the 📎's panel of the app's files (D8: the one attachment place) | the 📎's panel lists every attachment of the app; adding and removing work | 21 | 6 |
 | 69 Settings and Activity | `views\settings.py` (with held back: E25), `views\activity.py` | every setting v1 had is settable | 28 | 8 |
 | 70 Actions on an app | messages (start a reply), map draft, undo, Leave it out, requests, hand-over, audits, pick, guide approval, answers, Privacy and Gemini switches (E36: server-verified confirmation on loosening, 409 while a run is active) | every action checks its input and target | 31 | 8 |
 | 71 Take it back | every writing action goes through the journal; Take it back on messages, decisions, picks and answers, and its refusals (SPEC 5.10, E33) | each kind of action can be taken back before its run starts, and not after | 0 | 5 |
@@ -209,6 +213,8 @@ Last of the building: v1's data into v2's layout and back.
 
 ### G13. The looks of v2's pages (steps 89–96, about 53% of a window)
 
+Steps 90–96 come after the switch (see "The order after the switch" above); step 89 stays before it.
+
 As for any app (V2-PROMPT 6.6): the user tries v2 on the copy, then picks.
 
 | Step | What it builds and tests | Done when | Lines | ≈ % |
@@ -245,6 +251,16 @@ pairing (so the phone gets notifications, and the PC's posts stay apart from the
 | 103 Pairing | Settings → The phone: a one-time 256-bit code and its QR picture, `state\phone\key`, Unpair (deletes key and paired device) | after Unpair, events signed with the old key are refused | 0 | 5 |
 | 104 Answers from the phone | `flows.phone.sync` polling (in upkeep and server), canonical HMAC-SHA256 verification (`hmac.compare_digest`), applying events once each through `web.actions` with the same checks; refusals logged; "Answered from your phone" in the timeline; what was sent while the PC was off, applied in order by the first pass (E72) | every refusal case of SPEC 11.1 is a test; an answer applied twice does nothing; three days of messages arrive in order | 2 | 7 |
 | 105 The phone app's proposal | the phone app as v2's own idea: its proposal, written with the phone block's prompt, for the user to approve like any app | the proposal waits on the Ideas page | 0 | 3 |
+
+### G16. Trials (steps 106–108, about 19% of a window)
+
+SPEC 5.13, RECIPE 20. The first group after the switch, and its first trials are the first idle work.
+
+| Step | What it builds and tests | Done when | Lines | ≈ % |
+|---|---|---|---|---|
+| 106 Trials | `flows\trials.py`: the record, building both ways in turn, the numbers, the comparison by the rule written beforehand; its share of the quota | made-up numbers give better, no better and can't tell; a started trial's rule can't change | 0 | 6 |
+| 107 The test apps | 3 or 4 small, different apps (such as a page, a command-line tool, a library with awkward input, something with saved data): promises and hidden tests, each tried on one good and one faulty version | the hidden tests pass on the good version and fail on the faulty one; no builder's folder holds them | 1 | 7 |
+| 108 Mad Scientist | the switch, its words and its robot; a small request built twice, a large build by turns; new ways from the app's own records | never offered for a strict app; only one of the two is handed over; off means no second build | 1 | 6 |
 
 ## Appendix: which lines each step pins
 
@@ -307,11 +323,11 @@ not built.
 | 52 Changes: settling | E54, C001–C007, C013–C016, C018–C019, C028, I001, M035–M036, P001, Q001–Q002, S038–S039, W017, X042, X057 |
 | 53 Three looks | L001–L008, L016, L018, L021–L025 |
 | 54 The pick and the design | E05, E18, L015, L017, L019–L020, L027, L029–L031, L036–L037, L039 |
-| 55 The app's copies | P013–P016, P021, P061, X035 |
+| 55 The app's copies | E74, P013–P016, P021, P061, X035 |
 | 56 Hand-over | A017, B011, B013–B015, B056, B059–B061, E04, M005–M006, P005, P007, P011, P017–P020, P022–P027, P033–P034, P036, P042, P044, P046–P047, P051–P053, P058, S005–S007, W018, Z27 |
 | 57 Requests | E55, K002, P002–P004, P006, P008–P009, P012, Q003 |
 | 58 Audits: setup and refresh | A002, A004–A007, A012, A016, A018, A022–A026, A028, S009 |
-| 59 Audits: checks and growth | A001, A003, A008–A011, A013–A015, A030–A031, Q030–Q031, Q042, Z36 |
+| 59 Audits: checks and growth | E73, A001, A003, A008–A011, A013–A015, A030–A031, Q030–Q031, Q042, Z36 |
 | 60 Add a folder | P028–P032, S018–S020 |
 | 61 Costs | E50, E69, K005–K016, X043 |
 | 62 The server | S040–S056, U001–U002, U004, U012–U015, U024–U025, U028, U030, Z23, Z31. Dropped with the user's yes, not built: S042, U012, U024 |
@@ -358,6 +374,9 @@ not built.
 | 103 Pairing | — (no v1 line; see the step) |
 | 104 Answers from the phone | E35, E72 |
 | 105 The phone app's proposal | — (no v1 line; see the step) |
+| 106 Trials | — (no v1 line; see the step) |
+| 107 The test apps | E75 |
+| 108 Mad Scientist | E76 |
 
 ## What is checked at the end (V2-PROMPT 8)
 

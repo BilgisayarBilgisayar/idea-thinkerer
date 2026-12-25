@@ -947,6 +947,7 @@ lines, then the G2 group check's findings and what came of them.
 | 2026-12-19 | **Version 1.1**, under section 11: the gate `test_clocks.py` (a file's time only against the real clock), and NaN, Infinity and out-of-range numbers in silent question 1 | catch log: the clock mistake three times (step 02, G2 M8, S13); bad numbers twice (G2 M5, S9). Checked by Gemini in the G2 fix check; approved by the user on 2026-12-20 (13.1) |
 | 2026-12-19 | Carried into SPEC.md, PLAN.md and FEATURES.md (E39–E60); V2-PROMPT 6, 7 and 9 and PLAN's "How each step goes" now point here (14.6); the format of a `## Checked by` section moved here from V2-PROMPT 7 (7.1) | one home for the process |
 | 2026-12-21 | **Version 1.2:** the process log (18.2), how a log line becomes a change (18.3), and nine rules from building G3 (18.4). Drafted 2026-12-20, checked by Gemini and approved by the user on 2026-12-21, who set how often the summary comes: every 3 groups, and at once for a single high-weight item (18.1). Carried into SPEC.md, PLAN.md and FEATURES.md (E61–E64) on 2026-12-25 | the user's decision of 2026-12-20 (18.1); the process log of G3 (P1–P12) |
+| 2026-12-25 | **Version 1.4, a draft:** section 20, trials (E75, E76) and three rules from G4 (20.4 to 20.6). Waits for Gemini's check and the user's yes | the user's decisions of 2026-12-25; P19, P20, P23, P24 and P25 of the process log |
 | 2026-12-25 | **Version 1.3:** section 19. The user approved its parts, and Gemini checked it with SPEC.md, PLAN.md and FEATURES.md (E67–E70), which carry it, the same day. In effect from G4 | Claude Opus 5.6's review of v2 on 2026-12-25, and the user's answers to it |
 
 ---
@@ -1174,6 +1175,64 @@ advises against something:
 For an app with a phone side: what the phone must be able to do alone, with the PC off; what has to wait for the PC, if
 anything; and where the two meet (SPEC 11). The first is a promise of the guide book, so it gets an ID and an acceptance
 test with the PC out of reach (6.4).
+
+---
+
+## 20. Version 1.4 (draft): trials, and three rules from G4
+
+Drafted by Claude Opus 5.6 on 2026-12-25. The trials are the user's decisions of that day (20.1); how they are carried out, and
+20.4 to 20.6, wait for Gemini's check (13.2) and the user's yes (13.1).
+
+### 20.1 The user's decisions (2026-12-25)
+
+- Every part of the pipeline may be tried in another form, a large one too, and one that doesn't look promising, one at a time and with
+  enough builds to trust the result. This relaxes the rule of 2026-12-20 that nothing is dropped before v2 is complete.
+- Small test apps are built only to test on.
+- An app the user marks **Mad Scientist** may be used too. The extra quota and the waiting are part of that yes.
+
+### 20.2 What a trial is
+
+1. **One change at a time,** against the usual way.
+2. **Written down first:** the question, what is measured, and what would count as better. Nobody changes these once the first build
+   has started. Now they are in `v2\steps\PROCESS.md`, section 5; in the app, in the trial's record (SPEC 5.13).
+3. **What is measured:** hidden tests passed, green at the first try, musts and shoulds the check found, quota with the fixes
+   counted in, and how often the user was needed.
+4. **Enough builds:** at least three of each way for each test app, since one model answers differently each time. On v2's own steps
+   every step is another task, so there only a large difference says anything.
+5. **A program compares,** by the rule written down. "Can't tell" is an answer, and changes nothing.
+6. **From a trial to the recipe:** what did better on the test apps goes the way of 18.3: a proposal with its numbers, the other
+   family's check, and the user's yes. What did better on one marked app may become that app's own routine, and nothing more.
+
+### 20.3 What is never part of a trial
+
+Privacy and the strict rules, deny rules and never-read files, the user's data, the write gate and the sandbox, and the checks before work
+reaches the user's folder. A trial may add a check to these, and never takes one away.
+
+### 20.4 What another program does is looked up
+
+When a step's code depends on how another program reads something (Claude Code's rules, agy's, git's, Windows'), the planner looks it up
+in that program's documentation or tries it out, and the brief quotes the sentence with its page and the day. What neither tells goes
+in the brief as "not known: take the safer reading". The group check compares the code with the quoted sentence.
+
+**Why:** three safety findings of G4 (M1, M2 and the depth of relative rules) came from remembering how Claude Code reads a deny rule. Its
+documentation answers all three (P25; P19 was a first case).
+
+### 20.5 Acceptance tests pass once before they are sealed
+
+Before the brief check, and again when that check changed them, the acceptance tests run against a small throwaway version of the
+step, written for that alone. Each must pass once, and fail on nothing at all (an empty module). The throwaway version is deleted when the
+group is built, and no builder sees it. In the app a run of the planner's model writes it, and the runner runs the tests.
+
+**Why:** G4's brief had one name that didn't exist, one lookup that could never work and one untrue sentence, all found this way (P20);
+the check's own changes to the tests hadn't been run (P23).
+
+### 20.6 A check's questions stand in its file
+
+Every check ends with `## Questions for the user`, with at least one line, or `none`. A check without it isn't finished, as with a step
+report (19.2). The conductor passes on each question with a recommendation, and never settles one alone. In the app each becomes a
+question in Needs you.
+
+**Why:** two questions stood only in a chat answer, and one of them was settled without the user (P24).
 
 ---
 

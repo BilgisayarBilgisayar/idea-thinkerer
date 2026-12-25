@@ -249,17 +249,17 @@ press **Update my folder**, and their git history keeps the version before.
 
 1. **v1 keeps running** the whole time. v2 is built beside it (a separate folder, branch `v2`), on a
    copy of your data, and never writes in v1's folder.
-2. **105 steps in 15 groups** (PLAN.md). Each step is at most about 10% of a window, with its tests.
-   All of it is now estimated at **about 11.4 full 5-hour windows** of Claude's quota, and about 8.8 of them are still to
+2. **108 steps in 16 groups** (PLAN.md). Each step is at most about 10% of a window, with its tests.
+   All of it is now estimated at **about 11.9 full 5-hour windows** of Claude's quota, and about 9.2 of them are still to
    come (12-25). The first figure, 7.6, left out the fixes after each check. It is worked out again after each group.
    Gemini's checks use Gemini's quota.
-3. **You try v2** on the copy, then **pick its look** from three.
+3. **You try v2** on the copy. You **pick its look** from three after the switch.
 4. **Side by side:** for at least a day, v2 makes its decisions on your real data next to v1 without
    running anything, and they are compared. Every difference must be one this guide explains.
 5. **The switch is yours.** Your data moves once to v2's own folder (`C:\Projects\thinkerer-data\`).
    v1's folder stays exactly as it was for a week, so going back is one step.
-6. **After the switch:** answering from your phone (group 15, about 20% of a window), then the phone
-   app, built by v2 itself.
+6. **After the switch:** trials of other ways to build, on small test apps and on apps where you turn on Mad Scientist (group 16);
+   then v2's new look; then answering from your phone (group 15, about 20% of a window) and the phone app, built by v2 itself.
 
 ## Your answers of 12-17
 

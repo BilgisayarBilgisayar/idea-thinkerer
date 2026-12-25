@@ -28,7 +28,7 @@ and requests, A audits, T attachments, V conversation, N Needs you, U pages, K c
 safety and recovery, X rules and privacy, F data formats. Z is behaviour with no v1 test, and E is
 what's new in v2.
 
-Counts: 832 tested behaviours, plus 36 with no test (Z) and 72 new in v2 (E). Of the 832,
+Counts: 832 tested behaviours, plus 36 with no test (Z) and 76 new in v2 (E). Of the 832,
 732 are keep, 88 are change and 12 are drop. Of the changes, 31 come from section
 4 and 57 follow the user's answers of 2026-12-17. Every drop has the user's yes.
 
@@ -139,6 +139,10 @@ keep line.
 | E70 | A phone app works on its own. It opens and does its job with the PC off, what the user does on it is kept, and the PC catches up when it is next on. The plan names what has to wait for the PC, if anything, and the guide book asks about it. "Works with the PC off" is a promise with an acceptance test of its own | the user, 2026-12-25; RECIPE 19.6; app-principles 3 |
 | E71 | Home says each thing once. The sky shows how much of the 5-hour window is used, when it resets, how old the reading is once it is over 30 minutes old, and what runs now. Home's side panel keeps the menu, the week and Pause, with no 5-hour figure and no "Now" (the cover of the app that is being worked on keeps its small "running" mark). On every other page the side panel has them as two short lines. The round 5-hour dial goes | the user, 2026-12-25 |
 | E72 | The idea thinkerer takes what the user sends from the phone while the PC is off: an answer, a request, a message, a new idea. It waits in a place both can reach, in the cloud, and the first pass after the PC is on applies it, in the order sent, with the same checks as the page. The phone shows what is still waiting for the PC | the user, 2026-12-25 |
+| E73 | Two buttons on an app's audits. "Update audits" starts the refresh of what is out of date (A023) now, instead of in the next idle run. "Update audits and what depends on them" goes on from there: where an audit now tells other parts something new, the audits of the parts that use it are checked too, and so on up to one audit of the whole app. It stops going up where nothing changed. A program finds which part uses which, without a model. Before it starts, the button says how many audits it may touch at most. Idle runs go on refreshing by themselves | the user, 2026-12-25 |
+| E74 | Changes made outside the app are noticed. In a git folder, uncommitted changes show as "changed, not committed yet" and start nothing, so no audit describes half-finished work. In a folder without git, each pass compares every file's date and size with a saved list, and the content only where those differ; real changes are taken into the app's copy. A file under a data rule is compared by date and size only and is never opened | the user, 2026-12-25; P015, P017, P029, A025 |
+| E75 | Trials: another way of building is tried against the usual one, one change at a time, on 3 or 4 small, different test apps with fixed promises and hidden tests. Each way builds each app at least three times. What is measured, and what would count as better, is written down before the start, and a program compares the numbers. A trial changes the recipe only as RECIPE 13 says | the user, 2026-12-25; RECIPE 20 |
+| E76 | "Mad Scientist", a switch on an app's page, off unless the user turns it on and not offered for a strict app: that app's work may be used for trials. It says that it uses extra quota. A small request is built twice, the usual way and the new way, and the better one is handed over; the groups of a large build take turns. New ways may be thought up from that app's own records. Privacy, deny rules, the user's data and the checks before work reaches the user's folder are never part of a trial | the user, 2026-12-25; RECIPE 20 |
 
 ## Behaviours by area
 

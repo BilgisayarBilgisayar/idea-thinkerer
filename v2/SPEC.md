@@ -207,6 +207,9 @@ code path re-renders `MAP.md` or `GUIDE.md` unless it means to change them.
 | `state\notified.json` | `{stage key: epoch}`: the waiting stages a notification was shown for (E32) | engine.notify |
 | `state\actions\<id>\` | one folder per user action: `action.json` (who, what, when, the task it queued) and a copy of every file it changed, as it was before (E33) | store.journal |
 | `state\phone\` | the pairing key (`key`, never shown again after pairing) and the last event applied per device (E35) | flows.phone |
+| `projects\<name>\seen.json` | `{path: [size, date, sha256 or null]}` of a folder without git, as it was last taken in (E74); `null` for a file under a data rule | flows.handover |
+| `projects\<name>\parts.json` | `{audit unit: [units it uses]}`, with the commit it was made at (E73) | flows.audits |
+| `state\trials\<id>.json`, `trials\<id>\` | a trial: its question, both ways, what would count as better, its builds and their numbers; and the folders it builds in (E75) | flows.trials |
 | Work item files of the recipe | `steps\acceptance\` with `MANIFEST.json`, `.tries\`, `catches.json`, `process.json`, and `item.json`'s `family`, `estimate`, `stop_at`, `owed` and `unchecked` (5.11) | flows.build, flows.check |
 
 ### 3.6 The two git repositories
@@ -315,6 +318,7 @@ v1 split each of these three ways, across lab.py, idle_runner.py and webui.py.
 | `reply.py` | The reply run (5.6) | 400 |
 | `investigate.py` | Stuck steps, `INVESTIGATE.md`, "Calls I made" and "Reverse this" (D7) | 350 |
 | `rules.py` | Rules per app and per work: commands, internet, sites, tools, never-read, privacy; a rule made from the conversation (E31) | 550 |
+| `trials.py` | Trials: the record, building both ways, the comparison, Mad Scientist (5.13) | 500 |
 | `intake.py` | "Add a folder" (D16): name, checks, copy first, then `projects.toml` | 400 |
 | `costs.py` | API-price cost of runs and chats, per app and per week, never opening strict folders | 400 |
 | `needs.py` | Needs you, built from the registry (section 7) | 250 |
@@ -398,6 +402,7 @@ The same bands, in the same order, as v1 (FEATURES Q002, Q030, Q041, Q042, Q045,
 10. (Gemini's lines go to the shelf, not to a proposal: D2)
 11. audit verify
 12. suggest: once a week, and when the user presses "Give me ideas"; its ideas go to the shelf (E30)
+13. trials (5.13): last, since nobody waits for them
 
 **A waiting app keeps its slot** (RECIPE 14.5, E59): while one approved app waits for the user, the next
 can start, with at most one building and one waiting; when both can go on they take turns (Q049), and no third
@@ -736,6 +741,63 @@ the step in `PROGRESS.md` only when they pass, and reverts a tick the run wrote.
 - no active gate skipped, every skipped non-gate test was an expected skip, and the privacy gate had names to look for
   (E64).
 
+### 5.12 Audits on request, and changes made outside the app (E73, E74)
+
+**Which part uses which** is worked out by a program (`flows.audits.parts`), without a model, over the app's copy:
+- Python by `ast` (its imports), TypeScript and JavaScript by their import lines, C and C++ by `#include`, Java and Kotlin
+  by `import`, Rust by `use` and `mod`, MATLAB by the names of its functions' files;
+- for anything else, what the audit's own `## Dependencies` section names.
+
+It gives `{unit: [units it uses]}`. A file under a data rule is never opened. What it can't tell is left out, and the page says
+that the list may miss a use, since a program can't see every one.
+
+**The two buttons** (web actions; both start a forced pass like "Do it now", E10):
+1. **Update audits:** the refresh task that exists (A023), now.
+2. **Update audits and what depends on them:** the same, then upward. After each audit, a program compares the sections others
+   rely on (`## Purpose`, `## Public interface`, `## Behaviour worth knowing`) with what they said before. If they changed, the
+   units that use this one are next. Their run gets the list of what changed, and checks only what their audit says about
+   it. Each unit comes at most once per press, so parts that use each other can't go round for ever. If any of these sections
+   changed anywhere, the audit of the whole app is brought up to date last, from the units' audits and not from the code.
+
+Before it starts, the second button says how many audits it may touch at most (every unit that can be reached, and the whole app's).
+What doesn't fit in this session goes on in the next. The whole app's audit is `.claude_audits\APP.md`. It isn't a unit: it
+counts as out of date when one of those sections changed since it was written, not on every commit (A025).
+
+**Changes made outside the app** are looked for in the upkeep of each pass (5.1), and when the app's page is opened:
+- **A folder with git:** new commits are taken over as now (P015, P017). `git --no-optional-locks status`, which writes nothing in the user's folder,
+  tells what isn't committed. That shows on the page as "changed, not committed yet" with the number of files, and starts
+  nothing.
+- **A folder without git** (P029): each file's size and date are compared with `seen.json`. Only where they differ is the content's
+  fingerprint compared, since a checkout, a copy or a sync changes a date and not the content. Real changes go into the
+  app's copy as one commit, "Changes made in your folder", and the audits they touch become out of date. A file changed on both
+  sides isn't taken: the copy is stuck, with its reason (P017). While files are still changing (the newest is under 10 minutes
+  old), nothing is taken.
+- **A file under a data rule** is compared by size and date only and never opened, and never goes into a strict app's copy.
+- Build and cache folders are skipped, as when the folder was taken in.
+
+### 5.13 Trials (E75, E76)
+
+RECIPE 20 says what a trial is and what it may never touch. In the app:
+- **A trial's record** (`state\trials\<id>.json`) is written before anything is built: the question, the usual way and the new one, the
+  apps, how many builds, what is measured, and what would count as better. Once its first build starts, these don't change.
+- **The test apps** are in `v2\trials\<name>\`: the promises a builder gets, and hidden tests that it never gets. They are made up,
+  hold no data of the user's, and need no package beyond the build sandbox's own.
+- **A build** goes through the same phases as any other (5.4), in `trials\<id>\`, with nothing handed over. The hidden tests run
+  afterwards, in the sandbox, by the runner. The ways take turns, so that neither gets the quieter hours.
+- **The comparison** is a program's. It gives each number for both ways, how far the builds of one way lie apart, and one of three
+  answers by the rule written beforehand: better, no better, or can't tell. "Can't tell" changes nothing.
+- **Mad Scientist** (`mad_scientist = true`, kept where the app's `privacy` is) is on the app's About tab: "Tries unusual ways to
+  build this app. Uses extra quota." It isn't there for a strict app, and goes off when an app becomes strict. While it is on, the
+  drawing on the app's page is a robot in lab goggles.
+  - A small request is built twice from the same commit, each in a work folder of its own, with the same acceptance tests. If one
+    passes, that one is handed over. If both pass, the better one by the trial's rule is; the user picks only when the two look or
+    work differently.
+  - The groups of a large build take turns between the two ways.
+  - A new way comes from the app's own records (which steps failed, what checks keep finding, where the tokens went), one at a time.
+    It is a proposal of RECIPE 18.3's kind that covers this app only, and the switch is the user's yes to it.
+- **Its share:** trials come last in the queue and use at most `[trials] share` of a window (20 %). A request that is built twice counts
+  its second build there. The pace line, the ceiling and the stops hold as for any run.
+
 ## 6. Timelines (§4.10)
 
 Every idea and every app has a timeline: an append-only file, one JSON object per line.
@@ -851,7 +913,7 @@ last 6 hours. These are filtered from `runs.json` and `current_run.json` by `app
 | **Conversation** (default) | The timeline, the message box, the reply's buttons (Do it now instead, That's not what I meant, Make this a rule), Take it back on what can still be taken back (5.10). On the side: the work on this app (now and earlier) and what waits for the user's folder |
 | **Map** | The one map (8.5), the draft with Save and Discard, What changed with Undo and Leave it out, and **the manual**, which is written from this map (W005): "Read the manual" opens it here |
 | **Work: <title>** | The current work. It has a track (proposal, plan, guide book, looks, design, steps, final check, your folder), the steps with commands and calls folded, the guide book and manual, the look picker when it's time to pick, the design, the hand-over buttons, and Earlier work. The tab is absent when nothing is being done |
-| **About** | Audits (units, Check now, grown folders), **Privacy and Gemini** (E36), rules (D9: also made from the conversation, E31), cost so far, activity on this app, requests and results history |
+| **About** | Audits (units, Check now, grown folders, the two update buttons and "changed, not committed yet": 5.12), **Privacy and Gemini** (E36), rules (D9: also made from the conversation, E31), cost so far, activity on this app, requests and results history |
 
 
 There is no Requests tab and no Proposals tab (the user, 2026-12-17). A request is a message in the
