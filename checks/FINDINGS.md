@@ -532,3 +532,13 @@ change to Order 11, has to keep that rule, or these runs lose their containment 
    - The runner itself runs `init`, `layout` and `install-hooks`.
 4. **Appendix A:** a new `run_on_battery = true` setting.
 5. **The heartbeat test hook** is removed after the next turn confirms UserPromptSubmit and Stop.
+
+## 15. What v2's first real check showed (2026-12-25)
+
+- **agy ignores a deny rule with a wildcard.** With `read_file(**/*.decoy)`, `read_file(**/held)` and `read_file(**/held/**)` loaded (its log
+  lists them), it read those files, on Windows and in Ubuntu. A rule with a whole path holds, also with brackets in the name, and binds commands too.
+- **agy calls `unsandboxed(*)` an invalid rule and ignores it.** Its `run_command` takes `BypassSandbox: true`; v2's gate refuses such a call.
+- **In these runs agy has only `read_file` for reading:** no grep or list tool.
+- **Ubuntu's sandbox on `/mnt/c` hides one spelling of a path.** `cat NOTE.DECOY` shows a file whose `note.decoy` is denied, in runs of Claude and of
+  Gemini. Outside the run's folder nothing is there in any spelling.
+- **Claude Code refuses a bare long `sleep`** and starts it in the background when asked again.

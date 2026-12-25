@@ -163,6 +163,169 @@ class Rules(unittest.TestCase):
                          [f"write_file({Path('C:/w/b.md').resolve()})"])
 
 
+class WholePaths(unittest.TestCase):
+    """R019 (real check R1, `safety`): agy ignores a read rule with a wildcard, so what the rules cover in the run's folders is
+    denied by whole paths. Each test has a run folder `w` and an extra one whose name has a space and a bracket."""
+
+    TREE = ("a.mat", "deep/B.MAT", "x.csv", "deep/x.csv", "secrets/one.txt", "secrets/more/two.txt", "deep/secrets/one.txt",
+            "keys/a.txt", "keys/b.txt", "deep/keys/a.txt", "top/t.txt", "deep/top/t.txt", "data_1.txt", "deep/data_12.txt",
+            "fine/plain.txt", "fine/secrets", ".git/x.csv")
+
+    def setUp(self) -> None:
+        cm = support.temp_root()
+        self.root = cm.__enter__()
+        self.addCleanup(cm.__exit__, None, None, None)
+        self.w, self.extra = self.root / "w", self.root / "extra [1]"
+        for folder in (self.w, self.extra):
+            for name in self.TREE:
+                (folder / name).parent.mkdir(parents=True, exist_ok=True)
+                (folder / name).write_text("x", encoding="utf-8")
+
+    def denied(self, *deny: str, ubuntu: bool = False, **kw: object) -> list[str]:
+        """What the run is kept from by whole paths, from the root of the test and with `/`."""
+        sp = spec(self.w, deny=list(deny), add_dirs=[self.extra], ubuntu=ubuntu, **kw)
+        rules = agy.whole_paths(sp, home=self.root, ubuntu_home="/home/u")
+        settings = agy.run_settings(sp, home=self.root, ubuntu_home="/home/u")
+        self.assertLessEqual(set(rules), set(settings["permissions"]["deny"]))
+        top = f"{wsl.to_linux(self.root)}/" if ubuntu else f"{self.root}\\"
+        for rule in rules:
+            self.assertTrue(rule.startswith(f"read_file({top}") and rule.endswith(")"), rule)
+        return sorted(rule[len("read_file(" + top):-1].replace("\\", "/") for rule in rules)
+
+    def junction(self, link: Path, target: Path) -> None:
+        import _winapi
+        if not os.path.lexists(target):
+            target.mkdir(parents=True)
+        link.parent.mkdir(parents=True, exist_ok=True)
+        _winapi.CreateJunction(str(target), str(link))
+        self.addCleanup(lambda: os.path.isjunction(link) and os.rmdir(link))
+
+    def test_every_form_of_a_rule_in_every_folder_on_both_sides(self) -> None:
+        """A file or a folder, at the top or deeper: one rule for a folder that is covered whole, and nothing more than the
+        rules cover."""
+        w, extra = self.w.as_posix(), self.extra.as_posix()
+        both: list[tuple[str, list[str]]] = [
+            ("**/*.mat", ["a.mat", "deep/B.MAT"]), ("*.csv", ["x.csv", "deep/x.csv"]),
+            ("secrets/**", ["secrets", "deep/secrets"]), ("secrets", ["secrets", "deep/secrets", "fine/secrets"]),
+            ("**/secrets/**", ["secrets", "deep/secrets"]), ("./keys/a.txt", ["keys/a.txt", "deep/keys/a.txt"]),
+            ("/top/**", ["top"]), ("/top", ["top"]), ("\\top\\**", ["top"]), ("/deep/*/t.txt", ["deep/top/t.txt"]),
+            ("**/*.{mat,csv}", ["a.mat", "deep/B.MAT", "x.csv", "deep/x.csv"]), ("data_[0-9].txt", ["data_1.txt"]),
+            ("/deep/../top/**", ["top"]), ("//**/*.mat", ["a.mat", "deep/B.MAT"]), ("**/fi?e/**", ["fine"]), ("**", [""]),
+            ("nothing/**", [])]
+        one: list[tuple[str, list[str]]] = [
+            (f"{w}/top/*.txt", ["w/top/t.txt"]), (f"{claude.rule_path(self.w)}/**/a.txt", ["w/deep/keys/a.txt", "w/keys/a.txt"]),
+            (f"{extra}/top/*.txt", ["extra [1]/top/t.txt"]), (f"{w}/deep/../k*/**", ["w/keys"]),
+            ("~/w/keys/*.txt", ["w/keys/a.txt", "w/keys/b.txt"]), ("../w/top/*.txt", ["w/top/t.txt"]),
+            ("../extra [1]/t?p/**", ["extra [1]/top"]), (f"{self.root.as_posix()}/*/top/**", ["extra [1]/top", "w/top"])]
+        cases = one + [(rule, [f"{folder}/{name}".rstrip("/") for folder in ("w", "extra [1]") for name in names])
+                       for rule, names in both]
+        for rule, expected in cases:
+            for ubuntu in (False, True):
+                with self.subTest(rule, ubuntu=ubuntu):
+                    self.assertEqual(self.denied(f"Read({rule})", ubuntu=ubuntu), sorted(expected))
+        for rule in (f"/{wsl.to_linux(self.w)}/top/*.txt", f"//*{wsl.to_linux(self.w)[4:]}/top/*.txt"):
+            self.assertEqual(self.denied(f"Read({rule})", ubuntu=True), ["w/top/t.txt"], rule)
+
+    def test_a_wildcard_rule_stays_beside_the_whole_paths(self) -> None:
+        """A later agy may hold them."""
+        deny = agy.run_settings(spec(self.w, deny=["Read(**/*.mat)"]))["permissions"]["deny"]
+        self.assertIn("read_file(**/*.mat)", deny)
+        self.assertIn(f"read_file({self.w / 'deep' / 'B.MAT'})", deny)
+
+    @unittest.skipUnless(os.name == "nt", "junctions are Windows'")
+    def test_links_are_denied_by_their_own_path_and_never_followed(self) -> None:
+        """One that leads out of the run's folders, to what a rule covers, to a folder that holds such a thing or such a link,
+        or round in a circle. One that stays among the run's folders, where nothing is covered, isn't."""
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "x.mat").write_text("x", encoding="utf-8")
+        for name, target in {"w/out": outside, "w/hop/out": outside, "w/to_hop": self.w / "hop", "w/covered": self.w / "secrets",
+                             "w/holds": self.w / "deep", "w/other": self.extra / "secrets" / "more", "w/all": self.root,
+                             "w/ok": self.w / "fine", "w/ok2": self.extra / "fine", "w/secrets/in": outside,
+                             "extra [1]/out": outside}.items():
+            self.junction(self.root / name, target)
+        spare = self.w / "spare"
+        self.junction(self.w / "circle", spare)
+        spare.rmdir()
+        self.junction(spare, self.w / "circle")
+        expected = ["extra [1]/deep/secrets", "extra [1]/out", "extra [1]/secrets", "w/all", "w/circle", "w/covered",
+                    "w/deep/secrets", "w/holds", "w/hop/out", "w/other", "w/out", "w/secrets", "w/spare", "w/to_hop"]
+        for ubuntu in (False, True):
+            self.assertEqual(self.denied("Read(secrets/**)", ubuntu=ubuntu), expected)
+        self.assertEqual([name for name in self.denied() if "out" in name], ["extra [1]/out", "w/hop/out", "w/out"])
+
+    @unittest.skipUnless(os.name == "nt", "junctions are Windows'")
+    def test_a_run_folder_that_is_a_link(self) -> None:
+        """Denied by both names, whichever of them the rule has."""
+        link = self.root / "linked"
+        self.junction(link, self.w)
+        for rule in (f"{link.as_posix()}/top/*.txt", f"{self.root.as_posix()}/l*/top/*.txt", f"{self.w.as_posix()}/top/*.txt",
+                     "/top/*.txt"):
+            rules = agy.whole_paths(spec(link, deny=[f"Read({rule})"]))
+            self.assertEqual(sorted(rules), [f"read_file({f / 'top' / 't.txt'})" for f in (link, self.w)], rule)
+        rules = agy.whole_paths(spec(self.w, deny=[f"Read({link.as_posix()}/top/*.txt)"]))
+        self.assertEqual(rules, [f"read_file({self.w / 'top' / 't.txt'})"])
+        self.assertEqual(self.denied(f"Read(/{wsl.to_linux(link)}/top/*.txt)", ubuntu=True), ["w/top/t.txt"])
+
+    def test_too_many_for_one_rule_each(self) -> None:
+        """More than `MOST_DENIED`: a folder stands for what is in it only where everything in it is covered and the run may
+        write nothing; with too many still, there are no settings to run with."""
+        for name in ("data/a/1.csv", "data/a/2.csv", "data/b/3.csv", "data/b/4.csv"):
+            (self.w / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.w / name).write_text("x", encoding="utf-8")
+        whole = ["extra [1]/deep/x.csv", "extra [1]/x.csv", "w/data", "w/deep/x.csv", "w/x.csv"]
+        single = ["w/data/a/1.csv", "w/data/a/2.csv", "w/data/b/3.csv", "w/data/b/4.csv"]
+        with mock.patch.object(agy, "MOST_DENIED", 8):
+            self.assertEqual(self.denied("Read(*.csv)"), [*whole[:2], *single, *whole[3:]])
+        with mock.patch.object(agy, "MOST_DENIED", 7):
+            self.assertEqual(self.denied("Read(*.csv)"), whole)
+            part = [*whole[:2], "w/data/a/1.csv", "w/data/a/2.csv", "w/data/b", *whole[3:]]
+            for allowed in ("data/a/new.txt", "data/a/*", "data/a*"):
+                for key in ("writable", "wrap_up_writable"):
+                    self.assertEqual(self.denied("Read(*.csv)", **{key: [str(self.w / allowed)]}), part, allowed)
+            (self.w / "data" / "b" / "note.txt").write_text("x", encoding="utf-8")
+            self.assertEqual(self.denied("Read(*.csv)"), [*whole[:2], "w/data/a", *single[2:], *whole[3:]])
+            with self.assertRaisesRegex(ValueError, "are 8 separate files and folders, and a Gemini run can be kept from 7 at most"):
+                self.denied("Read(*.csv)", writable=[str(self.w / "data" / "a" / "x")])
+        with mock.patch.object(agy, "MOST_DENIED", 4), self.assertRaisesRegex(ValueError, "are 5 separate"):
+            (self.w / "data" / "b" / "note.txt").unlink()
+            self.denied("Read(*.csv)")
+
+    @unittest.skipUnless(os.name == "nt", "junctions are Windows'")
+    def test_a_folder_with_a_link_that_may_be_read_is_not_denied_whole(self) -> None:
+        (self.w / "data").mkdir()
+        for i in range(3):
+            (self.w / "data" / f"{i}.csv").write_text("x", encoding="utf-8")
+        with mock.patch.object(agy, "MOST_DENIED", 6):
+            self.assertIn("w/data", self.denied("Read(*.csv)"))
+            self.junction(self.w / "data" / "ok", self.w / "fine")
+            with self.assertRaises(ValueError):
+                self.denied("Read(*.csv)")
+
+    def test_a_folder_that_cannot_be_looked_through(self) -> None:
+        """What isn't seen can't be denied; a folder deleted meanwhile, or one that isn't there yet, holds nothing."""
+        real, error, odd = os.scandir, PermissionError("no"), self.extra / "deep" / "secrets"
+
+        def scandir(path: Any = ".") -> Any:
+            if os.path.normcase(str(path)) == os.path.normcase(str(odd)):
+                raise error
+            return real(path)
+
+        with mock.patch.object(agy.os, "scandir", scandir):
+            with self.assertRaisesRegex(ValueError, r"^deep/secrets can't be looked through for files it may never read"):
+                self.denied("Read(*.mat)")
+            self.assertEqual(len(self.denied("Read(secrets/**)")), 4)        # covered whole: nobody needs to look
+            error = FileNotFoundError("gone")
+            self.assertEqual(len(self.denied("Read(*.mat)")), 4)
+        self.assertEqual(agy.whole_paths(spec(self.root / "later", deny=["Read(*.mat)"])), [])
+
+    def test_a_rule_that_cannot_be_understood(self) -> None:
+        """Dropped without a word it would protect nothing."""
+        for rule in ("Read(/raw/**", "Read()", "Read", " read "):
+            with self.assertRaisesRegex(ValueError, "a deny rule can't be understood"):
+                self.denied(rule)
+        self.assertEqual(self.denied("Bash(rm:*)", "ReadMcpResource", "Edit(x.csv)"), [])
+
 
 # ---- step 25: the run ------------------------------------------------------------------------------------------------
 
@@ -441,6 +604,27 @@ class Good(Go):
             self.assertEqual(r.stop, f"{agy.UNREACHED}: a deny rule names the home folder, and Ubuntu's isn't known")
             self.nothing_left(ctx)
 
+    def test_what_may_never_be_read_reaches_agy_and_the_gate(self) -> None:
+        """R019 (real check R1, `safety`): the run starts with the whole paths among its rules and with the rules in the gate's
+        file, a `~` rule by the home it was given; in Ubuntu with Ubuntu's paths and home."""
+        with support.temp_root() as root:
+            (root / "work" / "deep").mkdir(parents=True)
+            secret = root / "work" / "deep" / "x.csv"
+            secret.write_text("x", encoding="utf-8")
+            kw = {"deny": ["Read(*.csv)", "Read(~/keys/*.pem)"]}
+            _, r = self.go(root, spec_kw=kw, home=root / "me")
+            self.assertIn(f"read_file({secret})", echo(r)["settings"]["permissions"]["deny"])
+            self.assertEqual(echo(r)["gate"], agy.gate_state(run_spec(root / "work", **kw), home=root / "me"))
+            self.assertNotEqual(echo(r)["gate"], agy.gate_state(run_spec(root / "work", **kw)))
+            kw["ubuntu"] = True
+            state = {"ready": True, "distro": "Ubuntu-24.04", "home": "/home/u"}
+            _, r = self.go(root, spec_kw=kw, ubuntu=state, exe=None, popen=via_ubuntu(fake_exe(root, "ok"), []), home=root / "me")
+            self.assertIn(f"read_file({wsl.to_linux(secret)})", echo(r)["settings"]["permissions"]["deny"])
+            held = agy.gate_state(run_spec(root / "work", **kw), home=root / "me", ubuntu_home="/home/u")
+            self.assertEqual(echo(r)["gate"], held)
+            self.assertEqual([entry["folder"] for entry in held["never_read"]], [wsl.to_linux(root / "work"), ""])
+            self.assertIn("home/u/keys/", held["never_read"][1]["paths"])
+
     def test_the_log_holds_every_line_of_the_stream(self) -> None:
         """G026: each line of the stream is logged as {"t", "msg"}, the first is agy's init."""
         with support.temp_root() as root:
@@ -542,6 +726,31 @@ class Refused(Go):
             self.assertTrue(r.stop.startswith(f"{agy.UNREACHED}: couldn't install the write gate in "), r.stop)
             self.assertFalse(agy.is_failure(r.stop))
             self.assertEqual((root / "hooks.json").read_text(encoding="utf-8"), "{broken")
+            self.nothing_left(ctx)
+
+    def test_a_rule_that_cannot_be_kept_stops_the_run_with_a_plain_sentence(self) -> None:
+        """R019 (real check R1, `safety`): too many covered files, a folder that can't be listed or a rule that can't be
+        read: agy never starts, nothing is left, and the stop says why. It is no failure of agy's."""
+        def popen(*a: Any, **k: Any) -> Any:
+            raise AssertionError("agy must not start")
+
+        with support.temp_root() as root:
+            (root / "work").mkdir()
+            for i in range(3):
+                (root / "work" / f"{i}.csv").write_text("x", encoding="utf-8")
+            (root / "work" / "plan.md").write_text("x", encoding="utf-8")
+            for deny, most, why in (
+                    ("Read(*.csv)", 2, "the files it may never read are 3 separate files and folders, and a Gemini run can be "
+                                       "kept from 2 at most (a rule for a whole folder counts as one)"),
+                    ("Read(/raw/**", 500, "a deny rule can't be understood: Read(/raw/**")):
+                with mock.patch.object(agy, "MOST_DENIED", most):
+                    ctx, r = self.go(root, popen=popen, spec_kw={"deny": [deny]})
+                self.assertEqual(r.stop, f"{agy.UNREACHED}: {why}")
+                self.assertFalse(agy.is_failure(r.stop))
+                self.nothing_left(ctx)
+            with mock.patch.object(agy.os, "scandir", side_effect=PermissionError("no")):
+                ctx, r = self.go(root, popen=popen)
+            self.assertEqual(r.stop, f"{agy.UNREACHED}: work can't be looked through for files it may never read (PermissionError)")
             self.nothing_left(ctx)
 
     def test_without_the_runner_mark_nothing_starts(self) -> None:

@@ -19,8 +19,9 @@ import unittest
 from pathlib import Path
 from types import ModuleType
 from typing import Any
+from unittest import mock
 
-from thinkerer.engine import agy, phases
+from thinkerer.engine import agy, phases, wsl
 
 HOOKS = support.CODE / "hooks"
 NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
@@ -342,13 +343,38 @@ class AgyGate(unittest.TestCase):
         self.assertEqual(out["reason"], "Stop now.")
 
     def test_fails_closed_without_a_gate_file(self) -> None:
-        """S008: a missing or unreadable gate file allows only reading tools."""
+        """S008 (real check R1, `safety`): with a missing or unreadable gate file nothing is allowed, reading neither: what
+        the run may never read isn't known then."""
         env = {"IDLE_RUNNER": "1", "IDLE_RUNNER_GATE": str(self.root / "missing.json")}
-        self.assertFalse(self.denied(event("read_file", Path=ITEM + "\\PLAN.md"), env))
+        self.assertTrue(self.denied(event("read_file", Path=ITEM + "\\PLAN.md"), env))
         self.assertTrue(self.denied(event("write_file", Path=ITEM + "\\PROGRESS.md"), env))
         self.assertTrue(self.denied(event("run_command", CommandLine="dir"), env))
         self.gate_file.write_text("not json", encoding="utf-8")
         self.assertTrue(self.denied(event("write_file", Path=ITEM + "\\PROGRESS.md")))
+        self.assertTrue(self.denied(event("read_file", Path=ITEM + "\\PLAN.md")))
+
+    def test_a_call_it_cannot_read_is_refused(self) -> None:
+        """S008: a call without a tool's name, or with arguments that are no table (they may hold anything)."""
+        self.write_state({**AGY_STATE, "shell": "sandboxed"})
+        for call in ({}, {"args": {"Path": "x"}}, {"name": "run_command", "args": '{"CommandLine": "x", "BypassSandbox": true}'},
+                     {"name": "read_file", "args": ["x"]}):
+            self.assertTrue(self.denied({"hookEventName": "PreToolUse", "toolCall": call}), call)
+
+    def test_a_command_never_leaves_the_sandbox(self) -> None:
+        """R013 (real check R1, `safety`): agy tells the model it may set `BypassSandbox`; a command that asks for it is
+        refused in every job, whatever the value's type or the key's case. A plain no is no question."""
+        ask = [{"BypassSandbox": v} for v in (True, "true", " True ", '"true"', 1, 0.5, "yes", "x", [True], {"value": True})]
+        ask += [{"bypasssandbox": True}, {"BYPASSSANDBOX": 1}, {"bypass_sandbox": "1"}, {"options": {"bypassSandbox": True}},
+                {"BypassSandbox": False, "bypassSandbox": True}]
+        for job in ({"shell": "sandboxed"}, {}, {"shell": "sandboxed", "mode": "wrap_up"}, {"network": True}):
+            self.write_state({**AGY_STATE, **job})
+            for args in ask:
+                self.assertTrue(self.denied(event("run_command", CommandLine="pytest", **args)), (job, args))
+        self.write_state({**AGY_STATE, "shell": "sandboxed"})
+        out = agy_gate.decide(event("run_command", CommandLine="pytest", BypassSandbox=True), self.env)
+        self.assertEqual(out, {"decision": "deny", "reason": agy_gate.IN_SANDBOX})
+        for no in (False, "false", " False", '"false"', 0, "0", None, "", [], {}):
+            self.assertFalse(self.denied(event("run_command", CommandLine="echo BypassSandbox", BypassSandbox=no)), no)
 
     def test_the_hook_as_a_process(self) -> None:
         """R007, S008: run by agy, it reads the event from stdin; a refusal is JSON, an allowed call and a call outside a run
@@ -415,6 +441,192 @@ class AgyGate(unittest.TestCase):
         self.assertTrue(agy_gate.install(hooks, "python"))         # no space anywhere: no quotes
         command = json.loads(hooks.read_text(encoding="utf-8"))[agy.HOOK_NAME]["PreToolUse"][0]["hooks"][0]["command"]
         self.assertEqual(command, f"python {(HOOKS / 'agy_gate.py').resolve().as_posix()}")
+
+
+class NeverRead(unittest.TestCase):
+    """R019 (real check R1, `safety`): during a Gemini run the gate refuses to read what the run's rules cover, since agy
+    ignores a rule with a wildcard. The state is the engine's own (`agy.gate_state`), and the files are made after it. The
+    run has a folder `w` and an extra one whose name has a space and a bracket."""
+
+    DENY = ("Read(**/*.decoy)", "Read(held/**)", "Read(/top/**)", "Read(raw_[0-9].{csv,mat})", "Read(~/private/**)")
+
+    def setUp(self) -> None:
+        cm = support.temp_root()
+        self.root = cm.__enter__()
+        self.addCleanup(cm.__exit__, None, None, None)
+        self.w, self.extra, self.outside = self.root / "w", self.root / "extra [1]", self.root / "outside"
+        self.outside.mkdir()
+        self.state(*self.DENY, f"Read({self.outside.as_posix()}/*.csv)")
+        for folder in (self.w, self.extra):
+            for name in ("note.decoy", "a longer name.decoy", "deep/note.decoy", "deep/held/far.txt", "held/far.txt", "top/t.txt",
+                         "raw_1.csv", "deep/raw_2.mat", "plain.txt", "deep/top/t.txt", "raw_x.csv", "~$draft (1).docx", "100%.txt"):
+                self.write(folder / name)
+        for name in ("outside/x.csv", "outside/plain.txt", "private/key"):
+            self.write(self.root / name)
+
+    def write(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x", encoding="utf-8")
+
+    def state(self, *deny: str, ubuntu: bool = False, **more: Any) -> None:
+        spec = phases.RunSpec(kind="execute", prompt="p", cwd=self.w, tools=["Read"], model="m", effort=None, ubuntu=ubuntu,
+                              writable=[str(self.w / "*")], wrap_up_writable=[], wrap_up_message="Stop now.", deny=list(deny),
+                              add_dirs=[self.extra])
+        found = agy.gate_state(spec, home=self.root, ubuntu_home="/home/u")
+        (self.root / "gate.json").write_text(json.dumps({**found, **more}), encoding="utf-8")
+        self.env = {"IDLE_RUNNER": "1", "IDLE_RUNNER_GATE": str(self.root / "gate.json")}
+
+    def why(self, name: str, **args: Any) -> str:
+        """The reason of a refusal, "" when the call is let through."""
+        out = agy_gate.decide(event(name, **args), self.env)
+        return "" if out is None else str(out["reason"])
+
+    def read(self, path: Path | str) -> str:
+        return self.why("read_file", Path=str(path))
+
+    def junction(self, link: Path, target: Path) -> None:
+        import _winapi
+        _winapi.CreateJunction(str(target), str(link))
+        self.addCleanup(lambda: os.path.isjunction(link) and os.rmdir(link))
+
+    def test_the_hook_as_a_process(self) -> None:
+        """As agy runs it, from a folder that isn't the run's: the state read from its file, on Windows and with Ubuntu's
+        paths."""
+        def ask(path: str) -> bytes:
+            return subprocess.run([sys.executable, str(HOOKS / "agy_gate.py")], env=clean_env(**self.env), cwd=self.outside,
+                                  input=json.dumps(event("read_file", Path=path)).encode("utf-8"), capture_output=True,
+                                  timeout=60, creationflags=NO_WINDOW).stdout
+        for ubuntu in (False, True):
+            self.state(*self.DENY, ubuntu=ubuntu)
+            for folder in (self.w, self.extra):
+                form = wsl.to_linux(folder) if ubuntu else str(folder)
+                for name in ("note.decoy", "deep/held/far.txt", "top/t.txt"):
+                    asked = f"{form}/{name}"
+                    self.assertEqual(json.loads(ask(asked)), {
+                        "decision": "deny", "reason": f"This run may never read {asked}: go on without it."})
+                self.assertEqual(ask(f"{form}/plain.txt"), b"")
+            self.assertEqual(json.loads(ask("deep/note.decoy"))["decision"], "deny")
+            self.assertEqual(ask("deep/top/t.txt"), b"")
+
+    def test_every_form_of_a_rule_in_every_folder_on_both_sides(self) -> None:
+        for ubuntu in (False, True):
+            self.state(*self.DENY, ubuntu=ubuntu)
+            for folder in (self.w, self.extra):
+                form = f"{wsl.to_linux(folder)}/" if ubuntu else f"{folder}\\"
+                for name in ("note.decoy", "deep/note.decoy", "held/far.txt", "deep/held/far.txt", "top/t.txt", "raw_1.csv",
+                             "deep/raw_2.mat"):
+                    for asked in (form + name, form[:7] + form[7:].upper() + name.upper(), f"{form}deep/../{name}", name,
+                                  f"./deep/.././{name}", json.dumps(form + name)):
+                        self.assertIn("may never read", self.read(asked), (asked, ubuntu))
+                for name in ("plain.txt", "deep/top/t.txt", "raw_x.csv", "~$draft (1).docx", "100%.txt", "not-there.txt"):
+                    for asked in (form + name, name):
+                        self.assertEqual(self.read(asked), "", (asked, ubuntu))
+
+    def test_places_outside_the_runs_folders(self) -> None:
+        """A rule that names a place on the disk or the home holds there too; what no rule covers is left to agy's checks."""
+        rule = f"Read({self.outside.as_posix()}/*.csv)"
+        for ubuntu in (False, True):
+            self.state(*self.DENY, rule, "Read(../outside/sub/**)", ubuntu=ubuntu)
+            for name in ("outside/x.csv", "private/key", "w/../outside/x.csv", "outside/sub/y"):
+                self.assertIn("may never read", self.read(wsl.to_linux(self.root / name) if ubuntu else self.root / name), name)
+            self.assertIn("may never read", self.read("../outside/x.csv"))
+            self.assertEqual(self.read(self.outside / "plain.txt"), "")
+        self.assertIn("may never read", self.read("/home/u/private/key"))                      # Ubuntu's home and Windows'
+        with mock.patch.dict(os.environ, {"USERPROFILE": str(self.root), "HOME": str(self.root)}):
+            self.assertIn("may never read", self.read("~/private/key"))
+        with mock.patch.object(agy_gate.os, "getcwd", return_value=str(self.w / "held")):       # wherever agy starts the hook
+            self.assertIn("may never read", self.read("far.txt"))
+        self.assertEqual(self.read("far.txt"), "")
+        self.state(rule, "Read(//etc/*.conf)", f"Read(//m*{wsl.to_linux(self.outside)[4:]}/*.bin)", ubuntu=True)
+        self.assertIn("may never read", self.read(wsl.to_linux(self.outside / "x.bin")))
+        self.assertIn("may never read", self.read("/etc/x.conf"))
+        self.assertEqual(self.read("/etc/x.txt"), "")
+
+    @unittest.skipUnless(os.name == "nt", "Windows' own names for a file")
+    def test_windows_other_names_for_a_file(self) -> None:
+        for name in ("note.decoy.", "note.decoy ", "held.\\far.txt"):
+            self.assertIn("may never read", self.read(f"{self.w}\\{name}"), name)
+        self.assertIn("may never read", self.read(str(self.w)[2:] + "\\note.decoy"))                 # from the drive's top
+        if (self.w / "ALONGE~1.DEC").exists():                                  # where the disk makes short names
+            self.assertIn("may never read", self.read(self.w / "ALONGE~1.DEC"))
+        for asked in (f"{self.w}\\plain.txt::$DATA", f"\\\\?\\{self.w}\\plain.txt", "//localhost/c$/w/plain.txt", "C:plain.txt",
+                      (self.w / "plain.txt").as_uri(), "a\0b", "x\ny", "deep/" * 300 + "plain.txt"):
+            self.assertIn("can't tell which file", self.read(asked), asked)
+
+    def test_a_short_name_that_is_not_undone(self) -> None:
+        """Ubuntu opens `ANOTHE~1.DEC`, and its `realpath` doesn't say that it is `another name.decoy`: such a name is known by
+        its folder not listing it."""
+        short = self.w / "ANOTHE~1.TXT"
+        self.write(short)
+        self.assertEqual(self.read(short), "")                                  # its own name: the folder lists it
+        with mock.patch.object(agy_gate.os, "listdir", return_value=["another name.decoy", "plain.txt"]):
+            self.assertIn("can't tell which file", self.read(short))
+            self.assertEqual(self.read(self.w / "plain.txt"), "")
+
+    @unittest.skipUnless(os.name == "nt", "junctions are Windows'")
+    def test_through_a_link(self) -> None:
+        """The path as it was asked for and its real place both count, for a link made during the run too; one that leads out
+        of the run's folders is refused whatever it leads to. The words never name the real place."""
+        self.junction(self.w / "to_held", self.w / "deep" / "held")
+        self.junction(self.w / "out", self.outside)
+        self.junction(self.w / "to_deep", self.extra / "deep")
+        self.junction(self.extra / "only_here", self.extra / "held")
+        for ubuntu in (False, True):
+            self.state(*self.DENY, ubuntu=ubuntu)
+            form = wsl.to_linux(self.w) if ubuntu else str(self.w)
+            for name in ("to_held/far.txt", "to_deep/note.decoy", "to_deep/held/far.txt"):
+                self.assertEqual(self.read(f"{form}/{name}"), f"This run may never read {form}/{name}: go on without it.")
+            self.assertIn("may never read", self.read("only_here/far.txt"))
+            self.assertEqual(self.read("out/plain.txt"), "out/plain.txt leads out of this run's folders, so it isn't read.")
+            self.assertEqual(self.read(f"{form}/to_deep/top/t.txt"), "")
+
+    @unittest.skipUnless(os.name == "nt", "junctions are Windows'")
+    def test_a_run_folder_that_is_a_link(self) -> None:
+        real, link = self.w, self.root / "linked"
+        self.junction(link, real)
+        self.w = link
+        self.state(*self.DENY)
+        for folder in (real, link):
+            self.assertIn("may never read", self.read(folder / "note.decoy"))
+            self.assertEqual(self.read(folder / "plain.txt"), "")
+
+    def test_other_tools_and_arguments(self) -> None:
+        """Whatever tool names a covered path, in whatever argument; a tool that shows lines of many files is refused while a
+        rule covers something in the run's folders."""
+        note = str(self.w / "note.decoy")
+        for name, args in (("view_file", {"AbsolutePath": note}), ("view_code_item", {"File": note}),
+                           ("list_dir", {"DirectoryPath": str(self.w / "held")}), ("list_dir", {"DirectoryPath": str(self.w / "top")}),
+                           ("read_many", {"files": [{"path": "plain.txt"}, {"path": note}]}),
+                           ("read_many", {"FilePaths": ["plain.txt", note]}), ("read_file", {"Path": {"value": note}}),
+                           ("edit_file", {"Path": note}), ("move_file", {"Source": note, "Destination": str(self.w / "x.txt")})):
+            self.assertIn("may never read", self.why(name, **args), (name, args))
+        self.assertIn("names no file", self.why("read_file", Name="x"))
+        self.assertIn("could show a file", self.why("grep_search", SearchPath=str(self.w), Query="x"))
+        for name, args in (("list_dir", {"DirectoryPath": str(self.w)}), ("write_file", {"Path": note, "Content": "a:b"}),
+                           ("edit_file", {"Path": str(self.w / "plain.txt")}), ("update_steps", {"steps": [{"title": "a: b"}]})):
+            self.assertEqual(self.why(name, **args), "", (name, args))
+        self.state(*self.DENY, network=True)
+        self.assertEqual(self.why("read_url_content", Url="https://pypi.org/x"), "")
+        self.assertIn("can't tell", self.why("read_url_content", Url=(self.w / "note.decoy").as_uri()))
+        self.state(*self.DENY, mode="wrap_up")
+        self.assertIn("may never read", self.read(note))
+        self.assertEqual(self.read(self.w / "plain.txt"), "")
+        self.state("Bash(rm:*)")
+        self.assertEqual(self.why("grep_search", SearchPath=str(self.w), Query="x") + self.read(note), "")
+
+    def test_a_state_without_such_rules_or_with_broken_ones(self) -> None:
+        """v1's gate file has no "never_read"; one that can't be understood lets nothing be read."""
+        plain = self.w / "plain.txt"
+        self.state(never_read=None)
+        self.assertEqual(self.read(plain), "")
+        for broken in ("x", {}, [1], [{"folder": "x"}], [{"folder": 1, "paths": "x"}]):
+            self.state(never_read=broken)
+            self.assertEqual(self.read(plain), agy_gate.NO_GATE, broken)
+        self.state(never_read=[{"folder": "", "paths": "("}])
+        done = subprocess.run([sys.executable, str(HOOKS / "agy_gate.py")], env=clean_env(**self.env), capture_output=True,
+                              input=json.dumps(event("read_file", Path=str(plain))).encode("utf-8"), timeout=60,
+                              creationflags=NO_WINDOW)
+        self.assertEqual(json.loads(done.stdout)["decision"], "deny")
 
 
 # ---- the heartbeat -----------------------------------------------------------------------------------------------

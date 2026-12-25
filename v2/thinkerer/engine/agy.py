@@ -3,6 +3,9 @@
 The first part (step 23) is the run's settings: agy gets the same limits a Claude run has (v1's checks\\FINDINGS.md 14): its
 terminal sandbox pinned on, no browser, no connectors, no access outside the workspace, the run's deny rules and protected
 files turned into agy's own rule words, and the temp folder (which agy's file tool otherwise reads without asking) denied.
+agy holds a read rule only when it names a whole path and ignores one with a wildcard (real check R1, 2026-12-25). So what
+the rules cover in the run's folders is looked up before the run and denied path by path (`whole_paths`), and the gate gets
+the rules as regular expressions and refuses a covered path during the run (`gate_state`): neither alone is trusted.
 The second part (step 25) is the run itself: the command line and the checks that refuse an unsafe one, the proof in agy's
 own log that its sandbox started, the write gate's hook entry, the snapshots that find a change outside the write lists,
 and `run`, which starts agy, reads its stream, watches it (`watch.tick`, Gemini's quota, the sandbox proof) and ends with
@@ -25,13 +28,14 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TextIO
 
 from ..config import Config
 from ..store import files, runs
-from . import activity, claude, quota, usage, watch, wsl
+from . import activity, claude, patterns, quota, usage, watch, wsl
 from .phases import RunResult, RunSpec
 
 if TYPE_CHECKING:
@@ -41,6 +45,7 @@ HOOK_NAME = "idea-thinkerer-v2-gate"     # v1's is "idea-thinkerer-gate" (call 3
 HOOK_TIMEOUT = 10
 HOOK_LOCK_STALE = 60             # seconds: a lock on the hooks file is taken over after this
 QUOTA_CHECK_EVERY = 300          # seconds between quota readings during a run
+MOST_DENIED = 500                # files and folders a run is kept from by their whole paths; with more it doesn't start
 SKIP_DIRS = frozenset({".git", "node_modules", ".venv", "venv", "__pycache__", ".pytest_cache", ".gradle"})
 WORKSPACE = re.compile(r"workspaceDirs=\[([^\]]*(?:\][^\]\r\n]*)*)\]")      # up to the line's last `]`
 _NEXT_FOLDER = re.compile(r"\s+(?=[A-Za-z]:[\\/]|[\\/])")        # what stands between two whole paths, never inside one
@@ -192,6 +197,177 @@ def translate_deny(deny: list[str], cwd: Path, ubuntu: bool, *, home: Path | Non
     return list(dict.fromkeys(out))
 
 
+# ---- what a run may never read, looked up before it starts ---------------------------------------------------------
+
+@dataclass(frozen=True)
+class RunFolder:
+    """A folder of the run, as it is given and where it really is, and what the Read rules cover in it: the paths from the
+    folder that `never` matches whole (`patterns.expression`)."""
+    given: Path
+    real: Path
+    never: re.Pattern[str]
+
+    def covers(self, name: str, is_folder: bool) -> bool:
+        return self.never.fullmatch(name) is not None or (is_folder and self.never.fullmatch(name + "/") is not None)
+
+
+def run_folders(spec: RunSpec, home: Path | None = None,
+                ubuntu_home: str | None = None) -> tuple[list[RunFolder], list[str]]:
+    """(the run's folders with what its Read rules cover in each, the paths of the rules that name a place on the disk).
+    Every rule counts from each folder, as for a reply (`flows\\rules.py`). A rule that can't be kept is a ValueError."""
+    for rule in spec.deny:
+        if re.match(r"\s*read\s*(\(|$)", rule, re.IGNORECASE) and not patterns.understood(rule):
+            raise ValueError(f"a deny rule can't be understood: {rule[:80]}")
+    deny = list(spec.deny)
+    if spec.ubuntu:                                     # `//mnt/c/x` is `//c/x` there, for a link on its way to be seen
+        deny += [re.sub(r"^(\s*Read\()//mnt/([A-Za-z])(?=[/)])", r"\1//\2", rule) for rule in deny if "//mnt/" in rule]
+    homes: list[str | Path | None] = [home]             # None: the user's, looked up only for a rule that names it
+    if spec.ubuntu and ubuntu_home:
+        homes.append(ubuntu_home)
+    try:
+        given = [Path(os.path.abspath(folder)) for folder in dict.fromkeys([spec.cwd, *spec.add_dirs])]
+        places = [(folder, folder.resolve()) for folder in given]
+        both = list(dict.fromkeys(form for place in places for form in place))
+        disk = list(dict.fromkeys(path for where in homes for path in patterns.disk_paths(deny, where, both)))
+    except (OSError, ValueError) as err:
+        raise ValueError(f"the place a deny rule names can't be looked up ({type(err).__name__})") from err
+    deny += [f"Read(//{path})" for path in disk]
+    found = []
+    for folder, real in places:
+        roots = [str(folder), str(real), *([wsl.to_linux(folder), wsl.to_linux(real)] if spec.ubuntu else [])]
+        covered = [p for root in dict.fromkeys(roots) for p in patterns.data_patterns(deny, root, home=homes[0])]
+        found.append(RunFolder(folder, real, re.compile(patterns.expression(covered), re.IGNORECASE | re.DOTALL)))
+    return found, disk
+
+
+def _look_through(folder: RunFolder) -> tuple[list[str], list[str], set[str]]:
+    """(what the rules cover in the folder, the other links in it, the folders in it that hold something else), as paths
+    from the folder. What is covered whole isn't looked into, nor is `.git` (git's own files, as in `rules.holds_data`), and
+    no link is followed. A link that was made in Ubuntu is a file to Windows, which can't say where it leads: in Ubuntu the
+    gate does. ValueError when a folder can't be listed: what isn't seen can't be denied."""
+    if folder.covers("", False):
+        return [""], [], set()
+    covered: list[str] = []
+    links: list[str] = []
+    mixed: set[str] = set()
+    stack = [""]
+    while stack:
+        here = stack.pop()
+        try:
+            with os.scandir(folder.real / here) as entries:
+                for entry in entries:
+                    name = f"{here}/{entry.name}" if here else entry.name
+                    link = entry.is_symlink() or entry.is_junction()
+                    is_folder = link or entry.is_dir(follow_symlinks=False)
+                    if folder.covers(name, is_folder):
+                        covered.append(name)
+                    elif link:
+                        links.append(name)
+                    elif is_folder and entry.name.casefold() != ".git":
+                        stack.append(name)
+                    else:
+                        mixed.add(here)
+        except OSError as err:
+            # not there (yet), or deleted meanwhile; a path too long for Windows says "not found" too
+            if isinstance(err, FileNotFoundError) and len(str(folder.real / here)) < 240:
+                continue
+            raise ValueError(f"{here or folder.given.name} can't be looked through for files it may never read "
+                             f"({type(err).__name__})") from err
+    return covered, links, mixed
+
+
+def _leads_to(link: Path) -> Path | None:
+    """Where a link leads in the end, or None when that isn't sure (one that goes round in a circle)."""
+    try:
+        target = link.resolve()
+        return None if target.is_symlink() or target.is_junction() else target
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
+def _parents(names: Iterable[str]) -> set[str]:
+    """Every folder around the names, up to "" (the folder they count from)."""
+    found: set[str] = set()
+    for name in names:
+        while name:
+            name = name.rpartition("/")[0]
+            if name in found:
+                break
+            found.add(name)
+    return found
+
+
+def _shut_links(folders: Sequence[RunFolder], covered: Sequence[Sequence[str]],
+                links: Sequence[Sequence[str]]) -> list[list[str]]:
+    """The links of each folder that are denied by their own path: one that leads out of the run's folders, to a place a rule
+    covers or that holds one (a denied link too), or nowhere sure."""
+    shut: list[list[str]] = [[] for _ in folders]
+    waiting: list[tuple[int, str, list[tuple[int, str]]]] = []         # a link, and where it leads in the run's folders
+    for i, names in enumerate(links):
+        for name in names:
+            target = _leads_to(folders[i].real / name)
+            places = [] if target is None else [
+                (j, "" if target == folder.real else target.relative_to(folder.real).as_posix())
+                for j, folder in enumerate(folders) if target.is_relative_to(folder.real)]
+            is_folder = target is not None and target.is_dir()
+            if not places or any(folders[j].covers(there, is_folder) for j, there in places):
+                shut[i].append(name)
+            else:
+                waiting.append((i, name, places))
+    while True:
+        around = [{f.casefold() for f in _parents([*covered[j], *shut[j]])} for j in range(len(folders))]
+        left = [link for link in waiting if not any(there.casefold() in around[j] for j, there in link[2])]
+        if len(left) == len(waiting):
+            return shut
+        kept = {(i, name) for i, name, _ in left}
+        for i, name, _ in waiting:
+            if (i, name) not in kept:
+                shut[i].append(name)
+        waiting = left
+
+
+def _gathered(folder: RunFolder, names: Iterable[str], mixed: Iterable[str], writable: Sequence[str]) -> list[str]:
+    """The names, with a folder in place of what is in it where everything in it is denied and the run may write nothing."""
+    held = set(mixed)
+    held |= _parents(held)
+    starts = [re.split(r"[*?\[]", norm(pattern), maxsplit=1)[0] for pattern in writable]
+    free: dict[str, bool] = {}
+
+    def is_free(name: str) -> bool:
+        if name not in free:
+            forms = [norm(str(root / name)).rstrip("/") + "/" for root in (folder.given, folder.real)]
+            free[name] = name not in held and not any(s.startswith(f) or f.startswith(s) for s in starts for f in forms)
+        return free[name]
+
+    out: dict[str, None] = {}
+    for name in names:
+        while name and is_free(name.rpartition("/")[0]):
+            name = name.rpartition("/")[0]
+        out[name] = None
+    return list(out)
+
+
+def whole_paths(spec: RunSpec, home: Path | None = None, ubuntu_home: str | None = None) -> list[str]:
+    """A `read_file(...)` rule by its whole path for each file and folder that the Read rules cover in the run's folders, as
+    they are now, and for the links in them that lead somewhere the run may not read. A ValueError when a folder can't be
+    looked through, or there are more than `MOST_DENIED`: a run never starts with a rule it can't keep."""
+    folders, _ = run_folders(spec, home, ubuntu_home)
+    seen = [_look_through(folder) for folder in folders]
+    shut = _shut_links(folders, [covered for covered, _, _ in seen], [links for _, links, _ in seen])
+    denied = [sorted([*covered, *closed]) for (covered, _, _), closed in zip(seen, shut, strict=True)]
+    if sum(map(len, denied)) > MOST_DENIED:
+        for i, (_, links, mixed) in enumerate(seen):
+            left = {name.rpartition("/")[0] for name in set(links) - set(shut[i])}
+            denied[i] = _gathered(folders[i], denied[i], mixed | left, [*spec.writable, *spec.wrap_up_writable])
+    count = sum(map(len, denied))
+    if count > MOST_DENIED:
+        raise ValueError(f"the files it may never read are {count:,} separate files and folders, and a Gemini run can be "
+                         f"kept from {MOST_DENIED} at most (a rule for a whole folder counts as one)")
+    path: Callable[[Path | str], str] = wsl.to_linux if spec.ubuntu else str
+    return list(dict.fromkeys(f"read_file({path(root / name)})" for folder, names in zip(folders, denied, strict=True)
+                              for name in names for root in (folder.given, folder.real)))
+
+
 def protected_deny(protected: list[str], ubuntu: bool) -> list[str]:
     """Protected files as agy write_file(...) deny rules. A folder's wildcard stands for the folder; other wildcards
     are left to the gate."""
@@ -217,8 +393,11 @@ def run_settings(spec: RunSpec, *, home: Path | None = None, ubuntu_home: str | 
     """Per-run agy settings (`--settings`, never saved to the user's agy settings; R019). `home` (the user's, unless
     given) and `ubuntu_home` are what a deny rule's `~` stands for."""
     deny = temp_deny(spec.ubuntu) + translate_deny(spec.deny, spec.cwd, spec.ubuntu, home=home, ubuntu_home=ubuntu_home)
+    deny += whole_paths(spec, home, ubuntu_home)
     deny += protected_deny(spec.protected, spec.ubuntu)
-    deny += ["unsandboxed(*)", "mcp(*)", "execute_url(*)"]     # execute_url: the browser subagent
+    # agy says `unsandboxed(*)` is invalid and ignores it (real check R1): what keeps a command in the sandbox is the gate,
+    # which refuses one that asks to bypass it. execute_url: the browser subagent.
+    deny += ["unsandboxed(*)", "mcp(*)", "execute_url(*)"]
     if not spec.shell:
         deny.append("command(*)")
     allow = [f"read_url({d})" for d in (spec.network or {}).get("allowedDomains") or [] if d]
@@ -438,12 +617,18 @@ def child_env(base: Mapping[str, str], gate: Path) -> dict[str, str]:
     return env
 
 
-def gate_state(spec: RunSpec) -> dict[str, Any]:
-    """gate.json for agy_gate.py: the same fields as Claude's gate, plus the internet rule."""
+def gate_state(spec: RunSpec, *, home: Path | None = None, ubuntu_home: str | None = None) -> dict[str, Any]:
+    """gate.json for agy_gate.py: the same fields as Claude's gate, plus the internet rule and what the run may never read:
+    `paths`, an expression (`patterns.expression`) for each of its folders, and with "" as the folder one for the paths
+    from the disk's top. The hook imports nothing of the engine. A rule that can't be kept is a ValueError."""
+    path: Callable[[Path | str], str] = wsl.to_linux if spec.ubuntu else str
+    folders, disk = run_folders(spec, home, ubuntu_home)
     state: dict[str, Any] = {
         "mode": "open", "writable": list(spec.writable), "wrap_up_writable": list(spec.wrap_up_writable),
         "protected": list(spec.protected), "wrap_up_message": spec.wrap_up_message,
-        "network": bool((spec.network or {}).get("allowedDomains"))}
+        "network": bool((spec.network or {}).get("allowedDomains")),
+        "never_read": [*({"folder": path(folder.given), "paths": folder.never.pattern} for folder in folders),
+                       {"folder": "", "paths": patterns.expression([f"/{p}" for p in disk])}]}
     if spec.shell:
         state["shell"] = "sandboxed"
     return state
@@ -718,8 +903,10 @@ def run(ctx: Context, spec: RunSpec, cfg: Mapping[str, Any], *, before: dict[str
     problem = _hook_problem(ctx, spec, state, hooks_file)
     if problem:
         return refused(f"{UNREACHED}: {problem}", first_id)
+    ubuntu_home = (state or {}).get("home")
     try:
-        settings = run_settings(spec, home=home, ubuntu_home=(state or {}).get("home"))
+        settings = run_settings(spec, home=home, ubuntu_home=ubuntu_home)
+        gate = gate_state(spec, home=home, ubuntu_home=ubuntu_home)
     except ValueError as err:                       # a deny rule that can't be kept: no run
         return refused(f"{UNREACHED}: {err}", first_id)
 
@@ -740,7 +927,7 @@ def run(ctx: Context, spec: RunSpec, cfg: Mapping[str, Any], *, before: dict[str
 
     try:
         files.write_json(rf.settings, settings)
-        files.write_json(rf.gate, gate_state(spec))
+        files.write_json(rf.gate, gate)
         cmd = command(exe_list, spec, agy_log, cfg, settings, rf.settings, model=model, ubuntu=state)
         env = child_env(claude.child_env(), rf.gate)
         if env.get("IDLE_RUNNER") != "1" or not env.get("IDLE_RUNNER_GATE"):

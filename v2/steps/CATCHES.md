@@ -112,6 +112,7 @@ G2 fix review on, planning, checking and fixing run on Opus.
 | 2026-12-25 | 23, 25 | (safety) agy ignores every deny rule with a wildcard, so in a Gemini run `Read(**/*.mat)` or a folder's name below the top protected nothing (v1 has the same) | Claude (Sonnet), from v1 | real check | a fix by the strong model: whole paths before the run, and the gate during it |
 | 2026-12-25 | 25 | (safety) A command of Gemini's may ask to run outside its sandbox. The gate didn't look at that, and the rule meant to forbid it (`unsandboxed(*)`) is one agy calls invalid and ignores; only the missing person to say yes stood in between | Claude (Sonnet), from v1 | conductor (reading the real check's logs) | in the same fix |
 | 2026-12-25 | R1 | In Ubuntu Gemini declined the forbidden write in words and never tried it, so the gate there wasn't shown to answer | Claude (Opus 5.6) | real check (its own "never tried") | the prompt asks it to call the tool all the same |
+| 2026-12-25 | 23, 26 | (safety) In Ubuntu a command of either family could read a covered file in the run's folder by writing its name in capitals: the sandbox hides one spelling, the disk opens them all (v1 has the same) | v1's design | fixer's doubt, tried by the conductor | a rule for step 45 (SPEC 13); nothing outside the folder is reachable |
 
 The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
 

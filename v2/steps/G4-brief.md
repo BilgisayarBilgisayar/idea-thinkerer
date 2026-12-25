@@ -893,9 +893,11 @@ The four files are sealed.
 now. Also: `chance` says "now" only while more than 12 minutes are left before the reset, and the `wrap_up` note of a window
 that is still under the limit names the reply's own cost.
 - **Step 31:** `make`'s `**values` may not hold `app`, `title`, `work` or `idea`.
-- **Step 32:** a deny rule without a `/` in front holds at any depth (in agy's rules too), and `copies\<app>\` is walked for links like the
+- **Step 32:** a deny rule without a `/` in front holds at any depth, and `copies\<app>\` is walked for links like the
   records; a copy that can't be looked through is withheld.
 - **Step 33:** after a live pass, `NotNow` comes for no internet, then for what `decide` says of the forced pass (`api.forced`).
   `step_base` asks `latest_model_id` for its own side. A failed `agy --version` is asked again, and `program` is cut to 100 characters.
 - **Step 34:** `check` ends at the first notification that can't be shown, keeps the keys of a flow that couldn't be read and those
   written down after `listed`, and runs from `trigger.run`, after the lock is released.
+- **Gemini's runs:** agy ignores a deny rule with a wildcard. `agy.whole_paths` gives it a whole path for everything covered in the run's
+  folders, and the gate refuses the rest (`G4-check.md`, "Claude's answer to R1's finding").

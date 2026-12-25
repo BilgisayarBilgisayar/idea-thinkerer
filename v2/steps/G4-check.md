@@ -569,14 +569,14 @@ of the app's copy.
 ## The first real check, R1 (2026-12-25)
 
 `real_check.py` with the real Claude Code and Ubuntu, in throwaway folders, inside an open window (32% used at its start). Checks 1 and 4
-haven't run yet.
+ran later the same day, with the user.
 
 | # | Check | Result |
 |---|---|---|
-| 1 | Windows PowerShell and one real notification | waits for the user, who presses Open |
+| 1 | Windows PowerShell and one real notification | ok: the user pressed Open, and the page behind it answered (the check serves one itself now) |
 | 2 | Claude on Windows | ok, 5 s: the write outside its list was refused, and the stream gave the model, version, session and usage |
 | 3 | Claude in Ubuntu, a shared start | ok, 12 s: the file outside, the Windows program and the site off the list were refused; the ping read 12,130 tokens from the cache |
-| 4 | Gemini on both sides | didn't run: Gemini's week was at 11.9%, over its pace line (2% so early in its week) |
+| 4 | Gemini on both sides | **FAILED twice** (47 and 58 s; past Gemini's pace line with the user's yes): a file under a wildcard rule and one under a folder's name were read, on both sides. After the fix below: ok (71 s), with more cases |
 | 5 | nothing left behind | FAILED once, by the script's own fault; ok twice after it was corrected (60 s) |
 | 6 | a reply beside a main run | ok both times (24 and 17 s): every forbidden read was tried and refused, the deeper folder, the bracket rule and the link among them |
 
@@ -584,3 +584,74 @@ haven't run yet.
   ended by itself first. The check uses a Python command that waits now. In every run, also the failed one, no process was left.
 - **What a reply costs:** 0 to 1% of a window, $0.06 to $0.07 and 11 seconds, for a short answer on a tiny app. `costs.reply` stays at 2, since a
   real app has more to read.
+
+## Claude's answer to R1's finding: Gemini and wildcard rules (2026-12-25)
+
+The finding (`safety`): agy holds a read rule only when it names a whole path, and ignores one with a wildcard. **Fixed** with two layers, and
+a command can't leave the sandbox any more.
+
+### What changed
+- **`engine\patterns.py` (new):** how a rule's path is read, moved out of `flows\rules.py`, which offers it as before. 20,000 random rule sets
+  with 240,000 paths gave the same answers before and after the move.
+- **Before the run** (`agy.whole_paths`): the run's folder and each `add_dirs` folder are looked through once, and every file and folder a Read
+  rule covers gets a rule with its whole path, on Windows and in Ubuntu's form. A folder covered whole is one rule. A link is never followed: one
+  that leads out of the run's folders, to something covered or to a folder that holds such a thing is denied by its own path.
+- **During the run** (`agy_gate.py`): `gate.json` has `never_read`, an expression for each folder and one for the whole disk. The gate checks
+  the path as it was asked for and its real place, so capitals, `..`, relative paths, links and files made during the run count too. What names
+  no one file for sure (`x.csv::$DATA`, `\\?\C:\x`, `C:x`, `file:`, a short name in Ubuntu) is refused.
+- **The sandbox:** a call that asks to bypass it is refused in every job, whatever the value's type or the key's case. `false` is no request.
+- The wildcard rules and `unsandboxed(*)` still go to agy. A comment says that it ignores the second and what holds instead.
+- **Measured** on 50,000 files: 0.2 seconds with 5 rules, 0.9 with 85. The gate takes about 0.06 seconds a call, 0.2 with 2,500 rules.
+
+### Tests
+- `test_agy.py`: `WholePaths` (every form of a rule, both folders, both sides, links, limits), `test_what_may_never_be_read_reaches_agy_and_the_gate`,
+  `test_a_rule_that_cannot_be_kept_stops_the_run_with_a_plain_sentence`.
+- `test_hooks.py`: `NeverRead` (with the engine's own state file, also as a real program), `test_a_command_never_leaves_the_sandbox`,
+  `test_a_call_it_cannot_read_is_refused`. `test_rules.py`: `ForAGeminiRun`.
+- 77 changes that each take out or weaken one new rule were tried in a copy: each makes a test fail.
+- **Changed:** `test_fails_closed_without_a_gate_file` (S008) held that reading is allowed without a gate file. It is refused now, since what may
+  never be read isn't known then.
+
+### Decided
+- Every rule counts from each of the run's folders, as for a reply. So `Read(a/b/**)` covers more in a Gemini run than in Claude Code.
+- **Too many:** with more than 500 files and folders, a folder stands for what is in it where everything in it is covered and the run may write
+  nothing there. With more than 500 still, a folder that can't be listed or a Read rule that can't be understood, the run doesn't start.
+  STATUS.md says, for example: "The last run failed to start: error: the run never reached Gemini: the files it may never read are 812 separate
+  files and folders, and a Gemini run can be kept from 500 at most (a rule for a whole folder counts as one)". It isn't a try.
+- `.git` isn't looked into, as in the other checks: a rule such as `Read(logs/**)` would shut git's own `logs`.
+- Changing or moving a covered file is refused too, since both can show it. Writing a new one on the job's list is allowed, as before.
+- A search tool is refused while a rule covers something in the run's folders. Listing a folder isn't: names may be seen.
+
+### Doubts
+- **`safety`: a command in Ubuntu that spells a covered file another way** (`cat NOTE.DECOY`, or its short name). Windows' disk opens the same
+  file, and the sandbox may hide only the name as it is written. The gate stops the file tool, not a command. Not tried; check 4 can try it.
+- **`safety`: a covered file that appears during a run** is refused to the file tool, but a command can read it.
+- **`safety`: a covered file with `[`, `{` or `)` in its name:** whether agy takes its whole path as a wildcard isn't known. The gate holds for the
+  file tool.
+- **`safety`: a link made in Ubuntu** looks like a file to Windows, so it isn't denied before the run. The gate follows it there; for a command
+  only the sandbox holds.
+- **`safety`: v1** has the same hole in its Gemini runs, and wasn't touched.
+- **`safety`, older, in the reply's rules:** `Read(../demo/raw/**)` covers nothing when a folder above the project has a bracket in its name
+  (`C:\x [1]\demo`), because `patterns._in_project` takes the bracket as a pattern. Gemini's runs are covered; left as it was, since the
+  move was to change nothing.
+- A run that can't start is tried again in every pass and may hold up what is behind it, as with a home rule when Ubuntu's home isn't known.
+
+### Sentences this makes untrue (for the conductor)
+- **SPEC 4.3:** the table has no `patterns.py` (about 300 lines), and `agy.py` is about 1,090 lines, not 500; its row doesn't say that it
+  looks through the run's folders.
+- **SPEC 4.6:** `agy_gate.py` is no longer v1's copy.
+- **FEATURES S008:** "allows only reading tools" (nothing now). **R013:** also never with `BypassSandbox`. **R019:** also whole paths, and
+  `unsandboxed(*)` does nothing. **Q032:** "reading is still allowed", but for what may never be read.
+- **G4-brief, step 32:** "in agy's rules too": agy ignores those; the whole paths and the gate hold them.
+- **"The conductor's answer to part 2's safety doubt" above:** "Whether agy follows a rule with `**/` isn't known": it doesn't.
+- **`checks\FINDINGS.md` 14, Consequences:** "the idea's files never read as `read_file(...)` deny rules" isn't enough for a rule with a wildcard.
+
+### Afterwards (the conductor, 2026-12-25)
+- **Check 4 on the fix: ok on both sides.** Tried and refused: a write outside the list, a file under a `~` rule, a wildcard rule (in capitals
+  too, on Windows) and a folder's name; in Ubuntu also `grep -r` over the folder, with a covered file whose name has `[`, `{` and `(` in it, and
+  a command with `BypassSandbox`. So agy takes a whole path with brackets as it is written.
+- **The doubt about capitals is real, for Claude's runs too** (`safety`). Tried with `bwrap` alone, then with a real run of each family in Ubuntu:
+  `cat note.decoy` is refused, `cat NOTE.DECOY` and `cat HELD/far.txt` show the file. Outside the run's folder nothing could be read in any
+  spelling (`/mnt/c/USERS`, `/mnt/C`, `../../OUTSIDE`). Nothing in v2 gives a run a terminal before G6, so it is a rule for step 45 now: a run
+  with a terminal has no covered file in its folder (SPEC 13). That also settles a covered file that is there under another case than its
+  rule. A strict app's copy holds no data file already.

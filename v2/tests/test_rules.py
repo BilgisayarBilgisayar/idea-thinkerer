@@ -1,8 +1,11 @@
 """v1's pattern functions, copied into flows\\rules.py in step 03, with v1's own test cases."""
 import support  # noqa: F401
 
+import re
 import unittest
+from pathlib import Path
 
+from thinkerer.engine.patterns import NOTHING, disk_paths, expression
 from thinkerer.flows import rules
 
 
@@ -68,6 +71,35 @@ class DataPatternTests(unittest.TestCase):
             path = "src/a/x/deep/k" if pattern.startswith("/") else "src/private/deep/k"
             self.assertTrue(rules.is_data(path, [pattern]), pattern)
         self.assertFalse(rules.is_data("src/a/xy/k", ["/src/*/x"]))
+
+
+class ForAGeminiRun(unittest.TestCase):
+    """What `engine\\patterns.py` gives a Gemini run: the reading above as one expression, and the rules' places on the disk."""
+
+    def test_the_expression_says_what_is_data_says(self):
+        """R019: for a file as `is_data`; a folder in which everything is covered matches with a `/` behind it."""
+        demo = "C:\\Projects\\demo"
+        for rule, yes, no in (("**/*.mat", ["a.MAT", "x/b.mat", "c.mat/k"], ["a.m", "x/", ""]),
+                              ("raw/**", ["raw/", "x/raw/", "raw/a/b"], ["raw", "xraw/", ""]),
+                              ("/raw/*", ["raw/", "raw/a/b"], ["x/raw/", ""]), ("/raw/*.csv", ["raw/x.csv"], ["raw/", "raw/x"]),
+                              ("x[1].{a,b}", ["x1.a", "x[1].b"], ["x2.a"]), ("**", ["", "x", "x/"], []), ("*", ["", "x/y"], [])):
+            patterns = rules.data_patterns([f"Read({rule})"], demo)
+            found = re.compile(expression(patterns), re.IGNORECASE)
+            for path in yes + no:
+                self.assertEqual(found.fullmatch(path) is not None, path in yes, (rule, path))
+                if path and not path.endswith("/"):
+                    self.assertEqual(rules.is_data(path, patterns), path in yes, (rule, path))
+        self.assertEqual(expression([]), NOTHING)
+        self.assertIsNone(re.fullmatch(NOTHING, ""))
+
+    def test_the_places_on_the_disk(self):
+        """R019: absolute and home rules from the disk's top, and those that go up out of a folder; no other rule."""
+        folder = Path("C:\\no-such\\x [1]\\w")
+        for rule, expected in (("//c/no-such/{a,b}/**", ["c/no-such/{a,b}/**", "c/no-such/a/**", "c/no-such/b/**"]),
+                               ("C:/no-such/a/../b", ["c/no-such/b"]), ("~/.ssh/**", ["home/u/.ssh/**"]), ("//etc/*.conf", ["etc/*.conf"]),
+                               ("../k/**", ["c/no-such/x ?1?/k/**"]), ("../../../../k", ["c/k"]), ("raw/**", []), ("/raw", [])):
+            self.assertEqual(disk_paths([f"Read({rule})"], "/home/u", [folder]), expected, rule)
+        self.assertEqual(disk_paths(["Read(../k)", "Edit(//c/x)"]), [])
 
 
 class GlobTests(unittest.TestCase):

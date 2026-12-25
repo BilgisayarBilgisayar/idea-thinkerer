@@ -76,7 +76,8 @@ What each part of the pipeline caught, per group. A part that catches nothing fo
 | Brief check (Gemini), G4 | 1 | 10 lines in CATCHES, 5 of them must (3 safety) | the brief was 766 lines; for the trial of short briefs (the user, 2026-12-25) |
 | Group check (Gemini), G4 | 1 | 8 must (2 safety), 10 should, 5 nit; no false alarm | by step: 31 none, 1, 1; 32 five, 3, 3; 33 one, 3, none; 34 none, 2, 1; the real check's script 1, 1, none; an older one (step 25) 1 must |
 | Doubts of G4's fixers about safety, settled by the conductor | 5 | 3 real | P27 |
-| Real check R1 (Claude's part) | 1, then check 5 three times more and check 6 once | 1, in the script itself; v2's own code passed everything that was tried | checks 1 (needs the user) and 4 (Gemini's pace line) are still to run |
+| Real check R1 (Claude's part) | 1, then check 5 three times more and check 6 once | 1, in the script itself; v2's own code passed everything that was tried | run before the user was back |
+| Real check R1 (checks 1 and 4, with the user) | check 1 once, check 4 three times, two probes | 2 safety faults, one in v2 and v1 alike since the start; no test, brief check or group check could have seen them | the fix: Opus, 359,210 tokens, 52 tool calls, 25.8 min |
 
 ## 3. When the user was needed
 

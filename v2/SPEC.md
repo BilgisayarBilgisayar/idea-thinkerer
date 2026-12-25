@@ -285,7 +285,8 @@ Storage knows files and formats, and nothing about flows. It never imports a flo
 | `phases.py` | The `Phase` descriptor and the registry (5.4); builds a run's spec (writable, protected, wrap-up writable, rules, model, effort) from it | 450 |
 | `watch.py` | The run watcher shared by Claude and agy runs: wrap-up and kill rules, silent thinking, runaway, lost connection, PAUSE, the user | 350 |
 | `claude.py` | A Claude Code run: settings and gate files, the process, the stream reader, the transcript folder | 650 |
-| `agy.py` | An Antigravity (Gemini) run: its gate hook, its settings, its quota reading, its log checks | 500 |
+| `agy.py` | An Antigravity (Gemini) run: its gate hook, its settings (with a whole path for every file in the run's folders that a deny rule covers, since agy ignores a wildcard), its quota reading, its log checks | 1,100 |
+| `patterns.py` | How a deny rule's path is read: the one reading for replies, strict copies and Gemini's runs | 300 |
 | `bases.py` | Shared starts (save a base, fork it for a group's steps) and keep-warm pings | 400 |
 | `activity.py` | The user's activity (heartbeat, transcripts, minus the app's own run folders), the internet check, finding `claude.exe` | 300 |
 | `wsl.py` | WSL2 Ubuntu helpers: Windows/Linux path conversion, running script files via `wsl.exe`, stopping Ubuntu runs, transcript root, setup scripts | 300 |
@@ -343,7 +344,7 @@ moons, the message box). Compiled into `v2\web\static\`.
 | Folder | What it holds |
 |---|---|
 | `v2\prompts\` | The prompt templates. v1's are the starting point: each is reread and kept where it is already the best answer, and every prompt gets the shared rules (FEATURES finding 7). The inline prompt texts in v1's idle_runner.py move into the templates of their flow |
-| `v2\hooks\` | `gate.py`, `agy_gate.py`, `heartbeat.py`, `statusline.py`. v1's are small and tested; copied with their tests, with `heartbeat.py` and `statusline.py` resolving v2's data root from `--data <root>`, `THINKERER_DATA` or `v2\local.toml` (never `parents[2]`) and importing from `v2\thinkerer\` |
+| `v2\hooks\` | `gate.py`, `agy_gate.py`, `heartbeat.py`, `statusline.py`. v1's are small and tested; copied with their tests, `agy_gate.py` with v2's own refusals (a covered file, a command that asks to leave the sandbox, everything when the gate file can't be read), and with `heartbeat.py` and `statusline.py` resolving v2's data root from `--data <root>`, `THINKERER_DATA` or `v2\local.toml` (never `parents[2]`) and importing from `v2\thinkerer\` |
 | `v2\thinkerer\migrate\` | `v1.py` (reads v1's layout), `forward.py`, `reverse.py`, `facts.py`, `copy_data.py`, `seed.py` (timelines from v1 files) |
 | `v2\thinkerer\shadow\` | The side-by-side comparison (section 10) |
 | `v2\blocks\phone-sync\` | The phone block (section 11) |
@@ -1330,7 +1331,11 @@ side stays Python's standard library only.
   never over a file changed since.
 - **Runs:** v1's gate, deny rules, never-read lists, `extra_deny`, strict privacy (never to Gemini
   unless `allow_gemini = true`, and the copy check), the Ubuntu sandbox with its network rule,
-  `IDLE_RUNNER=1` for agy, no questions, wrap-up and kill. While building, the internet is the package
+  `IDLE_RUNNER=1` for agy, no questions, wrap-up and kill. **A run with a terminal never has a file in its folder that a
+  deny rule or a never-read list covers:** the runner takes it out before the run and puts it back after, or the run doesn't
+  start. Ubuntu's sandbox hides only the exact spelling of a path, and Windows' disk opens `NOTE.TXT` for `note.txt`, so a
+  command could still read it (tried with Claude and Gemini on 2026-12-25; nothing outside the run's folder could be read in
+  any spelling). While building, the internet is the package
   hosts only by default (and, for Android, Google's Maven, Gradle's plugins and `localhost`). The open internet
   is used only when the plan says why and the guide book asks (RECIPE 14.4, E58). Every run uses its own per-run gate file
   (never shared across concurrent lanes), and its writable globs come from its phase descriptor as
