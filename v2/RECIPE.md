@@ -1251,6 +1251,8 @@ other. One path joins them, so that they don't each ask questions of their own:
 3. **The pretend user,** a run that answers as the user would, takes the open points. For each it says how sure it is and what it knows it from.
 4. **The user gets only what is left:** at most seven points, the ones that change the app most first, as drawings where they can be seen. "You
    decide" is always an answer. What is under 3.3 (money, privacy, deleting, installing) is always asked.
+   The drawings are plain sketches of what is on the screen and where, without colours or style. The look still comes last (14.2), after the user has
+   tried the app.
 5. **The planner decides the small things alone,** and lists them.
 6. The proposal and the guide book follow. In the guide book each point says whether the user **said** it, v2 **knew** it (and from what), or v2
    **decided** it.

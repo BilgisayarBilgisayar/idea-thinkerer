@@ -852,7 +852,7 @@ RECIPE 20.7 and 20.8 say what happens and why. Here is how the app does it.
   shown. `known.json` says whether its kind counts as known (9 of the last 10 right); only then does a sure answer settle it. A program,
   not the run, applies this, and it never settles a point of a kind in RECIPE 3.3.
 - **What is left**, at most 7 points, is a stage in Needs you (section 7, urgency 5, with the proposals) and stands on the idea's page as buttons, the
-  likely answer first and "You decide" last. A point that can be seen gets up to four drawings, made as the look picker's are (8.3). More than 7:
+  likely answer first and "You decide" last. A point that can be seen gets up to four drawings: plain sketches of what is on the screen and where, in grey, never a look (looks come last: 8.3). More than 7:
   the rest are decided and listed. The proposal waits for the answers; "Just write it" skips them.
 - **Play it in words** (a name proposed, not confirmed): a run in the reply lane (5.6) answers as the app would and writes nothing. What came
   of it is added to the points as `said`.
