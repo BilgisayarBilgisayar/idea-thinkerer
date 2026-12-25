@@ -475,7 +475,8 @@ def fresh_quota(state: Path, now: float, read: Callable[[], str | None], *,
     reading, however old up to a week (call 4: v1 gave none, so a job waited with a known reading; the windows
     carry their reset times, and `quota_gate` ignores one that has reset); never one over a week old: then None.
     A save that fails (a lock not had within `timeout` seconds, a full disk) still returns the new reading and
-    leaves the old file."""
+    leaves the old file. agy is asked without the lock, so another lane may have saved a newer reading meanwhile: that
+    one stays in the file (`agy._save_reading`'s rule; G3 fix check)."""
     saved = _saved_quota(state, now)
     if saved is not None and abs(saved[1]) < QUOTA_EVERY:
         return saved[0]
@@ -485,7 +486,10 @@ def fresh_quota(state: Path, now: float, read: Callable[[], str | None], *,
         return saved[0] if saved is not None else None
     try:
         with files.lock(state / "locks" / "gemini-usage.lock", stale_after=QUOTA_LOCK_STALE, timeout=timeout):
-            files.write_json(state / "gemini_usage.json", new)
+            held = files.read_json(state / "gemini_usage.json", None)
+            held_at = _number(held.get("at")) if isinstance(held, dict) else None
+            if held_at is None or not now < held_at <= now + QUOTA_EVERY:
+                files.write_json(state / "gemini_usage.json", new)
     except (files.Locked, OSError):
         pass
     return new

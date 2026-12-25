@@ -103,6 +103,42 @@ class Rules(unittest.TestCase):
                           f"read_file({wsl.to_linux((w / 'outputs' / 'x.csv').resolve())})"])
         self.assertEqual(agy.translate_deny(["Read(//c/a/**)"], w, True), ["read_file(/mnt/c/a)"])
 
+    def test_a_rule_from_the_home_folder_is_under_the_home_on_either_side(self) -> None:
+        """R019 (G3 fix check, `safety`): `Read(~/.ssh/**)` is Claude Code's rule for the home folder. It is never a
+        folder named "~" under the run's: on Windows it is the user's home; in Ubuntu it is Ubuntu's home and the Windows
+        one, as Ubuntu sees it. A file whose name only starts with "~" is not a home rule."""
+        w, home = Path("C:\\w"), Path("C:\\Users\\me")
+        self.assertEqual(agy.translate_deny(["Read(~/.ssh/**)", "Read(~/keys/*.pem)", "Read(~)"], w, False, home=home),
+                         ["read_file(C:\\Users\\me\\.ssh)", "read_file(C:\\Users\\me\\keys\\*.pem)",
+                          "read_file(C:\\Users\\me)"])
+        self.assertEqual(agy.translate_deny(["Read(~/.ssh/**)", "Read(~/**)"], w, True, home=home, ubuntu_home="/home/u"),
+                         ["read_file(/home/u/.ssh)", "read_file(/mnt/c/Users/me/.ssh)",
+                          "read_file(/home/u)", "read_file(/mnt/c/Users/me)"])
+        self.assertEqual(agy.translate_deny(["Read(/~$draft.docx)"], w, False, home=home), ["read_file(C:\\w\\~$draft.docx)"])
+
+    def test_a_home_rule_without_ubuntus_home_stops_the_run(self) -> None:
+        """R019 (G3 fix check, `safety`): when Ubuntu's home isn't known a home rule can't be kept, so there are no
+        settings to run with; a run without such a rule is not affected."""
+        with support.temp_root() as root:
+            for unknown in (None, "", "home/u"):
+                with self.assertRaises(ValueError):
+                    agy.run_settings(spec(root / "w", ubuntu=True, deny=["Read(~/.ssh/**)"]), home=root, ubuntu_home=unknown)
+            self.assertTrue(agy.run_settings(spec(root / "w", ubuntu=True), home=root))
+
+    def test_absolute_and_wildcard_rules_point_where_claude_codes_do(self) -> None:
+        """R019 (G3 fix check): `//etc/...` is Ubuntu's `/etc/...`, with one slash; a rule with a wildcard keeps its
+        starting point (the project's top, a drive); one that starts nowhere (`**/*.env`) stays as it is."""
+        w = Path("C:\\w")
+        self.assertEqual(agy.translate_deny(["Read(//etc/ssl/**)", "Read(//etc/*.conf)"], w, True),
+                         ["read_file(/etc/ssl)", "read_file(/etc/*.conf)"])
+        rules = ["Read(/raw/*.csv)", "Read(./raw/a?.csv)", "Read(C:/x/*.mat)", "Read(**/*.env)"]
+        self.assertEqual(agy.translate_deny(rules, w, False),
+                         ["read_file(C:\\w\\raw\\*.csv)", "read_file(C:\\w\\raw\\a?.csv)", "read_file(C:\\x\\*.mat)",
+                          "read_file(**/*.env)"])
+        self.assertEqual(agy.translate_deny(rules, w, True),
+                         ["read_file(/mnt/c/w/raw/*.csv)", "read_file(/mnt/c/w/raw/a?.csv)", "read_file(/mnt/c/x/*.mat)",
+                          "read_file(**/*.env)"])
+
     def test_protected_files_as_write_denials(self) -> None:
         """R019: a folder's wildcard stands for the folder; other wildcards are left to the gate; Ubuntu paths in Ubuntu."""
         got = agy.protected_deny(["C:\\w\\a\\*", "C:\\w\\b.md", "C:\\w\\d\\*.png", ""], True)
@@ -317,6 +353,17 @@ class Good(Go):
             self.assertEqual(Path(cur["log"]), Path(r.log))
             hooks = json.loads((root / "hooks.json").read_text(encoding="utf-8"))
             self.assertEqual(hooks[agy.HOOK_NAME], agy.hook_entry(support.CODE, claude.hook_python()))
+
+    def test_a_home_rule_reaches_agy_as_the_home_folder(self) -> None:
+        """R019 (G3 fix check, `safety`): the settings agy is started with deny the home folder a `~` rule names; in Ubuntu
+        without a known home such a run never starts, and leaves nothing."""
+        with support.temp_root() as root:
+            kw = {"deny": ["Read(~/.ssh/**)"]}
+            _, r = self.go(root, spec_kw=kw, home=root / "me")
+            self.assertIn(f"read_file({(root / 'me').resolve() / '.ssh'})", echo(r)["settings"]["permissions"]["deny"])
+            ctx, r = self.go(root, spec_kw={**kw, "ubuntu": True}, ubuntu={"ready": True}, home=root / "me")
+            self.assertEqual(r.stop, f"{agy.UNREACHED}: a deny rule names the home folder, and Ubuntu's isn't known")
+            self.nothing_left(ctx)
 
     def test_the_log_holds_every_line_of_the_stream(self) -> None:
         """G026: each line of the stream is logged as {"t", "msg"}, the first is agy's init."""

@@ -107,37 +107,49 @@ def find_agy(home: Path | None = None) -> str | None:
     return None
 
 
-def _rule_path(raw: str, cwd: Path, ubuntu: bool) -> str:
-    """Turn a Claude Read(...) path into an agy read_file(...) path (absolute where possible)."""
+def _under(base: Path, rel: str) -> Path:
+    """`rel` under `base`. The base is resolved; a path with a wildcard names no one place, so it isn't resolved further."""
+    whole = base.resolve() / rel.lstrip("/")
+    return whole if "*" in rel or "?" in rel else whole.resolve()
+
+
+def _rule_paths(raw: str, cwd: Path, ubuntu: bool, home: Path | None, ubuntu_home: str | None) -> list[str]:
+    """Turn a Claude Read(...) path into agy read_file(...) paths (absolute where possible). One path, except a home rule
+    in Ubuntu: Ubuntu's home and the Windows one, as Ubuntu sees it. `home` is the user's Windows home unless given. A
+    home rule in Ubuntu without a known `ubuntu_home` is a ValueError: a run never starts with a rule it can't keep."""
+    path: Callable[[Path | str], str] = wsl.to_linux if ubuntu else str
     p = raw.strip().replace("\\", "/")
     while p.endswith("/**") or p.endswith("/*"):
         p = p[:-3] if p.endswith("/**") else p[:-2]
-    m = re.match(r"^//([A-Za-z])(/.*)?$", p)
+    if p == "~" or p.startswith("~/"):          # v1 made it "<run folder>/~/...", which protected nothing (G3 fix check)
+        windows = path(_under(home if home is not None else Path.home(), p[1:]))
+        if not ubuntu:
+            return [windows]
+        if not ubuntu_home or not ubuntu_home.startswith("/"):
+            raise ValueError("a deny rule names the home folder, and Ubuntu's isn't known")
+        return [ubuntu_home.rstrip("/") + p[1:], windows]
+    m = re.match(r"^//([A-Za-z])(/.*)?$", p) or re.match(r"^([A-Za-z]):(/.*)$", p)
     if m:
-        win = f"{m.group(1).upper()}:{(m.group(2) or '/').replace('/', chr(92))}"
-        return wsl.to_linux(win) if ubuntu else win
+        return [path(f"{m.group(1).upper()}:{(m.group(2) or '/').replace('/', chr(92))}")]
     if p.startswith("./"):
-        p = p[2:]
-    if "*" in p or "?" in p:
-        return p
-    if re.match(r"^[A-Za-z]:/", p):
-        win = p.replace("/", "\\")
-        return wsl.to_linux(win) if ubuntu else win
-    if p.startswith("//"):
-        return p if ubuntu else str((cwd / p.lstrip("/")).resolve())
+        p = p[1:]
+    if not p.startswith("/") and ("*" in p or "?" in p):
+        return [p]                              # `**/*.env`: anywhere, so it has no starting point to spell out
+    if p.startswith("//") and ubuntu:
+        return ["/" + p.lstrip("/")]
     # One leading "/" is Claude Code's "from the project's top" (`Read(/raw_data/**)`), on either side: in Ubuntu it is
     # the run's folder's /mnt path, never Ubuntu's root (G3 check M2; v1 kept "/raw_data", which protected nothing).
-    resolved = (cwd / p.lstrip("/")).resolve()
-    return wsl.to_linux(resolved) if ubuntu else str(resolved)
+    return [path(_under(cwd, p))]
 
 
-def translate_deny(deny: list[str], cwd: Path, ubuntu: bool) -> list[str]:
+def translate_deny(deny: list[str], cwd: Path, ubuntu: bool, *, home: Path | None = None,
+                   ubuntu_home: str | None = None) -> list[str]:
     """Translate Claude permission deny rules (Read(...), Bash(...)) to agy's rules. Any other rule is dropped."""
     out: list[str] = []
     for rule in deny:
         m = re.fullmatch(r"\s*Read\((.+)\)\s*", rule)
         if m:
-            out.append(f"read_file({_rule_path(m.group(1), cwd, ubuntu)})")
+            out += [f"read_file({p})" for p in _rule_paths(m.group(1), cwd, ubuntu, home, ubuntu_home)]
             continue
         m = re.fullmatch(r"\s*Bash\((.+)\)\s*", rule)
         if m:
@@ -170,9 +182,10 @@ def temp_deny(ubuntu: bool, temp: Path | None = None) -> list[str]:
     return [f"read_file({win_temp})"]
 
 
-def run_settings(spec: RunSpec) -> dict[str, Any]:
-    """Per-run agy settings (`--settings`, never saved to the user's agy settings; R019)."""
-    deny = temp_deny(spec.ubuntu) + translate_deny(spec.deny, spec.cwd, spec.ubuntu)
+def run_settings(spec: RunSpec, *, home: Path | None = None, ubuntu_home: str | None = None) -> dict[str, Any]:
+    """Per-run agy settings (`--settings`, never saved to the user's agy settings; R019). `home` (the user's, unless
+    given) and `ubuntu_home` are what a deny rule's `~` stands for."""
+    deny = temp_deny(spec.ubuntu) + translate_deny(spec.deny, spec.cwd, spec.ubuntu, home=home, ubuntu_home=ubuntu_home)
     deny += protected_deny(spec.protected, spec.ubuntu)
     deny += ["unsandboxed(*)", "mcp(*)", "execute_url(*)"]     # execute_url: the browser subagent
     if not spec.shell:
@@ -623,13 +636,14 @@ def run(ctx: Context, spec: RunSpec, cfg: Mapping[str, Any], *, before: dict[str
         test_wrap_after: float | None = None, test_kill_after: float | None = None,
         popen: Callable[..., subprocess.Popen[bytes]] = subprocess.Popen, poll: float = 2.0,
         read_quota: Callable[[], dict[str, Any] | None] | None = None,
-        last_activity: Callable[[], float | None] | None = None) -> RunResult:
+        last_activity: Callable[[], float | None] | None = None, home: Path | None = None) -> RunResult:
     """Run agy and watch it (v1's `gemini_run.run`): the same contract as `claude.run`. `before` is the quota reading the
     decision used; `five_cap` the player's 5-hour limit (percent), which is the settings' for `spec.meta["player"]`
     (Gemini unless said) when not given. With `read_quota` the quota is read every `QUOTA_CHECK_EVERY` seconds, and the run
     wraps up at the cap. Unlike a Claude run, a wrap-up ends the process at once (v1). `watch_user` (v1 ignored it: Gemini's
     quota isn't Claude's) makes the user's use of Claude Code a reason to wrap up, as for a Claude run; `last_activity`
-    gives that use (default: `activity.last_activity`, as `claude.run`'s; G3 check S7).
+    gives that use (default: `activity.last_activity`, as `claude.run`'s; G3 check S7). `home` is what `~` in a deny
+    rule stands for on Windows (the user's, unless given).
 
     A run that can't start (no agy, Ubuntu not ready, a hooks file that can't be changed, no free run id, a process that
     won't start) ends with an "error:" stop and leaves nothing behind; those are not tries of the task. A start without
@@ -659,6 +673,10 @@ def run(ctx: Context, spec: RunSpec, cfg: Mapping[str, Any], *, before: dict[str
     problem = _hook_problem(ctx, spec, state, hooks_file)
     if problem:
         return refused(f"{UNREACHED}: {problem}", first_id)
+    try:
+        settings = run_settings(spec, home=home, ubuntu_home=(state or {}).get("home"))
+    except ValueError as err:                       # a deny rule that can't be kept: no run
+        return refused(f"{UNREACHED}: {err}", first_id)
 
     try:
         claimed = claude.claim_run(ctx, spec.kind, started)
@@ -676,7 +694,6 @@ def run(ctx: Context, spec: RunSpec, cfg: Mapping[str, Any], *, before: dict[str
         claude.remove_run_files(rf)
 
     try:
-        settings = run_settings(spec)
         files.write_json(rf.settings, settings)
         files.write_json(rf.gate, gate_state(spec))
         cmd = command(exe_list, spec, agy_log, cfg, settings, rf.settings, model=model, ubuntu=state)

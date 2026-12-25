@@ -774,6 +774,23 @@ class SavedQuota(unittest.TestCase):
             files.write_json(state / "gemini_usage.json", {"at": NOW + 10 * 24 * 3600, "five_hour": {}})
             self.assertIsNone(quota.fresh_quota(state, NOW, lambda: None))
 
+    def test_a_newer_reading_saved_meanwhile_is_kept(self) -> None:
+        """G025 (G3 fix check): agy is asked without the lock, so another lane can save a newer reading while this one
+        waits for its answer. That one stays in the file; this lane still gets its own. One from further ahead than
+        `QUOTA_EVERY` is from a clock that went back, and is replaced; so is an older one."""
+        for ahead, kept in ((5, True), (quota.QUOTA_EVERY, True), (quota.QUOTA_EVERY + 1, False), (-5, False)):
+            with self.subTest(ahead=ahead), support.temp_root() as state:
+                path = state / "gemini_usage.json"
+
+                def read() -> str:
+                    files.write_json(path, {"at": NOW + ahead, "five_hour": {"used": 80.0}})
+                    return self.text
+
+                got = quota.fresh_quota(state, NOW, read)
+                assert got is not None
+                self.assertEqual(got["at"], NOW)
+                self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["at"], NOW + ahead if kept else NOW)
+
     def test_a_save_that_fails_still_gives_the_new_reading(self) -> None:
         """G025: a lock that can't be had, or a state folder that can't be written, leaves the old file and the
         reading is still returned (it is a cache)."""
