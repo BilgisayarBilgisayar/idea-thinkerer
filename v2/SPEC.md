@@ -201,7 +201,7 @@ code path re-renders `MAP.md` or `GUIDE.md` unless it means to change them.
 | `state\gate-<run_id>.json`, `state\settings-<run_id>.json` | per-run gate and settings files, deleted when the run ends (so concurrent main and reply runs never overwrite each other's gate) | engine.claude, engine.agy |
 | `state\shadow\<date>.jsonl` | one record per shadow pass (section 10) | shadow |
 | runs.json entry: `app`, `work`, `phase`, `cost_key`, `lane` | the app and work it ran on, its phase, its cost type, `main` or `reply` | engine.trigger, from the task |
-| runs.json entry: `model_id`, `program` (E67), `past_pace` (E66) | the full id of the model that answered (from the stream's first event; `model` stays the name that was asked for), the program with its version (`claude 2.1.357`, `agy 1.5.30`), and `past_pace: true` on reply runs that started past the weekly pace line | engine.claude, engine.agy, engine.lanes |
+| runs.json entry: `model_id`, `program` (E67), `past_pace` (E66) | the full id of the model that answered (from the first answer event, falling back to the init event; `model` stays the name that was asked for), the program with its version (`claude 2.1.357`, `agy 1.5.30`), and `past_pace: true` on reply runs that started past the weekly pace line | engine.claude, engine.agy, engine.lanes |
 | `current_run.json`: `app`, `work` | the same, for "Right now" | engine.claude, engine.agy |
 | `ideas\shelf.md` | `- line (from Claude, date)` bullets (D2, E30) | flows.proposal |
 | `state\notified.json` | `{stage key: epoch}`: the waiting stages a notification was shown for (E32) | engine.notify |
@@ -514,7 +514,8 @@ question, a request, a change, a note). Inside the action's `journal` lock (5.10
 While a reply is pending or `current_reply.json` is live for an app or idea, the main pass leaves the task its
 message queued (the same kind and target as the action's `task`, 5.10; for an approved idea that is its whole building,
 as v1 pauses it while a change waits) for the next pass, so a plain question isn't picked up mid-reply. The reply's process puts its PID in the guard as soon as it starts, before it waits for the
-lane (up to 10 minutes, below), and the guard counts as long as that process lives. A guard no process took over within
+lane (up to 10 minutes, below), and the guard counts while that process lives (and for at most 30 minutes, so a reused
+PID after a crash can never hold work for good). A guard no process took over within
 30 seconds counts for nothing. It is cleared when the reply is settled (not when its run ends: until then the main pass
 could still start the work that a plain question is about to take back), when a gate holds the reply, and when the process
 ends.
@@ -610,7 +611,7 @@ the work itself already answered the message before a delayed reply runs, the st
 - `Outcome: question`: the change or request is marked as asking (`waits_for: user`). Its run waits
   for the user's answer, so a change run isn't spent on an unclear wish, and Needs you shows it. The
   user's next message clears this mark so the work can proceed.
-- `Do it now: yes` (only with `Outcome: confirm`), or the user presses **Do it now instead** under a
+- `Do it now: yes` (only with `Outcome: confirm`, and only when an answered message itself queued a task), or the user presses **Do it now instead** under a
   reply: validates `(kind, target)` against the queue (E29/R059) and starts the work's next task with
   `--force --only <kind> --target <app>`, within the limits, as v1's "Do it now" does. The timeline
   says "Doing it now, as you asked."
@@ -765,7 +766,7 @@ class Flow(Protocol):
     name: str
     def things(self, ctx) -> Iterable[Thing]: ...           # what it tracks: ideas, works, apps, requests...
     def stage(self, ctx, thing) -> Stage: ...
-    def tasks(self, ctx) -> list[Task]: ...
+    def tasks(self, ctx, cfg, now) -> list[Task]: ...
 
 @dataclass
 class Stage:

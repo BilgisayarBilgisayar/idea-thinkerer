@@ -26,7 +26,7 @@ from thinkerer.engine.decide import Task  # noqa: E402
 from thinkerer.engine.phases import Phase, RunResult, RunSetup, RunSpec, Settled  # noqa: E402
 from thinkerer.engine.usage import Reading, Window  # noqa: E402
 from thinkerer.flows import reply  # noqa: E402
-from thinkerer.store import apps, runs, state, timeline  # noqa: E402
+from thinkerer.store import apps, runs, state, timeline, work as work_store  # noqa: E402
 
 NOW = support.NOW
 HOUR = 3600
@@ -193,19 +193,27 @@ class DoItNow(Passes):
 
 class RightNow(Passes):
     def test_what_runs_and_what_ran_last(self):
-        """E13: this app's live runs in both lanes, and its newest real run of the last 6 hours."""
-        for lane, app in (("main", "demo"), ("reply", "other")):
-            runs.write_current(self.ctx, lane, {"run_id": "r", "pid": os.getpid(), "app": app, "title": f"on {app}", "kind": "x",
-                                                "target": app, "started": NOW})
+        """E13: live runs in both lanes (main first), and newest real run of the last 6 hours, for an app and an idea."""
+        for lane, app in (("main", "demo"), ("reply", "demo")):
+            runs.write_current(self.ctx, lane, {"run_id": lane, "pid": os.getpid(), "app": app, "title": f"{lane} on {app}",
+                                                "kind": "reply" if lane == "reply" else "execute", "target": app,
+                                                "started": NOW})
         runs.append(self.ctx, record("20270115-010000-execute", title="old", ended=NOW - 6 * HOUR),
                     record("20270115-020000-execute", title="new", ended=NOW - 6 * HOUR + 1),
                     record("20270115-030000-warm", title="ping", kind="warm", cost_key="warm", ended=NOW - 5),
-                    record("20270115-040000-execute", title="theirs", app="other", target="other", ended=NOW - 5))
+                    record("20270115-040000-reply", title="idea reply", kind="reply", cost_key="reply", lane="reply",
+                           app=None, target="idea-1", ended=NOW - 10),
+                    record("20270115-040500-execute", title="theirs", app="other", target="other", ended=NOW - 5))
         got = api.activity(self.ctx, NOW, app="demo")
-        self.assertEqual([r["title"] for r in got.now], ["on demo"])
+        self.assertEqual([r["title"] for r in got.now], ["main on demo", "reply on demo"])
         self.assertEqual(got.last["title"], "new")
         self.assertEqual(api.activity(self.ctx, NOW + 1, app="demo").last, None)
+        self.assertEqual(api.activity(self.ctx, NOW, idea="idea-1").last["title"], "idea reply")
         self.assertEqual(api.activity(self.ctx, NOW, app="nobody"), api.Activity([], None))
+        with self.assertRaises(ValueError):
+            api.activity(self.ctx, NOW)
+        with self.assertRaises(ValueError):
+            api.activity(self.ctx, NOW, app="demo", idea="idea-1")
 
 
 class WhoAnswered(Passes):
@@ -232,8 +240,8 @@ class WhoAnswered(Passes):
         self.assertEqual((rec["model"], rec["model_id"], rec["program"]), ("opus", "claude-other-1", "claude 9.8.7"))
         self.assertIsNone(record("20270115-010000-execute").model_id)
 
-    def test_agys_version(self):
-        """E67: one line of `agy --version`; none when it doesn't answer."""
+    def test_agys_version_and_stream_model(self):
+        """E67: agy --version, wsl.check's agy_version, and agy.run reading init.model and program."""
         def run(cmd, **kw):
             self.assertEqual(cmd[-1], "--version")
             return subprocess.CompletedProcess(cmd, 0, "1.6.4\n", "")
@@ -244,6 +252,34 @@ class WhoAnswered(Passes):
         self.assertEqual(agy.version(exe=["C:\\a\\agy.exe"], run=run), "1.6.4")
         self.assertIsNone(agy.version(exe=["C:\\b\\agy.exe"], run=broken))
         self.assertIn("agy_version=", wsl.CHECK_SCRIPT)
+        wsl_out = (f"home=/home/u\nclaude=yes\nbwrap=yes\nsocat=yes\npython3=yes\nlogin={int(NOW)}\n"
+                   "agy=yes\nagy_version=1.6.4\n").encode("utf-8")
+        checked = wsl.check(self.ctx, NOW, run=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, wsl_out, b""))
+        self.assertEqual(checked.get("agy_version"), "1.6.4")
+        fake_agy = self.root / "fake_agy.py"
+        fake_agy.write_text(
+            "import json, sys\n"
+            "args = sys.argv[1:]\n"
+            "if args == ['--version']:\n"
+            "    print('1.6.4')\n"
+            "    sys.exit(0)\n"
+            "sys.stdin.read()\n"
+            "log = args[args.index('--log-file') + 1]\n"
+            "open(log, 'w', encoding='utf-8').write(\n"
+            "    'CLI settings initialized: toolPermission=proceed-in-sandbox\\n'\n"
+            "    'Print mode: enabling terminal sandbox for this session\\n'\n"
+            "    'Print mode: applying agent mode accept-edits\\n')\n"
+            "print(json.dumps({'event': 'init', 'conversation_id': 'c1', 'init': {'model': 'gemini-4-neon-high'}}), flush=True)\n"
+            "print(json.dumps({'event': 'result', 'result': {'status': 'SUCCESS', 'response': 'ok'}}), flush=True)\n",
+            encoding="utf-8")
+        work_dir = self.root / "agy_work"
+        work_dir.mkdir()
+        hooks_file = self.root / "hooks.json"
+        spec = RunSpec(kind="execute", prompt="p", cwd=work_dir, tools=["Read"], model="gemini-4-neon-high",
+                       effort="high", writable=[], wrap_up_writable=[], wrap_up_message="w")
+        res = agy.run(self.ctx, spec, self.ctx.config, before=None, model="gemini-4-neon-high",
+                      exe=[sys.executable, str(fake_agy)], hooks_file=hooks_file, poll=0.05)
+        self.assertEqual((res.model_id, res.program), ("gemini-4-neon-high", "agy 1.6.4"))
 
     def test_a_home_that_is_not_text_refuses_the_run(self):
         """G3-check's note: a rule that can't be kept is the same refusal as before, not a crash."""
@@ -252,16 +288,23 @@ class WhoAnswered(Passes):
                 agy.translate_deny(["Read(~/secret)"], self.root, True, ubuntu_home=home)
 
     def test_calibrate_groups_by_the_model_that_answered(self):
-        """E67: two versions of one name are two rows; an old record keeps the name it has."""
+        """E67: two versions of one name are two rows; model_name and calibrate's column width follow."""
         runs.append(self.ctx, record("20270115-010000-execute", model_id="claude-sonnet-9-1"),
                     record("20270115-020000-execute", model_id="claude-sonnet-9-2"), record("20270115-030000-execute"))
+        self.assertEqual(runs.model_name({"model": "sonnet", "model_id": "claude-sonnet-9-1"}), "claude-sonnet-9-1")
+        self.assertEqual(runs.model_name({"model": "sonnet"}), "sonnet")
+        self.assertEqual(runs.model_name({}), "?")
         self.assertEqual([r["model"] for r in calibrate.rows(self.ctx, self.ctx.config)],
                          ["claude-sonnet-9-1", "claude-sonnet-9-2", "sonnet"])
         self.assertEqual(runs.latest_model_id(self.ctx, "sonnet"), "claude-sonnet-9-2")
         self.assertIsNone(runs.latest_model_id(self.ctx, "opus"))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            calibrate.main(self.ctx)
+        self.assertIn("claude-sonnet-9-1", out.getvalue())
 
     def test_a_shared_start_of_another_version_is_not_used(self):
-        """E67, RECIPE 19.4: a cache belongs to one model version."""
+        """E67, RECIPE 19.4: a cache belongs to one model version; step_base, settle_base and warm_base enforce it."""
         base = {"id": "0123abcd-0000", "brief": "01-03-brief.md", "model": "sonnet", "effort": "high", "created": NOW - 600,
                 "used": NOW - 60, "model_id": "claude-sonnet-9-1"}
 
@@ -276,11 +319,31 @@ class WhoAnswered(Passes):
         self.assertTrue(usable(old))
         full = {**base, "model": "claude-sonnet-9-2"}
         self.assertFalse(usable(full, model="claude-sonnet-9-2"))
+        # settle_base and warm_base drop the saved base when a different model_id answers
+        wdir = self.root / "projects" / "demo" / "work" / "w1"
+        (wdir / "steps").mkdir(parents=True)
+        (wdir / "app").mkdir()
+        (wdir / "steps" / "01-03-brief.md").write_text("# Brief\n", encoding="utf-8")
+        (wdir / "PROGRESS.md").write_text("State: ACTIVE\n- [ ] 01 a\n- [ ] 02 b\n", encoding="utf-8")
+        work_store.save_item(wdir, {"id": "w1", "app": "demo", "kind": "app", "base_session": dict(base)})
+        work = work_store.load_work(self.ctx, "demo", "w1")
+        bases.settle_base(self.ctx, work, dict(base), RunResult("20270115-080001-execute", "finished", NOW, NOW + 5,
+                                                                exit_code=0, session_id="s", model_id="claude-sonnet-9-2"),
+                          False, roots=[])
+        self.assertNotIn("base_session", work_store.load_item(wdir))
+        work_store.save_item(wdir, {"id": "w1", "app": "demo", "kind": "app", "base_session": dict(base)})
+        work = work_store.load_work(self.ctx, "demo", "w1")
+        warm_rec = bases.warm_base(
+            self.ctx, work, dict(base), self.ctx.config, title="Demo", roots=[],
+            run=lambda spec: RunResult("20270115-080002-warm", "finished", NOW, NOW + 5, exit_code=0, session_id="s2",
+                                       model_id="claude-sonnet-9-2", program="claude 9.8.7"))
+        self.assertNotIn("base_session", work_store.load_item(wdir))
+        self.assertEqual((warm_rec.model_id, warm_rec.program), ("claude-sonnet-9-2", "claude 9.8.7"))
 
 
 class FromAReply(Passes):
     def test_yes_starts_it_after_the_guard_is_gone(self):
-        """E10: a reply that says yes starts the queued work; the new pass must not find the guard."""
+        """E10, E67: a reply that says yes starts the queued work, records model_id/program, and notes NotNow."""
         usage.save(self.ctx.state, reading())
         reply.send(self.ctx, DEMO, "make it dark, right away", task={"kind": "project_change", "target": "demo"},
                    spawn=lambda cmd: None)
@@ -289,7 +352,8 @@ class FromAReply(Passes):
         def answer(ctx, spec, cfg, **kw):
             (spec.cwd / "reply.md").write_text("What I understood: x\nAnswer: none\nWhat will happen: y\nOutcome: confirm\n"
                                                "Do it now: yes\nRule: none\n", encoding="utf-8")
-            return RunResult("20270115-080001-reply", "finished", NOW, NOW + 9, exit_code=0, session_id="s")
+            return RunResult("20270115-080001-reply", "finished", NOW, NOW + 9, exit_code=0, session_id="s",
+                             model_id="claude-opus-9-1", program="claude 9.8.7")
 
         def start(ctx, kind, target, **kw):
             seen.append((kind, target, lanes.busy(ctx, NOW), (ctx.state / "reply.lock").exists()))
@@ -299,6 +363,21 @@ class FromAReply(Passes):
             reply.run(self.ctx, "demo", self.hooks(("project_change", "demo")), world, lane_wait=0.0)
         self.assertEqual(seen, [("project_change", "demo", {}, False)])
         self.assertEqual(timeline.read(self.ctx, app="demo")[-1]["text"], "Doing it now, as you asked.")
+        rec = runs.load(self.ctx)[-1]
+        self.assertEqual((rec["model_id"], rec["program"]), ("claude-opus-9-1", "claude 9.8.7"))
+        # Do it now: yes on a plain message that queued no task does not auto-force an unrelated queued task
+        seen.clear()
+        reply.send(self.ctx, DEMO, "just a note", spawn=lambda cmd: None)
+        with mock.patch.object(api, "start_task", start):
+            reply.run(self.ctx, "demo", self.hooks(("project_change", "demo")), world, lane_wait=0.0)
+        self.assertEqual(seen, [])
+        # When do_now refuses (paused -> NotNow), its sentence goes in the timeline as an app note
+        reply.send(self.ctx, DEMO, "do it now please", task={"kind": "project_change", "target": "demo"},
+                   spawn=lambda cmd: None)
+        with mock.patch.object(reply, "do_now", side_effect=reply.NotNow("Another run is going now; this one comes in the next idle session.")):
+            reply.run(self.ctx, "demo", self.hooks(("project_change", "demo")), world, lane_wait=0.0)
+        self.assertEqual(timeline.read(self.ctx, app="demo")[-1]["text"],
+                         "Another run is going now; this one comes in the next idle session.")
 
 
 if __name__ == "__main__":

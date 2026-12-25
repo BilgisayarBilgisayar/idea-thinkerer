@@ -21,9 +21,9 @@ PLACEHOLDER_NAMES = {"public", "default", "all users", "you", "me"}
 ALLOWED_EMAILS = {"noreply@anthropic.com"}
 ALLOWED_EMAIL_DOMAINS = ("example.com", "example.org")
 
-# a drive letter, /mnt/<drive> or /<drive>, then Users, then a name; slashes either way
-USER_PATH = re.compile(r"(?:(?<![A-Za-z])[A-Za-z]:[\\/]|/mnt/[A-Za-z]/|(?<![A-Za-z0-9_])/[A-Za-z]/)"
-                       r"Users[\\/]([^\\/\s\"'`,;)\]>]*)", re.IGNORECASE)
+# a drive letter, /mnt/<drive> or /<drive>, then Users, then a name; slashes either way (including JSON-escaped \\)
+USER_PATH = re.compile(r"(?:(?<![A-Za-z])[A-Za-z]:[\\/]+|/mnt/[A-Za-z]/|(?<![A-Za-z0-9_])/[A-Za-z]/)"
+                       r"Users[\\/]+([^\\/\s\"'`,;)\]>]*)", re.IGNORECASE)
 # the domain is dotted and ends in letters, so a proxy address (user:pass@127.0.0.1) isn't an email
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})(?![A-Za-z0-9-])")
 
@@ -93,11 +93,13 @@ def repo_files() -> list[Path] | None:
 
 
 def read_text_file(path: Path) -> str | None:
-    """The file as text; None for a binary file (a NUL byte in the first 8 KB)."""
+    """The file as text (UTF-8, or UTF-16 when a BOM says so); None for a binary file (a NUL byte in the first 8 KB)."""
     try:
         data = path.read_bytes()
     except OSError:
         return None
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return data.decode("utf-16", errors="replace")
     if b"\0" in data[:8192]:
         return None
     return data.decode("utf-8", errors="replace")
@@ -110,7 +112,8 @@ class ScanTests(unittest.TestCase):
         """SPEC 12: X:\\Users\\<name> in every form is found; placeholders and shared folders aren't."""
         users = "Us" + "ers"
         who = "al" + "ice"
-        bad = [f"C:\\{users}\\{who}\\x", f"d:/{users}/{who}", f"/mnt/c/{users}/{who}/y", f"/c/{users}/{who}"]
+        bad = [f"C:\\{users}\\{who}\\x", f"C:\\\\{users}\\\\{who}\\\\x", f"d:/{users}/{who}",
+               f"/mnt/c/{users}/{who}/y", f"/c/{users}/{who}"]
         for text in bad:
             self.assertEqual([k for _, k in scan_text(text)], ["a user folder"], "form not found")
         good = [f"C:\\{users}\\Public", f"C:\\{users}\\you\\x", f"/c/{users}/me", f"C:\\{users}\\<name>",
@@ -144,12 +147,14 @@ class ScanTests(unittest.TestCase):
             self.assertNotIn(who, kind)
 
     def test_binary_files_are_skipped(self):
-        """SPEC 12: a file with a NUL byte in its first 8 KB is not read as text."""
+        """SPEC 12: a file with a NUL byte in its first 8 KB is skipped, unless a UTF-16 BOM marks it as text."""
         with support.temp_root() as root:
             (root / "b.bin").write_bytes(b"ab\0cd")
             (root / "t.txt").write_text("hello", encoding="utf-8")
+            (root / "u16.txt").write_bytes("hello".encode("utf-16"))
             self.assertIsNone(read_text_file(root / "b.bin"))
             self.assertEqual(read_text_file(root / "t.txt"), "hello")
+            self.assertEqual(read_text_file(root / "u16.txt"), "hello")
 
     def test_deny_list_file(self):
         """SPEC 12: local.toml's [privacy] deny is read; a missing or broken file gives no words."""
@@ -192,6 +197,8 @@ class RepositoryTests(unittest.TestCase):
         """SPEC 12: no user folder, real email address or private word in any file git would publish."""
         files = repo_files()
         if files is None:
+            if os.environ.get("THINKERER_CONDUCTOR") == "1":
+                self.fail("git or the repository isn't there (RECIPE 18.4e: an active gate never skips)")
             self.skipTest("git or the repository isn't there")
         deny, names = deny_list(support.CODE), deny_list(support.CODE, "names")
         problems = []

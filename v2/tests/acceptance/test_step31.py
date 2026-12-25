@@ -72,7 +72,8 @@ class Registry(unittest.TestCase):
         self.assertEqual(registry.check([good], ["a"], {}), [])
         self.assertEqual(registry.check([good], ["a", "helper"], {"helper": "only functions"}), [])
         cases = [([good], ["a", "ghost"], {}, "ghost"), ([good, Fake("b")], ["a"], {}, "b"),
-                 ([good, Fake("a")], ["a"], {}, "a"), ([good], ["a"], {"gone": "x"}, "gone")]
+                 ([good, Fake("a")], ["a"], {}, "a"), ([good], ["a"], {"gone": "x"}, "gone"),
+                 ([good], ["a"], {"a": "also a flow"}, "a")]
         for stage, name in ((StageKind("user", "", "/apps"), "blocked"), (StageKind("user", "What?", ""), "blocked"),
                             (StageKind("user", "What?", "/app/{app}?tab=requests"), "blocked"),
                             (StageKind("user", "What?", "/apps"), "not_in_the_order"), (StageKind("nobody"), "odd")):
@@ -105,13 +106,19 @@ class Registry(unittest.TestCase):
 
     def test_a_pass_gets_the_flows(self):
         """The one place that fills the pass's hooks."""
-        flow = Fake("a", [("p", "proposal", 1.0)])
+        flow = Fake("a", [("p", "proposal", 1.0), ("r", "result_waits", 2.0)])
         hooks = registry.hooks([flow])
         self.assertIsInstance(hooks, trigger.Hooks)
         self.assertEqual(list(hooks.sources), [flow])
         with support.temp_root() as root:
-            text = "\n".join(hooks.status_sections(context(root)))
-        self.assertIn("T-p waits for your decision.", text)
+            ctx = context(root)
+            sections = hooks.status_sections(ctx)
+            self.assertEqual(len(sections), 1)
+            self.assertIn("## Waiting for you", sections[0])
+            self.assertIn("T-p waits for your decision.", sections[0])
+            self.assertIn("T-r is ready for your folder.", sections[0])
+            self.assertEqual(needs.status_lines(ctx, [problems(find_claude=lambda: None)]), [])
+            self.assertEqual(needs.status_lines(ctx, [Fake("a")]), [])
 
 
 class NeedsYou(unittest.TestCase):
@@ -135,11 +142,18 @@ class NeedsYou(unittest.TestCase):
         self.assertTrue(all(n.stage.ask and n.stage.link for n in got))
 
     def test_a_flow_that_breaks_never_goes_missing_silently(self):
-        """E14: the others still show, and the broken one says so."""
+        """E14: the others still show, and a broken or misbehaving flow says so."""
+        class BadStage(Fake):
+            def stage(self, ctx, thing):
+                return registry.Stage("undeclared", "user", None, None, 1, 0.0)
+
         with support.temp_root() as root:
-            got = needs.waiting(context(root), [Fake("a", broken=True), Fake("b", [("x", "proposal", 1.0)])])
-        self.assertEqual([n.key for n in got], ["needs:broken-a:alert", "b:x:proposal"])
-        self.assertIn("a", got[0].stage.ask)
+            ctx = context(root)
+            got = needs.waiting(ctx, [Fake("a", broken=True), Fake("b", [("x", "proposal", 1.0)])])
+            self.assertEqual([n.key for n in got], ["needs:broken-a:alert", "b:x:proposal"])
+            self.assertIn("a", got[0].stage.ask)
+            bad = needs.waiting(ctx, [BadStage("c", [("y", "proposal", 1.0)])])
+            self.assertEqual([n.key for n in bad], ["needs:broken-c:alert"])
 
 
 class ProblemStages(unittest.TestCase):
@@ -168,12 +182,16 @@ class ProblemStages(unittest.TestCase):
             self.assertEqual(self.names(ctx, problems(heartbeat=lambda c: "The hook looks broken.")), ["hook_broken"])
             runs.append(ctx, runs.record(id="20270115-080000-execute", kind="execute", title="t", cost_key="step", lane="main",
                                          ok=False, stop="error: no", started=NOW - 90, ended=NOW - 80))
-            self.assertEqual(self.names(ctx, problems()), ["start_failed"])
+            got_err = needs.waiting(ctx, [problems()])
+            self.assertEqual([(n.stage.name, n.stage.since) for n in got_err], [("start_failed", NOW - 80)])
             state.add_alert(ctx, "something odd", NOW)
             state.add_alert(ctx, "something else", NOW)
             got = needs.waiting(ctx, [problems()])
             self.assertEqual(sorted(n.stage.name for n in got), ["alert", "alert", "start_failed"])
             self.assertEqual(len({n.key for n in got}), 3)
+            runs.append(ctx, runs.record(id="20270115-080500-execute", kind="execute", title="t", cost_key="step", lane="main",
+                                         ok=True, stop="finished", started=NOW - 20, ended=NOW - 10))
+            self.assertEqual(sorted(n.stage.name for n in needs.waiting(ctx, [problems()])), ["alert", "alert"])
 
     def test_a_strict_copy_with_data_in_it(self):
         """N008: the app, the copy, the first five files and how to fix it."""

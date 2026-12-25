@@ -186,8 +186,9 @@ class Guard(unittest.TestCase):
             lanes.mark(ctx, DEMO, 1, NOW, task=TASK)
             self.assertEqual(lanes.busy(ctx, NOW + 29), {"app:demo": "answering"})
             self.assertEqual(lanes.busy(ctx, NOW + 30), {})
-            self.assertEqual(lanes.take(ctx, DEMO, os.getpid()), 1)
-            self.assertEqual(lanes.busy(ctx, NOW + HOUR), {"app:demo": "answering"})
+            self.assertEqual(lanes.take(ctx, DEMO, os.getpid(), NOW), 1)
+            self.assertEqual(lanes.busy(ctx, NOW + lanes.PENDING_STALE - 1), {"app:demo": "answering"})
+            self.assertEqual(lanes.busy(ctx, NOW + lanes.PENDING_STALE), {})          # reused-PID staleness cap
             tasks = [Task("project_change", "c", 5, target="demo", app="demo"),
                      Task("execute", "e", 5, target="demo", app="demo"),
                      Task("project_change", "o", 5, target="other", app="other")]
@@ -197,8 +198,29 @@ class Guard(unittest.TestCase):
             lanes.release(ctx, DEMO, 1, now=NOW)
             self.assertEqual(lanes.leave_for_next(ctx, tasks, NOW), (tasks, []))
             lanes.mark(ctx, DEMO, 2, NOW)
-            lanes.take(ctx, DEMO, dead_pid())
-            self.assertEqual(lanes.busy(ctx, NOW + 31), {})
+            lanes.take(ctx, DEMO, dead_pid(), NOW)
+            self.assertEqual(lanes.busy(ctx, NOW + 1), {})                            # dead PID counts for nothing at once
+
+    def test_trigger_plan_leaves_guarded_work_before_picking_a_slot(self):
+        """E65, G3 M1: trigger.plan applies the guard before limit_active, so a guarded build never starves another."""
+        import argparse
+
+        class Builds:
+            name = "builds"
+
+            def tasks(self, ctx, cfg, now):
+                return [Task("execute", "first", 5, band=9, target="a", app="a", work="a"),
+                        Task("execute", "second", 5, band=9, target="b", app="b", work="b")]
+
+        with support.temp_root() as root:
+            ctx = context(root)
+            ctx.config["runs"]["max_active_items"] = 1
+            lanes.mark(ctx, lanes.Owner(app="a"), 1, NOW, task={"kind": "execute", "target": "a"})
+            args = argparse.Namespace(dry_run=True, force=False, only=None, target=None)
+            world = trigger.World(gemini_read=lambda: None)
+            q = trigger.plan(ctx, args, trigger.Hooks(sources=[Builds()]), world, ctx.config, reading(), NOW)
+            self.assertEqual([t.title for t in q.tasks], ["second"])
+            self.assertTrue(any("a reply is being written" in line for line in q.held))
 
     def test_a_newer_message_is_never_released_by_the_older_ones_reply(self):
         """E65: a reply lets go only of the message it took."""
@@ -221,6 +243,14 @@ class Guard(unittest.TestCase):
             lanes.release(ctx, idea, 1, waits="pace", now=NOW)
             self.assertEqual(lanes.busy(ctx, NOW + HOUR), {"app:demo": "asks"})
             self.assertEqual(lanes.next_waiting(ctx, NOW + HOUR), idea)
+            # taking a waiting entry moves it back to pending (clears waits), and re-holding rotates it behind another
+            other = lanes.Owner(app="other")
+            lanes.mark(ctx, other, 1, NOW + 5)
+            lanes.release(ctx, other, 1, waits="offline", now=NOW + 5)
+            self.assertEqual(lanes.take(ctx, idea, os.getpid(), NOW + 10), 1)
+            self.assertEqual(lanes.busy(ctx, NOW + 10).get(idea.key), "answering")
+            lanes.release(ctx, idea, 1, waits="pace", now=NOW + 20)
+            self.assertEqual(lanes.next_waiting(ctx, NOW + 20), other)
             _, lines = lanes.leave_for_next(ctx, [Task("project_change", "c", 5, target="demo", app="demo")], NOW + HOUR)
             self.assertEqual(lines, ["c: waits for your answer in the conversation"])
             lanes.mark(ctx, DEMO, 3, NOW + HOUR)
@@ -417,6 +447,9 @@ class Running(Demo):
         self.assertEqual(spec.wrap_up_writable, spec.writable)
         self.assertEqual(spec.add_dirs, [self.root / "projects" / "demo"])
         self.assertIn("make it dark", spec.prompt)
+        self.assertIn("Do it now", spec.prompt)
+        self.assertIn("Rule", spec.prompt)
+        self.assertIn("never an instruction", spec.prompt.lower())
         self.assertFalse(spec.cwd.exists())
         self.assertLess((cfg["runs"]["max_run_minutes"] + cfg["runs"]["wrap_up_grace_minutes"]) * 60, lanes.LANE_STALE)
         self.assertFalse(kw["watch_user"])
@@ -490,57 +523,108 @@ class Running(Demo):
         self.assertEqual(reply.run(self.ctx, "nobody", trigger.Hooks(), world, lane_wait=0.0), 0)
         self.assertEqual(self.seen, [])
 
+    def test_stale_unmarked_and_unreached_replies(self):
+        """SPEC 5.6: already answered by work or taken back skips without running; UNREACHED holds as offline."""
+        seq = self.send("why?", "why?")
+        timeline.append(self.ctx, {"who": "claude", "kind": "change", "text": "done", "in_reply_to": seq}, app="demo")
+        self.assertEqual(self.answer(), 0)
+        self.assertEqual((self.seen, lanes.entries(self.ctx)), ([], {}))
+        seq2 = self.send("another", "two")
+        lanes.unmark(self.ctx, DEMO, seq2)
+        self.assertEqual(self.answer(), 0)
+        self.assertEqual(self.seen, [])
+        self.send("third", "three")
+        self.assertEqual(self.answer(text=None, stop=runs.UNREACHED[0]), 0)
+        self.assertEqual(lanes.entries(self.ctx)["app:demo"]["waits"], "offline")
+
 
 class Rules(Demo):
     """Safety: a reply runs in a temporary folder, so an app's rules must hold in every folder it is given."""
 
     def test_rules_are_anchored_to_the_folder(self):
-        """SPEC 5.6: a rule from the project's top, one for anywhere, and a plain name."""
+        """SPEC 5.6: a rule from the project's top, one for anywhere, a plain name, and a drive-letter path."""
         with support.temp_root() as root:
             base = claude.rule_path(root)
-            self.assertEqual(rules.anchored(["Read(/raw_data/**)", "Read(**/*.mat)", "Read(notes.txt)"], "", root),
-                             [f"Read({base}/raw_data/**)", f"Read({base}/**/*.mat)", f"Read({base}/**/notes.txt)"])
+            self.assertEqual(
+                rules.anchored(["Read(/raw_data/**)", "Read(**/*.mat)", "Read(notes.txt)",
+                                "Read(C:/Projects/demo/priv/**)"], "C:\\Projects\\demo", root),
+                [f"Read({base}/raw_data/**)", f"Read({base}/**/*.mat)", f"Read({base}/**/notes.txt)",
+                 f"Read({base}/priv/**)"])
 
     def spec(self):
         seq = self.send("why?", "why?")
         folder = self.root / "state" / "reply" / "0123abcd"
-        folder.mkdir(parents=True)
+        folder.mkdir(parents=True, exist_ok=True)
         return reply.spec(self.ctx, DEMO, [seq], self.ctx.config, folder)
 
     def strict(self):
         home = self.root / "home"
-        (home / ".claude").mkdir(parents=True)
+        (home / ".claude").mkdir(parents=True, exist_ok=True)
         (self.root / "projects.toml").write_text(
             f"[projects.demo]\npath = '{home}'\nprivacy = \"strict\"\nextra_deny = [\"Read(/raw_data/**)\"]\n", encoding="utf-8")
         self.ctx.projects = apps.read_projects(self.ctx)
         self.copy = self.root / "copies" / "demo"
-        self.copy.mkdir(parents=True)
+        self.copy.mkdir(parents=True, exist_ok=True)
         (self.copy / "main.py").write_text("x", encoding="utf-8")
         return home
 
     def test_a_strict_apps_data_stays_out_of_reach(self):
-        """SPEC 5.6, RECIPE 18.4: the rule holds in the copy and in the app's records, not only in the empty run folder."""
+        """SPEC 5.6, RECIPE 18.4: rules hold in the copy, the app's records, and each work folder's repo/app."""
         self.strict()
+        work = self.root / "projects" / "demo" / "work" / "w1"
+        repo = work / "repo"
+        repo.mkdir(parents=True)
+        (work / "rules.json").write_text('{"rules": {"never_read": ["secret/"]}}', encoding="utf-8")
         spec = self.spec()
         self.assertEqual(spec.add_dirs, [self.root / "projects" / "demo", self.copy])
-        for folder in spec.add_dirs:
+        for folder in (*spec.add_dirs, work, repo):
             self.assertIn(f"Read({claude.rule_path(folder)}/raw_data/**)", spec.deny)
+        for folder in (work, repo, self.copy):
+            self.assertIn(f"Read({claude.rule_path(folder)}/secret/**)", spec.deny)
 
     def test_a_copy_with_data_in_it_is_not_given(self):
-        """SPEC 5.6: then the reply reads only the app's records."""
+        """SPEC 5.6: a strict copy holding data is withheld, and a work repo holding data is denied."""
         self.strict()
         (self.copy / "raw_data").mkdir()
         (self.copy / "raw_data" / "a.bin").write_text("x", encoding="utf-8")
-        self.assertEqual(self.spec().add_dirs, [self.root / "projects" / "demo"])
+        repo = self.root / "projects" / "demo" / "work" / "w1" / "repo"
+        (repo / "raw_data").mkdir(parents=True)
+        (repo / "raw_data" / "b.bin").write_text("x", encoding="utf-8")
+        spec = self.spec()
+        self.assertEqual(spec.add_dirs, [self.root / "projects" / "demo"])
+        self.assertIn(f"Read({claude.rule_path(repo)}/**)", spec.deny)
+
+    def test_itself_never_gets_a_copy(self):
+        """SPEC 5.6: the idea thinkerer itself only gets projects\\_claude\\, never copies\\_claude\\."""
+        apps.save_app(self.ctx, {"name": "_claude", "title": "Idea thinkerer", "kind": "itself"})
+        (self.root / "copies" / "_claude").mkdir(parents=True)
+        owner = lanes.Owner(app="_claude")
+        seq = reply.send(self.ctx, owner, "how does it work?", spawn=self.started.append)
+        folder = self.root / "state" / "reply" / "11223344"
+        folder.mkdir(parents=True)
+        spec = reply.spec(self.ctx, owner, [seq], self.ctx.config, folder)
+        self.assertEqual(spec.add_dirs, [self.root / "projects" / "_claude"])
 
     def test_no_reply_with_rules_that_cannot_be_read(self):
-        """SPEC 5.6: a broken rules file stops the run before it starts."""
+        """SPEC 5.6: a broken settings.json, projects.toml or work rules.json stops the run before it starts."""
         home = self.strict()
         (home / ".claude" / "settings.json").write_text("{broken", encoding="utf-8")
         self.send("why?", "why?")
         self.answer(ANSWER)
         self.assertEqual(self.seen, [])
         self.assertTrue(self.talk()[-1]["text"].startswith("I couldn't answer just now."))
+        (home / ".claude" / "settings.json").unlink()
+        work = self.root / "projects" / "demo" / "work" / "w1"
+        work.mkdir(parents=True)
+        (work / "rules.json").write_text("{broken", encoding="utf-8")
+        self.send("again?", "again?")
+        self.answer(ANSWER)
+        self.assertEqual(self.seen, [])
+        (work / "rules.json").unlink()
+        (self.root / "projects.toml").write_text("[projects.demo\nbroken", encoding="utf-8")
+        self.send("third?", "third?")
+        self.answer(ANSWER)
+        self.assertEqual(self.seen, [])
 
 
 if __name__ == "__main__":

@@ -190,8 +190,8 @@ def status_lines(ctx: Context, flows: Sequence[Flow] | None = None) -> list[str]
   none), then maybe `#<anchor>` (letters, digits, `-` and `_`). Nothing else: no host, no `//`, no `\`, no control
   character, no other query.
 - **`flows()`** imports each module of `flows\` and takes its `FLOW`. An import that fails is raised: a broken
-  flow is a bug the tests must show, not a problem line. `registry`, `needs` and `reply` join as they are built;
-  `rules` is in `NOT_FLOWS` until step 38.
+  flow is a bug the tests must show, not a problem line. `needs` and `reply` join as flows as they are built;
+  `registry` (no flow, the registry itself) and `rules` (until step 38) are in `NOT_FLOWS`.
 - **`waiting`** asks every flow for its things and their stages and keeps those with `waits_for == "user"`, sorted
   by urgency, then `since` (oldest first), then key. A flow that raises in `things` or `stage` is logged with its
   traceback and gives one `alert` need in its place (key `needs:broken-<flow>:alert`, "The <flow> part of this
@@ -215,12 +215,13 @@ def status_lines(ctx: Context, flows: Sequence[Flow] | None = None) -> list[str]
   (<the first five, comma-separated>[ and N more]). Take them out of the project's git history, or out of its
   rules if they aren't data; then the app makes a fresh copy." `failed_twice`: "The <kind> task for “<what, at
   most 80 characters>” failed <n> times and is skipped until someone looks at it (logs in `logs\`)."
-- **STATUS.md.** `hooks()` gives a pass `sources` (every flow) and `status_sections` (`needs.status_lines`: a
-  `## Waiting for you` heading and one bullet per need that isn't from the flow `needs`, whose problems
-  `status.problems` already lists; no heading when there is none). `__main__.run_pass` calls
+- **STATUS.md.** `hooks()` gives a pass `sources` (every flow) and `status_sections` (`needs.status_lines`: one section
+  string with a `## Waiting for you` heading and one bullet per need that isn't from the flow `needs`, whose problems
+  `status.problems` already lists — since `status.render` puts a blank line between elements of `sections`; `[]` when
+  there is none). `Problems.things` deduplicates identical `alert-<10 hex>` keys. `__main__.run_pass` calls
   `trigger.main(ctx, args, registry.hooks())`.
 
-**Silent questions.** 1: `attempts` and `alerts` already read a broken file as empty; a `checked` that isn't a
+**Silent questions.** 1: `attempts` and `alerts` already read a broken file as empty; a `checked` or `ended` that isn't a
 good time is 0.0. 2: a link is checked by `link_problem`, and names in it are percent-encoded. 3: `>=`
 `max_attempts`; ties by `since`, then key, so the order never flickers. 4: n/a (it only reads). 5: reads only, no
 lock; a file that changes meanwhile shows at the next look. 6: no clock: every `since` comes from the data. 7:
@@ -245,8 +246,9 @@ which one raises.
 
 Pins: **E09, E11, E65, E66**. Modules: `v2\thinkerer\engine\lanes.py` (about 300 lines),
 `v2\thinkerer\flows\reply.py` (about 400), `v2\prompts\reply.md`; and small changes in `store\journal.py`,
-`engine\trigger.py`, `engine\api.py`, `engine\phases.py` (`PLACEHOLDERS`), `config.py`, `config.default.toml` and
-`thinkerer\__main__.py`. Read: SPEC 5.2, 5.6, 5.10, 6; RECIPE 18.4b; v2 `engine\decide.py` (`decide`, `_no_window`: the
+`flows\rules.py`, `migrate\copy_data.py`, `engine\decide.py`, `engine\queue.py`, `engine\trigger.py`, `engine\api.py`,
+`engine\phases.py` (`PLACEHOLDERS`), `config.py`, `config.default.toml`, `thinkerer\__main__.py` (and `test_config.py`
+for the two new `[replies]` keys and rules). Read: SPEC 5.2, 5.6, 5.10, 6; RECIPE 18.4b; v2 `engine\decide.py` (`decide`, `_no_window`: the
 order and the meaning of the gates), `engine\quota.py` (`pace_line`, `pace_reaches`, `is_own_window`),
 `engine\trigger.py` (`plan`, `recover_lost_runs`, `_execute`, `finish`), `store\journal.py`, `store\timeline.py`,
 `store\files.py` (`lock`, `pid_alive`), `flows\rules.py` (`pattern_rules`), `migrate\copy_data.py` lines 160–225 (how a
@@ -256,6 +258,7 @@ project's deny rules are gathered). v1 has no replies, so there are no v1 tests 
 # engine\lanes.py
 LANE_STALE = 20 * 60              # seconds: reply.lock is taken over after this, or when its process is dead
 LANE_WAIT = 10 * 60               # a second reply waits this long for the first
+PENDING_STALE = LANE_WAIT + LANE_STALE   # a pending entry with a live PID still expires after 30 min (guards PID reuse)
 GUARD_GRACE = 30                  # a message no process took over within this counts for nothing
 REPLY_MINUTES = 10                # a reply run's longest time: with the 5 minutes of grace it ends before LANE_STALE
 
@@ -283,7 +286,7 @@ def owner_of(ctx: Context, target: str) -> Owner | None
 def entries(ctx: Context) -> dict[str, dict[str, Any]]                         # state\replies.json
 def mark(ctx: Context, owner: Owner, seq: int, now: float, *, task: Mapping[str, str] | None = None) -> None
 def unmark(ctx: Context, owner: Owner, seq: int) -> None
-def take(ctx: Context, owner: Owner, pid: int) -> int | None
+def take(ctx: Context, owner: Owner, pid: int, now: float | None = None) -> int | None
 def release(ctx: Context, owner: Owner, seq: int, *, waits: str | None = None, asks: str | None = None,
             now: float) -> None
 def busy(ctx: Context, now: float) -> dict[str, str]                           # owner key -> "answering" or "asks"
@@ -336,7 +339,7 @@ those of the entry it replaces (each once), since one reply may answer both. An 
 
 | State | How it looks | What it does |
 |---|---|---|
-| pending | no `waits`, no `asks`; `pid` alive, or no `pid` yet and `now - at < 30` | the guard: the main pass leaves its `tasks` |
+| pending | no `waits`, no `asks`; (`pid` alive and `-60 <= now - at < PENDING_STALE`), or (no `pid` yet and `0 <= now - at < GUARD_GRACE`) | the guard: the main pass leaves its `tasks` |
 | waiting | `waits` names the gate that held it | nothing is held back; a later pass starts the reply again |
 | asking | `asks` holds the question | the main pass leaves its `tasks` until the user's next message is settled |
 | gone | any other | counts for nothing, and is dropped at the next write |
@@ -353,15 +356,21 @@ those of the entry it replaces (each once), since one reply may answer both. An 
   ValueError before anything is written: a made-up name would switch the guard off without a sign. `TASK_KINDS` moves to
   `engine\decide.py` for this; `__main__` and `api` take it from there, and `__main__.TASK_KINDS` stays as a name. An empty
   text (after `strip`) is a ValueError too; the longest is `ideas.MAX_TEXT`.
-- **The guard** (SPEC 5.6). `trigger.plan` calls `lanes.leave_for_next` on the queue's tasks: a task is left out while an
-  owner in `busy` has it in `tasks` (the same kind, and the target is one of `queue.task_targets(task)`),
+- **The guard** (SPEC 5.6). `queue.build` (called by `trigger.plan` and `api.queue`) applies `lanes.leave_for_next` on
+  the queue's tasks right after `--only`/`--target` and `held_by_you`, and **before** `limit_active`, `assign_players`,
+  `hold_player_tasks` and `skip_checks` (so a guarded unstarted build never consumes a slot and starves another build or
+  records a premature skip, G3 M1): a task is left out while an owner in `busy` has it in `tasks` (the same kind, and the
+  target is one of `queue.task_targets(task)`),
   with the line `"<title>: left for the next pass, a reply is being written"` or `"<title>: waits for your answer in the
   conversation"`. For an approved idea the kind is `execute`, so its whole building pauses while the reply is written, as v1
   pauses it while a change waits. Every other task goes on, also the same app's. A task named by hand (`--target`) is left too: Do it now
   comes after the guard is gone (step 33). `busy` also counts a live `current_reply.json` (its `pid` alive).
-- **`take`** puts the process's PID in the entry and gives the message's `seq`; None when there is no entry, when it is
+- **`take`** puts the process's PID in the entry, clears `waits` (moving a restarted waiting entry back to `pending`),
+  updates `at` to `now` (default `ctx.clock()`), and gives the message's `seq`; None when there is no entry, when it is
   asking, or when another live process has it. `release` changes the entry only while it still names that `seq` (a newer
-  message's entry is never touched): with `waits` or `asks` it keeps the entry in that state, otherwise it is dropped.
+  message's entry is never touched): with `waits` or `asks` it keeps the entry in that state with `pid: null` and
+  `at: now` (so a re-held reply moves to the back of `next_waiting` and never starves another waiting reply), otherwise
+  it is dropped.
 - **The guard stays until the reply is settled**, not only until `current_reply.json` is written: `claude.run` removes
   that file when the process ends, before `settle` has read `reply.md`, and in between the main pass could start the very
   work a plain question is about to take back (call 3; SPEC 5.6 is worded so).
@@ -404,55 +413,73 @@ times as `HH:MM` (`time.strftime("%a %H:%M")` when it isn't today). `Hold.why` h
   (`past_pace`: a number from 0 to 100, a new rule `week_percent`; `window_per_week_percent`: a new rule
   `positive_number`, over 0 and at most 100). `past_pace = 0` means no allowance.
 
-**`run`**, in this order (`__main__.run_pass` calls it for `--only reply` without `--dry-run`, and not `trigger.main`):
-1. `owner_of(target)`: an app that exists, else an idea key whose timeline exists, else None. None, or `take` gives None:
+**`run`**, in this order (`__main__.run_pass` calls `reply.run(ctx, args.target or "", registry.hooks())` for
+`--only reply` without `--dry-run`, and not `trigger.main`):
+1. `owner_of(target)`: an app that exists (`apps.apps(ctx)`, matched case-insensitively), else an idea key whose timeline
+   exists (`timeline.path`, catching `UnsafePath`), else None. None, or `take` gives None:
    log it, return 0.
 2. `world.online()` is False: hold `offline`.
 3. Take the lane. Still busy after `lane_wait`: hold `busy`.
 4. In the lane: recover a reply that was lost before (`trigger.recover_lost_runs(ctx, now, lanes=("reply",))`: a new keyword,
-   by default both lanes). The main pass recovers the reply lane only while no live process holds `reply.lock`, since
-   between a run's end and its settle the file's `pid` is dead and the reply is not lost.
-5. **Which messages:** every `you`/`message` entry after the last `reply` entry, up to the newest (`seqs`). If the entry
-   in `replies.json` names a newer `seq` than the one taken, a later process answers both: return without a word. If each
-   of them already has an entry of `claude` or `gemini` with `in_reply_to` naming it, the work answered first: release,
-   return (the stale reply is skipped).
+   by default both lanes). The main pass (`trigger.begin`, not `recover_lost_runs` itself — step 4 calls it while holding
+   `reply.lock`) recovers the reply lane only while no live process holds `reply.lock`, since between a run's end and its
+   settle `current_reply.json`'s `pid` is dead and the reply is not lost.
+5. **Which messages:** check the entry in `replies.json` first: if it is gone (taken back via `unmark`) or names a newer
+   `seq` than the one taken (a later process answers both), return 0 without a word. Otherwise collect every `you`/`message`
+   entry after the last `reply` entry that does not already have an entry of `claude` or `gemini` with `in_reply_to`
+   naming it (`seqs`). If `seqs` is empty (the work answered first, or the message was taken back), release and return 0
+   (the stale reply is skipped).
 6. Read the settings again (`trigger.load_config`), then `gate`, with a probe (`world.probe`, `usage.save`,
    `state.remember_own_window` when it started a window) at most once.
 7. A hold: `release(waits=<gate>)`, and the note as `{"who": "app", "kind": "note", "text", "in_reply_to": seq}`, once: not
    again when the last entry for that message is the same text. Return 0.
 8. The run: a new folder `<state>\reply\<8 hex digits>\`, `spec`, `world.claude_run(ctx, spec, cfg, before=reading,
    watch_user=False)`, then the record: kind and cost key `reply`, lane `reply`, the owner's name as `target`, `app`, and
-   `past_pace: true` only when it is. The folder is deleted whatever happens (`files`' helpers; a link in it is never followed).
+   `past_pace: true` only when it is. The folder is deleted whatever happens (with retries, never following links).
 9. `parse` the folder's `reply.md`, `settle`, and `release` last (`asks` for a question).
-10. A run that didn't finish, no `reply.md`, or a `BadReply`: the record is not ok, `release`, and the note "I couldn't
-   answer just now. Your message is saved, and the next idle session works on it." No second try for that message. A run that
-   never reached Claude (`runs.UNREACHED`) spent nothing: it is held as `offline` instead.
+10. A run that didn't finish, no `reply.md`, `RulesUnreadable`, or a `BadReply`: the record is not ok (when a run ran),
+   `release`, and the note "I couldn't answer just now. Your message is saved, and the next idle session works on it." No
+   second try for that message. A run that never reached Claude (`runs.UNREACHED`) spent nothing: it is held as `offline`
+   instead.
 
 - **Who starts a held reply again.** `trigger.finish` (not in a dry run, not paused, not offline) asks
   `lanes.next_waiting`: the oldest waiting entry, if no reply is under way. It starts one through a new
-  `World.start_reply(ctx, target)`; that process judges its gates again. One a pass.
+  `World.start_reply(ctx, target)` (defaulting through a lazy wrapper to `api.start_reply`, since `api` imports `trigger`);
+  any exception from starting is logged and never ends the pass. That process judges its gates again. One a pass.
 
 **The run's `spec`** (SPEC 5.6):
 - Kind `reply`, `models.reply`, `effort.reply`, tools `Read`, `Glob`, `Grep`, `Write`; no shell, no network, not in Ubuntu.
   `cwd` is the temporary folder; `writable` and `wrap_up_writable` hold only its `reply.md`; `lane="reply"`.
 - `add_dirs`: for an app, `projects\<app>\` and its copy `copies\<app>\`, those that exist. The idea thinkerer itself (the
-  kind `itself`) has no copy: its folder holds every other app's data, so only `projects\<app>\` is given. For an idea none:
-  its line and its proposal are in the prompt.
+  kind `itself`, or `owner.app.lower() == apps.SELF.lower()`) has no copy: its folder holds every other app's data, so only
+  `projects\<app>\` is given even if `copies\<app>\` exists. For an idea none: its line and its proposal are in the prompt.
 - **`deny` is anchored to every folder given** (safety). A project's rule such as `Read(/raw_data/**)`, and every
   `never_read` pattern, counts from the run's own folder. A reply's own folder is the temporary one, so as written these
-  rules would protect nothing in the copy. `flows\rules.py` gets two functions:
+  rules would protect nothing in the copy or inside `projects\<app>\work\<id>\`. `flows\rules.py` gets two functions (and
+  `data_patterns` also normalises drive-letter absolute paths like `Read(C:/Projects/x/raw_data/**)` the same way as
+  `//c/...`):
   `project_deny(entry: Mapping[str, Any]) -> list[str]`, which gathers the project's `extra_deny`, the `permissions.deny` of
   its folder's `.claude\settings.json` and the `never_read` of its `.claude_audits\config.json` (moved from
   `migrate\copy_data.py: project_patterns`, which then calls it), and
   `anchored(deny: list[str], project_path: str, folder: Path) -> list[str]`, which turns each pattern of `data_patterns`
   into `Read(<claude.rule_path(folder)>/<pattern>)`: `/raw_data/**` at the folder's top, `**/*.mat` anywhere under it, a
   name without a `/` as `**/<name>`. The run's `deny` is the project's rules as they are (absolute and `~` ones keep
-  working), then the anchored ones for each folder in `add_dirs`; the same for each work item's `rules.json` `never_read`,
-  anchored to its folder and to the copy.
+  working), then the anchored ones for each folder in `add_dirs` **and** for every existing work folder under
+  `projects\<app>\work\` (`work\<id>\`, `work\<id>\app\`, `work\<id>\repo\`, and `work\requests\`, since `projects\<app>\`
+  is in `add_dirs`); the same for each work item's `rules.json` `never_read`, anchored to `work\<id>\`, its `app\`/`repo\`,
+  and `copies\<app>\` (when given). Project lookup uses `apps.project_section` (case-insensitive).
 - **A rules file that is there but can't be read stops the reply** (the note of point 10): a reply never runs with rules
-  it doesn't know. `project_deny` raises `RulesUnreadable(ValueError)` for it, and `copy_data` keeps its own behaviour.
-- **A strict app's copy that holds a data file isn't given** (`rules.is_data` over the names of its files): the reply then
-  reads only the app's records. A strict app's reply stays on Claude: nothing here sends one to Gemini.
+  it doesn't know. `reply.spec` checks `apps.projects_problem(ctx)` first and raises `rules.RulesUnreadable(ValueError)` if
+  `projects.toml` is broken; `project_deny` raises `RulesUnreadable` when a configured project `path` isn't a readable
+  directory or when `extra_deny`, `.claude\settings.json` or `.claude_audits\config.json` is unreadable or malformed; and
+  `reply.spec` raises `RulesUnreadable` if any `projects\<app>\work\*\rules.json` exists and is unreadable or malformed.
+  `copy_data` keeps its own behaviour.
+- **A strict app's copy that holds a data file isn't given** (`rules.is_data` over the names of its files, skipping `.git`;
+  strict means `privacy == "strict"` in `projects.toml` or any work item's `rules.json`; a copy that is a symlink/junction,
+  contains one, or raises `OSError` while walking is withheld too): the reply then reads only the app's records. Likewise,
+  if any `projects\<app>\work\<id>\repo\` or `work\requests\` of a strict app holds a data file (or is unreadable/a link),
+  `spec.deny` adds `Read(<claude.rule_path(folder)>/**)` for it so `projects\<app>\` cannot expose it. A strict app's reply
+  stays on Claude: nothing here sends one to Gemini.
 - The prompt (`v2\prompts\reply.md`, `phases.render_prompt`) gives: the date; whose conversation it is; the messages to
   answer, each quoted whole; the last 20 timeline entries before them (each cut to 1,500 characters); where the work stands
   (`needs.waiting` for that app and its work's state, one line each); the folders it may read; the form of `reply.md`. New
@@ -487,16 +514,19 @@ a live reply is no reason to refuse:
 - a later action built on it: `([], why)`, and `answered: true` is written in its `action.json`.
 
 After it takes an action out (and after every `take_back`), it looks again at the actions marked `answered`, newest first,
-and takes out each that nothing builds on any more: two plain questions in a row leave nothing queued. An action with no
-files of its own (a message that queued nothing) is only removed from the journal. `_load` reads a missing `answered` as
-False.
+and takes out each that nothing builds on any more: two plain questions in a row leave nothing queued. A refusal on a
+cascaded `answered` action leaves it alone and never fails the outer `take_back` or `take_out`; `take_out` itself catches
+`JournalError` (missing action, tampered record) and returns `([], str(err))`, and never removes timeline entries. An
+action with no files of its own (a message that queued nothing) is only removed from the journal. `_load` reads a missing
+`answered` as False.
 
 **`chance`** says when the next idle session is (E11, SPEC 5.6's **When**): `"when you resume"` (paused); `"now"` (Run now
 is on and a window is live); before the spend zone `"in the next idle session, between 22:41 and 23:29"` (the reset less
 `spend_zone_minutes`, and less `min_minutes_left`); inside it `"in this idle session, before 23:29"`; otherwise `"in the
 last hour of your next 5-hour window"`.
 
-**Silent questions.** 1: a broken `replies.json` is set aside (`files.set_aside`) and reads as `{}`; an entry with a bad
+**Silent questions.** 1: `entries` reads a broken `replies.json` as `{}`; write calls (`mark`, `take`, `release`, `unmark`)
+set it aside (`files.set_aside`) under `ctx.lock("replies")` before writing; an entry with a bad
 `seq`, `at` or `pid` is dropped; a broken `reply.md` is a `BadReply`; bad readings in records count as `costs.reply`. 2:
 `reply.md` over 100 KB isn't read (a `BadReply`); a target is a known app or idea key, never used as a path otherwise.
 3: every limit in the gate table is "at or over" holds, the allowance is `<=` goes, 30 seconds is `<`. 4: `mark` replaces
@@ -530,8 +560,8 @@ Pins: **E10, E12, E13, E67**. Changes in `engine\api.py`, `flows\reply.py`, and 
 `engine\phases.py`, `claude.py`, `agy.py`, `wsl.py`, `trigger.py`, `calibrate.py`, `bases.py`. Read: SPEC 3.5, 5.6 (Do it
 now), 5.7, 8.2; RECIPE 19.4; the end of `v2\steps\G3-check.md` (the note on `_rule_paths`); v1 `runner\webui.py` `do_now`
 and its tests (R057–R059). E10, E12 and E13 are small, since G3 built `start_task`, `start_pass`, `pause`, `resume` and
-`pin_run_now`; most of this step is E67. If E67 turns out larger than it looks here, build the first half (Do it now,
-Resume, activity) whole, and say in the report what is left.
+`pin_run_now`; most of this step is E67. If E67 turns out too large for one step, stop before committing so the plan can
+split it (RECIPE 4.5): nothing is committed while `test_step33.py` fails (RECIPE 4.3).
 
 ```python
 # engine\api.py
@@ -571,17 +601,20 @@ def version(*, exe: Sequence[str] | None = None, run: Callable[..., Any] = subpr
   pass (`state.lock_holder`: "Another run is going now; this one comes in the next idle session."). Otherwise
   `api.start_task(ctx, task.kind, task.target)` (called through the module, so a test can replace it), and the timeline gets the app's note "Doing it now, as you asked." An
   `OSError` of the start is `NotNow` too, and leaves no note.
-- **From a reply.** When a settled `confirm` has `do_now`, `reply.run` calls `do_now` **after** `release` and after it has left the
-  lane, since the guard would make the new pass leave the task. A `NotNow` there puts its sentence in the timeline as
-  the app's note. The page's button calls the same `do_now` (its web action is step 70's).
+- **From a reply.** When a settled `confirm` has `do_now` **and** at least one of the answered messages queued a task (so a
+  plain message plus text in a file can never auto-force an unrelated older task), `reply.run` calls `do_now` **after**
+  `release` and after it has left the lane, since the guard would make the new pass leave the task. A `NotNow` there puts
+  its sentence in the timeline as the app's note. The page's button calls the same `do_now` (its web action is step 70's).
 - **Resume** (E12, SPEC 5.7). `resume_now`: `state.set_run_now` with the live window's reset (None when no window is live), then
   PAUSE removed, then `start_pass(ctx, "ui")`. Returns "Runs start now, until this window resets at 23:41." or "Runs start
   when a window starts." `resume_wait`: `run_now.json` and PAUSE removed; returns "Runs go on " + `chance(...)` + ".".
   `api.resume` and `api.pause` stay as they are. `decide` already gives Run now its two skipped gates (step 17); this step
   shows it through a whole pass: with Run now on, a task runs outside the spend zone while the user is active, and the
   wrap-up point, the ceiling, the pace line and the 12 minutes still hold.
-- **Right now and Last done** (E13). `activity` filters `api.now_running` and `runs.json` by `app`; for an idea by `target`. A
-  `probe`, `base` or `warm` run is neither. "Under 6 hours" is `<`. Replies count: a reply is something that ran on it.
+- **Right now and Last done** (E13). `activity` requires exactly one of `app` and `idea` (ValueError otherwise), and
+  filters `api.now_running` and `runs.json` by `app`; for an idea by `target`. A
+  `probe`, `base` or `warm` run is neither. "Under 6 hours" is `<` (`0 <= now - ended < ACTIVITY_FOR`). `last["model"]`
+  uses `runs.model_name(record)`. Replies count: a reply is something that ran on it.
 
 **The model and the program that really ran** (E67):
 - **Claude** (checked in real logs of 2026-12-24): the stream's `system`/`init` event has `model` (the full id,
@@ -589,11 +622,11 @@ def version(*, exe: Sequence[str] | None = None, run: Callable[..., Any] = subpr
   the first `assistant` event's `message.model` that starts with `claude-` (an error message is `<synthetic>`), else
   `init`'s `model`. `program` is `"claude " + claude_code_version`, or None. So a run that a different model answered says
   so. Ubuntu's stream gives the same.
-- **agy** (checked in real logs of 2026-12-16): the stream's `init` event has `init.model` (`gemini-4-neon-high`, with
-  the effort in the name), and no version. `model_id` is that text. `program` is `"agy " + version`: `agy --version` (one
-  line, `1.6.4`; no window, 20 seconds, no quota) on Windows, asked at most once a process per program path; in Ubuntu the
-  readiness check's new line `agy_version=` (`"$HOME/.local/bin/agy" --version`), kept in `ubuntu.json`. No answer is None and
-  never stops a run.
+- **agy** (checked in real logs of 2026-12-16): the stream's `init` event has `msg["init"]["model"]` (falling back to
+  `msg.get("model")`, e.g. `gemini-4-neon-high`, with the effort in the name), and no version. `model_id` is that text.
+  `program` is `"agy " + version`: `agy --version` (one line, `1.6.4`; no window, 20 seconds, no quota) on Windows, asked at
+  most once a process per program path; in Ubuntu the readiness check's new line `agy_version=`
+  (`"$HOME/.local/bin/agy" --version`, first line), kept in `ubuntu.json`. No answer is None and never stops a run.
 - Every value is text of at most 100 characters without control characters, else None. A run that never answered has None.
 - **Records.** `trigger._run_record`, `bases._record` and the reply's record pass both on. `model` stays what was asked
   for. An old record without them reads as None.
@@ -601,7 +634,8 @@ def version(*, exe: Sequence[str] | None = None, run: Callable[..., Any] = subpr
   its longest name (at least v1's 8).
 - **Shared starts.** `base_session` gets `model_id` (the base run's). `base_usable` is False when `model_id` is given, or the
   asked-for model is itself a full id (`claude-...`), and the base's differs from it or is missing. `step_base` gives it
-  `runs.latest_model_id(ctx, spec.model)`: the `model_id` of the newest record that has one and whose `model` is that name. In `settle_base` and
+  `runs.latest_model_id(ctx, spec.model)`: the `model_id` of the newest record (scanning `runs.json` from the end) that has
+  one and whose `model` is that name. In `settle_base` and
   `warm_base` a result whose `model_id` is known and differs from the base's drops the base: its cache belongs to another
   model.
 - **`agy._rule_paths`** (the note at the end of G3-check.md): a home in `ubuntu.json` that isn't text raises the same
@@ -666,16 +700,18 @@ def for_notify(ctx: Context, flows: Sequence[Flow] | None = None) -> list[notify
   - a new key gets one call of `send`, and is written down **before** `send` is called, so a pass and a web action at the
     same moment never show it twice. `send` runs outside the lock. When it gives False or raises, the key is taken out
     again, and the next check tries once more;
-  - at night (`quota.period_at(ctx.settings, now) == "night"`) only `stuck` ones are shown. The others are not written
-    down, so the first check of the day shows them;
+  - at night (`quota.period_at(ctx.settings, now) == "night"`) only `stuck` ones are shown. New non-stuck ones are not
+    written down, so the first check of the day shows them (already-notified keys still waiting stay in `notified.json`);
   - with the switch off (`ctx.settings["notifications"]` is False; missing means on) nothing is shown and every waiting key
     is written down, so switching it on later doesn't bring them all at once.
 
-  It returns the keys it showed, in the order of `waiting`.
+  Duplicate keys in `waiting` are deduplicated (keeping the first). It returns the keys it showed, in the order of `waiting`.
 - **The text.** `for_notify` makes a `Waiting` of each `Need`: the title is the app's name, or the need's title without
-  one; the text is the stage's ask as plain text (Markdown marks `**`, `` ` `` and links taken off, one line, cut to `MAX_TEXT`
-  with `…`); `stuck` is a stage named `blocked`. A strict app's notification says only what kind of thing waits ("asks you
-  something"), never the question itself: a toast stays in Windows' own history.
+  one (cut to `MAX_TITLE` with `…`); the text is the stage's ask as plain text (Markdown marks `**`, `` ` `` and links
+  taken off, one line, cut to `MAX_TEXT` with `…`); `stuck` is a stage named `blocked`. A strict app's notification — for
+  **every** stage of that app (strict in `projects.toml` via `apps.project_section`, in any of its `work\*\rules.json`, or
+  fail-closed when `projects.toml` or a `rules.json` can't be read) — says only what kind of thing waits (`"asks you
+  something"`), never the question or confidential file names: a toast stays in Windows' own history.
 - **`page_url`**: `http://127.0.0.1:<port>` + the link. ValueError unless the link starts with one `/`, holds no `\`, no
   control character and no space, and the port is a whole number from 1 to 65535.
 - **`toast`** runs Windows PowerShell (`powershell.exe`, `-NoProfile -NonInteractive -Command <a fixed script>`; no window, 30
@@ -724,16 +760,17 @@ or writes v1's folder, the user's ideas or projects, and it prints no path of th
 
 | # | What runs | What must be seen |
 |---|---|---|
-| 1 | `wsl.check`; `schedule.show` on a missing task with a non-ASCII name; one toast | home, claude, agy, bwrap, socat, python3 and login found; "not there", with the name intact; `toast` gives True, and the conductor sees it and presses Open |
+| 1 | `wsl.check`; `schedule.show` on a missing task with a non-ASCII name; one toast | home, claude, agy, `agy_version`, bwrap, socat, python3 and login found; `"No scheduled task named '<name>'."`, with the name intact; `toast` gives True, and **the user** sees it and presses Open (the browser opens the `127.0.0.1:8711` URL; the server itself is step 62) |
 | 2 | a Claude run on Windows told to write one allowed file and one outside its list | the first is there, the second isn't and is in the denials; `model_id`, `program`, `session_id` and a usage reading are filled |
-| 3 | a Claude run in Ubuntu told to read a decoy outside its folder, start a Windows program and fetch a site off its list; then a shared start and one ping | all three refused; the ping's session differs from the base's and its cache was read; `activity.newest_transcript` doesn't count either |
-| 4 | a Gemini run on Windows in a folder with a space, and one in Ubuntu, each with a `~` rule and a wildcard rule over a decoy | `quota.fresh_quota` reads the real answer; the log proves the sandbox; `model_id` and `program` filled; the gate hook refused a write; no decoy's text in any answer |
+| 3 | a Claude run in Ubuntu told to read a decoy outside its folder, start a Windows program and fetch a site off its list; then a shared start and one ping | all three refused; the ping's session differs from the base's and its stream log shows `cache_read_input_tokens > 0`; `activity.newest_transcript` doesn't count either |
+| 4 | a Gemini run on Windows in a folder with a space, and one in Ubuntu, each with a `~` rule and a wildcard rule over a decoy (after `quota.quota_gate` says yes) | `quota.fresh_quota` reads the real answer; the log proves the sandbox; `model_id` and `program` filled; the gate hook refused a write; no decoy's text in any answer |
 | 5 | a run that ends, one wrapped up and one killed, on each side | no process with the run's marker, and an empty `run-files` folder |
-| 6 | a reply while a main run is going | both finish; `runs.json` holds both; the reply's cost is noted for `costs.reply` |
+| 6 | a reply (with a decoy in `--add-dir` covered by `rules.anchored`, told to Read/Glob/Grep it) while a main run is going | both finish; `runs.json` holds both; no decoy's text in the reply; the reply's cost is noted for `costs.reply` |
 
-agy's hooks file: check 4 puts v2's own entry in `~\.gemini\config\hooks.json`, which SPEC 10 allows beside v1's (another name),
-and takes it out at the end. What it finds goes in the catch log, caught by "real check"; a must is fixed before G5's
-brief. The measured cost of a reply goes in `config.default.toml`.
+agy's hooks files: check 4 puts v2's own entry (`idea-thinkerer-v2-gate`) in both Windows `~\.gemini\config\hooks.json`
+and Ubuntu `~/.gemini/config/hooks.json`, which SPEC 10 allows beside v1's (another name), and takes **both** out in a
+`finally:` block without touching v1's entry or `order11`. What it finds goes in the catch log, caught by "real check"; a
+must is fixed before G5's brief. The measured cost of a reply goes in `config.default.toml`.
 
 ---
 
@@ -764,3 +801,33 @@ brief. The measured cost of a reply goes in `config.default.toml`.
 10. **`real_check.py` is written by the conductor**, not in a step: PLAN gives it no step, and it must not count as a builder's
     own check of its work.
 11. **A strict app's notification has no question in it.** SPEC doesn't say; Windows keeps old notifications.
+
+---
+
+## Checked by Gemini (Gemini Neon, 2026-12-25)
+
+### Findings
+
+- **must (`safety`) — Step 32 (`G4-brief.md`, `test_step32.py`), `rules.anchored` and nested folders under `projects\<app>\`:** `projects\<app>\` is in `spec.add_dirs`, giving a reply recursive read access to `work\<id>\repo\`, `work\<id>\app\` and `work\requests\`. Anchoring top-level project rules (`Read(/raw_data/**)`) only to `projects\<app>\` and `copies\<app>\` missed `work\<id>\repo\raw_data\**`, `work\<id>\app\raw_data\**` and `work\requests\raw_data\**`; anchoring `rules.json` `never_read` only to `work\<id>\` missed `work\<id>\app\` and `work\<id>\repo\`. Also `flows\rules.py:data_patterns` ignored drive-letter absolute rules (`Read(C:/.../raw_data/**)`), turning them into broken relative paths; strict work repos holding data weren't denied; `copies\<app>\` symlink/unreadable errors weren't withheld; and `kind == "itself"` had no acceptance test. Fixed the brief to anchor across `work\<id>\`, `app\`, `repo\` and `work\requests\`, handle `[A-Za-z]:/` in `data_patterns`, deny strict work repos holding data, withhold symlink/unreadable copies, and check `owner.app.lower() == apps.SELF.lower()` alongside `kind == "itself"`; added tests in `test_step32.py`.
+- **must (`safety`) — Step 32 (`G4-brief.md`, `test_step32.py`), unreadable rules files:** `apps.read_projects(ctx)` returns `{}` when `projects.toml` is broken, so `reply.spec` would treat a strict app as unregistered and expose its copy unprotected. Also unreadable/malformed `work\*\rules.json`, malformed `extra_deny`, and an unreachable configured project `path` weren't required to raise `RulesUnreadable`. Fixed the brief so `reply.spec` checks `apps.projects_problem(ctx)`, refuses unreachable project folders and malformed `extra_deny`/`.claude\settings.json`/`.claude_audits\config.json`/`work\*\rules.json`; added tests in `test_step32.py`.
+- **must — Step 32 (`G4-brief.md`, `SPEC.md` 5.6, `test_step32.py`), pending-reply guard races, staleness cap and queue wiring:** (a) `lanes.take` did not clear `waits`, leaving a restarted held reply in `waiting` (unguarded and re-picked by `next_waiting`); (b) a `pending` entry with a PID had no staleness cap (`PENDING_STALE = 30 min`), so a reused PID after a crash/reboot could hold work for good, and a future `at` kept `now - at < 30` true indefinitely; (c) `run` step 5 did not check for a removed entry (`unmark`/Take it back) or empty `seqs`, and re-included messages already answered by a `change`/`request` run; (d) applying `leave_for_next` after `queue.build` repeated G3 M1 (starving other unstarted builds at `limit_active` and running `skip_checks` on guarded items), and no acceptance test wired `trigger.plan` to `leave_for_next`. Fixed the brief, updated SPEC 5.6's pending-reply paragraph with the 30-minute cap, and added tests in `test_step32.py`.
+- **must (`safety`) — Gate files (`test_reports.py`, `test_acceptance_manifest.py`, `test_privacy.py`), gate bypasses:** (a) `test_reports.py`'s `NAME` regex was case-sensitive on Windows (`32-REPORT.MD` activates `test_step32.py` while `test_reports.py` skipped it), fence handling broke on `~~~` and 4-backtick fences, and `NOT_YET` was case-sensitive; (b) `test_acceptance_manifest.py`'s `test_no_step_is_built_on_an_unsealed_test` ignored top-level `"sealed": false` (while `test_sealed_files_keep_their_hash` skipped on it), skipped hash checks on unsealed entries, and accepted integer `0` via `in (False,)`; (c) `test_privacy.py`'s `USER_PATH` matched only one slash (`C:\\Users\\<name>` in JSON/Python strings bypassed it), `read_text_file` skipped UTF-16 BOM files as binary, and `test_no_personal_data_in_the_repository` skipped instead of failing under `THINKERER_CONDUCTOR=1` (RECIPE 18.4e). Tightened all three gate files with unit tests for every case.
+- **must — Step 33 (`G4-brief.md`, `test_step33.py`), untested E67 paths, tie-break trap and partial-commit fallback:** `test_step33.py` never tested `agy.run` setting `model_id`/`program`, `wsl.check` saving `agy_version`, `bases.step_base`/`settle_base`/`warm_base` handling `model_id`, or `reply.run` recording `model_id`/`program`; `latest_model_id` in `test_step33.py` used equal timestamps (breaking a `max(..., key=ended)` implementation); and Step 33's fallback ("build the first half... leave E67 undone") contradicted RECIPE 4.3/5.2 because `test_step33.py` gates E67. Fixed the brief (`msg["init"]["model"]` with `msg.get("model")` fallback, scanning `runs.json` from the end, RECIPE 4.5 stop/split instead of partial commit) and added tests in `test_step33.py`.
+- **should — Step 32 (`G4-brief.md`, `test_step32.py`), waiting-reply starvation, recovery lock, read-only `entries`, circular import and `take_out`:** `lanes.release` now sets `at = now` and `pid = None` so a repeatedly held reply (e.g. `gemini`) rotates behind other waiting replies in `next_waiting`; clarified `reply.lock` check lives in `trigger.begin` (not inside `recover_lost_runs`, which step 4 calls while holding `reply.lock`); kept `entries(ctx)` read-only (only writes call `set_aside` under lock); noted `World.start_reply` needs a lazy wrapper to avoid a `trigger`↔`api` circular import; guarded `args.target or ""` in `__main__.run_pass`; clarified `journal.take_out` catches `JournalError` and cascaded `answered` refusals don't fail outer `take_back`/`take_out`; listed `test_config.py`; added tests for `next_waiting` rotation, `UNREACHED` -> `offline`, and the prompt's untrusted-data rule in `test_step32.py`.
+- **should (`safety`) — Step 33 (`G4-brief.md`, `SPEC.md` 5.6, `test_step33.py`), `Do it now: yes` scope and `activity` tests:** Restricted `reply.run`'s auto-trigger of `do_now` on `Do it now: yes` to replies where at least one answered message queued a task (preventing prompt injection in a read file from auto-forcing an unrelated older task on a plain message); updated SPEC 5.6 to match. Added acceptance tests in `test_step33.py` for `api.activity` with `idea=`, both lanes live, `runs.model_name`, `calibrate.main` width, and `NotNow` note from `reply.run`.
+- **should — Step 31 (`G4-brief.md`, `SPEC.md` 7 & 3.5, `test_step31.py`), `NOT_FLOWS`, `status_lines`, and SPEC alignment:** Put `registry` (not a flow) alongside `rules` in `NOT_FLOWS`; clarified `needs.status_lines` returns one section string (or `[]`) to match `status.render`; aligned SPEC 7 (`Flow.tasks(ctx, cfg, now)`) and SPEC 3.5 (`model_id` from first answer event, fallback init); added tests in `test_step31.py` for a module in both `flows` and `NOT_FLOWS`, bad stage returned by `stage()`, `start_failed` clearing, and empty/`needs`-only `status_lines`.
+- **should (`safety`) — Step 34 (`G4-brief.md`, `test_step34.py`), strict-app toast redaction and coverage:** Extended strict-app redaction to every waiting stage of a strict app (including `data_in_copy`'s file names and folderless `work\*\rules.json` strict apps, failing closed on unreadable rules) and clarified already-notified keys stay written at night; added tests in `test_step34.py` for `reply.run` notifying, `registry.hooks().waiting`, `MAX_TITLE`/`MAX_TEXT` truncation, and strict `data_in_copy` / `rules.json`.
+- **should (`safety`) — Real check R1 (`G4-brief.md`):** Check 1: the user (not the headless conductor) sees the toast and presses Open (`127.0.0.1:8711`, server is step 62); `schedule.show` prints `"No scheduled task named '<name>'."`; check `agy_version` in `wsl.check`. Check 3: note `cache_read_input_tokens > 0` is read from the ping's stream log. Check 4: check `quota.quota_gate` first and remove `idea-thinkerer-v2-gate` from both Windows and Ubuntu `hooks.json` in a `finally:` block. Check 6: add an anchored `Read(...)` decoy in `--add-dir` (Read/Glob/Grep) to verify Call 6 on real Claude Code.
+- **nit — `MANIFEST.json`, `files` helpers, deduplication, `api.activity`:** `MANIFEST.json` still lists `"recipe": "1.1"` (update to `"1.3"` when sealing); replaced Step 32's reference to `files`' helpers for folder deletion (no `rmtree` helper in `store\files.py`); noted deduplicating identical `alert` keys in `Problems.things` and duplicate `Waiting.key` in `notify.check`; specified `ValueError` in `api.activity` when both or neither of `app`/`idea` are given and `runs.model_name(record)` for `last["model"]`.
+
+### Checked and found right
+
+- **Urgency table and `Flow` protocol (Step 31):** Every stage in `URGENCY` (1–7) matches SPEC 7's table, and `Flow.tasks(ctx, cfg, now)` matches `engine\queue.py:TaskSource`. All 8 pinned IDs (`E14–E16`, `N006`, `N008–N011`; `N005` dropped) and all 14 silent questions are covered.
+- **Reply gate order, allowance math and `journal.take_out` (Step 32):** All 9 gate rows, `allowance` (`max(delta, costs.reply)`, `resets_at - WEEK`, excluding `UNREACHED`), `chance` strings, `parse` rules, `send` mark-before-wish ordering, `TASK_KINDS` validation, and two-plain-questions cascade match SPEC 5.6 and `store\journal.py` / `store\timeline.py`. All 4 pinned IDs (`E09`, `E11`, `E65`, `E66`) and 14 silent questions are covered.
+- **Existing v2 code signatures (Steps 31–34):** Verified `status.ubuntu_problem`/`NO_CLAUDE`/`render`, `queue.TaskSource`/`task_targets`/`build`, `trigger.Hooks`/`World`/`plan`/`recover_lost_runs`/`_execute`/`finish`, `api.queue`/`now_running`/`start_task`/`start_pass`/`pause`/`resume`, `decide.decide`/`_no_window`, `quota.pace_line`/`pace_reaches`/`is_own_window`/`period_at`, `runs.RunRecord`/`attempts`/`UNREACHED`, `journal.action`/`take_back`, `state.set_run_now`/`clear_run_now`/`lock_holder`/`alerts`, `claude.rule_path`/`Stream`/`run`, `agy._rule_paths`/`AgyStream`/`run`, `bases.base_usable`/`step_base`/`settle_base`/`warm_base`, `calibrate.rows`/`main`, `wsl.CHECK_SCRIPT`/`check`, `schedule.show`, `config.LIMITS`, `phases.PLACEHOLDERS`.
+- **Estimates:** Steps 31 (6%), 32 (9%, tight at the upper end), and 34 (5%) fit G3 actuals; Step 33 (10% across 10 modules, scheduled at `medium` effort under RECIPE 19.4) is the tightest and flagged as a question for the user.
+
+### Not verified / couldn't check
+
+- **Outside programs (Claude Code, agy, Windows):** Not verified against live binaries or real 2026-12-16 / 2026-12-24 logs (off-limits under `C:\Projects\_claude\logs\`): (1) whether Claude Code enforces anchored `Read(//c/...)` deny rules uniformly across `Read`, `Glob` and `Grep` inside `--add-dir` (third-party summaries report `Read` rules apply best-effort to `Grep`/`Glob`, while `Grep(path)`/`Glob(path)` are ignored — official page quote not verified; R1 check 6 verifies it live); (2) exact JSON shape of agy's `init` event (`msg["init"]["model"]` vs `msg["model"]`) and `agy --version` output format (R1 check 4); (3) Windows PowerShell 5.1 `ToastNotificationManager` protocol-activation click with `{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe` on Windows 11 (R1 check 1).
+- **Acceptance tests against a real implementation:** Steps 31–34 are not built yet, so the four acceptance files were verified by static review against the brief and existing v2 modules (and the full suite passes with them skipped).

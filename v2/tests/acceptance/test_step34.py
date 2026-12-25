@@ -19,10 +19,13 @@ if not (support.CODE / "steps" / "34-report.md").exists():
 
 from thinkerer import config  # noqa: E402
 from thinkerer.context import Context  # noqa: E402
-from thinkerer.engine import notify, trigger  # noqa: E402
+from thinkerer.engine import lanes, notify, trigger, usage  # noqa: E402
 from thinkerer.engine.notify import Waiting  # noqa: E402
-from thinkerer.flows import needs, registry  # noqa: E402
+from thinkerer.engine.phases import RunResult  # noqa: E402
+from thinkerer.engine.usage import Reading, Window  # noqa: E402
+from thinkerer.flows import needs, registry, reply  # noqa: E402
 from thinkerer.flows.registry import StageKind, Thing  # noqa: E402
+from thinkerer.store import apps  # noqa: E402
 
 NOW = support.NOW
 
@@ -77,12 +80,13 @@ class Check(unittest.TestCase):
         self.assertEqual(self.check(waits("a")), (["a"], 1))
 
     def test_the_night(self):
-        """E32: only a stuck step at night; the rest in the morning."""
+        """E32: only a stuck step at night; new non-stuck ones wait until morning; already-notified keys stay quiet."""
+        self.assertEqual(self.check(waits("seen")), (["seen"], 1))
         self.ctx.settings = dict(NIGHT)
-        self.assertEqual(self.check(waits("a"), waits("s", stuck=True)), (["s"], 1))
-        self.assertEqual(self.check(waits("a"), waits("s", stuck=True)), ([], 0))
+        self.assertEqual(self.check(waits("seen"), waits("a"), waits("s", stuck=True)), (["s"], 1))
+        self.assertEqual(self.check(waits("seen"), waits("a"), waits("s", stuck=True)), ([], 0))
         self.ctx.settings = dict(DAY)
-        self.assertEqual(self.check(waits("a"), waits("s", stuck=True)), (["a"], 1))
+        self.assertEqual(self.check(waits("seen"), waits("a"), waits("s", stuck=True)), (["a"], 1))
 
     def test_switched_off(self):
         """E32: none at all, not even a stuck step; switching it on brings only what is new."""
@@ -183,24 +187,55 @@ class Fake:
 
 class FromTheFlows(unittest.TestCase):
     def test_what_a_need_says(self):
-        """E32: the app's name, or the thing's; the ask as plain text; a blocked step is the stuck one."""
+        """E32: the app's name, or the thing's; the ask as plain text; long texts cut; a blocked step is stuck."""
+        class Long(Fake):
+            stages = {"proposal": StageKind("user", "x" * 250, "/ideas")}
+
+            def things(self, ctx):
+                return [Thing("long", "T" * 100)]
+
+            def stage(self, ctx, thing):
+                return registry.make(self, thing, "proposal", since=1.0)
+
         with support.temp_root() as root:
             got = needs.for_notify(context(root), [Fake()])
+            cut = needs.for_notify(context(root), [Long()])
         self.assertEqual([(w.key, w.title, w.text, w.link, w.stuck) for w in got],
                          [("fake:one:blocked", "demo", "My app asks: a or b? Tell me.", "/app/demo?tab=work", True),
                           ("fake:two:proposal", "An idea", "An idea waits.", "/ideas", False)])
+        self.assertEqual(len(cut[0].title), notify.MAX_TITLE)
+        self.assertTrue(cut[0].title.endswith("\u2026"))
+        self.assertEqual(len(cut[0].text), notify.MAX_TEXT)
+        self.assertTrue(cut[0].text.endswith("\u2026"))
 
     def test_a_strict_apps_question_stays_out(self):
-        """Privacy: Windows keeps old notifications, so a strict app's says only that something waits."""
+        """Privacy: every stage of a strict app (projects.toml or work rules.json) hides private details from toasts."""
+        class StrictCopy(Fake):
+            stages = {"data_in_copy": StageKind("user", "No run starts: secret.mat", "/app/{app}?tab=about"),
+                      "blocked": StageKind("user", "Secret question?", "/app/{app}?tab=work")}
+
+            def things(self, ctx):
+                return [Thing("d", "Demo", app="demo"), Thing("o", "Other", app="other")]
+
+            def stage(self, ctx, thing):
+                return registry.make(self, thing, "data_in_copy" if thing.app == "demo" else "blocked", since=1.0)
+
         with support.temp_root() as root:
             ctx = context(root)
             ctx.projects = {"demo": {"path": str(root), "privacy": "strict"}}
             (root / "projects.toml").write_text(f"[projects.demo]\npath = '{root}'\nprivacy = \"strict\"\n", encoding="utf-8")
+            work = root / "projects" / "other" / "work" / "w1"
+            work.mkdir(parents=True)
+            (work / "rules.json").write_text('{"rules": {"privacy": "strict"}}', encoding="utf-8")
             got = needs.for_notify(ctx, [Fake()])
+            strict_got = needs.for_notify(ctx, [StrictCopy()])
         self.assertEqual((got[0].title, got[0].text), ("demo", "asks you something"))
+        self.assertEqual([(w.title, w.text) for w in strict_got],
+                         [("demo", "asks you something"), ("other", "asks you something")])
 
-    def test_a_pass_notifies_and_a_dry_run_does_not(self):
-        """SPEC 5.1 part 6, 5.9: after a pass, through the world's sender."""
+    def test_a_pass_and_a_reply_notify_and_a_dry_run_does_not(self):
+        """SPEC 5.1 part 6, 5.9: after a pass and a reply, through the world's sender; registry.hooks wires waiting."""
+        self.assertIsNotNone(registry.hooks().waiting)
         sent = []
         world = trigger.World(online=lambda: True, last_activity=lambda ctx: None, probe=lambda ctx: (None, "no"),
                               gemini_read=lambda: None, ubuntu=lambda ctx, now: {}, find_claude=lambda: None,
@@ -217,6 +252,18 @@ class FromTheFlows(unittest.TestCase):
                 with contextlib.redirect_stdout(io.StringIO()):
                     trigger.run(ctx, args, hooks, world)
                 self.assertEqual(len(sent), count)
+            apps.save_app(ctx, {"name": "demo", "title": "Demo", "kind": "built_here"})
+            usage.save(ctx.state, Reading(Window(50.0, NOW + 7200), Window(10.0, NOW + 84 * 3600), NOW))
+            reply.send(ctx, lanes.Owner(app="demo"), "make it blue", spawn=lambda cmd: None)
+
+            def ask(c, spec, cfg, **kw):
+                (spec.cwd / "reply.md").write_text("What I understood: x\nAnswer: none\nWhat will happen: Which blue?\n"
+                                                   "Outcome: question\nDo it now: no\nRule: none\n", encoding="utf-8")
+                return RunResult("20270115-080001-reply", "finished", NOW, NOW + 5, exit_code=0, session_id="s")
+
+            world.claude_run = ask
+            reply.run(ctx, "demo", trigger.Hooks(waiting=lambda c: needs.for_notify(c, [reply.FLOW])), world, lane_wait=0.0)
+            self.assertEqual(len(sent), 2)
 
 
 if __name__ == "__main__":

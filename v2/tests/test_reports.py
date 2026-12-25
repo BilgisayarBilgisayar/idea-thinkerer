@@ -12,8 +12,9 @@ from pathlib import Path
 
 FIRST_STEP = 31                     # reports before this one were written under earlier recipes
 SECTIONS = ("Built", "Calls I made", "Doubts", "Caught before green", "Not tested", "Left undone", "Tools")
-NAME = re.compile(r"^(\d+)-report\.md$")
+NAME = re.compile(r"^(\d+)-report\.md$", re.IGNORECASE)
 HEADING = re.compile(r"^## +(.+?) *$")
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 NOT_YET = "(not written yet)"       # what the stub of a report holds under each heading
 
 
@@ -24,11 +25,17 @@ def report_problems(text: str) -> list[str]:
     order: list[str] = []
     problems: list[str] = []
     current: str | None = None
-    fenced = False
+    fence: tuple[str, int] | None = None
     for line in text.lstrip("\ufeff").splitlines():
-        if line.lstrip().startswith("```"):
-            fenced = not fenced
-        m = None if fenced else HEADING.match(line)
+        fm = FENCE.match(line)
+        if fm is not None:
+            marker, tail = fm.group(1), fm.group(2)
+            if fence is None:
+                if marker[0] == "~" or "`" not in tail:     # not an inline code span on one line
+                    fence = (marker[0], len(marker))
+            elif marker[0] == fence[0] and len(marker) >= fence[1] and not tail.strip():
+                fence = None
+        m = HEADING.match(line) if fence is None else None
         if m is None:
             if current is not None:
                 found[current].append(line)
@@ -44,10 +51,10 @@ def report_problems(text: str) -> list[str]:
         if name not in found:
             problems.append(f"`## {name}` is missing")
             continue
-        said = [line for line in found[name] if line.strip() and not line.lstrip().startswith("```")]
+        said = [line for line in found[name] if line.strip() and FENCE.match(line) is None]
         if not said:
             problems.append(f"`## {name}` is empty (write `none` when there is nothing to say)")
-        elif any(NOT_YET in line for line in said):
+        elif any(NOT_YET in line.lower() for line in said):
             problems.append(f"`## {name}` isn't written yet")
     there = [name for name in order if name in SECTIONS]
     if there != [name for name in SECTIONS if name in found]:
@@ -56,8 +63,11 @@ def report_problems(text: str) -> list[str]:
 
 
 def reports(folder: Path) -> list[Path]:
-    """The step reports the gate reads: `NN-report.md` from FIRST_STEP on."""
-    return sorted(p for p in folder.glob("*-report.md") if (m := NAME.match(p.name)) and int(m.group(1)) >= FIRST_STEP)
+    """The step reports the gate reads: `NN-report.md` from FIRST_STEP on (any case, matching Windows' .exists())."""
+    if not folder.is_dir():
+        return []
+    return sorted(p for p in folder.iterdir()
+                  if p.is_file() and (m := NAME.match(p.name)) and int(m.group(1)) >= FIRST_STEP)
 
 
 def good(**changes: str) -> str:
@@ -92,16 +102,18 @@ class Checker(unittest.TestCase):
         self.assertIn("`## Tools` is there twice", report_problems(good() + "## Tools\n\nmore\n"))
 
     def test_a_heading_in_a_code_block_is_not_a_section(self):
-        """A quoted example of a report doesn't fill in for the section itself."""
-        text = good(Built="```\n## Doubts\n```").replace("\n## Doubts\n\nnone\n", "\n", 1)
-        self.assertIn("`## Doubts` is missing", report_problems(text))
+        """A quoted example of a report doesn't fill in for the section itself, in ```, ```` or ~~~ fences."""
+        for open_f, close_f in (("```", "```"), ("~~~", "~~~"), ("````markdown\n```\n```", "````")):
+            text = good(Built=f"{open_f}\n## Doubts\n{close_f}").replace("\n## Doubts\n\nnone\n", "\n", 1)
+            self.assertIn("`## Doubts` is missing", report_problems(text), open_f)
+        self.assertEqual(report_problems(good(Built="(Not written yet)")), ["`## Built` isn't written yet"])
 
     def test_only_reports_from_step_31_on(self):
-        """In effect from G4: earlier reports keep the form they were written in."""
+        """In effect from G4: earlier reports keep the form they were written in; Windows case can't bypass it."""
         with support.temp_root() as root:
-            for name in ("30-report.md", "31-report.md", "100-report.md", "31-notes.md", "G4-report.md"):
+            for name in ("30-report.md", "31-report.md", "32-REPORT.MD", "100-report.md", "31-notes.md", "G4-report.md"):
                 (root / name).write_text("x", encoding="utf-8")
-            self.assertEqual({p.name for p in reports(root)}, {"31-report.md", "100-report.md"})
+            self.assertEqual({p.name.lower() for p in reports(root)}, {"31-report.md", "32-report.md", "100-report.md"})
 
 
 class Reports(unittest.TestCase):

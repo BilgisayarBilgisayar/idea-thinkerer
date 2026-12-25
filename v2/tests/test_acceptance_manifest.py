@@ -37,7 +37,8 @@ class Manifest(unittest.TestCase):
             self.assertIsNotNone(m, name)
             self.assertEqual(entry["step"], m.group(1), name)
             self.assertRegex(entry["sha256"], r"^[0-9a-f]{64}$")
-            self.assertIn(entry.get("sealed", False), (False,), f"{name}: only `false` is written, until it is sealed")
+            if "sealed" in entry:
+                self.assertIs(entry["sealed"], False, f"{name}: only `false` is written, until it is sealed")
 
     def test_the_manifest_names_its_recipe(self):
         """The recipe version the tests were written under, and whether they are sealed yet."""
@@ -45,17 +46,17 @@ class Manifest(unittest.TestCase):
         self.assertIsInstance(self.data["sealed"], bool)
 
     def test_sealed_files_keep_their_hash(self):
-        """After the brief check the conductor seals the manifest; from then on no file may change."""
+        """After the brief check the conductor seals the manifest; every listed file keeps its hash."""
         if not self.data["sealed"]:
-            self.skipTest("the manifest isn't sealed yet (before the brief check)")
+            self.fail("the manifest itself must stay sealed (use per-file `\"sealed\": false` for a new group)")
         for name, entry in self.data["files"].items():
-            if "sealed" not in entry:
-                self.assertEqual(digest(ACCEPTANCE / name), entry["sha256"], name)
+            self.assertEqual(digest(ACCEPTANCE / name), entry["sha256"], name)
 
     def test_no_step_is_built_on_an_unsealed_test(self):
         """RECIPE 4.2e: the manifest is sealed before the group's first step, so a report beside an unsealed file fails."""
         built = [name for name, entry in self.data["files"].items()
-                 if "sealed" in entry and (support.CODE / "steps" / f"{entry['step']}-report.md").exists()]
+                 if (not self.data["sealed"] or "sealed" in entry)
+                 and (support.CODE / "steps" / f"{entry['step']}-report.md").exists()]
         self.assertEqual(built, [])
 
 
