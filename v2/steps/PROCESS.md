@@ -117,6 +117,7 @@ The brief's estimate is in % of a 5-hour window.
 |---|---|---|---|---|---|---|---|
 | 31 | Sonnet, medium | 123,306 | 21 | 4.1 | 6% | yes | 1 failure before green (an older test unpacked two arguments). Its doubt for step 45's brief: STATUS.md doesn't show N008 |
 | 32 | Sonnet, high | 135,236 | 83 | 19.1 | 9% | yes | 3 failures before green, 4 found by its own reading. It corrected the brief (a message sent during a reply). 5 safety doubts settled before step 33: 4 small fixes by the same builder (198,354 tokens, 21 calls, 5.4 min), which found 2 more: a message sent during a pass's upkeep wasn't guarded |
+| 33 | Sonnet, medium | 223,146 | 34 | 7.4 | 10% | yes | 3 failures before green, 1 found by its own reading. It narrowed the brief for safety (a reply starts only what its own messages queued). 2 safety doubts, settled without a code change; 2 smaller faults found by the conductor wait for the group fix |
 
 **Quota readings** (from v1's `state\usage.json`, read with the user's yes of 2026-12-20; from now on at each step
 boundary):
@@ -131,6 +132,7 @@ boundary):
 | 2026-12-25 12:45 (the review of Gemini's check, before G4) | 14% | 3% | the starting point for G4 |
 | 2026-12-25 13:52 (step 31) | 28% | 6% | since 12:45: G4's brief, its review and trial, step 31, and answers to the user |
 | 2026-12-25 14:15 (step 32 built) | 38% | 7% | since 13:52: step 32, and answers to the user |
+| 2026-12-25 14:31 (step 33 built) | 0% (a new window) | 8% | since 14:15: step 33 and answers to the user; the old window ended at 14:30, so its last reading is lost |
 
 The G3 group fix took about 5% of the week and 34% of a 5-hour window, for 7 must and 11 should.
 
@@ -143,6 +145,23 @@ the checks on privacy, deny rules and the user's data. About 70 steps are left, 
 
 | # | What is tried | Where | What is compared | What would change the recipe | State |
 |---|---|---|---|---|---|
-| X1 | The builder's effort: medium and high by turns (RECIPE 19.4) | G4 and G5, 10 steps | green at the first try, findings of the group check per step, tokens | as RECIPE 19.4 says, after G5 | running: 31 medium, 32 high |
+| X1 | The builder's effort: medium and high by turns (RECIPE 19.4) | G4 and G5, 10 steps | green at the first try, findings of the group check per step, tokens | as RECIPE 19.4 says, after G5 | running: 31 medium, 32 high, 33 medium |
 | X2 | A short brief: the promises, the acceptance tests and the silent questions, without the design | half of G6's steps, chosen before its brief is written | the same, and tokens for writing the brief | no more musts in the short half, and clearly fewer tokens: briefs get shorter | to be planned with G6's brief |
 | X3 | Smarter reading: a program lists every function and heading with its lines and first sentence (no tokens, never out of date); the brief names functions, not files; after each step a program compares what the builder opened with what it changed or used | after X2, not at the same time | tokens and lines read per step, files opened that weren't needed or were missing from the list, green at the first try | clearly fewer tokens with no more findings: it becomes part of each step | to be planned after X2 |
+
+**Candidates** (2026-12-25, suggested by the conductor after the user asked for more; not chosen yet). At about ten steps a
+trial there is room for three or four more before the switch.
+
+| # | What is tried | What is compared | Why it might matter |
+|---|---|---|---|
+| C1 | The builder's model: a smaller one for simple steps, a bigger one for the hard ones | green at the first try, musts per step, quota including the fixes | building is a large part of the cost, and every step uses the same model now |
+| C2 | Step size: two small steps built as one | the same, per promise instead of per step | each step pays for its own start: reading the brief and the code again |
+| C3 | Checks: one long check of a group against two short ones with different questions (does it do what was promised; how can it break) | musts found that the other form missed, false alarms, the user's time | shows whether a layer is missing or one is too many |
+| C4 | Who writes the acceptance tests: the brief's writer or the other family, from the promises alone | mistakes in the brief the tests bring out, wrong tests | the same head writes the brief and its tests now, so both can share a mistake (P7, P20) |
+| C5 | More daring proposals: one safe and one bold version of the same idea, and the user picks | which one is picked, and why | the only candidate about knowing the user; needs the user, so only a few times |
+
+**Asked by the user on 2026-12-25, to carry into FEATURES, SPEC and PLAN before G5's brief:** two buttons on an app's Audits
+part. "Update audits" starts the refresh that exists (A023) now instead of in the next idle run. "Update audits and what
+depends on them" also checks the audits of the parts that use the changed ones, then the level above, up to an audit of the
+whole app; it stops going up where an audit didn't change. New for this: a program that lists which part uses which (no
+tokens) and the audit of the whole app. Steps 58, 59, 68 and 70.

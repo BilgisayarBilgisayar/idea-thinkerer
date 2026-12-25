@@ -290,7 +290,7 @@ class Specs(unittest.TestCase):
         return context(root)
 
     def test_run_records_have_v1s_fields_and_two_more(self):
-        """The brief: RunSpec and RunResult are v1's fields in v1's order, plus lane and player."""
+        """The brief: RunSpec and RunResult are v1's fields in v1's order, plus lane and player, and E67's model_id and program."""
         spec = [f.name for f in dataclasses.fields(phases.RunSpec)]
         self.assertEqual(spec, ["kind", "prompt", "cwd", "tools", "model", "effort", "writable", "wrap_up_writable",
                                 "wrap_up_message", "deny", "protected", "allow", "shell_allow", "add_dirs",
@@ -299,7 +299,7 @@ class Specs(unittest.TestCase):
         result = [f.name for f in dataclasses.fields(phases.RunResult)]
         self.assertEqual(result, ["run_id", "stop", "started", "ended", "exit_code", "usage_before", "usage_after",
                                   "reply", "denials", "log", "sandbox_enabled", "cost_usd", "stderr", "session_id",
-                                  "ubuntu", "commands", "player"])
+                                  "ubuntu", "commands", "player", "model_id", "program"])
         s = phases.RunSpec("k", "p", Path("C:\\w"), [], "m", None, [], [], "w")
         self.assertEqual((s.lane, s.persist, s.resume, s.meta, s.deny), ("main", False, None, {}, []))
         t = phases.RunSpec("k", "p", Path("C:\\w"), [], "m", None, [], [], "w")

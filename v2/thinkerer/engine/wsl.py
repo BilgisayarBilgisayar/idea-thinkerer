@@ -21,7 +21,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ..store import files
+from ..store import files, runs
 from ..store.runs import LATEST
 
 if TYPE_CHECKING:
@@ -51,6 +51,7 @@ command -v socat >/dev/null && echo socat=yes
 command -v python3 >/dev/null && echo python3=yes
 [ -f "$HOME/.claude/.credentials.json" ] && printf 'login=%s\n' "$(stat -c %Y "$HOME/.claude/.credentials.json")"
 [ -x "$HOME/.local/bin/agy" ] && echo agy=yes
+[ -x "$HOME/.local/bin/agy" ] && printf 'agy_version=%s\n' "$(timeout 20 "$HOME/.local/bin/agy" --version </dev/null 2>/dev/null | head -n 1 | head -c 100)"
 true
 """
 
@@ -226,6 +227,9 @@ def check(ctx: Context, now: float, *, run: Callable[..., Any] = subprocess.run)
                                  "home": home, "claude": f"{home}/.local/bin/claude" if home else "",
                                  "agy": f"{home}/.local/bin/agy" if home and found.get("agy") == "yes" else "",
                                  "login": _login(found)}
+        version = runs.label(found.get("agy_version", "").strip())
+        if state["agy"] and version:
+            state["agy_version"] = version                          # E67: for an agy run's record
         if last.get("login_failed") and not ready and why.endswith("expired"):
             state["login_failed"] = last["login_failed"]
         files.write_json(state_path(ctx), state)

@@ -1,5 +1,6 @@
-"""Replies (SPEC 5.6; G4 brief, step 32): the message the user writes (`send`), the reply run (`run`), what it wrote
-(`parse`, `settle`) and the flow "reply", whose one stage is a question Claude asked back. v1 has no replies.
+"""Replies (SPEC 5.6; G4 brief, steps 32 and 33): the message the user writes (`send`), the reply run (`run`), what it
+wrote (`parse`, `settle`), Do it now (`do_now`) and the flow "reply", whose one stage is a question Claude asked back. v1
+has no replies.
 
 A reply reads and writes one file, `reply.md`, in a temporary folder; `flows.rules.reply_reads` says what else it may
 read. `engine.lanes` holds the guard, the lane and the gates. The message is saved before anything runs, and a message is
@@ -21,7 +22,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..config import Config
-from ..engine import api, lanes, phases, quota, trigger, usage
+from ..engine import api, lanes, phases, queue, quota, trigger, usage
 from ..engine.decide import TASK_KINDS, Task
 from ..engine.phases import RunResult, RunSpec
 from ..engine.usage import Reading
@@ -49,6 +50,13 @@ GRACE_MINUTES = 5
 RECORD_WIDTH = 500                  # characters of a run's reply and stderr a record keeps
 TOOLS = ("Read", "Glob", "Grep", "Write")
 WRAP_UP = "Quota wrap-up: stop reading, write reply.md now as well as you can, then stop."
+PAUSED = "Idle runs are paused. Resume first."
+ANSWERING = "Claude is still answering your message; try again after that."
+ASKING = "Claude waits for your answer in the conversation."
+NOTHING = "Nothing is queued for this."
+GOING = "Another run is going now; this one comes in the next idle session."
+NOT_STARTED = "It couldn't be started; it comes in the next idle session."
+DOING = "Doing it now, as you asked."
 LABELS = re.compile(r"(what i understood|answer|what will happen|outcome|do it now|rule)[ \t]*:(.*)", re.IGNORECASE)
 
 
@@ -295,6 +303,56 @@ def settle(ctx: Context, owner: lanes.Owner, seqs: Sequence[int], reply: Reply, 
     return seq
 
 
+class NotNow(Exception):
+    """Why Do it now can't start it, as the page says it."""
+
+
+def _queued_by(ctx: Context, owner: lanes.Owner) -> list[Mapping[str, Any]]:
+    """The task of the newest journal action of this owner that has one ([] when none has)."""
+    for act in journal.actions(ctx):
+        mine = (act.app is not None and act.app.casefold() == owner.app.casefold() if owner.app is not None
+                else act.idea == owner.idea)
+        if mine and act.task:
+            return [act.task]
+    return []
+
+
+def do_now(ctx: Context, owner: lanes.Owner, hooks: trigger.Hooks, world: trigger.World, *, now: float,
+           spawn: Callable[[list[str]], None] | None = None,
+           only: Sequence[Mapping[str, Any]] | None = None) -> Task:
+    """E10: start the owner's queued work at once, and say so in the conversation: what a pass would run and nothing else
+    (E29). NotNow with the page's sentence when it can't.
+
+    The button gives no `only`: it takes what the newest message queued, else the first task of the owner's name. A reply
+    gives the tasks its messages queued, newest first, and nothing but those is started (the user's answer of
+    2026-12-25: "it can only be that task")."""
+    if trigger.is_paused(ctx):
+        raise NotNow(PAUSED)
+    held = lanes.busy(ctx, now).get(owner.key)
+    if held is not None:
+        raise NotNow(ASKING if held == "asks" else ANSWERING)
+    tasks = api.queue(ctx, hooks, world, now=now).tasks
+    wanted = _queued_by(ctx, owner) if only is None else only
+    found = next((t for w in wanted for t in tasks
+                  if t.kind == w.get("kind") and w.get("target") in queue.task_targets(t)), None)
+    if found is None and only is None:                  # it ran and left a request behind, say
+        found = next((t for t in tasks if owner.name in queue.task_targets(t)), None)
+    if found is None:
+        raise NotNow(NOTHING)
+    if state.lock_holder(ctx) is not None:
+        raise NotNow(GOING)
+    try:
+        api.start_task(ctx, found.kind, found.target, spawn=spawn)
+    except (OSError, ValueError) as err:                # ValueError: a target no command line can name
+        ctx.log.warning("Do it now couldn't start (%s: %s)", type(err).__name__, err)
+        raise NotNow(NOT_STARTED) from err
+    try:
+        _append(ctx, owner, {"who": "app", "kind": "note", "text": DOING}, now)
+    except (OSError, ValueError, Locked) as err:        # it has started: a lost note must not say it hasn't
+        ctx.log.warning("Do it now started, but its note couldn't be written (%s)", type(err).__name__)
+    return found
+
+
 def _note(ctx: Context, owner: lanes.Owner, seq: int, text: str) -> None:
     """The app's note under a message, once, and only while the message is there."""
     talk = _talk(ctx, owner)
@@ -390,14 +448,16 @@ def _record(owner: lanes.Owner, run_spec: RunSpec, result: RunResult, ok: bool, 
         id=result.run_id, kind="reply", title=run_spec.meta["title"], target=owner.name, app=owner.app, phase="reply",
         cost_key="reply", lane="reply", ok=ok, note=note, stop=result.stop, started=result.started, ended=result.ended,
         usage_before=result.usage_before, usage_after=result.usage_after, cost_usd=result.cost_usd,
-        model=run_spec.model, effort=run_spec.effort, player="claude", log=result.log or None,
+        model=run_spec.model, model_id=result.model_id, program=result.program, effort=run_spec.effort,
+        player="claude", log=result.log or None,
         sandbox_enabled=result.sandbox_enabled, denials=len(result.denials), ubuntu=result.ubuntu,
         exit_code=result.exit_code, reply=result.reply[:RECORD_WIDTH], stderr=result.stderr[-RECORD_WIDTH:], **mark)
 
 
 def _run_claude(ctx: Context, owner: lanes.Owner, seq: int, asked: list[int], cfg: Config, reading: Reading | None,
-                past_pace: bool, world: trigger.World) -> None:
-    """The run, its record, and what came of it; `release` comes last (SPEC 5.6: the guard stays until it is settled)."""
+                past_pace: bool, world: trigger.World) -> list[Mapping[str, Any]]:
+    """The run, its record, and what came of it; `release` comes last (SPEC 5.6: the guard stays until it is settled).
+    The tasks Do it now may start: those the answered messages queued, newest first, when the reply said yes."""
     folder = files.safe(ctx.state, f"reply/{secrets.token_hex(4)}")
     run_cfg = _run_config(cfg, _own_window(ctx, reading, ctx.clock()))
     got: Reply | None = None
@@ -427,15 +487,16 @@ def _run_claude(ctx: Context, owner: lanes.Owner, seq: int, asked: list[int], cf
     runs.append(ctx, _record(owner, run_spec, result, got is not None, why, past_pace))
     if result.stop.startswith(runs.UNREACHED):          # nothing was spent: it waits, as when there is no connection
         _hold(ctx, owner, seq, lanes.Hold("offline", ""))
-        return
+        return []
     if got is None:
         ctx.log.warning("a reply gave no answer: %s (%s)", why, result.stop)
         _fail(ctx, owner, seq)
-        return
+        return []
     now = ctx.clock()
     there = {e["seq"] for e in _talk(ctx, owner)}
     kept = [s for s in asked if s in there]             # taken back meanwhile: nothing to answer
     asks = None
+    queued: list[Mapping[str, Any]] = []
     if kept:
         latest = usage.load(ctx.state) or reading
         when = api.chance(cfg, latest, now, paused=trigger.is_paused(ctx),
@@ -443,38 +504,49 @@ def _run_claude(ctx: Context, owner: lanes.Owner, seq: int, asked: list[int], cf
         settle(ctx, owner, kept, got, run_id=result.run_id, when=when, now=now)
         if got.outcome == "question" and seq in kept:
             asks = got.will or got.understood
+        if got.do_now:
+            for message in sorted(kept, reverse=True):
+                try:
+                    act = journal.action_of(ctx, message, app=owner.app, idea=owner.idea)
+                except (OSError, ValueError, Locked) as err:
+                    ctx.log.warning("what a message queued can't be read (%s)", type(err).__name__)
+                    continue
+                if act is not None and act.task:
+                    queued.append(act.task)
     lanes.release(ctx, owner, seq, asks=asks, now=now)
+    return queued
 
 
-def _in_lane(ctx: Context, owner: lanes.Owner, seq: int, world: trigger.World) -> None:
+def _in_lane(ctx: Context, owner: lanes.Owner, seq: int, world: trigger.World) -> list[Mapping[str, Any]]:
     now = ctx.clock()
     trigger.recover_lost_runs(ctx, now, lanes=("reply",))
     entry = lanes.entries(ctx).get(owner.key)
     if entry is None or entry["seq"] != seq:            # taken back, or a newer message: its own reply answers
-        return
+        return []
     asked = unanswered(_talk(ctx, owner))
     if not asked:                                       # the work answered first, or it was taken back
         lanes.release(ctx, owner, seq, now=now)
-        return
+        return []
     cfg = trigger.load_config(ctx, now)
     got, reading = _gates(ctx, cfg, world, now)
     if got.hold is not None:
         _hold(ctx, owner, seq, got.hold)
-        return
-    _run_claude(ctx, owner, seq, asked, cfg, reading, got.past_pace, world)
+        return []
+    return _run_claude(ctx, owner, seq, asked, cfg, reading, got.past_pace, world)
 
 
-def _answer(ctx: Context, owner: lanes.Owner, seq: int, world: trigger.World, lane_wait: float) -> None:
+def _answer(ctx: Context, owner: lanes.Owner, seq: int, world: trigger.World,
+            lane_wait: float) -> list[Mapping[str, Any]]:
     if not world.online():
         _hold(ctx, owner, seq, lanes.Hold("offline", ""))
-        return
+        return []
     with contextlib.ExitStack() as held:
         try:
             held.enter_context(lanes.lane(ctx, wait=lane_wait))
         except files.Locked:
             _hold(ctx, owner, seq, lanes.Hold("busy", ""))
-            return
-        _in_lane(ctx, owner, seq, world)
+            return []
+        return _in_lane(ctx, owner, seq, world)
 
 
 def _set_back(ctx: Context, target: str) -> None:
@@ -486,10 +558,25 @@ def _set_back(ctx: Context, target: str) -> None:
             lanes.release(ctx, owner, entry["seq"], waits=entry["waits"] or "start", now=now)
 
 
+def _do_it_now(ctx: Context, owner: lanes.Owner, seq: int, queued: list[Mapping[str, Any]], hooks: trigger.Hooks,
+               world: trigger.World) -> None:
+    """A reply said yes (E10): after the guard and the lane are let go, or the new pass would leave the task."""
+    try:
+        try:
+            do_now(ctx, owner, hooks, world, now=ctx.clock(), only=queued)
+        except NotNow as why:
+            _note(ctx, owner, seq, str(why))
+        except Exception:                               # the message is answered: only the early start is lost
+            ctx.log.exception("Do it now after the reply on %s failed", owner.key)
+            _note(ctx, owner, seq, NOT_STARTED)
+    except Exception:
+        ctx.log.exception("the note under the message on %s failed", owner.key)
+
+
 def run(ctx: Context, target: str, hooks: trigger.Hooks | None = None, world: trigger.World | None = None, *,
         lane_wait: float = lanes.LANE_WAIT) -> int:
-    """The reply lane's pass for one app or idea (`pass --only reply --target <name>`): 0. `hooks` is for Do it now
-    (step 33)."""
+    """The reply lane's pass for one app or idea (`pass --only reply --target <name>`): 0. `hooks` gives the queue a Do it
+    now of the reply looks in."""
     world = trigger.World() if world is None else world
     owner = lanes.owner_of(ctx, target)
     if owner is None:
@@ -501,13 +588,16 @@ def run(ctx: Context, target: str, hooks: trigger.Hooks | None = None, world: tr
         ctx.log.info("no message of %s to answer", owner.key)
         return 0
     try:
-        _answer(ctx, owner, seq, world, lane_wait)
+        queued = _answer(ctx, owner, seq, world, lane_wait)
     except rules.RulesUnreadable as err:
         ctx.log.warning("no reply on %s: %s", owner.key, err)
         _fail(ctx, owner, seq)
     except Exception:
         ctx.log.exception("the reply on %s failed", owner.key)
         _fail(ctx, owner, seq)
+    else:
+        if queued:
+            _do_it_now(ctx, owner, seq, queued, hooks or trigger.Hooks(), world)
     return 0
 
 

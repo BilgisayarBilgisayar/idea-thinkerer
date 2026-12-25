@@ -108,13 +108,17 @@ def well_formed(base: Any) -> bool:
 
 
 def base_usable(base: Mapping[str, Any] | None, brief: str, model: str, effort: str | None, now: float,
-                idle_minutes: float, brief_changed: float | None = None) -> bool:
+                idle_minutes: float, brief_changed: float | None = None, model_id: str | None = None) -> bool:
     """Can a step start as a copy of the saved base (item.json `base_session`)? Only for the brief it read, with the
     same model and effort (a cache belongs to one model), and only while its cache lives: a base unused for
-    `idle_minutes` (the limit is exclusive), or older than its brief, is made again (R044)."""
+    `idle_minutes` (the limit is exclusive), or older than its brief, is made again (R044). E67: when the version that
+    would answer is known (`model_id`, or `model` is itself a full id), only a base that version made."""
     if not well_formed(base) or base is None:
         return False
     if base["brief"] != brief or base["model"] != model or base.get("effort") != effort:
+        return False
+    wanted = model_id or (model if model.startswith("claude-") else None)
+    if wanted is not None and base.get("model_id") != wanted:
         return False
     if brief_changed is not None and brief_changed > (_time(base.get("created")) or 0.0):
         return False
@@ -203,9 +207,16 @@ def _record(res: RunResult, *, kind: str, title: str, task_target: str, work: Wo
         id=res.run_id, kind=kind, title=title, target=task_target, app=work.app, work=work.id, phase=phase,
         cost_key=kind, lane="main", ok=ok, note=note, stop=res.stop, started=res.started, ended=res.ended,
         usage_before=res.usage_before, usage_after=res.usage_after, cost_usd=res.cost_usd, model=spec.model,
-        effort=spec.effort, player="claude", log=res.log or None, sandbox_enabled=res.sandbox_enabled,
+        model_id=res.model_id, program=res.program, effort=spec.effort, player="claude", log=res.log or None, sandbox_enabled=res.sandbox_enabled,
         denials=len(res.denials), ubuntu=res.ubuntu, exit_code=res.exit_code, reply=res.reply[:reply_width],
         stderr=res.stderr[-stderr_width:])
+
+
+def _other_model(base: Mapping[str, Any], result: RunResult) -> bool:
+    """E67: a different model answered than the one that made the base, whose cache it therefore isn't. A base made before
+    ids were kept is left to `base_usable`."""
+    made = base.get("model_id")
+    return isinstance(made, str) and result.model_id is not None and result.model_id != made
 
 
 def _drop(ctx: Context, work: Work, base: Any, roots: Sequence[Path] | None) -> None:
@@ -244,7 +255,8 @@ def step_base(ctx: Context, task: Task, work: Work, spec: RunSpec, brief: str, c
         brief_changed = brief_file.stat().st_mtime      # real time: compared with the base's `created`, the PC's own time
     except OSError:
         return None, None
-    if (base_usable(old, brief, spec.model, spec.effort, now, _minutes(cfg, "base_idle_minutes", 55.0), brief_changed)
+    if (base_usable(old, brief, spec.model, spec.effort, now, _minutes(cfg, "base_idle_minutes", 55.0), brief_changed,
+                    model_id=runs.latest_model_id(ctx, spec.model))
             and same_settings(old or {}, spec.ubuntu, spec.network, spec.deny)
             and activity.saved_transcripts(ctx, str((old or {}).get("id")), roots)):
         return dict(old or {}), None
@@ -279,6 +291,8 @@ def step_base(ctx: Context, task: Task, work: Work, spec: RunSpec, brief: str, c
     if ok:
         base = {"id": res.session_id, "brief": brief, "model": spec.model, "effort": spec.effort, "commit": commit,
                 "created": res.started, "used": res.ended, "last_step": res.ended, "steps": [], "pings": 0}
+        if res.model_id is not None:
+            base["model_id"] = res.model_id
         if spec.ubuntu:
             base.update(ubuntu=True, network=dict(spec.network))
         if spec.deny:
@@ -303,7 +317,8 @@ def settle_base(ctx: Context, work: Work, base: dict[str, Any], result: RunResul
     of its brief is left; then its transcript is dropped and `base_session` removed (R041). Settling the same step run
     twice keeps one entry for it (question 4)."""
     brief = base.get("brief")
-    if copy_failed or not isinstance(brief, str) or not work_store.steps_of_brief(work.dir, brief):
+    if (copy_failed or _other_model(base, result) or not isinstance(brief, str)
+            or not work_store.steps_of_brief(work.dir, brief)):
         _drop(ctx, work, base, roots)
         return
     kept = dict(base)
@@ -339,7 +354,8 @@ def warm_base(ctx: Context, work: Work, base: dict[str, Any], cfg: Config, *,
         resume=str(base["id"]), ubuntu=ubuntu, network=dict(network) if isinstance(network, Mapping) else {})
     res = run(spec)
     ok = res.stop == "finished" and bool(res.session_id)
-    if ok:
+    other = ok and _other_model(base, res)
+    if ok and not other:
         renewed = dict(base)
         renewed["used"] = _time(res.ended) or base["used"]
         renewed["pings"] = _count(base.get("pings"), 0) + 1
@@ -348,8 +364,9 @@ def warm_base(ctx: Context, work: Work, base: dict[str, Any], cfg: Config, *,
         _drop(ctx, work, base, roots)
         if res.session_id and res.session_id != base.get("id"):
             activity.drop_transcript(ctx, res.session_id, roots)
-    return _record(res, kind="warm", title=title, task_target="", work=work, phase="warm", ok=ok,
-                   note="" if ok else "the shared start couldn't be copied; it will be rebuilt", spec=spec,
+    note = ("another model answered; the shared start will be rebuilt" if other
+            else "" if ok else "the shared start couldn't be copied; it will be rebuilt")
+    return _record(res, kind="warm", title=title, task_target="", work=work, phase="warm", ok=ok, note=note, spec=spec,
                    reply_width=100, stderr_width=300)
 
 

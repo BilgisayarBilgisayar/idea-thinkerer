@@ -501,7 +501,8 @@ def _run_record(task: Task, phase: Phase, spec: RunSpec, result: RunResult, ok: 
         id=result.run_id, kind=task.kind, title=task.title, target=task.target, app=task.app, work=task.work,
         phase=phase.name, cost_key=phase.cost_key, lane=spec.lane, ok=ok, note=note, stop=result.stop,
         started=result.started, ended=result.ended, usage_before=result.usage_before, usage_after=result.usage_after,
-        cost_usd=result.cost_usd, model=spec.model, effort=spec.effort, player=task.player, log=result.log or None,
+        cost_usd=result.cost_usd, model=spec.model, model_id=result.model_id, program=result.program,
+        effort=spec.effort, player=task.player, log=result.log or None,
         sandbox_enabled=result.sandbox_enabled, denials=len(result.denials), ubuntu=result.ubuntu,
         exit_code=result.exit_code, reply=result.reply[:REPLY_WIDTH], stderr=result.stderr[-REPLY_WIDTH:],
         base="copy" if copy else "", commands=claude.command_record(result.commands))

@@ -236,6 +236,10 @@ class Stream:
         self.sandbox: bool | None = None
         self.session = ""
         self.reached = False            # Claude answered at least once
+        self.said = False               # E67: an answer event came (an error message is one too)
+        self.answer_model: str | None = None     # the first answer's model
+        self.init_model: str | None = None
+        self.version: str | None = None
         self.first: float | None = None  # the 5-hour use when this run started (its own first report)
         self.stderr = b""
 
@@ -298,15 +302,35 @@ class Stream:
             sandbox, session = msg.get("sandbox_enabled"), msg.get("session_id")
             self.sandbox = sandbox if isinstance(sandbox, bool) else None
             self.session = session if isinstance(session, str) else ""
+            self.init_model = runs.label(msg.get("model"))
+            self.version = runs.label(msg.get("claude_code_version"))
             # The Phase 0 rule: commands only with a sandbox. failIfUnavailable already stops such a run at startup;
             # this is the second guard.
             if self.spec.ubuntu and "Bash" in self.spec.tools and sandbox is not True:
                 with self.lock:
                     self.w.no_sandbox = True
+        elif kind == "assistant":
+            self.said = True
+            body = msg.get("message")
+            model = runs.label(body.get("model")) if isinstance(body, dict) else None
+            if self.answer_model is None and model is not None and model.startswith("claude-"):
+                self.answer_model = model
         elif kind == "result":
             self.result = msg
         with self.lock:
             self.w.thinking = watch.thinking_after(self.w.thinking, msg)
+
+
+    def answered(self) -> str | None:
+        """E67: the model that answered: the first answer's, else what the start named; None when nothing answered (no
+        answer event, or only an error's)."""
+        if self.answer_model is not None:
+            return self.answer_model
+        failed = bool((self.result or {}).get("is_error"))
+        return self.init_model if self.said and not failed else None
+
+    def program_name(self) -> str | None:
+        return None if self.version is None else runs.label(f"claude {self.version}")
 
 
 def make_run_id(started: float, kind: str) -> str:
@@ -536,7 +560,8 @@ def run(ctx: Context, spec: RunSpec, cfg: Mapping[str, Any], *, before: Reading 
         run_id, stop, started, time.time(), proc.returncode, stream.first if stream.first is not None else five_before,
         five_after, str(result.get("result") or ""), list(denials) if isinstance(denials, list) else [], str(log_path),
         stream.sandbox, cost, stderr[-STDERR_KEPT:], session if isinstance(session, str) and session else stream.session,
-        spec.ubuntu, bash_commands(log_path) if "Bash" in spec.tools else [])
+        spec.ubuntu, bash_commands(log_path) if "Bash" in spec.tools else [],
+        model_id=None if stop.startswith(runs.UNREACHED) else stream.answered(), program=stream.program_name())
 
 
 # ---- what a run ran ----------------------------------------------------------------------------

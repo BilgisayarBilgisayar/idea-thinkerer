@@ -1,5 +1,6 @@
-"""The engine's face for the web (G3 brief, step 30; SPEC 4.3, 5.3, 5.7): the queue a pass would see, when the spend zone
-opens, the runs that are alive, "Do it now" and a started pass (each a detached `pass` process), pause and resume.
+"""The engine's face for the web (G3 brief, step 30; G4 step 33; SPEC 4.3, 5.3, 5.7, 8.2): the queue a pass would see, when
+the spend zone opens, the runs that are alive, "Do it now" and a started pass (each a detached `pass` process), pause, the
+two ways to resume, and what runs and ran last on an app or idea.
 
 Nothing here decides: the queue is `trigger.plan`'s, called the way a dry pass calls it, so a page offers exactly what a pass
 would run. `start_task` and `start_pass` take the command line as a list (never through a shell) and start it through
@@ -12,6 +13,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ..store import files, runs, state
@@ -25,6 +27,9 @@ if TYPE_CHECKING:
 
 MAX_TARGET = 400
 PAUSE = "PAUSE"
+ACTIVITY_FOR = 6 * 3600           # Last done is shown for this long after a run's end (SPEC 8.2)
+NOT_WORK = ("probe", "base", "warm")      # runs that are nothing "on" an app or idea
+Spawn = Callable[[list[str]], None]
 Popen = Callable[..., Any]
 
 
@@ -159,3 +164,69 @@ def resume(ctx: Context) -> None:
 
 def paused(ctx: Context) -> bool:
     return trigger.is_paused(ctx)
+
+
+def resume_now(ctx: Context, reading: Reading | None, now: float, *, spawn: Spawn | None = None) -> str:
+    """E12's "Run now": until this window resets (or, with none, the first one's) runs skip the spend zone and the idle
+    wait; a pass starts at once. Run now is written before PAUSE goes, so no pass sees neither."""
+    five = usage.fresh(reading.five_hour if reading is not None else None, now)
+    state.set_run_now(ctx, None if five is None else five.resets_at, now)
+    resume(ctx)
+    start_pass(ctx, "ui", spawn=spawn)
+    if five is None:
+        return "Runs start when a window starts."
+    return f"Runs start now, until this window resets at {time.strftime('%H:%M', time.localtime(five.resets_at))}."
+
+
+def resume_wait(ctx: Context, cfg: Mapping[str, Any], reading: Reading | None, now: float) -> str:
+    """E12's "Wait for the usual time": no PAUSE and no Run now, and when the next chance is."""
+    state.clear_run_now(ctx)
+    resume(ctx)
+    return f"Runs go on {chance(cfg, reading, now)}."
+
+
+# ---- right now and last done (E13) ---------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Activity:
+    now: list[dict[str, Any]]     # the live runs on it, main lane first: title, kind, lane, started, model
+    last: dict[str, Any] | None   # the newest record that ended under ACTIVITY_FOR ago: title, kind, ok, note, stop, ended, model
+
+
+def _text(value: Any) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def _moment(value: Any) -> float | None:
+    """A time from a file: a number (not a bool) in (0, LATEST], else None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value <= runs.LATEST:
+        return None
+    return float(value)
+
+
+def activity(ctx: Context, now: float, *, app: str | None = None, idea: str | None = None) -> Activity:
+    """What runs on an app (by the runs' `app`) or an idea (by their `target`) and what ran last, replies included.
+    ValueError unless exactly one of the two is given."""
+    if (app is None) == (idea is None):
+        raise ValueError("give exactly one of app and idea")
+
+    def its(run: Mapping[str, Any]) -> bool:
+        if run.get("kind") in NOT_WORK:
+            return False
+        if app is not None:
+            return _text(run.get("app")).casefold() == app.casefold()
+        return run.get("target") == idea
+
+    live = [{"title": _text(current.get("title")), "kind": _text(current.get("kind")), "lane": lane,
+             "started": _moment(current.get("started")), "model": runs.model_name(current)}
+            for lane, current in now_running(ctx).items() if its(current)]
+    last: dict[str, Any] | None = None
+    for record in runs.load(ctx):
+        ended = _moment(record.get("ended"))
+        if ended is None or not 0 <= now - ended < ACTIVITY_FOR or not its(record):
+            continue
+        if last is None or ended >= last["ended"]:
+            last = {"title": _text(record.get("title")), "kind": _text(record.get("kind")),
+                    "ok": record.get("ok") is True, "note": _text(record.get("note")),
+                    "stop": _text(record.get("stop")), "ended": ended, "model": runs.model_name(record)}
+    return Activity(live, last)

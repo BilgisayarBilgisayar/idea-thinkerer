@@ -860,4 +860,19 @@ and one reply to several messages has one outcome, which the prompt guards. For 
 `{...}` or `..` in its folder names isn't matched against the project's folder. For G12's brief: `copy_data` reads a settings
 file with a BOM as empty and doesn't match a work item's absolute `never_read` path; both are fixed before it runs again.
 
+**Settled after step 33 was built** (its report's doubts). Accepted: a reply starts only the tasks its own messages queued
+(`do_now(only=...)`), which is stricter than the brief's fallback and is what the user's answer says; the button keeps the
+fallback. A forced pass skips the weekly pace line, as v1's button does, but not the wrap-up point or the ceiling: a message
+that says "now" counts as the button.
+
+For the group check and its fix:
+- `do_now` writes "Doing it now, as you asked." though the forced pass can still skip: under 12 minutes left, at the wrap-up
+  point or the ceiling, a task that doesn't fit, or no window. It should ask `decide` first and say why not (`NotNow`).
+- `runs.latest_model_id` doesn't tell Windows from Ubuntu. Two Claude Code versions can give "sonnet" two meanings, and then
+  each reply (Windows) makes the next build step (Ubuntu) build its shared start again. It should compare runs of one side.
+
+For G5's brief: a run on an idea has the inbox line or the proposal's file as its target, so `activity(idea=...)` and the
+fallback of `do_now` may not find it; the proposal flow settles which key its tasks carry. For step 70's brief: the button
+shows which task it will start before it is pressed.
+
 The four files are sealed.

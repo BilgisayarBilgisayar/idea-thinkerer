@@ -12,6 +12,7 @@ import json
 import math
 import re
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -38,6 +39,8 @@ COST_KEYS: frozenset[str] = frozenset({
 LANES = ("main", "reply")
 STOPS = ("finished", "wrap-up: ", "killed: ", "error: ")
 ID_RE = re.compile(r"\d{8}-\d{6}-[a-z_]+(-crash)?")
+LABEL_MAX = 100                      # characters of a model id or a program's name (E67)
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 VERDICTS = ("clear", "count", "keep")
 
 
@@ -52,6 +55,13 @@ def _number(value: Any) -> bool:
 def _time(value: Any) -> bool:
     """A number `time.localtime` can show."""
     return _number(value) and 0 <= value <= LATEST
+
+
+def label(value: Any) -> str | None:
+    """A model id or a program with its version: text of 1 to 100 characters without control characters, else None."""
+    if not isinstance(value, str) or not value or len(value) > LABEL_MAX or _CONTROL.search(value):
+        return None
+    return value
 
 
 @dataclass(frozen=True)
@@ -80,8 +90,12 @@ class RunRecord:
     player: str = "claude"
     log: str | None = None
     extra: dict[str, Any] = field(default_factory=dict)   # v1's other fields: sandbox_enabled, denials, ...
+    model_id: str | None = None      # E67: the model that answered, by its full id (`model` is what was asked for)
+    program: str | None = None       # E67: the program and its version
 
     def __post_init__(self) -> None:
+        for name in ("model_id", "program"):                     # a bad one is none, never a lost record
+            object.__setattr__(self, name, label(getattr(self, name)))
         if not isinstance(self.id, str) or not ID_RE.fullmatch(self.id):
             raise ValueError(f"bad run id: {self.id!r}")
         if not isinstance(self.kind, str) or not self.kind:
@@ -229,6 +243,20 @@ def append(ctx: Context, *records: RunRecord) -> None:
 def load(ctx: Context) -> list[dict[str, Any]]:
     """Every record of runs.json (the dicts; [] when the file is missing or broken)."""
     return [r for r in (_stored(ctx) or []) if isinstance(r, dict)]
+
+
+def model_name(record: Mapping[str, Any]) -> str:
+    """What answered a run: its `model_id`, else the `model` that was asked for, else "?"."""
+    return label(record.get("model_id")) or label(record.get("model")) or "?"
+
+
+def latest_model_id(ctx: Context, model: str) -> str | None:
+    """The `model_id` of the newest record that has one and asked for `model`; None when no record does."""
+    for record in reversed(load(ctx)):
+        found = label(record.get("model_id"))
+        if found is not None and record.get("model") == model:
+            return found
+    return None
 
 
 def legacy_cost_key(r: dict[str, Any]) -> str:

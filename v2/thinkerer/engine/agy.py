@@ -107,6 +107,29 @@ def find_agy(home: Path | None = None) -> str | None:
     return None
 
 
+_VERSIONS: dict[tuple[str, ...], str | None] = {}       # program -> its version: asked at most once a process
+
+
+def version(*, exe: Sequence[str] | None = None, run: Callable[..., Any] = subprocess.run) -> str | None:
+    """`agy --version`: its first line, at most 100 characters (no window, 20 seconds, no quota); None when agy is
+    missing, fails or doesn't answer."""
+    if exe is None:
+        found = find_agy()
+        if found is None:
+            return None
+        exe = [found]
+    key = tuple(exe)
+    if key not in _VERSIONS:
+        try:
+            done = run([*exe, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       timeout=20, creationflags=NO_WINDOW, stdin=subprocess.DEVNULL)
+            lines = done.stdout.strip().splitlines() if done.returncode == 0 and isinstance(done.stdout, str) else []
+        except (OSError, subprocess.SubprocessError):
+            lines = []
+        _VERSIONS[key] = runs.label(lines[0].strip()[:runs.LABEL_MAX]) if lines else None
+    return _VERSIONS[key]
+
+
 def _under(base: Path, rel: str) -> Path:
     """`rel` under `base`. The base is resolved; a path with a wildcard names no one place, so it isn't resolved further."""
     whole = base.resolve() / rel.lstrip("/")
@@ -125,7 +148,7 @@ def _rule_paths(raw: str, cwd: Path, ubuntu: bool, home: Path | None, ubuntu_hom
         windows = path(_under(home if home is not None else Path.home(), p[1:]))
         if not ubuntu:
             return [windows]
-        if not ubuntu_home or not ubuntu_home.startswith("/"):
+        if not isinstance(ubuntu_home, str) or not ubuntu_home.startswith("/"):
             raise ValueError("a deny rule names the home folder, and Ubuntu's isn't known")
         return [ubuntu_home.rstrip("/") + p[1:], windows]
     m = re.match(r"^//([A-Za-z])(/.*)?$", p) or re.match(r"^([A-Za-z]):(/.*)$", p)
@@ -533,6 +556,7 @@ class AgyStream(claude.Stream):
                  lock: threading.Lock) -> None:
         super().__init__(ctx, spec, run_id, started, log, w, lock)
         self.init_seen = False
+        self.model: str | None = None   # E67: the init event's, with the effort in its name
         self.thinking = 0               # tokens of the last agent response, 0 after a tool step
 
     def note(self, msg: dict[str, Any], t: float) -> None:
@@ -542,6 +566,9 @@ class AgyStream(claude.Stream):
             with self.lock:
                 self.init_seen = True
                 self.session = str(conversation) if conversation else ""
+                init = msg.get("init")
+                named = runs.label(init.get("model")) if isinstance(init, dict) else None
+                self.model = named or runs.label(msg.get("model")) or self.model
         elif event == "step_update":
             su = msg.get("step_update")
             if isinstance(su, dict) and su.get("step_type") in ("agent_response", "tool"):
@@ -837,6 +864,8 @@ def run(ctx: Context, spec: RunSpec, cfg: Mapping[str, Any], *, before: dict[str
         shown = ", ".join(_shown(p, spec.cwd) for p in outside[:5])
         stop = f"{WROTE_OUTSIDE} ({shown}{', ...' if len(outside) > 5 else ''})"
 
+    number = (state or {}).get("agy_version") if spec.ubuntu else version(exe=exe_list)
+    said = runs.label(number)
     after = _reading(ctx, read_quota) if before is not None else None
     if after is not None and player in ("gemini", "agy_claude"):
         _save_reading(ctx, after)                   # the next job sees what this run spent
@@ -846,4 +875,6 @@ def run(ctx: Context, spec: RunSpec, cfg: Mapping[str, Any], *, before: dict[str
         usage_before=five_before, usage_after=five_after, reply=reply, denials=denials, log=str(log_path),
         sandbox_enabled=sandbox_ok, cost_usd=cost, stderr=stderr[-claude.STDERR_KEPT:],
         session_id=str(result.get("conversation_id") or session or ""), ubuntu=spec.ubuntu,
-        commands=agy_commands(log_path) if spec.shell else [], player=player)
+        commands=agy_commands(log_path) if spec.shell else [], player=player,
+        model_id=stream.model if reached and not stop.startswith(UNREACHED) else None,
+        program=None if said is None else runs.label(f"agy {said}"))

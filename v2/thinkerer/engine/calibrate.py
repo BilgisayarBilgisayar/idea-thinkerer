@@ -40,8 +40,7 @@ def rows(ctx: Context, cfg: Mapping[str, Any]) -> list[dict[str, Any]]:
             continue
         if not isinstance(record.get("cost_key"), str) and not isinstance(record.get("kind"), str):
             continue                    # a cost type can't be told
-        model = record.get("model")
-        groups.setdefault((runs.cost_key(record), model if isinstance(model, str) and model else "?"), []).append(record)
+        groups.setdefault((runs.cost_key(record), runs.model_name(record)), []).append(record)
     costs = cfg.get("costs")
     out: list[dict[str, Any]] = []
     for (key, model), group in sorted(groups.items()):
@@ -58,10 +57,12 @@ def rows(ctx: Context, cfg: Mapping[str, Any]) -> list[dict[str, Any]]:
 def main(ctx: Context) -> int:
     """Print the table (v1's words) and return 0. It reads `runs.json` and writes nothing."""
     print("Measured 5-hour usage per run (after - before), by run type and model:\n")
-    print(f"{'type':<12} {'model':<8} {'runs':>4} {'mean %':>7} {'max %':>6} {'mean $':>7} {'estimate %':>10}")
-    for r in rows(ctx, ctx.config):
+    table = rows(ctx, ctx.config)
+    wide = max([8, *(len(r["model"]) for r in table)])                  # E67: full ids are longer than v1's names
+    print(f"{'type':<12} {'model':<{wide}} {'runs':>4} {'mean %':>7} {'max %':>6} {'mean $':>7} {'estimate %':>10}")
+    for r in table:
         estimate = "-" if r["estimate"] is None else f"{r['estimate']:g}"
-        print(f"{r['type']:<12} {r['model']:<8} {r['runs']:>4} {r['mean']:>7.1f} {r['max']:>6.1f} "
+        print(f"{r['type']:<12} {r['model']:<{wide}} {r['runs']:>4} {r['mean']:>7.1f} {r['max']:>6.1f} "
               f"{r['mean_usd']:>7.3f} {estimate:>10}")
     print("\nReadings move in whole-percent steps, so small runs show 0 or 1%. A manual run made while you\n"
           "work can include your own usage. Only unattended runs with the configured model give a fair\n"

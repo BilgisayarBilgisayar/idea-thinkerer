@@ -112,7 +112,7 @@ class RunSpec:
 
 @dataclass
 class RunResult:
-    """How a run ended: v1's `claude_run.RunResult` fields exactly, plus who ran it."""
+    """How a run ended: v1's `claude_run.RunResult` fields exactly, plus who ran it and what answered (E67)."""
     run_id: str
     stop: str                       # "finished", "wrap-up: <why>", "killed: <why>", "error: <why>"
     started: float
@@ -130,6 +130,8 @@ class RunResult:
     ubuntu: bool = False
     commands: list[Any] = field(default_factory=list)    # what it actually ran
     player: str = "claude"          # who ran it: "claude", "gemini" or "agy_claude"
+    model_id: str | None = None     # E67: the model that answered, by its full id; None when nothing answered
+    program: str | None = None      # E67: "claude 2.1.340" or "agy 1.6.4"
 
 
 @dataclass(frozen=True)

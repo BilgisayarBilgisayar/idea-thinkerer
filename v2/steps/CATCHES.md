@@ -81,6 +81,10 @@ G2 fix review on, planning, checking and fixing run on Opus.
 | 2026-12-25 | 32 brief | (safety) Deny rules in a project's `settings.local.json` weren't counted (v1 has the same) | Claude (Opus 5.6) | builder's doubt (step 32) | a fix and its test |
 | 2026-12-25 | 32 brief | A reply whose process took over 30 seconds to start, or never started, was dropped without a word | Claude (Opus 5.6) | builder's doubt (step 32) | a fix and its test |
 | 2026-12-25 | 28, 32 | A message sent while a pass did its upkeep was dated after the pass's own time, so nothing held its work back | Claude (Sonnet) | builder's own review (step 32's fixes) | a fix and its test |
+| 2026-12-25 | 33 brief | (safety) A reply's "Do it now: yes" could have started older work of the app that the message didn't ask for, through a fallback meant for the button | Claude (Opus 5.6) | builder (step 33) | a stricter rule and its test |
+| 2026-12-25 | 33 brief | "Doing it now, as you asked." is written although the pass can still skip the task (too close to the reset, no room left) | Claude (Opus 5.6) | builder's doubt (step 33) | waits for the group fix |
+| 2026-12-25 | 33 brief | The model that answered last isn't kept apart for Windows and Ubuntu, so two Claude Code versions would make shared starts be built again for nothing | Claude (Opus 5.6) | conductor (reading the step's code) | waits for the group fix |
+| 2026-12-25 | 33 brief | Runs on an idea may not show on the idea's page: their target is a file or an inbox line, not the idea's key | Claude (Opus 5.6) | builder's doubt (step 33) | goes into G5's brief |
 
 The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
 
