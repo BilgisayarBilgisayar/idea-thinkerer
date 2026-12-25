@@ -599,6 +599,17 @@ class Process(Go):
                            spec_kw={"ubuntu": True, "tools": ["Read", "Bash"]})
             self.assertEqual((r.stop, r.sandbox_enabled, r.ubuntu), ("finished", True, True))
 
+    def test_a_run_that_counts_as_never_reached_names_no_model(self) -> None:
+        """E67: also when an answer came before the login ended; the same end on Windows is an error after an answer."""
+        st = {"ready": True, "distro": "Ubuntu-24.04", "home": "/home/u", "claude": "/home/u/.local/bin/claude"}
+        body = ('begin()\nsay({"type": "assistant", "message": {"model": "claude-sonnet-9-1", "content": []}})\n'
+                'say({"type": "result", "is_error": True, "result": "Please run /login"})\nsys.exit(1)\n')
+        with support.temp_root() as root:
+            _, r = self.go(root, body, ubuntu=st, popen=via(fake_exe(root, body), []), spec_kw={"ubuntu": True})
+            self.assertEqual((r.stop.startswith(runs.UNREACHED), r.model_id), (True, None))
+            _, r = self.go(root, body)
+            self.assertEqual((r.stop.startswith(runs.UNREACHED), r.model_id), (False, "claude-sonnet-9-1"))
+
     def test_a_logged_out_ubuntu_run_marks_ubuntu_not_ready(self) -> None:
         """R028, R027: a failed run that asks for a login is v1's stop, and `wsl.login_failed` saves the time of the
         context's clock to `ubuntu.json`."""

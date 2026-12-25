@@ -35,7 +35,7 @@ NOTICES: Mapping[str, str] = {
     "start_failed": "The last run failed to start.",
     "failed_twice": "A task keeps failing and waits for you to look at it.",
 }
-_MARKDOWN_LINK = re.compile(r"!?\[([^\]]*)\]\([^()]*\)")
+_MARKDOWN_LINK = re.compile(r"!?\[([^\]]*)\]\([^()]*(?:\([^()]*\)[^()]*)*\)")      # an address may hold a pair of brackets
 
 STAGES: Mapping[str, StageKind] = {
     "alert": StageKind("user", "**Alert:** {text}", "/activity"),
@@ -204,11 +204,11 @@ def for_notify(ctx: Context, flows: Sequence[registry.Flow] | None = None) -> li
     out = []
     strict: dict[str, bool] = {}
     for need in waiting(ctx, flows):
-        app = need.stage.app
-        if app is not None and app not in strict:
+        app = need.stage.app or None                # "" names no app either
+        if app and app not in strict:
             strict[app] = _strict(ctx, app)
         title, text = app or need.title, _plain(need.stage.ask or "")
-        if app is not None and strict[app]:
+        if app and strict[app]:
             text = STRICT_TEXT
         elif app is None and need.flow == FLOW.name and need.stage.name in NOTICES:
             title, text = NOTICE_TITLE, NOTICES[need.stage.name]

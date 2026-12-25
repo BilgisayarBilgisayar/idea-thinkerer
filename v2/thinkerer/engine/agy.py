@@ -42,7 +42,8 @@ HOOK_TIMEOUT = 10
 HOOK_LOCK_STALE = 60             # seconds: a lock on the hooks file is taken over after this
 QUOTA_CHECK_EVERY = 300          # seconds between quota readings during a run
 SKIP_DIRS = frozenset({".git", "node_modules", ".venv", "venv", "__pycache__", ".pytest_cache", ".gradle"})
-WORKSPACE = re.compile(r"workspaceDirs=\[([^\]]*)\]")
+WORKSPACE = re.compile(r"workspaceDirs=\[([^\]]*(?:\][^\]\r\n]*)*)\]")      # up to the line's last `]`
+_NEXT_FOLDER = re.compile(r"\s+(?=[A-Za-z]:[\\/]|[\\/])")        # what stands between two whole paths, never inside one
 FORBIDDEN_FLAGS = ("--dangerously-skip-permissions", "--continue", "-c")
 # What agy's --log-file must say (FINDINGS 14; checked during and after the run).
 LOG_REQUIRED = (
@@ -107,18 +108,18 @@ def find_agy(home: Path | None = None) -> str | None:
     return None
 
 
-_VERSIONS: dict[tuple[str, ...], str | None] = {}       # program -> its version: asked at most once a process
+_VERSIONS: dict[tuple[Callable[..., Any], tuple[str, ...]], str] = {}       # (how it is started, program) -> its version
 
 
 def version(*, exe: Sequence[str] | None = None, run: Callable[..., Any] = subprocess.run) -> str | None:
     """`agy --version`: its first line, at most 100 characters (no window, 20 seconds, no quota); None when agy is
-    missing, fails or doesn't answer."""
+    missing, fails or doesn't answer. An answer is kept for the process's life; after none it is asked again."""
     if exe is None:
         found = find_agy()
         if found is None:
             return None
         exe = [found]
-    key = tuple(exe)
+    key = (run, tuple(exe))
     if key not in _VERSIONS:
         try:
             done = run([*exe, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace",
@@ -126,7 +127,10 @@ def version(*, exe: Sequence[str] | None = None, run: Callable[..., Any] = subpr
             lines = done.stdout.strip().splitlines() if done.returncode == 0 and isinstance(done.stdout, str) else []
         except (OSError, subprocess.SubprocessError):
             lines = []
-        _VERSIONS[key] = runs.label(lines[0].strip()[:runs.LABEL_MAX]) if lines else None
+        said = runs.label(lines[0].strip()[:runs.LABEL_MAX]) if lines else None
+        if said is None:
+            return None
+        _VERSIONS[key] = said
     return _VERSIONS[key]
 
 
@@ -137,8 +141,9 @@ def _under(base: Path, rel: str) -> Path:
 
 
 def _rule_paths(raw: str, cwd: Path, ubuntu: bool, home: Path | None, ubuntu_home: str | None) -> list[str]:
-    """Turn a Claude Read(...) path into agy read_file(...) paths (absolute where possible). One path, except a home rule
-    in Ubuntu: Ubuntu's home and the Windows one, as Ubuntu sees it. `home` is the user's Windows home unless given. A
+    """Turn a Claude Read(...) path into agy read_file(...) paths (absolute where possible). One path, but for a home rule
+    in Ubuntu (Ubuntu's home and the Windows one, as Ubuntu sees it) and a name without a `/` in front (`secrets/**`,
+    `keys.txt`), which Claude Code holds at any depth: the top, then anywhere. `home` is the user's Windows home unless given. A
     home rule in Ubuntu without a known `ubuntu_home` is a ValueError: a run never starts with a rule it can't keep."""
     path: Callable[[Path | str], str] = wsl.to_linux if ubuntu else str
     p = raw.strip().replace("\\", "/")
@@ -154,10 +159,13 @@ def _rule_paths(raw: str, cwd: Path, ubuntu: bool, home: Path | None, ubuntu_hom
     m = re.match(r"^//([A-Za-z])(/.*)?$", p) or re.match(r"^([A-Za-z]):(/.*)$", p)
     if m:
         return [path(f"{m.group(1).upper()}:{(m.group(2) or '/').replace('/', chr(92))}")]
-    if p.startswith("./"):
-        p = p[1:]
-    if not p.startswith("/") and ("*" in p or "?" in p):
-        return [p]                              # `**/*.env`: anywhere, so it has no starting point to spell out
+    if not p.startswith("/"):
+        name = p.removeprefix("./").rstrip("/")
+        if name.startswith("**"):
+            return [p]                          # `**/*.env`: anywhere, so it has no starting point to spell out
+        as_written = [p] if not p.startswith("./") and ("*" in p or "?" in p) else []
+        anywhere = [] if "/" in name or name in ("", ".", "..") else [f"**/{name}", f"**/{name}/**"]
+        return [*as_written, path(_under(cwd, name)), *anywhere]
     if p.startswith("//") and ubuntu:
         return ["/" + p.lstrip("/")]
     # One leading "/" is Claude Code's "from the project's top" (`Read(/raw_data/**)`), on either side: in Ubuntu it is
@@ -290,21 +298,31 @@ def check_agy_log(text: str) -> list[str]:
 
 
 def _same_dir(a: str, b: str) -> bool:
-    return norm(a.strip().rstrip("\\/")) == norm(b.strip().rstrip("\\/"))
+    """Whether `a`, as agy wrote it, is the folder `b`; a name that isn't a whole path never is."""
+    return re.match(r"[A-Za-z]:|[\\/]", a) is not None and norm(a) == norm(b)
 
 
 def workspace_problem(text: str, spec: RunSpec) -> str | None:
     """agy must take only the run's own folders as its workspace (FINDINGS 14 feared it may widen to a git root, which
-    would open the whole app). None while the log doesn't say yet, or if it is right (R021)."""
+    would open the whole app). None while the log doesn't say yet, or if it is right (R021).
+
+    agy writes the folders with a space between them and no quotes, so a name with a space in it is told apart by where
+    the next whole path starts. Each folder must be one of the run's, whole: `C:\\w other` isn't `C:\\w`. A name may hold a
+    `]` too, so the list is right when it is up to any `]` of its line."""
     m = WORKSPACE.search(text)
     if not m:
         return None
     path = wsl.to_linux if spec.ubuntu else str
     expected = [path(spec.cwd)] + [path(d) for d in spec.add_dirs]
-    for d in (x for x in m.group(1).split() if x):
-        if not any(_same_dir(d, e) for e in expected):
-            return f"agy took {d} as its workspace"
-    return None
+    listed = m.group(1)
+    wrong: list[str] = []
+    for end in (i for i, c in enumerate(listed + "]") if c == "]"):
+        folders = _NEXT_FOLDER.split(listed[:end].strip())
+        odd = next((d for d in folders if d and not any(_same_dir(d, e) for e in expected)), None)
+        if odd is None:
+            return None
+        wrong.append(odd)
+    return f"agy took {wrong[0]} as its workspace"
 
 
 # ---- the write gate's hook ---------------------------------------------------------------------
@@ -865,7 +883,6 @@ def run(ctx: Context, spec: RunSpec, cfg: Mapping[str, Any], *, before: dict[str
         stop = f"{WROTE_OUTSIDE} ({shown}{', ...' if len(outside) > 5 else ''})"
 
     number = (state or {}).get("agy_version") if spec.ubuntu else version(exe=exe_list)
-    said = runs.label(number)
     after = _reading(ctx, read_quota) if before is not None else None
     if after is not None and player in ("gemini", "agy_claude"):
         _save_reading(ctx, after)                   # the next job sees what this run spent
@@ -877,4 +894,4 @@ def run(ctx: Context, spec: RunSpec, cfg: Mapping[str, Any], *, before: dict[str
         session_id=str(result.get("conversation_id") or session or ""), ubuntu=spec.ubuntu,
         commands=agy_commands(log_path) if spec.shell else [], player=player,
         model_id=stream.model if reached and not stop.startswith(UNREACHED) else None,
-        program=None if said is None else runs.label(f"agy {said}"))
+        program=runs.program("agy", number))

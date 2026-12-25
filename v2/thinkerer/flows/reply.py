@@ -57,6 +57,9 @@ ASKING = "Claude waits for your answer in the conversation."
 NOTHING = "Nothing is queued for this."
 GOING = "Another run is going now; this one comes in the next idle session."
 NOT_STARTED = "It couldn't be started; it comes in the next idle session."
+NOT_YET = "It can't start now: {why}. It stays queued."
+OFFLINE = "there is no internet connection"
+NO_ROOM = "it takes about {cost:g}% of a 5-hour window, and less than that is left before runs stop"
 DOING = "Doing it now, as you asked."
 LABELS = re.compile(r"(what i understood|answer|what will happen|outcome|do it now|rule)[ \t]*:(.*)", re.IGNORECASE)
 
@@ -334,7 +337,8 @@ def do_now(ctx: Context, owner: lanes.Owner, hooks: trigger.Hooks, world: trigge
            spawn: Callable[[list[str]], None] | None = None,
            only: Sequence[Mapping[str, Any]] | None = None) -> Task:
     """E10: start the owner's queued work at once, and say so in the conversation: what a pass would run and nothing else
-    (E29). NotNow with the page's sentence when it can't.
+    (E29). NotNow with the page's sentence when it can't, or when the forced pass would skip it at once (`api.forced`); a
+    pass that has to look at the usage first is started.
 
     The button gives no `only`: it takes what the newest message queued, else the first task of the owner's name. A reply
     gives the tasks its messages queued, newest first, and nothing but those is started (the user's answer of
@@ -354,6 +358,12 @@ def do_now(ctx: Context, owner: lanes.Owner, hooks: trigger.Hooks, world: trigge
         raise NotNow(NOTHING)
     if state.lock_holder(ctx) is not None:
         raise NotNow(GOING)
+    if not world.online():
+        raise NotNow(NOT_YET.format(why=OFFLINE))
+    first = api.forced(ctx, found, hooks, world, now=now)
+    if first.action == "skip":
+        why = first.reasons[0]                          # decide's own words; only what it says of the headroom isn't plain
+        raise NotNow(NOT_YET.format(why=NO_ROOM.format(cost=found.cost) if why.startswith("headroom") else why))
     try:
         api.start_task(ctx, found.kind, found.target, spawn=spawn)
     except (OSError, ValueError) as err:                # ValueError: a target no command line can name

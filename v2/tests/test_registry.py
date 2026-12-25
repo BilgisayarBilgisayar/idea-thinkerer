@@ -54,6 +54,16 @@ class MakeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             registry.make(Fake(stages={"odd": StageKind("user", "?", "/apps")}), Thing("k", "T"), "odd", since=0.0)
 
+    def test_a_value_never_stands_in_for_the_things_own(self):
+        """E14: the app, the title, the work and the idea are the thing's; a flow that gives one of them is told so, not
+        passed over, whether the thing has it or not."""
+        flow = Fake(stages={"odd": StageKind("user", "{title} of {app}?", "/ideas"), "runs": StageKind("app")})
+        for name in ("app", "title", "work", "idea"):
+            for thing in (Thing("k", "t", app="demo", work="w1", idea="i"), Thing("k", "t")):
+                for stage in ("odd", "runs"):
+                    with self.subTest(name, thing=thing, stage=stage), self.assertRaisesRegex(ValueError, "the thing's own"):
+                        registry.make(flow, thing, stage, since=0, **{name: "other"})
+
 
 class LinkTests(unittest.TestCase):
     def test_bad_links(self):

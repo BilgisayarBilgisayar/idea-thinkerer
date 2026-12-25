@@ -354,6 +354,15 @@ class SkipRuleTests(Base):
         self.assertFalse(self.f.has("lab/a-1/app/private/p.txt"))
         self.assertTrue(self.f.has("lab/a-1/rules.json"))
 
+    def test_a_never_read_folder_holds_at_any_depth_and_a_file_in_its_place(self):
+        """Step 03 (E09): `private/` is any folder of that name, as in Claude Code; `notes/plan.txt` is that one file."""
+        self.f.js("lab/free/rules.json", {"rules": {"never_read": ["private/", "notes/plan.txt"]}})
+        for rel in ("src/private/p.txt", "notes/plan.txt", "src/notes/plan.txt"):
+            self.f.put(f"lab/free/app/{rel}")
+        self.f.copy()
+        self.assertEqual([self.f.has(f"lab/free/app/{rel}") for rel in
+                          ("src/private/p.txt", "notes/plan.txt", "src/notes/plan.txt")], [False, False, True])
+
     def test_strict_work_item_is_skipped_whole(self):
         """Step 03: a work item whose rules.json says rules.privacy == "strict" is skipped whole."""
         self.f.copy()

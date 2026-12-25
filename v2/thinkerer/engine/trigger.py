@@ -951,22 +951,24 @@ def _start_waiting_reply(p: Pass, now: float) -> None:
 
 
 def check_notifications(ctx: Context, hooks: Hooks, world: World) -> None:
-    """SPEC 5.9: a notification for each thing that newly waits, at the end of a pass and of a reply. The settings are
-    read again, since the switch or the night hours may have changed during a run. A fault is logged, never the end of
-    what called it."""
+    """SPEC 5.9: a notification for each thing that newly waits, at the end of a pass and of a reply, after either has let
+    go of its lock (a PowerShell that hangs takes 30 seconds). The settings are read again, since the switch or the night
+    hours may have changed during a run. A fault is logged, never the end of what called it."""
     if hooks.waiting is None:
         return
     try:
         ctx.settings = state.settings(ctx)
-        notices.check(ctx, hooks.waiting(ctx), now=ctx.clock(), send=world.notify)
+        listed = ctx.clock()                    # before the flows are read: what is written down since is newer
+        waiting = hooks.waiting(ctx)
+        notices.check(ctx, waiting, now=ctx.clock(), send=world.notify, listed=listed)
     except Exception:
         ctx.log.exception("the notifications failed")
 
 
 def finish(p: Pass) -> None:
     """SPEC 5.1 parts 5 and 6, still under the lock: keep the shared starts warm (not forced, not paused, not offline),
-    start a waiting reply (not paused, not offline), write STATUS.md (an OSError there is logged: the pass is done either
-    way) and show the notifications."""
+    start a waiting reply (not paused, not offline) and write STATUS.md (an OSError there is logged: the pass is done
+    either way)."""
     ctx = p.ctx
     now = ctx.clock()
     if not p.offline and not _flag(p.args, "force") and not is_paused(ctx):
@@ -977,14 +979,13 @@ def finish(p: Pass) -> None:
         write_status(p, now)
     except OSError as err:
         ctx.log.warning("could not write STATUS.md (%s)", type(err).__name__)
-    check_notifications(ctx, p.hooks, p.world)
 
 
 def run(ctx: Context, args: argparse.Namespace, hooks: Hooks | None = None, world: World | None = None) -> int:
     """SPEC 5.1's pass. A dry run takes no lock and writes nothing; any other pass takes the pass lock (Z11: stale when its
     process is dead or it is over 3 hours old) and, when another holds it, logs v1's skip, sets `args.locked_out` and ends.
-    After the loop: the warm pings, STATUS.md, the lock released, and the next pass when a keep-going build hit its run
-    limit (Q058, Z15)."""
+    After the loop: the warm pings, STATUS.md, the lock released, the next pass when a keep-going build hit its run limit
+    (Q058, Z15), and last the notifications, which may take a while and hold nothing up."""
     hooks = Hooks() if hooks is None else hooks
     world = World() if world is None else world
     if _flag(args, "dry_run"):
@@ -1005,6 +1006,7 @@ def run(ctx: Context, args: argparse.Namespace, hooks: Hooks | None = None, worl
             world.spawn(ctx)
         except Exception:
             ctx.log.exception("could not start the chained pass")
+    check_notifications(ctx, hooks, world)
     return 0
 
 

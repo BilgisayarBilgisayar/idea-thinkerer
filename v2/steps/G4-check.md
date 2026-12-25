@@ -424,3 +424,144 @@ tried"), and agy's two hooks files come back byte for byte.
 3. The ping's transcript goes too.
 4. Ubuntu's home and user name are taken out of printed lines; a failure while preparing prints only its kind.
 5. Check 5 also kills a run in the middle of a command in Ubuntu, and looks for that command afterwards.
+
+## Claude's answers, part 2 (2026-12-25)
+
+By Claude Opus 5.6 (the fixer of M6, M7, S1, S5 to S9, N3 and part of N4, and of two safety points the conductor added). All
+are **fixed**. Each new test failed on the code before the fix, or was tried by taking the rule out in a throwaway copy. The
+whole suite after the last change: 1,679 tests, none bad, 2 skips.
+
+### M6: fixed
+- **What changed:** `do_now` looks whether there is internet, then asks the new `api.forced`: what would the pass it is about to
+  start decide, with this task alone? `api.forced` builds that pass's snapshot with `trigger.snapshot` and asks
+  `decide.decide_with_players`, both with `force`, so the two can't disagree. A skip is `NotNow`: "It can't start now: <decide's
+  reason>. It stays queued." Nothing is started and nothing noted.
+- **Agrees with a forced pass on:** PAUSE stops it. The spend zone, the user's activity, the weekly pace line and the lower cap of
+  a window idle runs started don't. Run now changes nothing. A `probe` answer (an old reading, or a window the user has just
+  opened) starts the pass. A Gemini task needs no Claude window, but does need internet.
+- **Tests** (`test_step33_own.py`, `DoNow`): `test_it_agrees_with_the_pass_it_starts` (12 cases; each also runs the forced pass
+  itself and compares), `test_run_now_and_a_window_of_its_own`, `test_a_job_of_gemini_needs_no_window_of_claude`.
+- **Decided:** decide's words are shown as they are, except "headroom", which reads "it takes about 5% of a 5-hour window, and less
+  than that is left before runs stop".
+
+### M7: fixed
+- **What changed** (`agy.workspace_problem`): the list is split only where a whole path starts (`C:\`, `/`), and each folder must be
+  one of the run's, whole. `C:\data\w other` is a problem when only `C:\data\w` is expected; when both are the run's, both pass. A
+  name that is no whole path is a problem (it used to be read from the runner's own folder). A `]` in a folder's name doesn't end
+  the list.
+- **Tests** (`test_agy.py`, `Workspace`): `test_the_runs_own_folders_with_spaces`, `test_any_other_folder_is_a_problem`,
+  `test_a_folder_that_starts_another_ones_name`, `test_a_folder_with_a_bracket_in_its_name`; Windows and Ubuntu.
+
+### S1: fixed
+- `registry.hooks()` and the reply are inside one `try` in `run_pass`: a flow that can't be imported gives the traceback in the log,
+  the notice in STATUS.md and exit 1. Test: `test_main.py`, `test_flows_that_cannot_be_read_are_a_crash_of_the_pass` (a pass and a
+  reply).
+
+### S5: fixed
+- `runs.latest_model_id(ctx, model, ubuntu=)` looks at the runs of one side only, and `step_base` gives its step's side. A record that
+  doesn't say ran on Windows. Tests: `test_step33_own.py`, `test_the_latest_id_of_one_side`; `test_bases.py`,
+  `test_the_other_sides_model_does_not_end_a_base`.
+
+### S6: fixed, with tests only
+1. `test_bases.py`, `test_a_base_is_its_models_and_a_newer_model_makes_its_own` (the real `step_base`: the id is saved, and a newer
+   one makes a new base).
+2. `test_a_start_that_fails_says_so_and_leaves_no_note` now checks the sentence and that the start was tried.
+3. `test_agys_stream_may_name_the_model_beside_the_init`; `test_claude.py`, `test_a_run_that_counts_as_never_reached_names_no_model`.
+
+Taking out each of the rules makes one of them fail.
+
+### S7: fixed
+- `agy.version` keeps only an answer; after a failure it asks again. An answer belongs to the program and to the `run` it was asked with.
+- `runs.program(name, version)` makes the label for both players: cut to 100 characters instead of dropped, and "agy 1.6.4" stays
+  as it is.
+- **Tests** (`test_step33_own.py`): `test_no_answer_is_asked_again`, `test_an_answer_is_of_the_way_it_was_asked`,
+  `test_a_program_with_a_long_version_is_kept`, `test_the_checks_version_names_the_program` (three versions through a run).
+
+### S8: fixed
+- `notify.check` ends at the first notification that can't be shown; the next check goes on from there. A link no page can have is
+  that one's own fault: it is logged and skipped, and the rest is shown.
+- `trigger.run` checks the notifications last: after STATUS.md, after the lock is released and after a chained pass was started. The
+  same passes check as before (offline, paused and forced ones too; not a dry run or one another pass locked out). A fault there is
+  logged, and the pass's result stays.
+- **Tests** (`test_notify.py`): `test_the_first_that_cannot_be_shown_ends_the_check`, `test_the_pass_is_over_when_they_are_shown`,
+  `test_a_forced_pass_notifies_and_a_locked_out_one_does_not`.
+
+### S9: fixed
+- A flow that can't be read (its need is `needs:broken-<flow>:alert`) keeps its keys. `check` has `listed`, the time from before the
+  flows were asked: a key written down after it stays. A time more than 60 seconds ahead counts as a wrong one and doesn't.
+- **Tests** (`test_notify.py`): `test_a_flow_that_cannot_be_read_keeps_its_keys`, `test_an_older_list_does_not_forget_a_newer_key`,
+  `test_a_list_made_before_another_check_forgets_nothing_of_it`, `test_a_flow_that_breaks_for_a_moment_shows_nothing_twice`.
+
+### N3: fixed
+- `_plain` takes out an address with a pair of brackets in it. `registry.make` refuses a value for `app`, `title`, `work` or `idea`:
+  those are the thing's own. Tests: `test_an_address_with_brackets_is_taken_out_whole`,
+  `test_a_value_never_stands_in_for_the_things_own`.
+
+### N4, the `app=""` part: fixed
+- "" counts as no app, so nobody's rules are looked up for it and an alert still gets its own sentence. Test:
+  `test_an_app_without_a_name_is_none`. The rest of N4 is for G5's brief, N5 for step 71.
+
+### A relative deny rule holds at any depth (`safety`, the conductor's): fixed
+- **What changed** (`rules.data_patterns`): a rule without a `/` in front (`secrets/**`, `./secrets/**`, `keys/a.txt`) holds at the
+  top and at any depth, in the check of a strict copy and in the run's rules. A pattern that matches a folder also covers what is in
+  it when it has a `*` or `?`.
+- **What Claude Code's page says exactly:** one folder before `/**` (`secrets/**`) and a bare name match at any depth in a deny rule;
+  "Every other pattern shape matches at the same depth in every rule type", so `a/b/**` keeps one place there. Here a project's
+  `a/b/**` covers more than that, as asked.
+- **`never_read`:** v1's SPEC gives `*.csv`, `data/` and `notes/plan.txt`, each a pattern in the item's folder. `data/` becomes
+  `Read(data/**)`, which Claude Code holds at any depth, so it does here too; `notes/plan.txt` stays the one file, as there.
+- **Nothing lost:** 60,000 random rule sets with 1.8 million paths, old against new: every path that was data still is, and every
+  pattern is still there.
+- **Tests:** `test_rules.py`: `test_a_rule_without_a_slash_in_front_holds_at_any_depth`, `test_a_never_read_keeps_the_one_file_it_names`,
+  `test_a_pattern_that_matches_a_folder_covers_what_is_in_it`; `test_reply.py`:
+  `test_a_rule_without_a_slash_in_front_holds_in_a_folder_further_down`; `test_copy_data.py`:
+  `test_a_never_read_folder_holds_at_any_depth_and_a_file_in_its_place`.
+
+### Links in the app's copy (`safety`, the conductor's): fixed
+- **What changed** (`rules.reply_reads`): `copies\<app>\` is walked for links like the records, for every app, with the same limits. A
+  copy with a folder that can't be listed is withheld and denied, and the reply goes on without it.
+- **Measured:** 50,000 files in 1,100 folders: 0.15 seconds. The data check of a strict copy of that size takes 0.26 seconds, down
+  from 2.97. 5,000 links took 1.1 seconds more, and made 4 and 12 rules in the two layouts tried.
+- **Tests** (`test_reply.py`): `test_links_in_the_copy`, `test_a_copy_full_of_links`, `test_a_copy_that_cannot_be_looked_through`.
+
+### Unit tests that changed, since a finding ends the rule they held
+- `test_notify.py`, `test_one_that_fails_leaves_the_others` ("the rest is shown after a failed one", S8): now
+  `test_the_first_that_cannot_be_shown_ends_the_check`.
+- `test_step33_own.py`: `DoNow` saves a usage reading first, since Do it now without any window is refused now (M6).
+- `test_rules.py`, the test of a strict project's kind of rules: `Read(./notes/)` gives `**/notes/**` beside `/notes/**`.
+- `test_reply.py`, `test_a_rule_that_goes_up_reaches_the_project`: two rules without a `/` in front give their any-depth form too.
+
+### Doubts
+- **`safety`:** Gemini's runs still read `Read(secrets/**)` as the top of the run's folder only (`agy._rule_paths`); `src/secrets/` isn't
+  denied to agy. It was outside this list.
+- After a `probe` answer the pass can still skip, though the note says "Doing it now". The same goes for Ubuntu or `claude.exe`
+  missing: only the pass looks for those.
+- `api.queue` isn't forced, so a task that only a forced pass would list still says "Nothing is queued for this."
+- A notification that fails every time holds back those behind it, since the order is fixed.
+
+### Sentences these fixes make untrue (for the conductor)
+- **SPEC 5.1, part 6:** the order is now STATUS.md, the lock released, the chained pass, then the notifications.
+- **SPEC 5.6, Do it now:** it can also be refused at once, with the reason and "It stays queued."
+- **SPEC 5.9:** "removing keys whose stage is no longer waiting": not those of a flow that couldn't be read, nor newer ones. "For each
+  stage that is new": until one can't be shown.
+- **G4-brief, step 31:** `make`'s `**values` may not hold `app`, `title`, `work` or `idea`.
+- **G4-brief, step 32:** the copy is walked for links too, and withheld when it can't be.
+- **G4-brief, step 33:** the order of `NotNow` (after a live pass: no internet, then what `decide` says); `latest_model_id` has `ubuntu=`
+  and `step_base` gives it; "asked at most once a process" holds for an answer only; `program` is cut to 100 characters and never
+  says the name twice.
+- **G4-brief, step 34:** `check` has `listed=`; "a key that no longer waits is dropped"; "the next check tries once more" (the failed
+  one and all behind it); "Where it runs. `trigger.finish`" (now `trigger.run`, after the lock).
+- **Part 1 above, M2.4:** "`projects\<app>\` is walked" (the copy too).
+- **copy-data:** it shares these patterns, so a relative rule leaves out folders of that name further down too.
+
+## The conductor's answer to part 2's safety doubt (2026-12-25)
+
+**Gemini's rules at any depth: fixed** (`agy._rule_paths`). A name without a `/` in front (`Read(secrets/**)`, `Read(./secrets/**)`,
+`Read(keys.txt)`) gives agy three rules now: the one at the top, `**/secrets` and `**/secrets/**`. A path of more than one name keeps its one
+place, as Claude Code's page says. Test: `test_agy.py`, `test_a_name_without_a_slash_in_front_is_denied_at_any_depth`. One unit test
+changed: `Read(./sub/**)` in `test_claude_rules_become_agys` is `Read(./a/sub/**)` now, since the old one held the narrow reading.
+Whether agy follows a rule with `**/` isn't known from its documentation; the real check tries it on both sides (check 4, a file in
+`deep\held\` under `Read(held/**)`).
+
+`real_check.py` has three more cases in check 6: a file in a deeper folder of a rule's name, a rule with brackets, and a link that leads out
+of the app's copy.

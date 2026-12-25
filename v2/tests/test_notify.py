@@ -7,6 +7,7 @@ import support  # noqa: F401
 
 import argparse
 import contextlib
+import dataclasses
 import io
 import json
 import os
@@ -21,7 +22,7 @@ from thinkerer.engine import lanes, notify, trigger
 from thinkerer.engine.notify import Waiting
 from thinkerer.flows import needs, registry, reply, rules
 from thinkerer.flows.registry import StageKind, Thing
-from thinkerer.store import apps, runs, state
+from thinkerer.store import apps, files, runs, state
 
 NOW = support.NOW
 URL = "http://127.0.0.1:8711/ideas"
@@ -61,16 +62,50 @@ class Check(Fixture):
         self.assertEqual(notify.check(self.ctx, [first, second], now=NOW, send=self.send, port=9000), ["a"])
         self.assertEqual(self.sent, [("First", "x", "http://127.0.0.1:9000/")])
 
-    def test_one_that_fails_leaves_the_others(self):
-        """E32: a link no page can have, and a toast that isn't shown, are tried again; the rest is shown."""
-        def send(title, text, url):
-            return text != "no asks"
+    def test_the_first_that_cannot_be_shown_ends_the_check(self):
+        """E32: a PowerShell that hangs costs 30 seconds once, not once for each; what wasn't shown is tried again. A link
+        no page can have is that one's own fault, and the rest is shown."""
+        waiting = [waits("bad", "//evil.example"), waits("yes"), waits("no"), waits("later")]
+        for how in ("False", "raises"):
+            asked = []
 
-        with self.assertLogs("thinkerer", "WARNING"):
-            got = notify.check(self.ctx, [waits("bad", "//evil.example"), waits("no"), waits("yes")], now=NOW,
-                               send=send)
-        self.assertEqual(got, ["yes"])
-        self.assertEqual(self.written(), {"yes"})
+            def send(title, text, url):
+                asked.append(text)
+                if text == "no asks" and how == "raises":
+                    raise OSError("no")
+                return text != "no asks"
+
+            with self.subTest(how), self.assertLogs("thinkerer", "WARNING"):
+                self.assertEqual(notify.check(self.ctx, waiting, now=NOW, send=send), ["yes"])
+                self.assertEqual((asked, self.written()), (["yes asks", "no asks"], {"yes"}))
+                self.assertEqual(notify.check(self.ctx, waiting, now=NOW, send=self.send), ["no", "later"])
+                self.assertEqual(self.written(), {"yes", "no", "later"})
+            files.unlink(self.ctx.state / notify.FILE)
+
+    def test_a_flow_that_cannot_be_read_keeps_its_keys(self):
+        """E32: its stages are asked for again in a moment, and none is shown twice; another flow's still go."""
+        for key in ("reply:demo:asks", "other:x:asks", "replying:x:asks"):
+            notify.check(self.ctx, [waits(k) for k in (*self.known(), key)], now=NOW, send=self.send)
+        broken = [waits("needs:broken-reply:alert")]
+        self.assertEqual(notify.check(self.ctx, broken, now=NOW, send=self.send), ["needs:broken-reply:alert"])
+        self.assertEqual(self.written(), {"reply:demo:asks", "needs:broken-reply:alert"})
+        self.assertEqual(notify.check(self.ctx, [waits("reply:demo:asks")], now=NOW, send=self.send), [])
+        self.assertEqual(self.written(), {"reply:demo:asks"})
+        self.assertEqual(notify.check(self.ctx, [], now=NOW, send=self.send), [])
+        self.assertEqual(self.written(), set())
+
+    def known(self):
+        return self.written() if (self.ctx.state / notify.FILE).exists() else set()
+
+    def test_an_older_list_does_not_forget_a_newer_key(self):
+        """E32: what another check wrote down after this one's list was made stays; a time no check can have doesn't."""
+        times = {"newer": NOW + 5, "same": NOW, "older": NOW - 5, "ahead": NOW + 3600, "odd": "x", "yes": True, "none": None}
+        self.ctx.state.mkdir(parents=True, exist_ok=True)
+        (self.ctx.state / notify.FILE).write_text(json.dumps(times), encoding="utf-8")
+        notify.check(self.ctx, [], now=NOW + 9, listed=NOW, send=self.send)
+        self.assertEqual(self.written(), {"newer"})
+        notify.check(self.ctx, [], now=NOW + 9, send=self.send)
+        self.assertEqual(self.written(), set())
 
     def test_each_is_written_down_just_before_it_is_sent(self):
         """E32: a process that dies while it sends loses no toast of the ones it hadn't come to."""
@@ -184,6 +219,28 @@ class Plain(unittest.TestCase):
         self.assertEqual([w.key for w in got], ["fake:k:proposal"])
 
 
+    def test_an_address_with_brackets_is_taken_out_whole(self):
+        """E32: a pair of brackets in a link's address, as Wikipedia has them, leaves nothing behind."""
+        for ask, wanted in (("See [Lamp](http://e.example/Lamp_(light)) now.", "See Lamp now."),
+                            ("![a](x_(1)_(2).png) (and this)", "a (and this)"),
+                            ("[a](b) and [c](d(e)f)", "a and c"), ("[a](never closed", "[a](never closed")):
+            self.assertEqual(needs._plain(ask), wanted)
+
+    def test_an_app_without_a_name_is_none(self):
+        """E32: "" as a stage's app is no app: nobody's rules are looked up, and an alert still gets its own sentence."""
+        class Problems(needs.Problems):
+            def things(self, ctx):
+                return [dataclasses.replace(thing, app="") for thing in super().things(ctx)]
+
+        with support.temp_root() as root:
+            ctx = context(root)
+            state.add_alert(ctx, "secret.mat was seen", NOW)
+            flow = Problems(ubuntu=lambda c: {}, find_claude=lambda: Path("claude"), heartbeat=lambda c: None)
+            with mock.patch.object(rules, "strict_app", side_effect=AssertionError("asked")):
+                told, = needs.for_notify(ctx, [flow])
+        self.assertEqual((told.title, told.text), ("Idea thinkerer", needs.NOTICES["alert"]))
+
+
 class AfterAPassAndAReply(Fixture):
     def world(self, **kw):
         base = dict(online=lambda: True, last_activity=lambda ctx: None, probe=lambda ctx: (None, "no"),
@@ -192,8 +249,8 @@ class AfterAPassAndAReply(Fixture):
                     start_reply=lambda ctx, target: None, notify=self.send)
         return trigger.World(**{**base, **kw})
 
-    def run_pass(self, hooks, **kw):
-        args = argparse.Namespace(dry_run=False, force=False, only=None, target=None, soon=None)
+    def run_pass(self, hooks, force=False, **kw):
+        args = argparse.Namespace(dry_run=False, force=force, only=None, target=None, soon=None)
         with contextlib.redirect_stdout(io.StringIO()):
             return trigger.run(self.ctx, args, hooks, self.world(**kw))
 
@@ -220,6 +277,78 @@ class AfterAPassAndAReply(Fixture):
         (self.root / "PAUSE").write_text("", encoding="utf-8")
         self.run_pass(trigger.Hooks(waiting=lambda c: [waits("a"), waits("b")]))
         self.assertEqual([text for _title, text, _url in self.sent], ["a asks", "b asks"])
+
+    def test_the_pass_is_over_when_they_are_shown(self):
+        """E32: its lock is free and the next pass is started, so a PowerShell that hangs holds nothing up; and whatever
+        goes wrong there, the pass ended as it did."""
+        self.settings()
+        seen = []
+
+        def send(title, text, url):
+            seen.append((state.lock_holder(self.ctx), (self.root / "STATUS.md").exists(), list(spawned)))
+            raise OSError("no")
+
+        spawned = []
+        hooks = trigger.Hooks(waiting=lambda c: [waits("a"), waits("b")])
+        with mock.patch.object(trigger, "chain_needed", return_value=True), self.assertLogs("thinkerer", "ERROR"):
+            self.assertEqual(self.run_pass(hooks, notify=send, spawn=lambda ctx: spawned.append("next")), 0)
+        self.assertEqual(seen, [(None, True, ["next"])])
+        self.assertEqual(self.written(), set())
+
+    def test_a_forced_pass_notifies_and_a_locked_out_one_does_not(self):
+        """E32: the pass that holds the lock shows them at its own end."""
+        self.settings()
+        hooks = trigger.Hooks(waiting=lambda c: [waits("a")])
+        with state.pass_lock(self.ctx):
+            self.run_pass(hooks)
+        self.assertEqual(self.sent, [])
+        self.run_pass(hooks, force=True)
+        self.assertEqual(len(self.sent), 1)
+
+    def test_a_list_made_before_another_check_forgets_nothing_of_it(self):
+        """E32: the time is taken before the flows are asked, so a key written down while they are read is newer."""
+        self.settings()
+        clock = [NOW]
+        self.ctx.clock = lambda: clock[0]
+
+        def waiting(ctx):
+            clock[0] += 3
+            notify.check(ctx, [waits("b")], now=clock[0], send=self.send)            # a reply that ends meanwhile
+            clock[0] += 3
+            return [waits("a")]
+
+        trigger.check_notifications(self.ctx, trigger.Hooks(waiting=waiting), self.world())
+        self.assertEqual(self.written(), {"a", "b"})
+
+    def test_a_flow_that_breaks_for_a_moment_shows_nothing_twice(self):
+        """E32: from the flows to the toast: a question, its flow broken, and the same question again."""
+        self.settings()
+        broken = []
+
+        class Flow:
+            name = "fake"
+            stages = {"asks": StageKind("user", "{title}?", "/ideas")}
+
+            def things(self, ctx):
+                if broken:
+                    raise OSError("busy")
+                return [Thing("k", "Which one")]
+
+            def stage(self, ctx, thing):
+                return registry.make(self, thing, "asks", since=1.0)
+
+            def tasks(self, ctx, cfg, now):
+                return []
+
+        hooks = trigger.Hooks(waiting=lambda c: needs.for_notify(c, [Flow()]))
+        self.run_pass(hooks)
+        broken.append(True)
+        with self.assertLogs("thinkerer", "ERROR"):
+            self.run_pass(hooks)
+        broken.clear()
+        self.run_pass(hooks)
+        self.assertEqual([text for _title, text, _url in self.sent],
+                         ["Which one?", needs.NOTICES["alert"]])
 
     def test_the_switch_is_read_again_before_the_check(self):
         """E32: switched off while a run was going, nothing is shown at its end."""

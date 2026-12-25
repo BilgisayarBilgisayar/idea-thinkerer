@@ -368,8 +368,8 @@ The same order as v1 (FEATURES Q and R lines; `runner\idle_runner.py: trigger`):
    4. Decide (5.2). A probe reads usage and loops. A run goes to its phase (5.4), records its
       result, and loops until `max_runs_per_trigger`, a failure, or `--force`.
 5. Keep shared starts warm (not forced, not paused).
-6. Check notifications (`engine.notify.check`, 5.9), write STATUS.md, release the lock, chain a
-   keep-going build that hit the run limit.
+6. Write STATUS.md, release the lock, chain a keep-going build that hit the run limit, and last check
+   notifications (`engine.notify.check`, 5.9), which may take a while and hold nothing up.
 
 The pass is one function, `trigger.run(ctx, args)`. Each numbered part is a function of its own,
 tested alone.
@@ -620,7 +620,8 @@ the work itself already answered the message before a delayed reply runs, the st
   user's next message clears this mark so the work can proceed.
 - `Do it now: yes` (only with `Outcome: confirm`, and only when an answered message itself queued a task), or the user presses **Do it now instead** under a
   reply: validates `(kind, target)` against the queue (E29/R059) and starts the work's next task with
-  `--force --only <kind> --target <app>`, within the limits, as v1's "Do it now" does. The timeline
+  `--force --only <kind> --target <app>`, within the limits, as v1's "Do it now" does. When that pass would skip
+  it (no internet, too little room, too close to the reset), it isn't started, and the user reads why and that it stays queued. The timeline
   says "Doing it now, as you asked."
 - "That's not what I meant" puts a reply box under it. The user's next message starts another reply.
 
@@ -657,7 +658,8 @@ shutdown). Upkeep and approvals that write several files finish what a crash lef
 
 After each pass and each web action, `engine.notify.check(ctx)` compares the registry's waiting
 stages with `state\notified.json` (removing keys whose stage is no longer waiting, so a later wait
-notifies again). For each stage that is new, it shows one Windows notification: the app's name, what
+notifies again; not the keys of a flow that couldn't be read just now, nor newer ones than the list). For each
+stage that is new, until one can't be shown, it shows one Windows notification: the app's name, what
 waits ("asks you something", "a look to pick"), and an **Open** button (`activationType="protocol"`
 with a validated `http://127.0.0.1:<port>/...` URL) that opens the exact page and place. It uses
 Windows' own toast interface through `powershell.exe` (`Windows.UI.Notifications`), passing text via

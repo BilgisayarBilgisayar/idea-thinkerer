@@ -674,7 +674,7 @@ class Rules(Base):
                 ("Read(//c/Projects/other/../demo/raw/**)", demo, ["/raw/**"]),
                 ("Read(C:/Projects/demo/sub/../raw/**)", demo, ["/raw/**"]),
                 ("Read(/sub/../raw/**)", demo, ["/raw/**"]),
-                ("Read(./sub/./../raw/)", demo, ["/raw/**"]),
+                ("Read(./sub/./../raw/)", demo, ["/raw/**", "**/raw/**"]),         # no `/` in front: at any depth
                 ("Read(//c/Projects/demo/raw/**)", "C:\\Projects\\a\\..\\demo", ["/raw/**"]),
                 ("Read(../demo/raw/**)", demo, ["/raw/**"]),
                 ("Read(../*/raw/**)", demo, ["/raw/**"]),
@@ -683,13 +683,39 @@ class Rules(Base):
                 ("Read(../demo/raw/**)", "", ["/raw/**"]),                        # its name isn't known: it may be this one
                 ("Read(//c/Projects/*/../demo/raw/**)", demo, ["/raw/**"]),
                 ("Read(//c/Projects/x/**/../../demo/raw/**)", demo, ["/raw/**"]),
-                ("Read(a/**/../raw)", demo, ["/a/**/raw", "/raw"]),              # both ways ** can be read
+                ("Read(/a/**/../raw)", demo, ["/a/**/raw", "/raw"]),             # both ways ** can be read
+                ("Read(a/**/../raw)", demo, ["/a/**/raw", "**/a/**/raw", "/raw", "raw"]),
                 ("Read(//c/../../Projects/demo/raw/**)", "C:\\..\\Projects\\demo", ["/raw/**"])):
             with self.subTest(rule, path=path):
                 self.assertCountEqual(rules.data_patterns([rule], path), expected)
         home = rules.data_patterns(["Read(~/a/../work/demo/raw/**)"], "C:\\home\\work\\demo", home="C:\\home")
         self.assertEqual(home, ["/raw/**"])
         self.assertTrue(rules.is_data("raw/a.mat", rules.data_patterns(["Read(/sub/../raw/**)"], demo)))
+
+    def test_a_rule_without_a_slash_in_front_holds_in_a_folder_further_down(self):
+        """E09: `Read(secrets/**)` also covers `src/secrets/`: a strict copy that holds one is withheld, and the run's
+        rules say it for each folder. A work item's `never_read` keeps the one file it names."""
+        self.project('extra_deny = ["Read(secrets/**)", "Read(./keys/a.txt)"]\n')
+        rule = self.root / "projects" / "demo" / "work" / "w1" / "rules.json"
+        rule.parent.mkdir(parents=True)
+        rule.write_text('{"rules": {"never_read": ["data/", "notes/plan.txt"]}}', encoding="utf-8")
+        copy, work = claude.rule_path(self.copy), claude.rule_path(rule.parent)
+        seq = self.send("why?")
+        spec = self.spec(seqs=[seq])
+        self.assertIn(self.copy, spec.add_dirs)
+        for base in (copy, work, f"{work}/repo"):
+            for wanted in ("secrets/**", "**/secrets/**", "keys/a.txt", "**/keys/a.txt", "data/**", "**/data/**",
+                           "notes/plan.txt"):
+                self.assertIn(f"Read({base}/{wanted})", spec.deny)
+            self.assertNotIn(f"Read({base}/**/notes/plan.txt)", spec.deny)
+        for name, given in (("src/secrets/x", False), ("a/b/keys/a.txt", False), ("src/data/x", False),
+                            ("src/notes/plan.txt", True), ("notes/plan.txt", False)):
+            with self.subTest(name):
+                path = self.copy / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("x", encoding="utf-8")
+                self.assertEqual(self.copy in self.spec(seqs=[seq]).add_dirs, given)
+                files.unlink(path)
 
     def test_classes_and_braces_in_a_rule(self):
         """E09: `[...]` is one character, as in gitignore, `{a,b}` each of its words; both also count as they are written."""
@@ -867,6 +893,67 @@ class Rules(Base):
             self.refused(seq)
             error = FileNotFoundError("gone")
             self.assertEqual(self.spec(seqs=[seq]).add_dirs[0], self.root / "projects" / "demo")
+
+    @unittest.skipUnless(os.name == "nt", "junctions are Windows'")
+    def test_links_in_the_copy(self):
+        """E09: the app's copy is looked through for links as its records are, for an app that isn't strict too."""
+        self.project('extra_deny = ["Read(/raw/**)"]\n', strict=False)
+        records, outside = self.root / "projects" / "demo", self.root / "outside"
+        links = {"src/link": outside, "src/data": self.copy / "raw", "src/fine": self.copy / "lib", "src/all": self.root,
+                 "src/records": records, ".git/link": outside}
+        for name, target in links.items():
+            self.junction(self.copy / name, target)
+        spec = self.spec()
+        self.assertIn(self.copy, spec.add_dirs)
+        base = claude.rule_path(self.copy)
+        for name in ("src/link", "src/data", "src/all", "src/records"):
+            for rule in (f"Read({base}/{name})", f"Read({base}/{name}/**)"):
+                self.assertIn(rule, spec.deny)
+        self.assertIn(f"Read({claude.rule_path(outside)}/**)", spec.deny)
+        for name in ("src/fine", ".git/link"):
+            self.assertNotIn(f"Read({base}/{name}/**)", spec.deny)
+        for folder in (self.copy, self.root, records):
+            self.assertNotIn(f"Read({claude.rule_path(folder)}/**)", spec.deny)
+
+    @unittest.skipUnless(os.name == "nt", "junctions are Windows'")
+    def test_a_copy_full_of_links(self):
+        """E09: a folder of links in the copy is one rule, and no copy makes more than `FEW_RULES` places."""
+        self.project(strict=False)
+        packages = self.copy / "node_modules"
+        for i in range(rules.FEW_LINKS + 1):
+            self.junction(packages / f"l{i}", self.root / "outside")
+        for i in range(12):
+            self.junction(packages / ".store" / f"p{i}" / "l", self.root / "outside")
+        base = claude.rule_path(packages)
+        seq = self.send("why?")
+        deny = self.spec(seqs=[seq]).deny
+        self.assertIn(f"Read({base}/**)", deny)
+        self.assertIn(f"Read({base}/.store/p0/l/**)", deny)
+        self.assertNotIn(f"Read({base}/l0/**)", deny)
+        with mock.patch.object(rules, "FEW_RULES", 10):
+            deny = self.spec(seqs=[seq]).deny
+        self.assertIn(f"Read({base}/.store/**)", deny)
+        self.assertFalse([rule for rule in deny if "/.store/p" in rule])
+
+    def test_a_copy_that_cannot_be_looked_through(self):
+        """E09: a folder in it that can't be listed may hold any link, so the reply goes on without the copy, strict or
+        not."""
+        self.project(strict=False)
+        odd = self.copy / "src" / "odd"
+        odd.mkdir(parents=True)
+        real = os.scandir
+
+        def scandir(path="."):
+            if os.path.normcase(str(path)) == os.path.normcase(str(odd)):
+                raise PermissionError("no")
+            return real(path)
+
+        seq = self.send("why?")
+        with mock.patch.object(rules.os, "scandir", scandir):
+            spec = self.spec(seqs=[seq])
+        self.assertEqual(spec.add_dirs, [self.root / "projects" / "demo"])
+        self.assertIn(f"Read({claude.rule_path(self.copy)}/**)", spec.deny)
+        self.assertIn(self.copy, self.spec(seqs=[seq]).add_dirs)
 
     @unittest.skipUnless(os.name == "nt", "junctions are Windows'")
     def test_a_work_folder_that_is_a_link(self):

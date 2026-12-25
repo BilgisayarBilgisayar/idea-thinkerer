@@ -95,11 +95,14 @@ def _fill(template: str, values: Mapping[str, str], encode: bool) -> str:
 
 def make(flow: Flow, thing: Thing, name: str, *, since: float, **values: str) -> Stage:
     """The stage `name` of `thing`, from the flow's description of it. ValueError for a name the flow doesn't list, a
-    user-waiting one with no place in URGENCY, a placeholder without a value, or a filled link `link_problem` refuses."""
+    user-waiting one with no place in URGENCY, a value for a name that is the thing's own (its app, title, work or idea: a
+    stage's app is always the thing's), a placeholder without a value, or a filled link `link_problem` refuses."""
     kind = flow.stages.get(name)
     if kind is None:
         raise ValueError(f"the flow {flow.name} has no stage {name!r}")
     own = {"app": thing.app, "title": thing.title, "work": thing.work, "idea": thing.idea}
+    if twice := sorted(own.keys() & values.keys()):
+        raise ValueError(f"{', '.join(twice)} of the stage {name!r} is the thing's own")
     given = {**values, **{k: v for k, v in own.items() if v is not None}}
     if kind.waits_for != "user":
         return Stage(name, kind.waits_for, since=since, app=thing.app)

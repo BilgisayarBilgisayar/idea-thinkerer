@@ -164,12 +164,13 @@ def run_pass(args: argparse.Namespace) -> int:
         return 1
     if args.projects is not None:
         ctx.projects = apps.read_projects(Path(args.projects))
-    if getattr(args, "only", None) == REPLY_KIND and not args.dry_run:
-        try:
-            return reply.run(ctx, args.target or "", registry.hooks())
-        except Exception as err:            # Z16, as the main pass: a traceback in the log and a notice in STATUS.md
-            return trigger.crashed(ctx, err)
-    return trigger.main(ctx, args, registry.hooks())
+    try:                                    # a flow that can't be imported is a crash of the pass (Z16), not a bare error
+        hooks = registry.hooks()
+        if getattr(args, "only", None) == REPLY_KIND and not args.dry_run:
+            return reply.run(ctx, args.target or "", hooks)
+    except Exception as err:
+        return trigger.crashed(ctx, err)
+    return trigger.main(ctx, args, hooks)
 
 
 def run_schedule(args: argparse.Namespace) -> int:

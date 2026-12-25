@@ -204,7 +204,7 @@ class Plan:
                 self.strict[_key(base)] = f"strict project {target}"
             mine = [(p, f"data rule {p} of this work item") for p in rules.data_patterns(
                 rules.pattern_rules([x for x in own.get("never_read", []) if isinstance(x, str)])
-                if isinstance(own.get("never_read"), list) else [])]
+                if isinstance(own.get("never_read"), list) else [], never_read=True)]
             self.add(base, (patterns[owner] if owner else []) + mine, subs=("app", "repo"))
 
     def add(self, base: Parts, patterns: list[tuple[str, str]], subs: Parts = ()) -> None:
@@ -292,11 +292,11 @@ class Copier:
             return DATA, f"{low[low.rindex('.'):]} files are never copied"
         for base, scope in active:
             rel = parts[len(base):]
-            for cand in [rel] + ([rel[1:]] if len(rel) > 1 and _key(rel[:1])[0] in scope.subs else []):
-                path = "/".join(cand)
-                for pattern, label in scope.patterns:
-                    if rules.is_data(path, [pattern]):
-                        return DATA, label
+            paths = ["/".join(cand) for cand in
+                     [rel] + ([rel[1:]] if len(rel) > 1 and _key(rel[:1])[0] in scope.subs else [])]
+            for pattern, label in scope.patterns:
+                if any(rules.is_data(path, [pattern]) for path in paths):
+                    return DATA, label
         return None
 
 

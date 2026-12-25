@@ -210,6 +210,20 @@ class PassCommandTests(unittest.TestCase):
             self.assertEqual(ctx.data, root.resolve())
             self.assertEqual((args.dry_run, args.only, args.force), (True, "map", False))
 
+    def test_flows_that_cannot_be_read_are_a_crash_of_the_pass(self):
+        """Z16: a flow that can't be imported stops a pass and a reply with exit 1, the traceback in the log and a notice in
+        STATUS.md, never a bare error; nothing is started."""
+        for argv in (("pass",), ("pass", "--soon", "message", "--only", "reply", "--target", "demo")):
+            with self.subTest(argv), support.temp_root() as root, self.assertLogs("thinkerer", "ERROR"), \
+                    mock.patch.object(cli.registry, "hooks", side_effect=ImportError("no such flow")), \
+                    mock.patch.object(cli.reply, "run") as replied, mock.patch.object(cli.trigger, "main") as started:
+                self.assertEqual(run(*argv, "--data", str(root))[0], 1)
+                started.assert_not_called()
+                replied.assert_not_called()
+                trace, = (root / "logs").rglob("*-trigger-crash.txt")
+                self.assertIn("ImportError: no such flow", trace.read_text(encoding="utf-8"))
+                self.assertIn(trace.name, (root / "STATUS.md").read_text(encoding="utf-8"))
+
     def test_projects_replaces_the_projects_of_the_data_root(self):
         """Z08: `--projects FILE` puts that file's projects in the context in place of the data root's projects.toml."""
         with support.temp_root() as root, mock.patch.object(cli.trigger, "main", return_value=0) as started:

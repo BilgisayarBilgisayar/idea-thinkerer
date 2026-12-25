@@ -589,7 +589,7 @@ def do_now(ctx: Context, owner: lanes.Owner, hooks: trigger.Hooks, world: trigge
 #   phases.RunResult: model_id: str | None = None, program: str | None = None
 #   store.runs.RunRecord: model_id: str | None = None, program: str | None = None   (core fields)
 def model_name(record: Mapping[str, Any]) -> str                               # store\runs.py: model_id, else model, else "?"
-def latest_model_id(ctx: Context, model: str) -> str | None                    # store\runs.py
+def latest_model_id(ctx: Context, model: str, *, ubuntu: bool | None = None) -> str | None                    # store\runs.py
 def version(*, exe: Sequence[str] | None = None, run: Callable[..., Any] = subprocess.run) -> str | None    # agy.py
 #   bases.base_usable(..., model_id: str | None = None)
 ```
@@ -892,3 +892,10 @@ The four files are sealed.
 **Changed by the group fix** (`G4-check.md`, "Claude's answers"): the state table, `mark` and silent question 11 above say what holds
 now. Also: `chance` says "now" only while more than 12 minutes are left before the reset, and the `wrap_up` note of a window
 that is still under the limit names the reply's own cost.
+- **Step 31:** `make`'s `**values` may not hold `app`, `title`, `work` or `idea`.
+- **Step 32:** a deny rule without a `/` in front holds at any depth (in agy's rules too), and `copies\<app>\` is walked for links like the
+  records; a copy that can't be looked through is withheld.
+- **Step 33:** after a live pass, `NotNow` comes for no internet, then for what `decide` says of the forced pass (`api.forced`).
+  `step_base` asks `latest_model_id` for its own side. A failed `agy --version` is asked again, and `program` is cut to 100 characters.
+- **Step 34:** `check` ends at the first notification that can't be shown, keeps the keys of a flow that couldn't be read and those
+  written down after `listed`, and runs from `trigger.run`, after the lock is released.

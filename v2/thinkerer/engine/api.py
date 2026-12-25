@@ -3,8 +3,8 @@ the spend zone opens, the runs that are alive, "Do it now" and a started pass (e
 two ways to resume, and what runs and ran last on an app or idea.
 
 Nothing here decides: the queue is `trigger.plan`'s, called the way a dry pass calls it, so a page offers exactly what a pass
-would run. `start_task` and `start_pass` take the command line as a list (never through a shell) and start it through
-`spawn`, which the tests replace.
+would run, and whether a forced pass would run a task is `decide`'s answer (`forced`). `start_task` and `start_pass` take the
+command line as a list (never through a shell) and start it through `spawn`, which the tests replace.
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ..store import files, runs, state
-from . import schedule, trigger, usage
+from . import decide, schedule, trigger, usage
 from .decide import TASK_KINDS
 from .queue import Queue
 from .usage import Reading
@@ -42,6 +42,15 @@ def queue(ctx: Context, hooks: trigger.Hooks, world: trigger.World, *, now: floa
     cfg = trigger.load_config(ctx, now)
     args = argparse.Namespace(dry_run=True, force=False, only=None, target=None)
     return trigger.plan(ctx, args, hooks, world, cfg, usage.load(ctx.state), now)
+
+
+def forced(ctx: Context, task: decide.Task, hooks: trigger.Hooks, world: trigger.World, *, now: float) -> decide.Decision:
+    """What the pass of `start_task` decides first with this task alone, asked of the pass's own functions, so the two
+    can't disagree on PAUSE, Run now, the user's activity or an own window. "probe": it looks at the usage and decides
+    again. Whether there is internet is asked apart from it, as a pass does. Nothing is written."""
+    p = trigger.Pass(ctx, argparse.Namespace(force=True), hooks, world, False, cfg=trigger.load_config(ctx, now),
+                     paused=trigger.is_paused(ctx), reading=usage.load(ctx.state))
+    return decide.decide_with_players(trigger.snapshot(p, Queue([task], [], []), now), p.cfg)
 
 
 def next_chance(cfg: Mapping[str, Any], reading: Reading | None, now: float) -> float | None:

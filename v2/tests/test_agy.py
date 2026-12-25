@@ -88,7 +88,8 @@ class Rules(unittest.TestCase):
         self.assertEqual(agy.translate_deny(["Read(//c/a/**)", "Bash(rm:*)", "Edit(x)"], w, True),
                          ["read_file(/mnt/c/a)", "command(rm)"])
         self.assertEqual(agy.translate_deny(["Read(//c/a/**)", "Read(//c/a/*)"], w, False), ["read_file(C:\\a)"])
-        self.assertEqual(agy.translate_deny(["Read(./sub/**)"], w, True), [f"read_file({wsl.to_linux(w.resolve() / 'sub')})"])
+        self.assertEqual(agy.translate_deny(["Read(./a/sub/**)"], w, True),
+                         [f"read_file({wsl.to_linux(w.resolve() / 'a' / 'sub')})"])
         self.assertEqual(agy.translate_deny(["Read(C:/x/y)", "Read(**/*.env)", "Bash( :*)", "Bash(git push)"], w, False),
                          ["read_file(C:\\x\\y)", "read_file(**/*.env)", "command(git push)"])
 
@@ -102,6 +103,21 @@ class Rules(unittest.TestCase):
                          [f"read_file({wsl.to_linux((w / 'raw_data').resolve())})",
                           f"read_file({wsl.to_linux((w / 'outputs' / 'x.csv').resolve())})"])
         self.assertEqual(agy.translate_deny(["Read(//c/a/**)"], w, True), ["read_file(/mnt/c/a)"])
+
+    def test_a_name_without_a_slash_in_front_is_denied_at_any_depth(self) -> None:
+        """R019 (G4's fix, `safety`): Claude Code holds `Read(secrets/**)` and a bare name at any depth under the run's folder,
+        so agy gets the one at the top and one for anywhere. A path of more than one name keeps its one place there."""
+        w = Path("C:\\w")
+        for ubuntu, top in ((False, "C:\\w\\"), (True, "/mnt/c/w/")):
+            for rule in ("secrets/**", "./secrets/**", "secrets/", "secrets"):
+                self.assertEqual(agy.translate_deny([f"Read({rule})"], w, ubuntu),
+                                 [f"read_file({top}secrets)", "read_file(**/secrets)", "read_file(**/secrets/**)"], rule)
+            self.assertEqual(agy.translate_deny(["Read(*.csv)"], w, ubuntu),
+                             ["read_file(*.csv)", f"read_file({top}*.csv)", "read_file(**/*.csv)", "read_file(**/*.csv/**)"])
+            sub = "a\\" if not ubuntu else "a/"
+            self.assertEqual(agy.translate_deny(["Read(a/b/**)", "Read(a/*.csv)", "Read(/secrets/**)", "Read(./**)"], w, ubuntu),
+                             [f"read_file({top}{sub}b)", "read_file(a/*.csv)", f"read_file({top}{sub}*.csv)",
+                              f"read_file({top}secrets)", f"read_file({top[:-1]})"])
 
     def test_a_rule_from_the_home_folder_is_under_the_home_on_either_side(self) -> None:
         """R019 (G3 fix check, `safety`): `Read(~/.ssh/**)` is Claude Code's rule for the home folder. It is never a
@@ -275,6 +291,66 @@ def echo(result: RunResult) -> dict[str, Any]:
             found: dict[str, Any] = msg
             return found
     raise AssertionError("no echo in the log")
+
+
+class Workspace(unittest.TestCase):
+    """The folders in agy's log (a Go list: a space between them, no quotes), told apart in names with spaces."""
+
+    def problem(self, listed: str, sp: RunSpec) -> str | None:
+        return agy.workspace_problem(f"I1215 1 x] workspaceDirs=[{listed}] appDataDir=y [z]\n", sp)
+
+    def test_the_runs_own_folders_with_spaces(self) -> None:
+        """R021 (G4 check M7): a run whose folder has a space in its name isn't stopped for it, on either side."""
+        sp = spec(Path("C:\\My Data\\w 1"), add_dirs=[Path("C:\\My Data\\shared files"), Path("D:\\x")])
+        for listed in ("C:\\My Data\\w 1", "C:\\My Data\\w 1 C:\\My Data\\shared files", "D:\\x  c:/my data/W 1/", "",
+                       "C:\\My Data\\shared files D:\\x C:\\My Data\\w 1"):
+            self.assertIsNone(self.problem(listed, sp), listed)
+        sp = spec(Path("C:\\My Data\\w 1"), add_dirs=[Path("C:\\My Data\\shared files")], ubuntu=True)
+        for listed in ("/mnt/c/My Data/w 1", "/mnt/c/My Data/w 1 /mnt/c/My Data/shared files"):
+            self.assertIsNone(self.problem(listed, sp), listed)
+
+    def test_any_other_folder_is_a_problem(self) -> None:
+        """R021 (G4 check M7): also one that starts with an expected folder, an expected one's parent, a name that is no
+        whole path, and the disk's top; the words that follow a folder never go unseen."""
+        for add, ubuntu, listed, wrong in (
+                ([], False, "C:\\data\\w other", "C:\\data\\w other"),
+                ([], False, "C:\\data\\w other C:\\data\\w", "C:\\data\\w other"),
+                ([], False, "C:\\data\\w C:\\data", "C:\\data"),
+                ([], False, "C:\\data\\w D:\\data\\w", "D:\\data\\w"),
+                ([], False, "C:\\data\\w2", "C:\\data\\w2"),
+                ([], False, "C:\\data\\w\\sub", "C:\\data\\w\\sub"),
+                ([], False, "w", "w"),
+                ([], False, "other C:\\data\\w", "other"),
+                ([], False, "C:\\", "C:\\"),
+                ([], False, "/", "/"),
+                (["C:\\data\\w other"], False, "C:\\data\\w C:\\data\\w other more", "C:\\data\\w other more"),
+                ([], True, "/mnt/c/data/w other", "/mnt/c/data/w other"),
+                ([], True, "/mnt/c/data/w /mnt/c/data", "/mnt/c/data"),
+                ([], True, "/mnt/c/data/w /", "/"),
+                ([], True, "/", "/")):
+            with self.subTest(listed):
+                sp = spec(Path("C:\\data\\w"), add_dirs=[Path(d) for d in add], ubuntu=ubuntu)
+                self.assertEqual(self.problem(listed, sp), f"agy took {wrong} as its workspace")
+        for listed in (".", Path.cwd().name, "C:"):                 # never read as seen from the runner's own folder
+            self.assertIsNotNone(self.problem(listed, spec(Path.cwd(), add_dirs=[Path.cwd() / Path.cwd().name])), listed)
+
+    def test_a_folder_that_starts_another_ones_name(self) -> None:
+        """R021 (G4 check M7): `C:\\data\\w` and `C:\\data\\w other` are both the run's: each is told from the other."""
+        both = [Path("C:\\data\\w"), Path("C:\\data\\w other")]
+        for cwd, extra in (both, both[::-1]):
+            for ubuntu in (False, True):
+                sp = spec(cwd, add_dirs=[extra], ubuntu=ubuntu)
+                a, b = (wsl.to_linux(d) if ubuntu else str(d) for d in both)
+                for listed in (a, b, f"{a} {b}", f"{b} {a}"):
+                    self.assertIsNone(self.problem(listed, sp), listed)
+                self.assertEqual(self.problem(f"{a} more", sp), f"agy took {a} more as its workspace")
+
+    def test_a_folder_with_a_bracket_in_its_name(self) -> None:
+        """R021 (G4 check M7): the list doesn't end at a `]` that is in a name; what stands before one isn't enough."""
+        sp = spec(Path("C:\\data\\w [1] x"), add_dirs=[Path("C:\\data\\y]")])
+        self.assertIsNone(self.problem("C:\\data\\w [1] x C:\\data\\y]", sp))
+        self.assertIsNotNone(self.problem("C:\\data\\w [1]", sp))
+        self.assertIsNotNone(self.problem("C:\\data\\w [2] x", sp))
 
 
 class Go(unittest.TestCase):

@@ -256,7 +256,7 @@ def step_base(ctx: Context, task: Task, work: Work, spec: RunSpec, brief: str, c
     except OSError:
         return None, None
     if (base_usable(old, brief, spec.model, spec.effort, now, _minutes(cfg, "base_idle_minutes", 55.0), brief_changed,
-                    model_id=runs.latest_model_id(ctx, spec.model))
+                    model_id=runs.latest_model_id(ctx, spec.model, ubuntu=spec.ubuntu))
             and same_settings(old or {}, spec.ubuntu, spec.network, spec.deny)
             and activity.saved_transcripts(ctx, str((old or {}).get("id")), roots)):
         return dict(old or {}), None

@@ -64,6 +64,15 @@ def label(value: Any) -> str | None:
     return value
 
 
+def program(name: str, version: Any) -> str | None:
+    """A record's `program`: the name and the version, cut to a label's length; None without a version that is one. A
+    version that says the name itself ("agy 1.6.4") doesn't get it twice."""
+    said = label(version)
+    if said is None:
+        return None
+    return said if said.casefold().startswith(f"{name} ") else f"{name} {said}"[:LABEL_MAX]
+
+
 @dataclass(frozen=True)
 class RunRecord:
     """One run, as `runs.json` keeps it. Made by `record()` (or `crash_record`, `lost_record`); a bad field
@@ -250,11 +259,14 @@ def model_name(record: Mapping[str, Any]) -> str:
     return label(record.get("model_id")) or label(record.get("model")) or "?"
 
 
-def latest_model_id(ctx: Context, model: str) -> str | None:
-    """The `model_id` of the newest record that has one and asked for `model`; None when no record does."""
+def latest_model_id(ctx: Context, model: str, *, ubuntu: bool | None = None) -> str | None:
+    """The `model_id` of the newest record that has one and asked for `model`; None when no record does. `ubuntu` looks
+    only at the runs of one side: each has a Claude Code of its own, and two versions may take a name like "sonnet" for
+    two models. A record that doesn't say ran on Windows."""
     for record in reversed(load(ctx)):
         found = label(record.get("model_id"))
-        if found is not None and record.get("model") == model:
+        if found is not None and record.get("model") == model \
+                and (ubuntu is None or (record.get("ubuntu") is True) == ubuntu):
             return found
     return None
 

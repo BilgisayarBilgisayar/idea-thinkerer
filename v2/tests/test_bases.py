@@ -64,6 +64,7 @@ class Fixture(unittest.TestCase):
         self.saved: set[str] = set()
         self.count = 0
         self.stop = "finished"
+        self.model_id: str | None = None                        # the model that answers a base's run
         self.ping_session = sid(900)
         self.git_calls: list[list[str]] = []
         self.git_text: dict[str, str] = {"rev-parse": f"{'a' * 40}\n", "diff": ""}
@@ -89,7 +90,7 @@ class Fixture(unittest.TestCase):
             if self.stop == "finished":
                 self.save(sid(self.count))
             return RunResult(run_id, self.stop, end - 10, end, exit_code=0, session_id=sid(self.count),
-                             usage_before=10.0, usage_after=11.0, reply="ready")
+                             usage_before=10.0, usage_after=11.0, reply="ready", model_id=self.model_id)
         return RunResult(run_id, "finished", end - 1, end, exit_code=0, session_id=self.ping_session, reply="ok")
 
     def git(self, cwd: Path, args: Any) -> str | None:
@@ -221,6 +222,49 @@ class SharedStart(Fixture):
         self.assertEqual(len(self.specs), 2)
         self.step_base(step=4, spec=self.step_spec(model="opus", effort="xhigh"))
         self.assertEqual(len(self.specs), 3)
+
+    def answered(self, model_id: str, ubuntu: bool = False) -> None:
+        """A run that asked for sonnet and was answered by this model, as `runs.json` keeps it."""
+        n = len(runs.load(self.ctx)) + 1
+        runs.append(self.ctx, runs.record(id=f"20261221-{n:06d}-execute", kind="execute", title="t", cost_key="step",
+                                          lane="main", ok=True, stop="finished", started=1.0, ended=2.0, model="sonnet",
+                                          model_id=model_id, ubuntu=ubuntu))
+
+    def test_a_base_is_its_models_and_a_newer_model_makes_its_own(self) -> None:
+        """E67, RECIPE 19.4: item.json keeps the model that made the base; once another one answers to the step's model
+        name, the cache is of no use to it: the base is dropped and made again."""
+        self.model_id = "claude-sonnet-9-1"
+        base, _ = self.step_base()
+        self.assertEqual((base["model_id"], self.item()["base_session"]["model_id"]), ("claude-sonnet-9-1",) * 2)
+        self.answered("claude-sonnet-9-1")
+        self.step_base(step=3)
+        self.assertEqual(len(self.specs), 1)
+        self.answered("claude-sonnet-9-2")
+        self.model_id = "claude-sonnet-9-2"
+        base, _ = self.step_base(step=3)
+        self.assertEqual((len(self.specs), base["id"], base["model_id"]), (2, sid(2), "claude-sonnet-9-2"))
+        self.assertFalse(self.has(sid(1)))
+        self.model_id = None                                        # a run that names no model says none in its base
+        self.answered("claude-sonnet-9-3")
+        self.assertNotIn("model_id", self.step_base(step=4)[0])
+
+    def test_the_other_sides_model_does_not_end_a_base(self) -> None:
+        """E67: Windows and Ubuntu have a Claude Code each, and one of them may be older: a run on the other side says
+        nothing about this side's cache, so no step makes the base again and again."""
+        for ubuntu in (True, False):
+            with self.subTest(ubuntu=ubuntu):
+                spec = self.step_spec(ubuntu=ubuntu, network=dict(wsl.NETWORK_OPEN) if ubuntu else {})
+                mine, theirs = ("claude-sonnet-9-1", "claude-sonnet-9-2") if ubuntu else ("claude-sonnet-9-2", "claude-sonnet-9-1")
+                self.model_id = mine
+                self.step_base(spec=spec)
+                made = len(self.specs)
+                self.answered(mine, ubuntu)
+                self.answered(theirs, not ubuntu)
+                self.step_base(step=3, spec=spec)
+                self.assertEqual(len(self.specs), made)
+                self.answered("claude-sonnet-9-3", ubuntu)
+                self.step_base(step=3, spec=spec)
+                self.assertEqual(len(self.specs), made + 1)
 
     def test_an_unused_base_is_rebuilt(self) -> None:
         """R044: unused for base_idle_minutes, its cache is gone: dropped and made again."""

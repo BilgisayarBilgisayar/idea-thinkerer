@@ -330,7 +330,7 @@ class Stream:
         return self.init_model if self.said and not failed else None
 
     def program_name(self) -> str | None:
-        return None if self.version is None else runs.label(f"claude {self.version}")
+        return runs.program("claude", self.version)
 
 
 def make_run_id(started: float, kind: str) -> str:

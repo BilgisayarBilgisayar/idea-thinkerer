@@ -74,8 +74,8 @@ What each part of the pipeline caught, per group. A part that catches nothing fo
 | Other family's check of the design and recipe 1.3, before G4 | 1 | 2 lines in CATCHES | the conductor's review of it caught 2 more, in what the check itself had added |
 | Conductor's trial of the acceptance tests on a throwaway version (P20) | 2 (G4's brief, before and after its check) | 3 lines in CATCHES, then 2 gaps in the brief | the first time it was done |
 | Brief check (Gemini), G4 | 1 | 10 lines in CATCHES, 5 of them must (3 safety) | the brief was 766 lines; for the trial of short briefs (the user, 2026-12-25) |
-| Group check (Gemini), G4 | 1 | 8 must (2 safety), 10 should, 5 nit; no false alarm in part 1 | by step: 31 none, 1, 1; 32 five, 3, 3; 33 one, 3, none; 34 none, 2, 1; the real check's script 1, 1, none; an older one (step 25) 1 must |
-| Doubts of G4's fixer, settled by the conductor | 4 | 2 real, both safety | P27 |
+| Group check (Gemini), G4 | 1 | 8 must (2 safety), 10 should, 5 nit; no false alarm | by step: 31 none, 1, 1; 32 five, 3, 3; 33 one, 3, none; 34 none, 2, 1; the real check's script 1, 1, none; an older one (step 25) 1 must |
+| Doubts of G4's fixers about safety, settled by the conductor | 5 | 3 real | P27 |
 
 ## 3. When the user was needed
 
@@ -140,6 +140,7 @@ boundary):
 | 2026-12-25 14:15 (step 32 built) | 38% | 7% | since 13:52: step 32, and answers to the user |
 | 2026-12-25 14:31 (step 33 built) | 0% (a new window) | 8% | since 14:15: step 33 and answers to the user; the old window ended at 14:30, so its last reading is lost |
 | 2026-12-25 15:00 (step 34, the group check, half of the group fix) | 8% | 9% | Opus, group fix part 1: 347,785 tokens, 47 tool calls, 21.2 min: 10 findings fixed |
+| 2026-12-25 15:30 (the design changes, group fix part 2 under way) | 24% | 12% | Opus, group fix part 2: 261,156 tokens, 96 tool calls, 27.5 min: 9 findings and 2 safety points fixed |
 
 The G3 group fix took about 5% of the week and 34% of a 5-hour window, for 7 must and 11 should.
 
