@@ -590,9 +590,11 @@ would take real work (running the app, reading most of the code), the reply says
 (for example "do it now", "don't wait", "right away"), never from attachments or files. The prompt
 gives examples of both kinds, and a test checks the parse.
 
-A reply runs at most once per user message (no automatic retry loop). If the reply run fails, crashes
+A reply runs at most once per user message (no automatic retry loop). If the reply run fails
 or writes a malformed `reply.md` (missing `Outcome:`), the timeline gets an `app` note explaining
-that it couldn't answer right now and that the message is still saved for the next idle session. If
+that it couldn't answer right now and that the message is still saved for the next idle session. Only a
+reply whose own process died (the PC went off, say) is tried once more; after a second death it gets that
+note too. If
 the work itself already answered the message before a delayed reply runs, the stale reply is skipped.
 
 **After the run**, `flows.reply.settle`:

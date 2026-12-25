@@ -2,9 +2,11 @@
 `state\\replies.json`, the lane's own lock, the gates of a reply and the app's sentence when one holds. v1 has no
 replies.
 
-An entry of `replies.json` is pending (the main pass leaves what its messages queued), waiting (a gate held it, or no
-process took it over: nothing is held back and a later pass starts it), asking (Claude asked back: the work waits for the user's answer) or gone
-(it counts for nothing and is dropped at the next write). Reading writes nothing; every write holds `ctx.lock("replies")`.
+An entry of `replies.json` is pending (the main pass leaves what its messages queued), waiting (a gate held it, no
+process took it over, or the one that did died: nothing is held back and a later pass starts it), asking (Claude asked
+back: the work waits for the user's answer) or gone (it counts for nothing and is dropped at the next write). `lost` names
+the message each dead process had taken: a message has `TRIES` of them, and then the conversation says that it wasn't
+answered. Reading writes nothing; every write holds `ctx.lock("replies")`.
 The gates are pure: they take `now`, the reading, the records and the config.
 """
 from __future__ import annotations
@@ -29,7 +31,8 @@ LANE_WAIT = 10 * 60               # a second reply waits this long for the first
 PENDING_STALE = LANE_WAIT + LANE_STALE   # a pending entry with a live PID still expires (guards PID reuse)
 GUARD_GRACE = 30                  # a message no process took over within this counts for nothing
 REPLY_MINUTES = 10                # a reply run's longest time: with the 5 minutes of grace it ends before LANE_STALE
-AHEAD = 60                        # a taken entry's `at` may be this far after the `now` of a pass that started before it
+AHEAD = 60                        # an entry's `at` may be this far after the `now` of a pass that started before it
+TRIES = 2                         # a message whose reply process died is tried once more, never twice
 
 
 @dataclass(frozen=True)
@@ -115,9 +118,16 @@ def _entry(key: str, raw: Any) -> dict[str, Any] | None:
     tasks = raw.get("tasks")
     good = [{"kind": t["kind"], "target": t["target"]} for t in (tasks if isinstance(tasks, list) else [])
             if isinstance(t, dict) and isinstance(t.get("kind"), str) and isinstance(t.get("target"), str)]
-    waits, asks = raw.get("waits"), raw.get("asks")
+    waits, asks, lost = raw.get("waits"), raw.get("asks"), raw.get("lost")
     return {"seq": seq, "at": at, "tasks": good, "pid": pid, "waits": waits if isinstance(waits, str) else None,
-            "asks": asks if isinstance(asks, str) else None}
+            "asks": asks if isinstance(asks, str) else None,
+            "lost": [n for n in (lost if isinstance(lost, list) else []) if _whole(n) is not None][-10:]}
+
+
+def _died(entry: Mapping[str, Any], now: float) -> bool:
+    """Whether the process that took the entry is gone (dead, or past its cap: the PID is another's by now)."""
+    pid = entry["pid"]
+    return pid is not None and not (-AHEAD <= now - entry["at"] < PENDING_STALE and files.pid_alive(pid))
 
 
 def _state(entry: Mapping[str, Any], now: float) -> str | None:
@@ -126,10 +136,12 @@ def _state(entry: Mapping[str, Any], now: float) -> str | None:
         return "asking"
     if entry["waits"] is not None:
         return "waiting"
-    pid, age = entry["pid"], now - entry["at"]
-    if pid is None:                                     # a reply that never started still has its try
-        return "pending" if 0 <= age < GUARD_GRACE else "waiting"
-    return "pending" if -AHEAD <= age < PENDING_STALE and files.pid_alive(pid) else None
+    if entry["pid"] is None:                            # a reply that never started still has its try
+        return "pending" if -AHEAD <= now - entry["at"] < GUARD_GRACE else "waiting"
+    if not _died(entry, now):
+        return "pending"
+    # one more start than there are tries: it writes the note that says so. If that dies too, no other is started
+    return "waiting" if entry["lost"].count(entry["seq"]) <= TRIES else None
 
 
 def waiting(entry: Mapping[str, Any], now: float) -> bool:
@@ -162,16 +174,37 @@ def _writing(ctx: Context, owner: Owner, now: float) -> Any:
         files.write_json(path, {k: v for k, v in found.items() if k == owner.key or _state(v, now) is not None})
 
 
-def mark(ctx: Context, owner: Owner, seq: int, now: float, *, task: Mapping[str, str] | None = None) -> None:
-    """A new message: the owner's entry is pending for it. It keeps the tasks of the entry it replaces, since one reply
-    may answer both messages."""
+def reply_to(ctx: Context, owner: Owner, seq: int) -> dict[str, Any] | None:
+    """The reply in the conversation whose newest message is `seq`, if there is one."""
+    talk = timeline.read(ctx, app=owner.app, idea=owner.idea)
+    return next((e for e in reversed(talk) if e.get("kind") == "reply" and e.get("in_reply_to") == seq), None)
+
+
+def asks_back(reply: Mapping[str, Any]) -> str | None:
+    """The question a reply in the conversation asked back, else None."""
+    return str(reply.get("will") or reply.get("understood")) if reply.get("outcome") == "question" else None
+
+
+def mark(ctx: Context, owner: Owner, seq: int, now: float, *,
+         task: Mapping[str, str] | None = None) -> dict[str, Any] | None:
+    """A new message: the owner's entry is pending for it. It keeps the tasks of the entry it replaces while that one's
+    message still waits for its reply or its answer, since one reply may answer both. Gives the entry it replaced, for
+    `put_back`."""
     with _writing(ctx, owner, now) as found:
-        tasks = list(found[owner.key]["tasks"]) if owner.key in found else []
+        before: dict[str, Any] | None = found.get(owner.key)
+        tasks: list[dict[str, str]] = []
+        lost: list[int] = []
+        if before is not None:
+            died = _died(before, now)
+            lost = [*before["lost"], *([before["seq"]] if died else [])]
+            if not died or (lost.count(before["seq"]) < TRIES and reply_to(ctx, owner, before["seq"]) is None):
+                tasks = list(before["tasks"])
         if task is not None:
             new = {"kind": task["kind"], "target": task["target"]}
             if new not in tasks:
                 tasks.append(new)
-        found[owner.key] = {"seq": seq, "at": now, "tasks": tasks, "pid": None, "waits": None, "asks": None}
+        found[owner.key] = {"seq": seq, "at": now, "tasks": tasks, "pid": None, "waits": None, "asks": None, "lost": lost}
+    return before
 
 
 def unmark(ctx: Context, owner: Owner, seq: int) -> None:
@@ -183,26 +216,31 @@ def unmark(ctx: Context, owner: Owner, seq: int) -> None:
 
 def put_back(ctx: Context, owner: Owner, seq: int, before: Mapping[str, Any] | None) -> None:
     """A message that failed to be sent: the entry is what it was before `mark`, so the message before it stays
-    guarded."""
-    with _writing(ctx, owner, ctx.clock()) as found:
+    guarded. A reply that was settled in between couldn't let go of its message: that is done here."""
+    now = ctx.clock()
+    with _writing(ctx, owner, now) as found:
         if owner.key not in found or found[owner.key]["seq"] != seq:
             return
-        if before is None:
+        settled = None if before is None or before["asks"] is not None else reply_to(ctx, owner, before["seq"])
+        asks = asks_back(settled) if settled is not None else None
+        if before is None or (settled is not None and asks is None):
             del found[owner.key]
         else:
-            found[owner.key] = dict(before)
+            found[owner.key] = {**before, "pid": None, "waits": None, "asks": asks, "at": now} if asks else dict(before)
 
 
 def take(ctx: Context, owner: Owner, pid: int, now: float | None = None) -> int | None:
     """Put the process's PID in the owner's entry and give its message's `seq`; None when there is no entry, when it
-    asks, or when another live process has it."""
+    asks, or when another live process has it. One that died with the entry is noted in `lost`."""
     stamp = ctx.clock() if now is None else now
     with _writing(ctx, owner, stamp) as found:
         entry = found.get(owner.key)
         if entry is None or entry["asks"] is not None:
             return None
-        if entry["pid"] not in (None, pid) and _state(entry, stamp) == "pending":
-            return None
+        if entry["pid"] not in (None, pid):
+            if not _died(entry, stamp):
+                return None
+            entry["lost"].append(entry["seq"])
         entry.update(pid=pid, waits=None, at=stamp)
         return int(entry["seq"])
 
@@ -348,11 +386,12 @@ def gate(now: float, reading: Reading | None, records: Sequence[Mapping[str, Any
         return week if week.hold else Gate(probe=True, starts_window=True)
     if live.resets_at - now < q["min_minutes_left"] * 60:
         return _held("reset", "", live.resets_at)
-    limit = q["own_window_cap"] if own_window else q["wrap_up_at"]
+    limit, cost = q["own_window_cap"] if own_window else q["wrap_up_at"], cfg["costs"]["reply"]
     if live.status == "rejected":
         return _held("wrap_up", "the 5-hour limit is reached", live.resets_at)
-    if live.util >= limit or live.util + cfg["costs"]["reply"] > limit:
-        return _held("wrap_up", f"this one is at {live.util:g}%, and runs stop at {limit}%", live.resets_at)
+    if live.util >= limit or live.util + cost > limit:
+        room = "" if live.util >= limit else f" a reply takes about {cost:g}%,"
+        return _held("wrap_up", f"this one is at {live.util:g}%,{room} and runs stop at {limit}%", live.resets_at)
     started = sum(_reply_run(r, live.resets_at - WINDOW) for r in records)
     if started >= cfg["replies"]["per_window"]:
         return _held("count", f"{started} {'reply' if started == 1 else 'replies'} ran in this one already",
@@ -368,10 +407,14 @@ def gate(now: float, reading: Reading | None, records: Sequence[Mapping[str, Any
 
 
 def _at(when: float | None, now: float) -> str:
-    if when is None:
-        return "a while"
-    same = time.localtime(when)[:3] == time.localtime(now)[:3]
-    return time.strftime("%H:%M" if same else "%a %H:%M", time.localtime(when))
+    """The time as HH:MM, with the day when it isn't today; "a while" for none, or one the PC can't show."""
+    try:
+        if when is not None:
+            same = time.localtime(when)[:3] == time.localtime(now)[:3]
+            return time.strftime("%H:%M" if same else "%a %H:%M", time.localtime(when))
+    except (OverflowError, OSError, ValueError):
+        pass
+    return "a while"
 
 
 NOTES: Mapping[str, Callable[[Hold, str], str]] = {
@@ -384,7 +427,8 @@ NOTES: Mapping[str, Callable[[Hold, str], str]] = {
     "count": lambda h, at: f"I'll answer after {at}, when a new 5-hour window starts: {h.why}.",
     "no_week": lambda h, at: "I'll answer in the next idle session: this week's use isn't known.",
     "ceiling": lambda h, at: f"I'll answer after {at}, when the week resets: {h.why}.",
-    "pace": lambda h, at: f"I'll answer at {at}: the week's pace line holds runs until then.",
+    "pace": lambda h, at: f"I'll answer {'after' if at == 'a while' else 'at'} {at}: the week's pace line holds runs until "
+                          "then.",
     "gemini": lambda h, at: f"I'll answer when Gemini's limits allow it: {h.why}."}
 
 

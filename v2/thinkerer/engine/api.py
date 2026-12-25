@@ -60,11 +60,11 @@ def chance(cfg: Mapping[str, Any], reading: Reading | None, now: float, *, pause
         return "when you resume"
     five = usage.fresh(reading.five_hour if reading is not None else None, now)
     if five is not None:
-        if run_now:
-            return "now"
         start = five.resets_at - cfg["quota"]["spend_zone_minutes"] * 60
         end = five.resets_at - cfg["quota"]["min_minutes_left"] * 60
         first, last = (time.strftime("%H:%M", time.localtime(t)) for t in (start, end))
+        if run_now and now < end:                       # Run now doesn't start a run this close to the reset either
+            return "now"
         if now < start:
             return f"in the next idle session, between {first} and {last}"
         if now < end:

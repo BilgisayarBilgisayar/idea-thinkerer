@@ -4,7 +4,11 @@ import support  # noqa: F401
 
 import json
 import os
+import subprocess
+import sys
+import types
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from thinkerer import config
@@ -31,6 +35,12 @@ QUESTION = ("What I understood: You want another colour.\nAnswer: none\nWhat wil
 
 def reading(five=50.0, left=2 * HOUR, age=0.0):
     return Reading(Window(five, NOW + left), Window(10.0, NOW + 3 * 24 * HOUR), NOW - age)
+
+
+def dead_pid():
+    p = subprocess.Popen([sys.executable, "-c", "pass"])
+    p.wait()
+    return p.pid
 
 
 class Base(unittest.TestCase):
@@ -128,6 +138,25 @@ class Sending(Base):
         self.assertEqual(lanes.entries(self.ctx), before)
         self.assertEqual([e["text"] for e in self.talk()], ["make it dark"])
 
+    def test_a_failed_message_keeps_what_a_reply_settled_meanwhile(self):
+        """E65: a reply that ends while a newer message is being sent can't let go of its own; when that message fails, its
+        question still waits for the user, and a confirmed wish is let go."""
+        for text, asks in ((QUESTION, "Which colour?"), (GOOD, None)):
+            with self.subTest(asks=asks):
+                seq = self.send("another colour", "colour")
+                lanes.take(self.ctx, DEMO, os.getpid(), NOW)
+
+                def broken(act):
+                    reply.settle(self.ctx, DEMO, [seq], reply.parse(text), run_id="r", when="now", now=NOW)
+                    lanes.release(self.ctx, DEMO, seq, asks=asks, now=NOW)
+                    raise OSError("disk full")
+
+                with self.assertRaises(OSError):
+                    reply.send(self.ctx, DEMO, "and blue", wish=broken, paths=[CHANGE], spawn=self.started.append)
+                entry = lanes.entries(self.ctx).get("app:demo")
+                self.assertEqual(None if entry is None else (entry["seq"], entry["pid"], entry["asks"], entry["tasks"]),
+                                 None if asks is None else (seq, None, asks, [TASK]))
+
     def test_a_message_that_failed_goes_even_when_the_guard_cannot_be_put_back(self):
         """E65: a failed send leaves no message behind, and raises what failed, not what its cleanup met."""
         def broken(act):
@@ -199,6 +228,102 @@ class Running(Base):
         self.answer()
         prompt = " ".join(self.seen[0][0].prompt.split())
         self.assertIn("choose it only when **none** of them wants anything changed", prompt)
+        for message in ("Message 1: > make it dark", "Message 2: > and why is it slow?"):         # both, each quoted whole
+            self.assertIn(message, prompt)
+
+    def test_a_failed_message_isnt_answered_with_a_later_one(self):
+        """E65, SPEC 5.6: one try for a message, also when a newer one comes; and for a note from before it was marked."""
+        self.send("make it dark", "dark")
+        self.answer(text="Sure!")
+        self.assertIs(self.talk()[-1]["failed_reply"], True)
+        third = self.send("and why is it slow?")
+        with mock.patch.object(reply, "spec", side_effect=reply.spec) as spec:
+            self.answer(text=ANSWER)
+        self.assertEqual(spec.call_args.args[2], [third])
+        self.assertEqual(self.talk()[-1]["answers"], [third])
+        self.assertTrue((self.ctx.data / CHANGE).exists())              # what the first one queued isn't the answer's to undo
+        old = [{"seq": 1, "who": "you", "kind": "message"}, {"seq": 2, "who": "you", "kind": "message"},
+               {"seq": 3, "who": "app", "kind": "note", "in_reply_to": 1, "text": FAILED},
+               {"seq": 4, "who": "app", "kind": "note", "in_reply_to": 2, "text": "I'll answer when you resume."}]
+        self.assertEqual(reply.unanswered(old), [2])
+        self.assertEqual(reply.unanswered([*old[:3], {**old[3], "text": "Other words.", "failed_reply": True}]), [])
+
+    def test_a_reply_that_died_is_tried_once_more(self):
+        """E11, SPEC 5.8: a killed reply isn't a try; a second death is said in the conversation, and nothing runs again."""
+        self.send("why?", "why?")
+        lanes.take(self.ctx, DEMO, dead_pid(), NOW)
+        self.assertEqual(lanes.next_waiting(self.ctx, NOW), DEMO)
+        self.answer(text=ANSWER)
+        self.assertEqual((len(self.seen), self.talk()[-1]["kind"], lanes.entries(self.ctx)), (1, "reply", {}))
+        self.send("and when?")
+        for _ in range(lanes.TRIES):
+            lanes.take(self.ctx, DEMO, dead_pid(), NOW)
+        self.assertEqual(lanes.next_waiting(self.ctx, NOW), DEMO)
+        self.answer(text=ANSWER)
+        self.assertEqual((len(self.seen), self.talk()[-1]["text"]), (1, FAILED))
+        self.assertEqual((lanes.entries(self.ctx), lanes.next_waiting(self.ctx, NOW)), ({}, None))
+        self.answer(text=ANSWER)
+        self.assertEqual(len(self.seen), 1)
+
+    def test_a_reply_that_died_right_after_its_note_says_no_more(self):
+        """E11: the message was told that it failed: no second try, and no note that it waits."""
+        seq = self.send("why?")
+        lanes.take(self.ctx, DEMO, dead_pid(), NOW)
+        reply._note(self.ctx, DEMO, seq, FAILED, failed_reply=True)
+        before = self.talk()
+        self.answer(online=lambda: False)
+        self.assertEqual((self.seen, self.talk(), lanes.entries(self.ctx)), ([], before, {}))
+
+    def test_a_message_two_replies_died_on_never_holds_up_the_next(self):
+        """E11: the message before it is told so once, and the newer one gets its own reply."""
+        first = self.send("why?")
+        for _ in range(lanes.TRIES):
+            lanes.take(self.ctx, DEMO, dead_pid(), NOW)
+        second = self.send("and when?")
+        self.answer(text=ANSWER)
+        self.assertEqual([(e["kind"], e.get("in_reply_to")) for e in self.talk()[2:]], [("note", first), ("reply", second)])
+        self.assertEqual((self.talk()[2]["text"], self.talk()[3]["answers"]), (FAILED, [second]))
+
+    def test_a_reply_settled_before_its_process_died_is_only_finished(self):
+        """E65: nothing is answered twice, with or without internet: a question still waits for the user, and what a plain
+        question queued is taken out."""
+        for text, asks in ((QUESTION, "Which colour?"), (ANSWER, None), (GOOD, None)):
+            with self.subTest(text[:40]):
+                seq = self.send("colour?", "colour")
+                lanes.take(self.ctx, DEMO, dead_pid(), NOW)
+                with mock.patch.object(reply, "_take_out"):                      # it died before this
+                    reply.settle(self.ctx, DEMO, [seq], reply.parse(text), run_id="r", when="now", now=NOW)
+                before = self.talk()
+                self.assertEqual(self.answer(online=lambda: False), 0)
+                self.assertEqual((self.seen, self.talk()), ([], before))
+                left = {k: v["asks"] for k, v in lanes.entries(self.ctx).items()}
+                self.assertEqual(left, {"app:demo": asks} if asks else {})
+                self.assertEqual(journal.action_of(self.ctx, seq, app="demo") is None, text is ANSWER)
+
+    def test_a_message_that_goes_before_its_turn(self):
+        """E65: taken back, or followed by a newer one, after the process took it and before it has the lane: no run."""
+        first = self.send("why?")
+        self.answer(online=lambda: lanes.unmark(self.ctx, DEMO, first) or True)
+        self.assertEqual((self.seen, len(self.talk())), ([], 1))
+        self.send("and when?")
+        newer = []
+
+        def online():
+            newer.append(self.send("and where?"))
+            return True
+
+        self.answer(online=online)
+        self.assertEqual((self.seen, lanes.entries(self.ctx)["app:demo"]["seq"]), ([], newer[0]))
+
+    def test_a_reply_over_100_kb_isnt_opened(self):
+        """E65: its size is looked at before it is read, whatever is in it."""
+        path = self.root / "reply.md"
+        path.write_bytes(b"x" * (reply.MAX_BYTES + 1))
+        with mock.patch.object(Path, "read_bytes") as read, self.assertRaises(reply.BadReply):
+            reply._read_reply(self.root)
+        read.assert_not_called()
+        path.write_bytes(b"x" * reply.MAX_BYTES)
+        self.assertEqual(len(reply._read_reply(self.root)), reply.MAX_BYTES)
 
     def test_a_busy_lane_waits(self):
         """E11: another reply still being written holds this one, and says so."""
@@ -346,7 +471,8 @@ class Rules(Base):
 
     def junction(self, link, target):
         import _winapi
-        target.mkdir(parents=True, exist_ok=True)
+        if not os.path.lexists(target):
+            target.mkdir(parents=True)
         link.parent.mkdir(parents=True, exist_ok=True)
         _winapi.CreateJunction(str(target), str(link))
         self.addCleanup(lambda: os.path.isjunction(link) and os.rmdir(link))
@@ -541,6 +667,239 @@ class Rules(Base):
         rule.write_text(json.dumps({"rules": {"never_read": [str(self.home / "priv")]}}), encoding="utf-8")
         self.assertIn(f"Read({claude.rule_path(self.copy)}/priv/**)", self.spec().deny)
 
+    def test_a_rule_that_goes_up_reaches_the_project(self):
+        """E09: `..` in a rule or in the project's own path never hides a folder from the rule."""
+        demo = "C:\\Projects\\demo"
+        for rule, path, expected in (
+                ("Read(//c/Projects/other/../demo/raw/**)", demo, ["/raw/**"]),
+                ("Read(C:/Projects/demo/sub/../raw/**)", demo, ["/raw/**"]),
+                ("Read(/sub/../raw/**)", demo, ["/raw/**"]),
+                ("Read(./sub/./../raw/)", demo, ["/raw/**"]),
+                ("Read(//c/Projects/demo/raw/**)", "C:\\Projects\\a\\..\\demo", ["/raw/**"]),
+                ("Read(../demo/raw/**)", demo, ["/raw/**"]),
+                ("Read(../*/raw/**)", demo, ["/raw/**"]),
+                ("Read(..)", demo, ["/**"]),
+                ("Read(../other/raw/**)", demo, []),
+                ("Read(../demo/raw/**)", "", ["/raw/**"]),                        # its name isn't known: it may be this one
+                ("Read(//c/Projects/*/../demo/raw/**)", demo, ["/raw/**"]),
+                ("Read(//c/Projects/x/**/../../demo/raw/**)", demo, ["/raw/**"]),
+                ("Read(a/**/../raw)", demo, ["/a/**/raw", "/raw"]),              # both ways ** can be read
+                ("Read(//c/../../Projects/demo/raw/**)", "C:\\..\\Projects\\demo", ["/raw/**"])):
+            with self.subTest(rule, path=path):
+                self.assertCountEqual(rules.data_patterns([rule], path), expected)
+        home = rules.data_patterns(["Read(~/a/../work/demo/raw/**)"], "C:\\home\\work\\demo", home="C:\\home")
+        self.assertEqual(home, ["/raw/**"])
+        self.assertTrue(rules.is_data("raw/a.mat", rules.data_patterns(["Read(/sub/../raw/**)"], demo)))
+
+    def test_classes_and_braces_in_a_rule(self):
+        """E09: `[...]` is one character, as in gitignore, `{a,b}` each of its words; both also count as they are written."""
+        demo = "C:\\Projects\\demo"
+        for rule in ("Read(//c/Projects/[Dd]emo/raw/**)", "Read(C:/Projects/[!x]emo/raw/**)",
+                     "Read(//c/Projects/{demo,other}/raw/**)", "Read(//c/{Projects/{x,demo},y}/raw/**)"):
+            with self.subTest(rule):
+                self.assertEqual(rules.data_patterns([rule], demo), ["/raw/**"])
+        self.assertEqual(rules.data_patterns(["Read(//c/Projects/[!d]emo/raw/**)"], demo), [])
+        self.assertEqual(rules.data_patterns(["Read(//c/Projects/[demo]/raw/**)"], "C:\\Projects\\[demo]"), ["/raw/**"])
+        for pattern, yes, no in (
+                ("data_[0-9].csv", ["data_1.csv", "a/data_9.csv", "data_[0-9].csv"], ["data_x.csv", "data_12.csv"]),
+                ("[^a]b", ["xb"], ["ab", "/b"]),
+                ("**/*.{mat,gcf}", ["a.mat", "x/y.GCF", "x.{mat,gcf}"], ["a.m", "a.csv"]),
+                ("/raw{,_data}/{a,b{1,2}}.txt", ["raw/a.txt", "raw_data/b2.txt"], ["raw/b.txt", "raw_dat/a.txt"]),
+                ("part{1..9}.csv", ["part3.csv", "part12.csv"], ["art3.csv"]),
+                ("[z-a].csv", ["m.csv", "[z-a].csv"], ["mm.csv"]),                # not a range: any one character
+                ("n[[:digit:]].csv", ["n1.csv"], ["n12.csv"]),
+                ("data[1.csv", ["data[1.csv"], ["data1.csv"]),                    # never closed: a bracket in the name
+                ("{a,b.txt", ["{a,b.txt"], ["a", "b.txt"])):
+            for path in yes:
+                self.assertTrue(rules.is_data(path, [pattern]), (path, pattern))
+                self.assertTrue(rules.is_data(path, rules.data_patterns([f"Read({pattern})"], demo)), (path, pattern))
+            for path in no:
+                self.assertFalse(rules.is_data(path, [pattern]), (path, pattern))
+        self.assertIn("raw?old?.csv", rules.data_patterns(["Read(raw\\[old\\].csv)"], demo))       # gitignore's own escape
+
+    def test_a_rule_with_too_many_words_covers_its_folder(self):
+        """E09: a rule that can't be spelled out protects more, never less, and no rule takes for ever."""
+        many = "{a,b}" * 12
+        for rule, path in ((f"Read(/data/x{many}/y)", "data/x/z"), ("Read(/data/" + "{" * 5000 + ")", "data/z"),
+                           (f"Read({many})", "any/thing"), ("Read(" + "**/../a/b/" * 900 + "x)", "any/thing"),
+                           ("Read(/" + "".join(f"{i}/**/../" for i in range(40)) + "x)", "any/thing")):
+            with self.subTest(rule[:30]):
+                self.assertTrue(rules.is_data(path, rules.data_patterns([rule], "C:\\Projects\\demo")))
+
+    def test_every_way_to_write_a_rule_holds_in_the_run(self):
+        """E09: `..`, `[...]` and `{...}` withhold a strict copy that holds what they name, and are written out in the
+        run's rules, since Claude Code knows no `{a,b}`; the rule as it was written stays."""
+        self.project()
+        home = self.home.as_posix()
+        up = f"{self.home.parent.as_posix()}/x/../{self.home.name}"
+        for rule, data in ((f"Read({up}/raw/**)", "raw/a.bin"), ("Read(/sub/../raw/**)", "raw/a.bin"),
+                           (f"Read({home[:-1]}[{home[-1]}]/raw/**)", "raw/a.bin"), ("Read(data_[0-9].csv)", "sub/data_1.csv"),
+                           (f"Read({home}/{{raw,x}}/**)", "raw/a.bin"), ("Read(**/*.{mat,gcf})", "sub/a.gcf")):
+            with self.subTest(rule):
+                self.project(f"extra_deny = ['{rule}']\n")
+                seq = self.send("why?")
+                spec = self.spec(seqs=[seq])
+                self.assertIn(self.copy, spec.add_dirs)
+                self.assertIn(rule, spec.deny)
+                held = [r[7:-1].split("/", 1)[1] for r in spec.deny if r.startswith(f"Read({claude.rule_path(self.copy)}/")]
+                there = f"{claude.rule_path(self.copy)[2:]}/{data}".split("/", 1)[1]
+                self.assertTrue(rules.is_data(there, [r for r in held if "{" not in r]), held)
+                path = self.copy / data
+                path.parent.mkdir(exist_ok=True)
+                path.write_text("x", encoding="utf-8")
+                self.assertNotIn(self.copy, self.spec(seqs=[seq]).add_dirs)
+                files.unlink(path)
+        self.project("extra_deny = ['Read(~/{.ssh,.aws/../keys}/**)']\n")
+        for name in (".ssh", "keys"):
+            self.assertIn(f"Read({claude.rule_path(Path.home())}/{name}/**)", self.spec().deny)
+        self.project("extra_deny = ['Read(/raw/**']\n")                          # no closing bracket: not a rule at all
+        self.refused(self.send("why?"))
+
+    def test_a_folder_with_a_bracket_in_its_name(self):
+        """E09: a rule under a folder such as `x [1]` holds there: `[1]` alone would mean the one character 1."""
+        folder = self.root / "x [1]"
+        folder.mkdir()
+        (rule,) = rules.anchored(["Read(/raw/**)"], "C:\\Projects\\demo", folder)
+        self.assertEqual(rule, f"Read({claude.rule_path(self.root)}/x ?1?/raw/**)")
+
+    def test_never_read_with_a_whole_path(self):
+        """E09: `//c/...`, `C:/...` and `~` in a never_read keep their meaning, in the project and outside it."""
+        self.assertEqual(rules.pattern_rules(["//c/Projects/demo/priv/**", "//data/", "~/.ssh/**", "~", "C:\\Other\\"]),
+                         ["Read(//c/Projects/demo/priv/**)", "Read(c/Projects/demo/priv/**)", "Read(//data/**)",
+                          "Read(data/**)", "Read(~/.ssh/**)", "Read(~/**)", "Read(**/~)", "Read(C:/Other/**)"])
+        self.project(strict=False)
+        rule = self.root / "projects" / "demo" / "work" / "w1" / "rules.json"
+        rule.parent.mkdir(parents=True)
+        inside = claude.rule_path(self.home) + "/priv/**"
+        rule.write_text(json.dumps({"rules": {"never_read": [inside, "~/.ssh/**", "C:/Other/**", "*.key", "!a/b.txt"]}}),
+                        encoding="utf-8")
+        deny = self.spec().deny
+        for wanted in (f"Read({inside})", f"Read({claude.rule_path(self.copy)}/priv/**)", "Read(~/.ssh/**)",
+                       "Read(C:/Other/**)", "Read(//c/Other/**)", "Read(**/*.key)"):
+            self.assertIn(wanted, deny)
+        self.assertFalse([r for r in deny if r.startswith("Read(!")])             # it would take away from another rule
+
+    @unittest.skipUnless(os.name == "nt", "junctions are Windows'")
+    def test_a_project_folder_that_is_a_link(self):
+        """E09: a rule may name your project's folder by the link or by the real place, whichever projects.toml has."""
+        real, link = self.root / "real", self.root / "linked"
+        self.junction(link, real)
+        for path, named in ((link, real), (real, link)):
+            with self.subTest(path.name):
+                self.project(f"extra_deny = ['Read({named.as_posix()}/secret/**)']\n", path=path)
+                seq = self.send("why?")
+                self.assertIn(f"Read({claude.rule_path(self.copy)}/secret/**)", self.spec(seqs=[seq]).deny)
+                secret = self.copy / "secret" / "a.mat"
+                secret.parent.mkdir()
+                secret.write_text("x", encoding="utf-8")
+                self.assertEqual(self.spec(seqs=[seq]).add_dirs, [self.root / "projects" / "demo"])
+                files.unlink(secret)
+                secret.parent.rmdir()
+
+    @unittest.skipUnless(os.name == "nt", "junctions are Windows'")
+    def test_links_in_the_records(self):
+        """E09: for every app, a link in its records that leads out of them, to a place a rule covers, or round in a circle
+        is denied by name, and the place outside too; one that stays inside isn't. `.git` isn't looked into."""
+        records = self.root / "projects" / "demo"
+        outside = self.root / "outside [1]"
+        for strict in (False, True):
+            with self.subTest(strict=strict):
+                self.project('extra_deny = ["Read(/raw/**)"]\n', strict=strict)
+                links = {"attachments/link": outside, "work/w1/repo": self.root / "outside2", "notes/data": records / "raw",
+                         "notes/fine": records / "plans", "notes/copy": self.copy, "notes/all": self.root,
+                         ".git/link": outside}
+                for name, target in links.items():
+                    self.junction(records / name, target)
+                spare = records / "spare"
+                self.junction(records / "circle", spare)
+                spare.rmdir()
+                self.junction(spare, records / "circle")
+                deny = self.spec().deny
+                base = claude.rule_path(records)
+                for name in ("attachments/link", "work/w1/repo", "notes/data", "notes/copy", "notes/all", "circle"):
+                    self.assertIn(f"Read({base}/{name}/**)", deny, name)
+                self.assertIn(f"Read({claude.rule_path(self.root)}/outside ?1?/**)", deny)
+                for name in ("notes/fine", ".git/link"):
+                    self.assertNotIn(f"Read({base}/{name}/**)", deny, name)
+                for folder in (self.copy, self.root):               # the reply works in these: only the link is shut
+                    self.assertNotIn(f"Read({claude.rule_path(folder)}/**)", deny)
+                for name in (*links, "circle", "spare"):
+                    os.rmdir(records / name)
+
+    @unittest.skipUnless(os.name == "nt", "junctions are Windows'")
+    def test_a_folder_full_of_links_is_denied_whole(self):
+        """E09: one rule for it, not hundreds; and never more than `FEW_RULES` places in all."""
+        self.project(strict=False)
+        records = self.root / "projects" / "demo"
+        for i in range(rules.FEW_LINKS + 1):
+            self.junction(records / "many" / f"l{i}", self.root / "outside")
+        for i in range(rules.FEW_LINKS):
+            self.junction(records / "few" / f"l{i}", self.root / "outside")
+        self.junction(records / "in" / "l0", records / "plans")                 # stays inside: fine, unless there are too many
+        base = claude.rule_path(records)
+        seq = self.send("why?")
+        deny = self.spec(seqs=[seq]).deny
+        self.assertIn(f"Read({base}/many/**)", deny)
+        self.assertNotIn(f"Read({base}/many/l0/**)", deny)
+        self.assertIn(f"Read({base}/few/l0/**)", deny)
+        for name in ("few", "in", "in/l0"):
+            self.assertNotIn(f"Read({base}/{name}/**)", deny)
+        with mock.patch.object(rules, "FEW_RULES", 10):                          # by their folders then, looked at or not
+            deny = self.spec(seqs=[seq]).deny
+        for name in ("few", "in"):
+            self.assertIn(f"Read({base}/{name}/**)", deny)
+        self.assertNotIn(f"Read({base}/**)", deny)
+
+    def test_records_that_cannot_be_looked_through(self):
+        """E09: a folder that can't be listed may hold any link, so the rules aren't known; one deleted meanwhile doesn't."""
+        self.project(strict=False)
+        seq = self.send("why?")
+        odd = self.root / "projects" / "demo" / "work" / "w1" / "odd"
+        odd.mkdir(parents=True)
+        real, error = os.scandir, PermissionError("no")
+
+        def scandir(path="."):
+            if os.path.normcase(str(path)) == os.path.normcase(str(odd)):
+                raise error
+            return real(path)
+
+        with mock.patch.object(rules.os, "scandir", scandir):
+            self.refused(seq)
+            error = FileNotFoundError("gone")
+            self.assertEqual(self.spec(seqs=[seq]).add_dirs[0], self.root / "projects" / "demo")
+
+    @unittest.skipUnless(os.name == "nt", "junctions are Windows'")
+    def test_a_work_folder_that_is_a_link(self):
+        """E09: its rules still count and it is denied whole; one that leads nowhere, or records that are a link, stop it."""
+        self.project(strict=False)
+        records, away = self.root / "projects" / "demo", self.root / "away"
+        self.junction(records / "work" / "w1", away)
+        (away / "rules.json").write_text('{"rules": {"never_read": ["priv/"], "privacy": "strict"}}', encoding="utf-8")
+        seq = self.send("why?")
+        deny = self.spec(seqs=[seq]).deny
+        self.assertTrue(rules.strict_app(self.ctx, "demo"))
+        for rule in (f"Read({claude.rule_path(records)}/work/w1/**)", f"Read({claude.rule_path(away)}/**)",
+                     f"Read({claude.rule_path(self.copy)}/priv/**)"):
+            self.assertIn(rule, deny)
+        files.unlink(away / "rules.json")
+        away.rmdir()
+        self.refused(seq, "a link that leads nowhere")
+        self.assertTrue(rules.strict_app(self.ctx, "demo"))
+        self.junction(self.root / "projects" / "other", self.root / "elsewhere")
+        with self.assertRaises(rules.RulesUnreadable):
+            rules.reply_reads(self.ctx, "other")
+
+    def test_the_idea_thinkerer_itself_by_kind_or_by_name(self):
+        """E09: either one alone keeps its copy from a reply."""
+        apps.save_app(self.ctx, {"name": "helper", "title": "Helper", "kind": "itself"})
+        (self.root / "projects" / apps.SELF).mkdir()
+        for name in ("helper", apps.SELF, apps.SELF.upper()):
+            with self.subTest(name):
+                (self.root / "copies" / name).mkdir(parents=True, exist_ok=True)
+                given, deny = rules.reply_reads(self.ctx, name)
+                self.assertEqual(given, [self.root / "projects" / name])
+                self.assertIn(f"Read({claude.rule_path(self.root / 'copies')}/{name}/**)", deny)
+
     def test_a_drive_letter_rule_is_a_project_rule(self):
         """E09: `C:/...` counts as `//c/...` does, the project's own folder included."""
         self.assertEqual(rules.data_patterns(["Read(C:/Projects/X/raw/**)", "Read(c:\\projects\\x\\a.txt)",
@@ -549,6 +908,22 @@ class Rules(Base):
 
 
 class Flow(Base):
+    def test_only_what_waits_on_this_one_is_told(self):
+        """E09: an idea whose key begins like another's isn't it, and an app's spelling doesn't count."""
+        for name in ("idea-1", "idea-10"):
+            timeline.append(self.ctx, {"who": "you", "kind": "message", "text": "x"}, idea=name)
+        for owner, question in ((lanes.Owner(idea="idea-10"), "Which lamp?"), (lanes.Owner(app="DEMO"), "Which page?")):
+            lanes.mark(self.ctx, owner, 1, NOW)
+            lanes.release(self.ctx, owner, 1, asks=question, now=NOW)
+        self.assertNotIn("Which", reply._standing(self.ctx, lanes.Owner(idea="idea-1")))
+        self.assertIn("Which lamp?", reply._standing(self.ctx, lanes.Owner(idea="idea-10")))
+        work = types.SimpleNamespace(app="Demo", id="w1", progress=None)
+        with mock.patch.object(reply.work_store, "all_work", return_value=[work]):
+            said = reply._standing(self.ctx, DEMO)
+        self.assertIn("Which page?", said)
+        self.assertIn("- work w1: not planned yet", said)
+        self.assertNotIn("lamp", said)
+
     def test_the_reply_flow(self):
         """E65: a flow of the registry, with one stage and no tasks."""
         self.assertIn(reply.FLOW, registry.flows())

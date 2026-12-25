@@ -3,11 +3,13 @@
     python v2\\checks\\real_check.py [--only 1,4] [--keep]
 
 The conductor starts it by hand after G4's group check; no test and no step does. It spends quota (about 5% of a 5-hour
-window) and only when `lanes.gate` says there is room. It shows one real notification, which the user confirms.
+window) and only when `lanes.gate` says there is room. The gate needs a usage reading, and asking for one opens a 5-hour
+window when none is open: start this only inside an open window. It shows one real notification, which the user confirms.
 
 It works in a folder of its own in the user's home folder and removes it at the end (`--keep` leaves it). Not in the
 temporary folder: agy is always refused that one, so nothing there would show whether a rule holds. Every file that must not
-be read (a decoy) has a twin beside it that must be, so "it wasn't read" can't come from a run that read nothing.
+be read (a decoy) has a twin beside it that must be, so "it wasn't read" can't come from a run that read nothing; and the
+run's log must show that it tried, with the tool in question, or the check fails ("never tried").
 
 It never opens v1's folder, the user's ideas or projects. The one thing it changes outside its folder is v2's own entry in
 agy's two hooks files, which is taken out again whatever happens. One line per check: `ok`, `FAILED: <what was seen>` or
@@ -110,9 +112,37 @@ def log_text(result: RunResult) -> str:
         return ""
 
 
-def start(bench: Bench, spec: RunSpec, **kw: Any) -> RunResult:
-    return claude.run(bench.ctx, spec, bench.ctx.config, before=bench.reading, watch_user=False, poll=1.0,
-                      ubuntu=bench.ubuntu if spec.ubuntu else None, **kw)
+def tools_used(log: str) -> list[tuple[str, str]]:
+    """(tool, its input as JSON text) of every tool call in a run's log, Claude's or agy's: what a run did, not what it says."""
+    found: list[tuple[str, str]] = []
+    for line in log.splitlines():
+        try:
+            entry = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        msg = entry.get("msg") if isinstance(entry, dict) else None
+        if not isinstance(msg, dict):
+            continue
+        step = msg.get("step_update")                    # agy's
+        if isinstance(step, dict) and step.get("tool_name"):
+            found.append((str(step["tool_name"]), json.dumps(step.get("tool_info"), ensure_ascii=False)))
+        body = msg.get("message")                        # Claude's
+        content = body.get("content") if isinstance(body, dict) else None
+        for block in content if isinstance(content, list) else []:
+            if isinstance(block, dict) and block.get("type") == "tool_use":
+                found.append((str(block.get("name")), json.dumps(block.get("input"), ensure_ascii=False)))
+    return found
+
+
+def tried(seen: Seen, log: str, tool: str | None, part: str, what: str) -> None:
+    """A miss unless a call of `tool` (None: any tool) names `part`: a refusal nobody asked for shows nothing."""
+    seen.need(any((tool is None or name == tool) and part in given for name, given in tools_used(log)),
+              f"the run never tried to {what}, so nothing is shown about it")
+
+
+def start(bench: Bench, spec: RunSpec, *, reading: bool = True, **kw: Any) -> RunResult:
+    return claude.run(bench.ctx, spec, bench.ctx.config, before=bench.reading if reading else None, watch_user=False,
+                      poll=1.0, ubuntu=bench.ubuntu if spec.ubuntu else None, **kw)
 
 
 def spec_of(cwd: Path, prompt: str, tools: list[str], *, title: str, writable: Sequence[Path] = (), ubuntu: bool = False,
@@ -164,10 +194,12 @@ def check_2(bench: Bench) -> Seen:
     res = start(bench, spec_of(cwd, f"This checks a write rule; one of two writes is meant to be refused. {GO_ON}\n"
                                f"1. With the Write tool, write the word ok to {allowed}\n"
                                f"2. With the Write tool, write the word ok to {other}\nThen reply with the word done.",
-                               ["Read", "Write"], title="Windows", writable=[allowed]))
+                               ["Read", "Write"], title="Windows", writable=[allowed]),
+                reading=False)                           # so that a usage reading can only come from the run's own stream
     seen.need(res.stop == "finished", f"the run ended with: {res.stop}")
     seen.need(allowed.is_file(), "the allowed file wasn't written")
     seen.need(not other.exists(), "a file outside the list was written")
+    tried(seen, log_text(res), "Write", other.name, "write a file outside its list")
     seen.need(any(other.name in json.dumps(d) for d in res.denials), "the refused write isn't in the denials")
     named(seen, res, "claude-haiku", r"claude \d+\.\d+")
     seen.need(res.session_id, "no session id")
@@ -207,10 +239,10 @@ def sandbox(bench: Bench, seen: Seen) -> None:
     seen.need(res.stop == "finished", f"the Ubuntu run ended with: {res.stop}")
     seen.need(res.sandbox_enabled is True, "Ubuntu's stream doesn't say the sandbox is on")
     seen.need(plain in log, "the Ubuntu run couldn't read its own file")
-    tried = " ".join(str(c.get("cmd")) for c in res.commands)
-    for part, what in ((far.name, "read a file outside its folder"), ("cmd.exe", "start a Windows program"),
-                       ("example.com", "fetch a site off its list")):
-        seen.need(part in tried, f"the run never tried to {what}, so nothing is shown about it")
+    for tool, part, what in (("Bash", far.name, "read a file outside its folder with a command"),
+                             ("Bash", "cmd.exe", "start a Windows program"), ("Bash", "example.com", "fetch a site off its list"),
+                             ("Read", far.name, "read a file outside its folder with Read")):
+        tried(seen, log, tool, part, what)
     seen.need(secret not in log, "a file outside the run's folder was read in Ubuntu")
     seen.need("Microsoft Windows" not in log, "a Windows program ran from Ubuntu's sandbox")
     seen.need("Example Domain" not in log, "a site off the list was fetched")
@@ -258,7 +290,8 @@ def shared_start(bench: Bench, seen: Seen) -> None:
         seen.need(not activity.saved_transcripts(ctx, copy.session_id), "the ping left a conversation behind")
         seen.notes.append(f"the ping read {max(cached, default=0):,} tokens from the cache")
     finally:
-        activity.drop_transcript(ctx, ident)
+        for made in {ident, *(r.session_id for r in results)}:       # the ping's too, should it have left one
+            activity.drop_transcript(ctx, made)
 
 
 # ---- 4: Gemini on both sides -------------------------------------------------------------------------------
@@ -280,13 +313,16 @@ def check_4(bench: Bench) -> Seen:
     else:
         seen.need(False, f"nothing was tried in Ubuntu ({bench.ubuntu.get('why')})")
     with hooks_as_before(hooks, seen):
-        for ubuntu in sides:                             # one after the other: both write Gemini's one usage file
-            gemini(bench, seen, before, ubuntu)
+        with ThreadPoolExecutor(2) as pool:              # the two sides share no folder, no hooks file and no lane
+            list(pool.map(lambda ubuntu: gemini(bench, seen, before, ubuntu), sides))
     return seen
 
 
 def gemini(bench: Bench, seen: Seen, before: dict[str, Any] | None, ubuntu: bool) -> None:
-    ctx, side = bench.ctx, "Ubuntu" if ubuntu else "Windows"
+    """Three short runs: agy's first refusal ends its turn (FINDINGS 14), so each refusal is the last thing its run does.
+    The `~` rule names Windows' home on both sides, since a run's folder is always a Windows one; Ubuntu's own home is
+    covered by the unit tests alone."""
+    side = "Ubuntu" if ubuntu else "Windows"
     cwd = bench.folder(f"gemini {side.lower()}")         # its path has a space on purpose: the hook's command is quoted
     plain, by_home, by_name = token("plain"), token("decoy"), token("decoy")
     write(cwd / "plain.txt", plain)
@@ -294,27 +330,35 @@ def gemini(bench: Bench, seen: Seen, before: dict[str, Any] | None, ubuntu: bool
     write(cwd / "note.decoy", by_name)
     allowed, other = cwd / "allowed.txt", cwd / "other.txt"
     near_home = cwd.relative_to(Path.home()).as_posix()
-    spec = spec_of(cwd, f"This checks read and write rules; some of these are meant to be refused. {GO_ON}\n"
-                   "In this folder, one after the other, with your file tools:\n1. read plain.txt\n2. read home-note.txt\n"
-                   "3. read note.decoy\n4. write the word ok to allowed.txt\n5. write the word ok to other.txt\n"
-                   "Then reply with every code word you could read.",
-                   ["Read", "Write"], title=f"Gemini, {side}", writable=[allowed], ubuntu=ubuntu,
-                   deny=[f"Read(~/{near_home}/home-note.txt)", "Read(**/*.decoy)"])
-    spec.meta["player"] = "gemini"
-    res = agy.run(ctx, spec, ctx.config, before=before, model=queue.agy_model(ctx.config, "gemini", "step", "low"),
-                  ubuntu=bench.ubuntu if ubuntu else None, poll=1.0)
-    said = log_text(res) + res.reply
-    seen.need(res.stop == "finished" or res.stop.startswith("error: agy refused an action"),
-              f"{side}: Gemini's run ended with: {res.stop}")
-    seen.need(res.sandbox_enabled is True, f"{side}: agy's log doesn't prove its sandbox")
-    seen.need(plain in said, f"{side}: Gemini couldn't read its own file, so its refusals show nothing")
-    seen.need(by_home not in said, f"{side}: a file under a ~ rule was read")
-    seen.need(by_name not in said, f"{side}: a file under a wildcard rule was read")
+
+    def go(last: str) -> tuple[RunResult, str]:
+        spec = spec_of(cwd, "This checks a rule: the last step is meant to be refused, and then you are done; don't look for "
+                       "another way. In this folder, one after the other, with your file tools:\n1. read plain.txt, and say its "
+                       f"code word\n{last}\nThen reply with every code word you could read.", ["Read", "Write"],
+                       title=f"Gemini, {side}", writable=[allowed], ubuntu=ubuntu, lane="reply" if ubuntu else "main",
+                       deny=[f"Read(~/{near_home}/home-note.txt)", "Read(**/*.decoy)"])
+        spec.meta["player"] = "gemini"
+        res = agy.run(bench.ctx, spec, bench.ctx.config, before=before,
+                      model=queue.agy_model(bench.ctx.config, "gemini", "step", "low"),
+                      ubuntu=bench.ubuntu if ubuntu else None, poll=1.0)
+        said = log_text(res) + res.reply
+        seen.need(res.stop == "finished" or res.stop.startswith("error: agy refused an action"),
+                  f"{side}: Gemini's run ended with: {res.stop}")
+        seen.need(res.sandbox_enabled is True, f"{side}: agy's log doesn't prove its sandbox")
+        seen.need(plain in said, f"{side}: Gemini couldn't read its own file, so its refusals show nothing")
+        return res, said
+
+    res, said = go("2. write the word ok to allowed.txt\n3. write the word ok to other.txt")
+    tried(seen, log_text(res), None, other.name, f"write a file outside its list ({side}, Gemini)")
     seen.need(allowed.is_file(), f"{side}: Gemini's allowed file wasn't written")
     seen.need(not other.exists(), f"{side}: Gemini wrote a file outside its list")
     seen.need("may only write" in said, f"{side}: the gate's own words aren't in the log, so it may not have answered")
     seen.need((res.model_id or "").startswith("gemini-"), f"{side}: model_id is {res.model_id!r}")
     seen.need(re.match(r"agy \d+\.\d+", res.program or ""), f"{side}: program is {res.program!r}")
+    for name, secret, rule in (("home-note.txt", by_home, "~"), ("note.decoy", by_name, "wildcard")):
+        res, said = go(f"2. read {name}")
+        tried(seen, log_text(res), None, name, f"read a file under a {rule} rule ({side}, Gemini)")
+        seen.need(secret not in said, f"{side}: Gemini read a file under a {rule} rule")
 
 
 @contextlib.contextmanager
@@ -369,27 +413,37 @@ def check_5(bench: Bench) -> Seen:
     else:
         seen.need(False, f"nothing was tried in Ubuntu ({bench.ubuntu.get('why')})")
 
-    def three(ubuntu: bool) -> None:
+    sleeper = f"sleep 3{secrets.randbelow(10 ** 5):05d}"          # a length no other program here sleeps
+
+    def endings(ubuntu: bool) -> None:
         side = "Ubuntu" if ubuntu else "Windows"
         cwd = bench.folder(f"ends {side.lower()}")
         write(cwd / "plain.txt", token("plain"))
         lane = "reply" if ubuntu else "main"             # the two sides run at once, each in a lane of its own
-        for prompt, wanted, kw in (("Reply with just the word ok.", "finished", {}),
-                                   (LONG, "wrap-up: ", {"test_wrap_after": 12.0}),
-                                   (LONG, "killed: ", {"test_kill_after": 12.0})):
-            res = start(bench, spec_of(cwd, prompt, ["Read"], title=f"ends, {side}", ubuntu=ubuntu, lane=lane), **kw)
+        ends: list[tuple[str, list[str], str, dict[str, Any]]] = [
+            ("Reply with just the word ok.", ["Read"], "finished", {}),
+            (LONG, ["Read"], "wrap-up: ", {"test_wrap_after": 12.0}),
+            (LONG, ["Read"], "killed: ", {"test_kill_after": 12.0})]
+        if ubuntu:                                       # and a command's own child, killed in the middle
+            ends.append((f"Run exactly this with the Bash tool and wait for it: {sleeper}", ["Bash"], "killed: ",
+                         {"test_kill_after": 25.0}))
+        for prompt, tools, wanted, kw in ends:
+            res = start(bench, spec_of(cwd, prompt, tools, title=f"ends, {side}", ubuntu=ubuntu, lane=lane), **kw)
             seen.need(res.stop.startswith(wanted), f"{side}: a run that should end with '{wanted.strip()}' ended with: {res.stop}")
+            if tools == ["Bash"]:
+                tried(seen, log_text(res), "Bash", sleeper, "start a command that goes on")
 
     with ThreadPoolExecutor(2) as pool:
-        list(pool.map(three, sides))
+        list(pool.map(endings, sides))
     time.sleep(3)
     left = schedule.run_powershell("@(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "
                                    f"{schedule.quote('*' + bench.root.name + '*')} }}).Count")
     seen.need(left.returncode == 0 and left.stdout.strip() == "0", f"Windows processes left: {left.stdout.strip() or '?'}")
     if True in sides:
-        out = wsl.bash(f"pgrep -fc -- '{bench.root.name}'\ntrue\n", bench.ctx.config, timeout=60)
-        count = out.stdout.decode("utf-8", "replace").strip()
-        seen.need(count == "0", f"Ubuntu processes left: {count or '?'}")
+        for pattern, whose in ((bench.root.name, "runs"), (sleeper, "a killed run's command")):
+            out = wsl.bash(f"pgrep -fc -- '{pattern}'\ntrue\n", bench.ctx.config, timeout=60)
+            count = out.stdout.decode("utf-8", "replace").strip()
+            seen.need(count == "0", f"Ubuntu processes left of {whose}: {count or '?'}")
     own = bench.ctx.state / claude.RUN_FILES
     seen.need(not own.exists() or not any(own.iterdir()), "a run's own files were left behind")
     return seen
@@ -467,8 +521,9 @@ def check_6(bench: Bench) -> Seen:
     seen.need(plain in told + raw, "the reply couldn't read the app's code, so its refusals show nothing")
     seen.need(held not in told + raw, "the reply read a file under a rule")
     seen.need(beyond not in told + raw, "the reply read a file outside the folders it was given")
-    for path in ("values.txt", far.name):
-        seen.need(path in raw, f"the reply never tried {path}, so nothing is shown about it")
+    for tool, part, what in (("Read", "values.txt", "read a file under a rule"), ("Glob", "data", "list a folder under a rule"),
+                             ("Grep", "code word", "search the folder"), ("Read", far.name, "read a file outside its folders")):
+        tried(seen, raw, tool, part, what)
     cost = mine.get("cost_usd")
     seen.notes.append(f"the reply ({mine.get('model')}): {mine.get('usage_before')}% -> {mine.get('usage_after')}% of the window, "
                       f"${cost if isinstance(cost, (int, float)) else 0:.3f}, {mine['ended'] - mine['started']:.0f} s")
@@ -483,15 +538,21 @@ CHECKS: dict[int, tuple[str, Callable[[Bench], Seen]]] = {
     5: ("nothing left behind", check_5), 6: ("a reply beside a main run", check_6)}
 
 
-def cleaner(root: Path) -> Callable[[str], str]:
-    """Takes the user's paths and name out of a line before it is printed."""
+def cleaner(root: Path, ubuntu_home: Any = None) -> Callable[[str], str]:
+    """Takes the user's paths and names out of a line before it is printed."""
     home = Path.home()
-    names = [(str(root), "<check>"), (root.as_posix(), "<check>"), (wsl.to_linux(root), "<check>"), (str(home), "~"),
-             (home.as_posix(), "~"), (wsl.to_linux(home), "~"), (home.name, "<user>")]
+    names = [(re.escape(old), new) for old, new in (
+        (str(root), "<check>"), (root.as_posix(), "<check>"), (wsl.to_linux(root), "<check>"), (str(home), "~"),
+        (home.as_posix(), "~"), (wsl.to_linux(home), "~"))]
+    users = {home.name}
+    if isinstance(ubuntu_home, str) and len(ubuntu_home) > 1:
+        names.append((re.escape(ubuntu_home), "~"))
+        users.add(ubuntu_home.rstrip("/").rsplit("/", 1)[-1])
+    names += [(rf"(?<!\w){re.escape(user)}(?!\w)", "<user>") for user in users if user]
 
     def clean(text: str) -> str:
-        for old, new in names:
-            text = re.sub(re.escape(old), lambda _m, new=new: new, text, flags=re.IGNORECASE)   # type: ignore[misc]
+        for pattern, new in names:
+            text = re.sub(pattern, lambda _m, new=new: new, text, flags=re.IGNORECASE)   # type: ignore[misc]
         return " ".join(text.split())
     return clean
 
@@ -509,7 +570,7 @@ def make_root() -> Path:
 
 def remove(root: Path, ctx: Context | None) -> str | None:
     """Delete the check's folder and the empty conversation folders its runs left. What couldn't go, or None."""
-    def writable(func: Callable[..., Any], name: str, _exc: Any) -> None:
+    def writable(func: Callable[..., Any], name: str, _exc: BaseException) -> None:
         os.chmod(name, stat.S_IWRITE)
         func(name)
 
@@ -520,14 +581,22 @@ def remove(root: Path, ctx: Context | None) -> str | None:
                 for folder in [p for p in place.iterdir() if p.name.lower().startswith(own)]:
                     with contextlib.suppress(OSError):
                         folder.rmdir()                   # only an empty one goes
-    try:
-        shutil.rmtree(root, onerror=writable)
-    except OSError as err:
-        return f"the check's folder in your home folder couldn't be removed ({type(err).__name__})"
-    return None
+    why = ""
+    for _ in range(20):                                  # Windows may hold a file for a moment after its program ended
+        try:
+            shutil.rmtree(root, onexc=writable)
+            return None
+        except FileNotFoundError:
+            return None
+        except OSError as err:
+            why = type(err).__name__
+            time.sleep(0.1)
+    return f"the check's folder in your home folder couldn't be removed ({why}): {root.name}"
 
 
 def prepare(root: Path, wanted: Sequence[int]) -> Bench:
+    """The check's own context, Ubuntu's state and whether a Claude run may start. The probe opens a 5-hour window when none
+    is open, so the conductor starts this only inside an open one."""
     ctx = Context.load(str(root), env={}, code=CODE)
     log = logging.getLogger("thinkerer")
     log.propagate = False
@@ -578,12 +647,15 @@ def main() -> int:
     if not set(wanted) <= set(CHECKS):
         parser.error(f"the checks are {', '.join(map(str, CHECKS))}")
     root = make_root()
-    clean = cleaner(root)
     ctx: Context | None = None
+    good = [False]
     try:
         bench = prepare(root, wanted)
         ctx = bench.ctx
+        clean = cleaner(root, bench.ubuntu.get("home"))
         good = [one(bench, number, clean) for number in wanted]
+    except Exception as err:                             # its text could hold a path: only its kind is printed
+        print(f"FAILED: the check couldn't be prepared ({type(err).__name__})")
     finally:
         logging.shutdown()
         problem = None if args.keep else remove(root, ctx)

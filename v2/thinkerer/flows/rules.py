@@ -1,15 +1,22 @@
-"""Rules per idea. Step 03 holds v1's four pattern functions, copied as they are from runner\\rules.py (they are the
-best answer and have v1's tests); step 32 adds what a reply may never read (SPEC 5.6); steps 38-39 build the rest.
+"""Rules per idea. The pattern functions come from v1's runner\\rules.py and keep v1's tests (step 03); step 32 adds
+what a reply may never read (SPEC 5.6); steps 38-39 build the rest.
 
 A reply runs in a temporary folder, and a project's rule such as `Read(/raw_data/**)` counts from the run's own folder:
 so every rule is anchored to each folder the reply is given. A rules file that is there but can't be read stops it.
+
+Claude Code reads a rule's path as a gitignore pattern (code.claude.com/docs/en/permissions). Those have `[...]` but no
+`{a,b}`, and nothing is said of `..`. A rule that may be meant in more than one way counts in each of them
+(`_spellings`, `_straight`), beside the rule as it was written.
 """
 from __future__ import annotations
 
+import functools
+import itertools
 import json
 import os
 import re
-from collections.abc import Mapping
+from collections import Counter
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -21,12 +28,22 @@ if TYPE_CHECKING:
     from ..context import Context
 
 
+MOST = 100                    # a rule that spells out more paths than this counts for its whole folder
+CLASS = re.compile(r"\[[!^]?\]?(?:\[[:.=][^/\]]*\]|[^\]/])*\]")       # gitignore's `[...]`: one character of a name
+FEW_LINKS, FEW_RULES = 20, 200    # links denied one by one: in one folder, and in all
+
+
 def pattern_rules(patterns: list[str]) -> list[str]:
     """Files never read, as permission deny rules relative to the run's folder: `*.csv` covers every
-    .csv in it, `data/` the whole folder, `notes/plan.txt` that one file."""
+    .csv in it, `data/` the whole folder, `notes/plan.txt` that one file. `//c/x/**` is a path from the disk's top, as
+    in a permission rule, and the folder `c/x/` in the project too (v1's reading)."""
     out = []
     for p in patterns:
         p = p.replace("\\", "/").strip()
+        if p.startswith("//") and p.strip("/"):
+            out.append(f"Read({p}**)" if p.endswith("/") else f"Read({p})")
+        if p == "~":
+            out.append("Read(~/**)")
         while p.startswith(("./", "/")):
             p = p[2:] if p.startswith("./") else p[1:]
         if not p:
@@ -45,20 +62,125 @@ def _from_top(path: str | Path) -> str:
     return text.lstrip("/")
 
 
-def _left(parts: list[str], floating: bool) -> str:
+def _literal(text: str) -> str:
+    """A path that is on the disk, for use in a rule: `[` would open a character class, and `?` matches it as well."""
+    return re.sub(r"[\[\]]", "?", text)
+
+
+# ---- the ways to read a rule's path ---------------------------------------------------------------------
+
+def _braces(text: str) -> Iterator[str]:
+    """`text` with its `{a,b}` spelled out, nested ones too; a sequence (`{1..9}`) is `*`, and a brace that isn't closed
+    or holds one thing stays as it is."""
+    for start in (m.start() for m in re.finditer(r"\{", text)):
+        depth, cuts = 0, [start]
+        for i in range(start, len(text)):
+            depth += (text[i] == "{") - (text[i] == "}")
+            if text[i] == "," and depth == 1:
+                cuts.append(i)
+            elif depth == 0:
+                options = [text[a + 1:b] for a, b in itertools.pairwise([*cuts, i])]
+                if len(options) == 1:
+                    options = ["*"] if ".." in options[0] and "/" not in options[0] else []
+                for option in options:
+                    yield from _braces(text[:start] + option + text[i + 1:])
+                if options:
+                    return
+                break
+    yield text
+
+
+def _class(text: str) -> str:
+    """A `[...]` as a regular expression, "" for one whose meaning isn't sure (`[z-a]`, `[[:digit:]]`)."""
+    negated = text[1] in "!^"
+    body = text[1 + negated:-1]
+    if not body or body[0] == "]" or "[" in body or "--" in body:
+        return ""
+    found = f"(?!/)[{'^' if negated else ''}{''.join(c if c == '-' else re.escape(c) for c in body)}]"
+    try:
+        re.compile(found)
+    except re.error:
+        return ""
+    return found
+
+
+@functools.lru_cache(maxsize=4096)
+def _spellings(p: str) -> tuple[str, ...]:
+    """Every way a rule's path may be meant: as it is, with its `{a,b}` spelled out (Claude Code has no such thing),
+    with a `[...]` that isn't sure as any one character, and with a name that really holds a bracket."""
+    forms = [p, *itertools.islice(_braces(p), MOST + 1)] if p.count("{") <= 20 else [p] * (MOST + 2)
+    if len(forms) > MOST + 1:
+        forms = [p, p[:p.index("{")].rpartition("/")[0] + "/**"]
+    return tuple(dict.fromkeys(way for form in forms for way in (
+        form, CLASS.sub(lambda m: m[0] if _class(m[0]) else "?", form), _literal(form))))
+
+
+def _paths(rule: str) -> list[str]:
+    """The path of a `Read(...)` rule in every way it may be meant, `/` between names; [] for another rule. A backslash is
+    Windows' separator, or gitignore's mark before a character that means itself."""
+    m = re.fullmatch(r"\s*Read\((.+)\)\s*", rule)
+    if not m or not m[1].strip():
+        return []
+    given = m[1].strip()
+    marked = re.sub(r"\\[\[\]{}!# ]", "?", given)
+    return list(dict.fromkeys(way for p in (given, marked) for way in _spellings(p.replace("\\", "/"))))
+
+
+def _straight(parts: Sequence[str], absolute: bool) -> list[list[str]]:
+    """A path's names without `.` and `..`: more than one way when a `**` stands before a `..`, since it may be no
+    folder at all. What goes up past the start keeps its `..` in front (nothing is above the disk's top)."""
+    ways: dict[tuple[str, ...], None] = {(): None}
+    for part in parts:
+        if part in ("", "."):
+            continue
+        if part != "..":
+            ways = {(way if part == "**" and way[-1:] == ("**",) else (*way, part)): None for way in ways}
+            continue
+        up: dict[tuple[str, ...], None] = {}
+        for way in ways:
+            if way[-1:] == ("**",):
+                up[way] = None
+                way = way[:-1]
+            if way and way[-1] != "..":
+                up[way[:-1]] = None
+            else:
+                up[way if absolute else (*way, "..")] = None
+        ways = up
+        if len(ways) > MOST:
+            return [["**"]]
+    return [list(way) for way in ways]
+
+
+def _from_disk(p: str, home: str | Path | None = None) -> list[str] | None:
+    """The names of an absolute path in a rule (`//c/...`, `C:/...`, `~/...`) from the disk's top; None for any other."""
+    if p == "~" or p.startswith("~/"):
+        p = "//" + _literal(_from_top(Path.home() if home is None else home)) + p[1:]
+    elif re.match(r"[A-Za-z]:/", p):
+        p = "//" + p[0] + p[2:]                          # C:/x -> //c/x
+    if not p.startswith("//"):
+        return None
+    return p[2:].split("/") + (["**"] if p.endswith("/") else [])
+
+
+def _names(folder: str | Path) -> list[str]:
+    """A folder's names from the disk's top."""
+    return _straight(_from_top(Path(folder).as_posix()).split("/"), True)[0]
+
+
+# ---- rules as patterns in a folder ----------------------------------------------------------------------
+
+def _left(parts: Sequence[str], floating: bool) -> str:
     """What is left of a rule after the project's folder; `floating`: a `**` still holds, so at any depth."""
-    if parts in ([], ["**"]):
+    if list(parts) in ([], ["**"]):
         return "/**"
     return ("" if floating else "/") + "/".join(parts)
 
 
-def _reaching(rest: str, root: list[str]) -> list[str]:
-    """An absolute rule's path (after `//`) as patterns in the project folder whose names from the top are `root`: []
-    when it never reaches it. `*` and `?` stay within a name and `**` spans any number of them, so it may match in more
-    than one way: every pattern that results is given. A rule that names the folder or a parent of it is "/**"."""
-    parts = [x for x in rest.split("/") if x not in ("", ".")]
-    if rest.endswith("/"):
-        parts.append("**")
+def _reaching(parts: Sequence[str], root: Sequence[str | None]) -> list[str]:
+    """An absolute rule's names as patterns in the project folder whose names from the top are `root` (None: a name that
+    isn't known, so any): [] when it never reaches it. `*` and `?` stay within a name and `**` spans any number of them,
+    so it may match in more than one way: every pattern that results is given. A rule that names the folder or a parent
+    of it is "/**"."""
     out: list[str] = []
     seen: set[tuple[int, int]] = set()
     states = [(0, 0)]                                   # (names of the rule used, names of the folder matched)
@@ -69,16 +191,43 @@ def _reaching(rest: str, root: list[str]) -> list[str]:
         seen.add((i, j))
         if i == len(parts):
             out.append("/**")
-        elif j == len(root):
+            continue
+        if j == len(root):
             out.append(_left(parts[i:], False))
-        elif parts[i] == "**":
+            continue
+        name = root[j]
+        if parts[i] == "**":
             states.append((i + 1, j))
             if j + 1 == len(root):
                 out.append(_left(parts[i:], True))
             else:
                 states.append((i, j + 1))
-        elif _glob(parts[i]).fullmatch(root[j]):
+        elif name is None or _glob(parts[i]).fullmatch(name):
             states.append((i + 1, j + 1))
+    return out
+
+
+def _in_project(p: str, root: list[str], home: str | Path | None) -> list[str]:
+    """One way to read a rule's path, as patterns relative to the project folder `root` ([]: it isn't known)."""
+    out: list[str] = []
+    top = _from_disk(p, home)
+    if top is not None:
+        for way in _straight(top, True):
+            found = _reaching(way, root) if root else []
+            if not found and way and way[0].startswith("*"):
+                found = ["/".join(way)]                  # anywhere on the disk: in a copy too
+            out += found
+        return out
+    if p.startswith("~"):
+        return []                                        # another user's home
+    anchored = p.startswith(("/", "./")) or "/" in p.rstrip("/")
+    for way in _straight(p.split("/") + (["**"] if p.endswith("/") and p.strip("/.") else []), False):
+        up = way.count("..")
+        if up:                                           # out of the project, and maybe into it again
+            out += _reaching([*root[:-up], *way[up:]], root) if root else _reaching(way[up:], [None] * up)
+        else:
+            left = "/".join(way)
+            out.append("/**" if not way else "/" + left if anchored and not left.startswith("*") else left)
     return out
 
 
@@ -87,39 +236,11 @@ def data_patterns(deny: list[str], project_path: str = "", *, home: str | Path |
     copy check of a strict project (SPEC.md section 6). `Read(/raw_data/**)` and `Read(./x.m)`
     hold at the project's top ("/raw_data/**", "/x.m"), `Read(**/*.mat)` and `Read(//**/*.mat)`
     anywhere in it, a name without a / at any depth, and an absolute path (`//c/...`, `C:/...` or
-    `~/...`, `home` being the user's home folder) where it covers or reaches into the project (`_reaching`).
-    A folder covers its contents."""
-    root = [x for x in _from_top(Path(project_path).as_posix()).split("/") if x] if project_path else []
-    out = []
-    for r in deny:
-        m = re.fullmatch(r"\s*Read\((.+)\)\s*", r)
-        if not m:
-            continue
-        p = m.group(1).strip().replace("\\", "/")
-        if p == "~" or p.startswith("~/"):
-            p = "//" + _from_top(Path.home() if home is None else home) + p[1:]
-        if re.match(r"[A-Za-z]:/", p):
-            p = "//" + p[0] + p[2:]                      # C:/x -> //c/x
-        if p.startswith("//"):
-            rest = p[2:]
-            found = _reaching(rest, root) if root else []
-            if not found and rest.startswith("*"):
-                found = [rest]                           # anywhere on the disk: in a copy too
-        elif p.startswith("~"):
-            continue                                     # another user's home
-        else:
-            anchored = p.startswith(("/", "./")) or "/" in p.rstrip("/")
-            while p.startswith(("./", "/")):
-                p = p[2:] if p.startswith("./") else p[1:]
-            if anchored and not p.startswith("*"):
-                p = "/" + p
-            found = [p]
-        for p in found:
-            if p.endswith("/"):
-                p += "**"
-            if p.strip("/"):
-                out.append(p)
-    return list(dict.fromkeys(out))
+    `~/...`, `home` being the user's home folder) where it covers or reaches into the project (`_reaching`),
+    as does one that goes up with `..`. A folder covers its contents. `{a,b}` and `[...]` count in every way they may be
+    meant (`_spellings`). With no `project_path`, a rule that goes up is taken to come down into the project."""
+    root = _names(project_path) if project_path else []
+    return list(dict.fromkeys(found for rule in deny for p in _paths(rule) for found in _in_project(p, root, home)))
 
 
 def is_data(path: str, patterns: list[str]) -> bool:
@@ -127,7 +248,7 @@ def is_data(path: str, patterns: list[str]) -> bool:
     way gitignore matches: a pattern without a / matches the name at any depth. Case doesn't count
     (Windows' disks don't care about it either)."""
     path = path.strip("/")
-    for pat in patterns:
+    for pat in (way for given in patterns for way in _spellings(given)):
         if "/" not in pat:
             if _glob(pat).fullmatch(path.rsplit("/", 1)[-1]):
                 return True
@@ -138,9 +259,11 @@ def is_data(path: str, patterns: list[str]) -> bool:
     return False
 
 
+@functools.lru_cache(maxsize=4096)
 def _glob(pat: str) -> re.Pattern[str]:
     out, i = [], 0
     while i < len(pat):
+        found = CLASS.match(pat, i)
         if pat.startswith("**/", i):
             out.append("(?:.*/)?")
             i += 3
@@ -153,6 +276,9 @@ def _glob(pat: str) -> re.Pattern[str]:
         elif pat[i] == "?":
             out.append("[^/]")
             i += 1
+        elif found:
+            out.append(_class(found[0]) or "[^/]")
+            i = found.end()
         else:
             out.append(re.escape(pat[i]))
             i += 1
@@ -252,26 +378,112 @@ def _anchor(patterns: list[str], base: str) -> list[str]:
 
 def anchored(deny: list[str], project_path: str, folder: Path) -> list[str]:
     """A project's data rules, holding under `folder` as they hold in the project."""
-    return _anchor(data_patterns(deny, project_path), claude.rule_path(folder))
+    return _anchor(data_patterns(deny, project_path), _literal(claude.rule_path(folder)))
 
 
 def _forms(folder: Path) -> list[str]:
     """The folder as permission rules name it; for a link, both its own path and where it leads."""
-    return list(dict.fromkeys([f"{claude.rule_path(folder.parent)}/{folder.name}", claude.rule_path(folder)]))
+    return list(dict.fromkeys(_literal(form) for form in (f"{claude.rule_path(folder.parent)}/{folder.name}",
+                                                          claude.rule_path(folder))))
+
+
+def _on_disk(deny: Sequence[str]) -> list[str]:
+    """Each rule that names a place on the disk (`//c/...`, `C:/...`, `~/...`), spelled out for Claude Code: no `{a,b}`,
+    no `..`, and a second time by the place's real path when a link is on the way."""
+    out: list[str] = []
+    for top in (_from_disk(p) for rule in deny for p in _paths(rule)):
+        for way in _straight(top, True) if top is not None else []:
+            named = list(itertools.takewhile(lambda name: not re.search(r"[*?\[]", name), way))
+            ways = [way]
+            if len(named) > 1 and len(named[0]) == 1:           # a drive's letter: `//server/...` isn't looked up
+                try:
+                    real = _names(Path(f"{named[0]}:/" + "/".join(named[1:])).resolve())
+                except (OSError, ValueError) as err:
+                    raise RulesUnreadable(f"a rule's folder can't be looked up ({type(err).__name__})") from err
+                ways.append([_literal(name) for name in real] + way[len(named):])
+            out += [f"Read(//{'/'.join(names)})" for names in ways if names]
+    return list(dict.fromkeys(re.sub(r"^Read\(//[A-Z]/", lambda m: m[0][:-2] + m[0][-2:].lower(), rule) for rule in out))
+
+
+# ---- links in the app's records -------------------------------------------------------------------------
+
+def _links(folder: Path, denied: Collection[Path]) -> list[Path]:
+    """Every link in `folder`, none followed; `.git` and the folders in `denied` aren't looked into. RulesUnreadable
+    when a folder can't be listed: no link seen isn't no link there."""
+    found: list[Path] = []
+    stack = [folder]
+    while stack:
+        here = stack.pop()
+        try:
+            with os.scandir(here) as entries:
+                for entry in entries:
+                    if entry.is_symlink() or entry.is_junction():
+                        found.append(Path(entry.path))
+                    elif entry.is_dir(follow_symlinks=False) and entry.name.casefold() != ".git" \
+                            and Path(entry.path) not in denied:
+                        stack.append(Path(entry.path))
+        except OSError as err:
+            # a build step beside this reply may have deleted it; a path too long for Windows says "not found" too
+            if isinstance(err, FileNotFoundError) and here != folder and len(str(here)) < 240:
+                continue
+            raise RulesUnreadable(f"{here.name} can't be looked through ({type(err).__name__})") from err
+    return found
+
+
+def _link_rules(ctx: Context, records: Path, given: Sequence[Path], deny: Sequence[str],
+                denied: Collection[Path]) -> list[str]:
+    """The rules that deny the links in the app's records which lead out of them, to a place a rule covers or reaches
+    into, or nowhere sure. A folder with many of them is denied whole, and with very many in all every link is denied,
+    by the folders they are in, the deepest first. Where a link leads is denied too, unless a folder the reply works
+    with is in it or around it, or there are too many."""
+    links = _links(records, denied)
+    if not links:
+        return []
+    real = records.resolve()
+    covered = [p.strip("/").split("/") for p in data_patterns([r for r in deny if r.startswith("Read(//")], str(real))]
+    kept = [folder.resolve() for folder in (*given, ctx.state)]
+    shut: list[Path] = []
+    leads: list[str] = []
+    for link in links:
+        try:
+            target = link.resolve()
+            sure = not _is_link(target)
+        except (OSError, RuntimeError):
+            target, sure = link, False
+        if len(links) <= FEW_RULES and sure and target.is_relative_to(real) \
+                and not any(_reaching(c, target.relative_to(real).parts) for c in covered):
+            continue
+        shut.append(link)
+        if sure and not any(target.is_relative_to(k) or k.is_relative_to(target) for k in kept):
+            leads.append(_literal(claude.rule_path(target)))
+    full = Counter(link.parent for link in shut)
+    closed = {link.parent if full[link.parent] > FEW_LINKS else link for link in shut}
+    while len(closed) > FEW_RULES:
+        deepest = max(len(path.parts) for path in closed)
+        closed = {path.parent if len(path.parts) == deepest else path for path in closed}
+    names = [*sorted(_forms(path)[0] for path in closed), *(leads if len(leads) <= FEW_RULES else [])]
+    return [rule for name in dict.fromkeys(names) for rule in (f"Read({name})", f"Read({name}/**)")]
 
 
 def work_rules(ctx: Context, app: str) -> list[WorkRules]:
-    """Every folder of the app's `work\\` (the requests copy too) with its rules.json's `never_read` and privacy.
-    RulesUnreadable when the folder can't be listed or a rules.json is there and unreadable or malformed."""
+    """Every folder of the app's `work\\` (the requests copy too) with its rules.json's `never_read` and privacy. One
+    that is a link counts too: its rules only add to the others, and a reply doesn't read through it (`_link_rules`).
+    RulesUnreadable when the folder can't be listed, a link leads nowhere, or a rules.json is there and unreadable or
+    malformed."""
+    work = ctx.projects_dir / app / "work"
     try:
-        with os.scandir(ctx.projects_dir / app / "work") as found:
-            folders = sorted(Path(e.path) for e in found if e.is_dir())
+        with os.scandir(work) as found:
+            paths = sorted(Path(e.path) for e in found if e.is_dir() or e.is_symlink())
     except FileNotFoundError:
-        return []
+        if not _is_link(work):
+            return []
+        raise RulesUnreadable(f"{app}'s work folder is a link that leads nowhere") from None
     except OSError as err:
         raise RulesUnreadable(f"{app}'s work folder can't be read ({type(err).__name__})") from err
+    if lost := next((path for path in paths if _is_link(path) and not path.exists()), None):
+        raise RulesUnreadable(f"{lost.name} in {app}'s work folder is a link that leads nowhere")
     out: list[WorkRules] = []
-    for folder in folders:
+    for folder in (path for path in paths if path.is_dir()):
         value = _read_rules(folder / "rules.json")
         own = None if value is None else value.get("rules")
         if own is not None and not isinstance(own, dict):
@@ -338,15 +550,31 @@ def reply_reads(ctx: Context, app: str) -> tuple[list[Path], list[str]]:
     """(the folders a reply on the app may read, the run's deny rules), SPEC 5.6. The folders: `projects\\<app>\\` and
     the app's copy, those that exist; never the copy of the idea thinkerer itself, and never a copy that is a link, or a
     strict app's that holds data. The rules: the project's as they are, then anchored to every folder given and to every
-    work folder (those still to come included), each work item's `never_read` anchored to its folders and the copy, and a
-    strict app's folders that hold data denied whole. RulesUnreadable when the rules can't all be known."""
+    work folder (those still to come included), each work item's `never_read` as it is and anchored to its folders and the
+    copy, a strict app's folders that hold data denied whole, and the links in the app's records (`_link_rules`).
+    RulesUnreadable when the rules can't all be known (a `projects\\<app>\\` that is a link included: files.safe)."""
     entry = _section(ctx, app)
     deny = project_deny(entry)
+    if odd := next((rule for rule in deny if re.match(r"\s*read\s*\(", rule, re.IGNORECASE) and not _paths(rule)), None):
+        raise RulesUnreadable(f"a deny rule can't be understood: {odd[:80]}")
     works = work_rules(ctx, app)
     path = str(entry.get("folder") or entry.get("path") or "")     # your folder: absolute rules name it (v1)
     strict = strict_app(ctx, app)
-    patterns = data_patterns(deny, path)
-    patterns += [p for w in works for p in data_patterns(pattern_rules(list(w.never_read)), path)]
+    roots = [path]
+    if path:
+        try:
+            roots.append(str(Path(path).resolve()))             # a rule may name a linked project's real folder
+        except (OSError, ValueError) as err:
+            raise RulesUnreadable(f"the project's folder can't be looked up ({type(err).__name__})") from err
+
+    def reach(given: list[str]) -> list[str]:
+        spelled = [*given, *_on_disk(given)]
+        return list(dict.fromkeys(p for root in roots for p in data_patterns(spelled, root)))
+
+    project = reach(deny)
+    never = {w.folder: pattern_rules(list(w.never_read)) for w in works}
+    own = {folder: reach(found) for folder, found in never.items()}
+    patterns = [*project, *(p for found in own.values() for p in found)]
     try:
         records = apps.app_dir(ctx, app)
     except apps.AppError as err:
@@ -365,23 +593,24 @@ def reply_reads(ctx: Context, app: str) -> tuple[list[Path], list[str]]:
             copy_given = True
     bases = [form for folder in given for form in _forms(folder)]
     if records.is_dir():
-        later = f"{claude.rule_path(records)}/work"
+        later = f"{_literal(claude.rule_path(records))}/work"
         bases += [f"{later}/requests", f"{later}/*", f"{later}/*/app", f"{later}/*/repo"]
     for work in works:
         bases += [form for folder in (work.folder, work.folder / "app", work.folder / "repo") for form in _forms(folder)]
-    held: list[str] = []
-    project = data_patterns(deny, path)
+    # a `!` in front would take away from the other rules; without one the rule is only added
+    work_deny = [rule for found in never.values() for rule in found if not rule.startswith("Read(!")]
+    held = _on_disk([*deny, *work_deny])
     for base in bases:
         held += _anchor(project, base)
     for work in works:
-        own = data_patterns(pattern_rules(list(work.never_read)), path)
         folders = [work.folder, work.folder / "app", work.folder / "repo", *([copy] if copy_given else [])]
         for base in (form for folder in folders for form in _forms(folder)):
-            held += _anchor(own, base)
+            held += _anchor(own[work.folder], base)
     # a rule may name a folder: what is under it is denied by name, not by how Claude Code reads a bare one
-    out = list(deny)
+    out = [*deny, *work_deny]
     for rule in held:
         out += [rule] if rule.endswith("/**)") else [rule, rule[:-1] + "/**)"]
+    denied: list[Path] = []
     if strict:
         requests = records / "work" / "requests"
         code = [requests, *(work.folder / name for work in works for name in ("repo", "app"))]
@@ -389,4 +618,7 @@ def reply_reads(ctx: Context, app: str) -> tuple[list[Path], list[str]]:
         for folder in [*(f for f in links if _is_link(f)),
                        *(f for f in code if os.path.lexists(f) and holds_data(f, patterns))]:
             withheld += [f"Read({form}/**)" for form in _forms(folder)]
+            denied.append(folder)
+    if records.is_dir():
+        withheld += _link_rules(ctx, records, given, out + withheld, set(denied))
     return given, list(dict.fromkeys(out + withheld))

@@ -17,7 +17,7 @@ from thinkerer.context import Context
 from thinkerer.engine import api, lanes, quota, trigger, usage
 from thinkerer.engine.decide import TASK_KINDS, Task
 from thinkerer.engine.usage import Reading, Window
-from thinkerer.store import files, runs, state
+from thinkerer.store import files, runs, state, timeline
 
 NOW = support.NOW
 HOUR = 3600
@@ -120,7 +120,7 @@ class State(Base):
 
     def test_a_reply_that_never_started_waits(self):
         """E11: a message no process took over holds nothing back, stays, and a later pass starts it."""
-        for at in (NOW - lanes.GUARD_GRACE, NOW + 5):
+        for at in (NOW - lanes.GUARD_GRACE, NOW + lanes.AHEAD + 5):
             with self.subTest(at - NOW):
                 lanes.mark(self.ctx, DEMO, 1, at, task=TASK)
                 self.assertEqual(lanes.busy(self.ctx, NOW), {})
@@ -131,12 +131,55 @@ class State(Base):
                 self.assertEqual(lanes.take(self.ctx, DEMO, os.getpid(), NOW), 1)
                 self.assertEqual(lanes.busy(self.ctx, NOW), {"app:demo": "answering"})
 
-    def test_entries_that_are_gone_go_at_the_next_write(self):
-        """E65: a message whose reply process died is dropped."""
-        lanes.mark(self.ctx, lanes.Owner(app="lost"), 1, NOW)
-        lanes.take(self.ctx, lanes.Owner(app="lost"), dead_pid(), NOW)
+    def test_a_message_whose_reply_process_died_waits(self):
+        """E11: it holds nothing back, isn't dropped, and is started again; every process that died with it is counted, and
+        after the third (the one that was to say so in the conversation) it is gone at the next write."""
+        lost = lanes.Owner(app="lost")
+        lanes.mark(self.ctx, lost, 1, NOW)
+        for died in ([], [1], [1, 1]):
+            lanes.take(self.ctx, lost, dead_pid(), NOW)
+            lanes.mark(self.ctx, DEMO, 1, NOW)                                   # another write keeps it
+            lanes.unmark(self.ctx, DEMO, 1)
+            self.assertEqual(lanes.entries(self.ctx)["app:lost"]["lost"], died)
+            self.assertEqual(lanes.busy(self.ctx, NOW), {})
+            self.assertEqual(lanes.next_waiting(self.ctx, NOW), lost)
+        lanes.take(self.ctx, lost, dead_pid(), NOW)
+        self.assertIsNone(lanes.next_waiting(self.ctx, NOW))
         lanes.mark(self.ctx, DEMO, 1, NOW)
         self.assertEqual(sorted(lanes.entries(self.ctx)), ["app:demo"])
+
+    def test_a_held_reply_keeps_the_count_of_the_dead(self):
+        """E11: a gate that holds the second try doesn't make it the first again; an old or bad entry has none."""
+        lanes.mark(self.ctx, DEMO, 1, NOW)
+        lanes.take(self.ctx, DEMO, dead_pid(), NOW)
+        lanes.take(self.ctx, DEMO, os.getpid(), NOW)
+        lanes.release(self.ctx, DEMO, 1, waits="pace", now=NOW)
+        self.assertEqual(lanes.take(self.ctx, DEMO, os.getpid(), NOW), 1)
+        self.assertEqual(lanes.entries(self.ctx)["app:demo"]["lost"], [1])
+        good = {"seq": 1, "at": NOW, "tasks": [], "pid": None, "waits": None, "asks": None}
+        self.raw({"app:old": good, "app:bad": {**good, "lost": [True, "1", -1, 2]}, "app:text": {**good, "lost": "11"}})
+        self.assertEqual({k: v["lost"] for k, v in lanes.entries(self.ctx).items()},
+                         {"app:old": [], "app:bad": [2], "app:text": []})
+
+    def test_a_new_message_leaves_the_tasks_of_one_given_up_or_answered(self):
+        """E65: what a dead entry queued is guarded only while its message still gets a reply."""
+        plain = lanes.Owner(app="plain")
+        lanes.mark(self.ctx, plain, 1, NOW, task=TASK)
+        lanes.take(self.ctx, plain, dead_pid(), NOW)
+        self.assertEqual(lanes.mark(self.ctx, plain, 2, NOW)["seq"], 1)
+        self.assertEqual(lanes.entries(self.ctx)["app:plain"]["tasks"], [TASK])          # one reply answers both
+        lanes.mark(self.ctx, DEMO, 1, NOW, task=TASK)
+        lanes.take(self.ctx, DEMO, dead_pid(), NOW)
+        lanes.take(self.ctx, DEMO, dead_pid(), NOW)
+        lanes.mark(self.ctx, DEMO, 2, NOW)
+        self.assertEqual(lanes.entries(self.ctx)["app:demo"]["tasks"], [])
+        done = lanes.Owner(app="done")
+        seq = timeline.append(self.ctx, {"who": "you", "kind": "message", "text": "x"}, app="done")
+        lanes.mark(self.ctx, done, seq, NOW, task=TASK)
+        lanes.take(self.ctx, done, dead_pid(), NOW)
+        timeline.append(self.ctx, {"who": "claude", "kind": "reply", "text": "y", "in_reply_to": seq}, app="done")
+        lanes.mark(self.ctx, done, seq + 2, NOW)
+        self.assertEqual(lanes.entries(self.ctx)["app:done"]["tasks"], [])
 
     def test_a_live_reply_run_counts_as_answering(self):
         """E65: current_reply.json with a live process keeps its owner's queued work, and a dead one doesn't."""
@@ -225,6 +268,19 @@ class Gates(unittest.TestCase):
                 (lanes.Hold("busy", ""), "I'll answer in the next idle session: another reply is still being written.")):
             self.assertEqual(lanes.note(hold, NOW), text)
 
+    def test_a_hold_for_the_replys_own_cost_says_so(self):
+        """E11: under the wrap-up point the note names what the reply itself takes; at it, it doesn't."""
+        self.assertEqual(self.gate(reading(84)).hold.why, "this one is at 84%, a reply takes about 2%, and runs stop at 85%")
+        self.assertEqual(self.gate(reading(85)).hold.why, "this one is at 85%, and runs stop at 85%")
+
+    def test_a_note_without_a_time_is_still_a_sentence(self):
+        """E11: no time, or one the PC can't show."""
+        for until in (None, 1e30, float("inf"), float("nan"), -1e12):
+            self.assertEqual(lanes.note(lanes.Hold("pace", "", until), NOW),
+                             "I'll answer after a while: the week's pace line holds runs until then.", until)
+            self.assertEqual(lanes.note(lanes.Hold("reset", "", until), NOW),
+                             "I'll answer after a while, when a new 5-hour window starts: this one is about to end.")
+
     def test_the_next_session_at_its_edges(self):
         """E11: the spend zone's start counts as inside it; too close to the reset is the next window."""
         def hm(t):
@@ -234,8 +290,10 @@ class Gates(unittest.TestCase):
         for left in (12 * 60, -60):
             self.assertEqual(api.chance(self.cfg, reading(left=left), NOW),
                              "in the last hour of your next 5-hour window", left)
-        self.assertEqual(api.chance(self.cfg, reading(left=-60), NOW, run_now=True),
-                         "in the last hour of your next 5-hour window")
+        for left in (12 * 60, 300, -60):                # no run starts there, Run now or not
+            self.assertEqual(api.chance(self.cfg, reading(left=left), NOW, run_now=True),
+                             "in the last hour of your next 5-hour window", left)
+        self.assertEqual(api.chance(self.cfg, reading(left=12 * 60 + 1), NOW, run_now=True), "now")
 
 
 class Engine(Base):
@@ -296,6 +354,34 @@ class Engine(Base):
         (self.root / "PAUSE").write_text("", encoding="utf-8")
         trigger.run(self.ctx, args, trigger.Hooks(), world)
         self.assertEqual(tried, ["demo"])
+
+    def test_a_pass_starts_a_reply_whose_process_died(self):
+        """E11: a killed reply is started again by the next pass, as a held one is."""
+        lanes.mark(self.ctx, DEMO, 1, NOW, task=TASK)
+        lanes.take(self.ctx, DEMO, dead_pid(), NOW)
+        tried = []
+        world = trigger.World(online=lambda: True, last_activity=lambda ctx: None, gemini_read=lambda: None,
+                              find_claude=lambda: None, heartbeat_problem=lambda ctx: None,
+                              ubuntu_cached=lambda ctx: {}, start_reply=lambda ctx, target: tried.append(target))
+        args = argparse.Namespace(dry_run=False, force=False, only=None, target=None)
+        self.assertEqual(trigger.run(self.ctx, args, trigger.Hooks(), world), 0)
+        self.assertEqual(tried, ["demo"])
+
+    def test_a_message_sent_while_the_queue_is_read_is_held(self):
+        """E65: a message a moment newer than the pass's own time is pending, not one no process took over."""
+        ctx = self.ctx
+
+        class Changes:
+            name = "changes"
+
+            def tasks(self, _ctx, cfg, now):
+                lanes.mark(ctx, DEMO, 1, NOW + 1, task=TASK)
+                return [Task("project_change", "c", 5, band=3, target="demo", app="demo")]
+
+        args = argparse.Namespace(dry_run=False, force=False, only=None, target=None)
+        q = trigger.plan(ctx, args, trigger.Hooks(sources=[Changes()]), trigger.World(gemini_read=lambda: None),
+                         ctx.config, reading(), NOW)
+        self.assertEqual((q.tasks, q.held), ([], ["c: left for the next pass, a reply is being written"]))
 
     def test_a_task_named_by_hand_is_left_too(self):
         """E65: --target doesn't get past the guard."""

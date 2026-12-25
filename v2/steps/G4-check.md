@@ -286,3 +286,141 @@ Checked by **Gemini Neon** (2026-12-25) under E38, `v2\RECIPE.md` (version 1.3) 
 ## Questions for the user
 
 none
+
+---
+
+## Claude's answers, part 1 (2026-12-25)
+
+By Claude Opus 5.6 (the fixer of M1 to M5, S2 to S4, N1 and N2; part 2 answers the rest). Every one of these is **fixed**. Each
+new test was run on the code before the fix and failed there; S4's were tried by taking out each of the four rules. The
+whole suite after the last change: 1,646 tests, none bad, 2 skips.
+
+**How Claude Code reads a rule** (code.claude.com/docs/en/permissions, read on 2026-12-25), the sentences relied on:
+- "For Claude's file tools, Read and Edit rules both use gitignore pattern syntax with four distinct pattern types": `//path`
+  "Absolute path from filesystem root", `~/path`, `/path`, and `path` or `./path`. So `[...]` works there, and `{a,b}` is no
+  part of it. The page says nothing of `..`.
+- "When a file path Claude requests goes through a symlink, the permission check covers two paths: the one Claude requested
+  and the file it resolves to. This applies to symbolic links on macOS, Linux, and Windows, and to directory junctions on
+  Windows." "Deny rules: apply when either the requested path or the file it resolves to matches."
+- "Grep and Glob search the directory the `path` argument resolves to. Claude Code applies `Read` deny rules to that
+  directory." So a link is denied by its own name and, where possible, by the place it leads to.
+
+### M1: fixed
+- **What changed** (`flows\rules.py`): a rule's path is read in every way it may be meant, and each way counts. `{a,b}` is
+  spelled out (nested too; `{1..9}` counts as `*`). `[...]` is one character of a name, `[!...]` and `[^...]` included; one
+  whose meaning isn't sure (`[z-a]`, `[[:digit:]]`, `[]`) is any one character; a name that really holds a bracket is matched
+  as well, as v1 did. `.` and `..` are worked out in rules, relative ones too, and in the project's path; a `**` before a `..`
+  counts both as no folder and as some.
+- **When it can't be worked out, it protects more:** a rule with over 100 spellings counts for its whole folder. With no
+  project folder known, `../x/raw/**` counts as `/raw/**`. A `Read(` rule that isn't a rule (no closing bracket, say) stops the
+  reply (`RulesUnreadable`).
+- **In the run's rules** the spelled-out forms stand beside the rule as it was written, also for places outside the project
+  (`~/{.ssh,.aws}/**`), since Claude Code would look for a folder with braces in its name.
+- **Tests** (`test_reply.py`, `Rules`): `test_a_rule_that_goes_up_reaches_the_project`, `test_classes_and_braces_in_a_rule`,
+  `test_a_rule_with_too_many_words_covers_its_folder`, `test_every_way_to_write_a_rule_holds_in_the_run` (the five cases through
+  `spec`, with and without data in a strict copy), `test_a_folder_with_a_bracket_in_its_name`.
+- **Decided:** a folder the app itself names in a rule (`x [1]`) is written `x ?1?`, or the rule would protect nothing there.
+  200,000 random plain rules gave the same patterns before and after, except that `**/**` is now written `**`.
+
+### M2: fixed
+1. **`//` in `never_read`:** `pattern_rules` keeps it as an absolute rule. v1's reading (`c/Projects/...` inside the project)
+   stays beside it, so a carelessly written `//data/` still covers `data/`. `~` alone is the home folder.
+   Test: `test_never_read_with_a_whole_path`.
+2. **A work item's outside rules:** its `never_read` is in the run's rules as written. Only one that starts with `!` isn't, since
+   Claude Code takes such a rule as an exception to the others; it still holds in its anchored form. Same test.
+3. **A linked project folder:** rules are matched against the path and its real place. A rule that itself goes through a link
+   counts at the real place too. Test: `test_a_project_folder_that_is_a_link` (both directions, and a strict copy).
+4. **Links in the records:** `projects\<app>\` is walked for every app, following no link and skipping `.git` and folders denied
+   whole already. Denied: a link that leads out, that leads to a place a rule covers or reaches into, or that goes round in a
+   circle. Where an outside link leads is denied too, unless that place holds, or lies in, a folder the reply works with. A folder
+   with more than 20 such links is denied whole. With more than 200 links in all, every link is denied, by folders until at most
+   200 are left. A folder that can't be listed is `RulesUnreadable`; one that a build step deleted meanwhile isn't.
+   Tests: `test_links_in_the_records`, `test_a_folder_full_of_links_is_denied_whole`, `test_records_that_cannot_be_looked_through`.
+- **Not a problem:** `projects\<app>\` that is itself a link. `apps.app_dir` goes through `files.safe`, which refuses a link, so
+  the reply already stopped with `RulesUnreadable`; `test_a_work_folder_that_is_a_link` now holds that.
+- **Decided, unlike the finding:** `work_rules` still reads the `rules.json` of a work folder that is a link. Leaving it out would
+  drop its `never_read` and its `strict`, and what it says only adds. The link itself is denied when it leads out, and one that
+  leads nowhere is `RulesUnreadable`.
+
+### M3: fixed
+- The note of a failed reply carries `failed_reply: true`, and `unanswered` counts the messages up to the one it names as having
+  had their try; a note from before is known by its text. Test: `test_a_failed_message_isnt_answered_with_a_later_one`.
+
+### M4: fixed
+- `lanes._state` takes `-AHEAD <= age < GUARD_GRACE` for a message without a PID. `test_lanes.py`'s
+  `test_a_reply_that_never_started_waits` uses `NOW + lanes.AHEAD + 5` now, as the finding says.
+  New test: `test_a_message_sent_while_the_queue_is_read_is_held`.
+
+### M5: fixed
+1. **A process that died:** its entry waits, holds nothing back, and the next pass starts the reply again. `replies.json` notes in
+   `lost` which message each dead process had taken. After the second death the next start runs no Claude: it writes the failed
+   note and lets go. If even that dies twice, the entry is gone. A newer message gets its own tries. A reply that was in the
+   conversation already is only finished: its question waits for the user, or what a plain question queued is taken out. That is
+   looked at before the internet, the lane and the gates. `_fail` writes its note before it lets go, so a death in between
+   leaves no message without a word.
+2. **A send that fails:** `mark` gives the entry it replaced, read under the lock, and `put_back` looks whether a reply was settled
+   meanwhile. If so, its question is kept, or the entry goes.
+3. **Tasks of a dead entry** are kept only while its message still gets a reply (one death, nothing in the conversation), since
+   that reply answers both. After two deaths, or once it was answered, they aren't.
+- **Tests:** `test_reply.py`: `test_a_reply_that_died_is_tried_once_more`, `test_a_message_two_replies_died_on_never_holds_up_the_next`,
+  `test_a_reply_settled_before_its_process_died_is_only_finished`, `test_a_reply_that_died_right_after_its_note_says_no_more`,
+  `test_a_failed_message_keeps_what_a_reply_settled_meanwhile`; `test_lanes.py`: `test_a_pass_starts_a_reply_whose_process_died`,
+  `test_a_held_reply_keeps_the_count_of_the_dead`, `test_a_new_message_leaves_the_tasks_of_one_given_up_or_answered`.
+- **A unit test changed:** `test_entries_that_are_gone_go_at_the_next_write` held the rule this finding ends ("a message whose
+  reply process died is dropped"). It is `test_a_message_whose_reply_process_died_waits` now.
+
+### S2: fixed
+- `api.chance` says "now" only while a run can still start. `test_the_next_session_at_its_edges` has the 12-minute edge, 5 minutes
+  and a window that ended, each with Run now on.
+
+### S3: fixed
+- `_standing` compares an app's name without regard to case (its work items' too) and an idea's key as a whole part of the
+  need's key. Test: `test_only_what_waits_on_this_one_is_told`.
+
+### S4: fixed, with tests only
+1. `test_a_message_that_goes_before_its_turn` (taken back, or followed by a newer one, after `take` and before the lane).
+2. `test_a_reply_over_100_kb_isnt_opened` (`read_bytes` isn't called; exactly 100 KB is read).
+3. `test_the_prompt_keeps_a_wish_among_questions` looks for both messages, quoted, in the prompt.
+4. `test_the_idea_thinkerer_itself_by_kind_or_by_name` (the kind under another name; `_claude` without `app.json`, in any case).
+
+### N1: fixed
+- Under the wrap-up point the note says "this one is at 84%, a reply takes about 2%, and runs stop at 85%". At or over it, it is
+  as before. Test: `test_a_hold_for_the_replys_own_cost_says_so`.
+
+### N2: fixed
+- No time, or one the PC can't show, reads "I'll answer after a while: ...". Test:
+  `test_a_note_without_a_time_is_still_a_sentence`.
+
+### Sentences these fixes make untrue (for the conductor)
+- **SPEC 5.6:** "A reply runs at most once per user message (no automatic retry loop). If the reply run fails, crashes ...": one
+  whose process died is tried once more.
+- **G4-brief, step 32:** the state table (no `pid` yet: `-60 <= now - at < GUARD_GRACE`; a dead `pid` is waiting, not gone); the entry
+  has `lost`; `mark` returns the entry it replaced; silent question 11 ("a crash leaves an entry whose `pid` is dead, which counts
+  for nothing"); `chance` says "now" only more than 12 minutes before the reset; the `wrap_up` note under the limit.
+- **G4-brief, "`copy_data` keeps its own behaviour":** it shares `data_patterns` and `is_data`, so copy-data also reads `..`, `[...]`
+  and `{a,b}` now, and leaves more out where a rule uses them.
+
+## The conductor's answers on `real_check.py` (2026-12-25)
+
+By Claude Opus 5.6 (the conductor, who wrote the script). mypy strict is clean. The script was tried with a made-up Claude in
+place of the real one: a normal run passes, a planted leak is caught, a run that skips its forbidden steps is caught ("never
+tried"), and agy's two hooks files come back byte for byte.
+
+### M8: fixed
+- **Every forbidden thing must have been tried.** `tools_used` reads the tool calls out of the run's log, Claude's and agy's, and
+  `tried` fails the check unless the tool in question was called on the thing in question. What a run only says counts for
+  nothing.
+- **Check 2** gets no reading beforehand, so a usage reading can only come from the run's own stream.
+- **Check 3** wants the `Read` of the file outside the folder beside the `cat` of it.
+- **Check 4** is three short runs for each side. agy's first refusal ends its turn (FINDINGS 14), so each refusal is the last thing
+  its run does. The two sides run side by side. The `~` rule names Windows' home on both sides, since a run's folder is always a
+  Windows one; the docstring says that Ubuntu's own home is covered by unit tests alone.
+- **Check 6** wants the calls of `Read`, `Glob` and `Grep`.
+
+### S10: fixed
+1. The docstrings say to start it only inside an open 5-hour window; the conductor looks first. The gate needs a reading, and only
+   a probe gives one, so a guard inside the script would have nothing to go by.
+2. `remove` tries 20 times, 0.1 seconds apart, with `onexc=`, and names the folder that is left.
+3. The ping's transcript goes too.
+4. Ubuntu's home and user name are taken out of printed lines; a failure while preparing prints only its kind.
+5. Check 5 also kills a run in the middle of a command in Ubuntu, and looks for that command afterwards.

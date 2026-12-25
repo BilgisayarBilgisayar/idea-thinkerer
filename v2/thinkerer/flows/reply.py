@@ -4,7 +4,8 @@ has no replies.
 
 A reply reads and writes one file, `reply.md`, in a temporary folder; `flows.rules.reply_reads` says what else it may
 read. `engine.lanes` holds the guard, the lane and the gates. The message is saved before anything runs, and a message is
-answered at most once: a reply that fails says so in the conversation, and the work goes on in the next idle session.
+answered at most once: a reply that fails says so in the conversation, and the work goes on in the next idle session. A
+reply whose process died before it was settled is tried once more (`_left_by_a_death`).
 """
 from __future__ import annotations
 
@@ -119,9 +120,15 @@ def _append(ctx: Context, owner: lanes.Owner, entry: dict[str, Any], at: float |
     return timeline.append(ctx, entry, app=owner.app, idea=owner.idea, at=at)
 
 
+def _gave_up(entry: Mapping[str, Any]) -> bool:
+    """Whether it is the note of a reply that failed (one written before the mark was there has the same text)."""
+    return entry.get("who") == "app" and (entry.get("failed_reply") is True or entry.get("text") == FAILED)
+
+
 def unanswered(talk: Sequence[Mapping[str, Any]]) -> list[int]:
-    """The user's messages nobody answered: those after the newest message the last reply answered (a message sent while
-    a reply was being written comes before that reply in the file) with no entry of Claude or Gemini naming them."""
+    """The user's messages that still have their reply to come: those after the newest message the last reply answered or
+    failed on (a message sent while a reply was being written comes before that reply in the file) with no entry of Claude
+    or Gemini naming them."""
     answered: set[int] = set()
     last = 0
     for entry in talk:
@@ -130,6 +137,8 @@ def unanswered(talk: Sequence[Mapping[str, Any]]) -> list[int]:
             answered.add(to)
         if entry.get("kind") == "reply":
             last = max(last, to if isinstance(to, int) else int(entry["seq"]))
+        elif _gave_up(entry) and isinstance(to, int):
+            last = max(last, to)
     return [int(e["seq"]) for e in talk
             if e.get("who") == "you" and e.get("kind") == "message" and e["seq"] > last and e["seq"] not in answered]
 
@@ -158,8 +167,7 @@ def send(ctx: Context, owner: lanes.Owner, text: str, *, wish: Callable[[journal
         with journal.action(ctx, kind, body[:60], list(paths), app=owner.app, idea=owner.idea, task=task) as act:
             seq = _append(ctx, owner, entry)
             act.appended(seq, app=owner.app, idea=owner.idea)
-            before = lanes.entries(ctx).get(owner.key)
-            lanes.mark(ctx, owner, seq, ctx.clock(), task=task)
+            before = lanes.mark(ctx, owner, seq, ctx.clock(), task=task)
             if wish is not None:
                 wish(act)
     except BaseException:
@@ -225,11 +233,11 @@ def _standing(ctx: Context, owner: lanes.Owner) -> str:
     quiet = [replace(needs.FLOW, ubuntu=lambda c: {}, find_claude=lambda: Path(), heartbeat=lambda c: None)
              if flow is needs.FLOW else flow for flow in registry.flows()]
     lines = ["- waits for the user: " + " ".join((n.stage.ask or "").split()) for n in needs.waiting(ctx, quiet)
-             if (owner.app is not None and n.stage.app == owner.app)
-             or (owner.idea is not None and owner.idea in n.key)]
+             if (owner.app is not None and (n.stage.app or "").casefold() == owner.app.casefold())
+             or (owner.idea is not None and owner.idea in re.split("[:/]", n.key))]
     if owner.app is not None:
         for item in work_store.all_work(ctx):
-            if item.app != owner.app:
+            if (item.app or "").casefold() != owner.app.casefold():
                 continue
             progress = item.progress
             if progress is None:
@@ -293,14 +301,19 @@ def settle(ctx: Context, owner: lanes.Owner, seqs: Sequence[int], reply: Reply, 
         entry["when"] = when
     seq = _append(ctx, owner, entry, now)
     if reply.outcome == "answer":
-        for message in sorted(seqs, reverse=True):
-            try:
-                act = journal.action_of(ctx, message, app=owner.app, idea=owner.idea)
-                if act is not None:
-                    journal.take_out(ctx, act.id)
-            except (OSError, ValueError, files.Locked) as err:
-                ctx.log.warning("what a question queued was left (%s: %s)", type(err).__name__, err)
+        _take_out(ctx, owner, seqs)
     return seq
+
+
+def _take_out(ctx: Context, owner: lanes.Owner, seqs: Iterable[int]) -> None:
+    """Take out again what plain questions queued, newest first (E65). A second time finds nothing left to do."""
+    for message in sorted(seqs, reverse=True):
+        try:
+            act = journal.action_of(ctx, message, app=owner.app, idea=owner.idea)
+            if act is not None:
+                journal.take_out(ctx, act.id)
+        except (OSError, ValueError, files.Locked) as err:
+            ctx.log.warning("what a question queued was left (%s: %s)", type(err).__name__, err)
 
 
 class NotNow(Exception):
@@ -353,13 +366,13 @@ def do_now(ctx: Context, owner: lanes.Owner, hooks: trigger.Hooks, world: trigge
     return found
 
 
-def _note(ctx: Context, owner: lanes.Owner, seq: int, text: str) -> None:
+def _note(ctx: Context, owner: lanes.Owner, seq: int, text: str, **marks: bool) -> None:
     """The app's note under a message, once, and only while the message is there."""
     talk = _talk(ctx, owner)
     about = [e for e in talk if e.get("in_reply_to") == seq]
     if not any(e["seq"] == seq for e in talk) or (about and about[-1].get("text") == text):
         return
-    _append(ctx, owner, {"who": "app", "kind": "note", "text": text, "in_reply_to": seq})
+    _append(ctx, owner, {"who": "app", "kind": "note", "text": text, "in_reply_to": seq, **marks})
 
 
 def _hold(ctx: Context, owner: lanes.Owner, seq: int, hold: lanes.Hold) -> None:
@@ -369,9 +382,42 @@ def _hold(ctx: Context, owner: lanes.Owner, seq: int, hold: lanes.Hold) -> None:
 
 
 def _fail(ctx: Context, owner: lanes.Owner, seq: int) -> None:
-    """One try for a message: the guard lets go and the conversation says so."""
+    """One try for a message: the conversation says so (first, so a crash in between leaves no message without a word),
+    and the guard lets go."""
+    _note(ctx, owner, seq, FAILED, failed_reply=True)
     lanes.release(ctx, owner, seq, now=ctx.clock())
-    _note(ctx, owner, seq, FAILED)
+
+
+def _left_by_a_death(ctx: Context, owner: lanes.Owner, seq: int) -> bool:
+    """What replies on this conversation left whose process died (a power cut, a crash, Order 66): True when the message
+    has nothing more to come. A reply that is in the conversation already is finished, never written twice: what a
+    question queued is taken out, and what it asked back waits for the user. A message that `lanes.TRIES` processes died
+    on is told so and never tried again; the newer ones still get their reply."""
+    entry = lanes.entries(ctx).get(owner.key)
+    if entry is None or entry["seq"] != seq or not entry["lost"]:
+        return False
+    for taken in dict.fromkeys(entry["lost"]):
+        got = lanes.reply_to(ctx, owner, taken)
+        if got is None:
+            continue
+        answers = got.get("answers")
+        if got.get("outcome") == "answer" and isinstance(answers, list):
+            _take_out(ctx, owner, [n for n in answers if isinstance(n, int)])
+        if taken == seq:
+            lanes.release(ctx, owner, seq, asks=lanes.asks_back(got), now=ctx.clock())
+            return True
+    left = unanswered(_talk(ctx, owner))
+    if seq not in left:                                 # it was told so already, or the work answered it
+        lanes.release(ctx, owner, seq, now=ctx.clock())
+        return True
+    # a process that took a message was to answer every one before it too
+    tired = [n for n in left if sum(taken >= n for taken in entry["lost"]) >= lanes.TRIES]
+    if seq in tired:
+        _fail(ctx, owner, seq)
+        return True
+    if tired:
+        _note(ctx, owner, max(tired), FAILED, failed_reply=True)
+    return False
 
 
 def _own_window(ctx: Context, reading: Reading | None, now: float) -> bool:
@@ -589,7 +635,7 @@ def run(ctx: Context, target: str, hooks: trigger.Hooks | None = None, world: tr
         ctx.log.info("no message of %s to answer", owner.key)
         return 0
     try:
-        queued = _answer(ctx, owner, seq, world, lane_wait)
+        queued = [] if _left_by_a_death(ctx, owner, seq) else _answer(ctx, owner, seq, world, lane_wait)
     except rules.RulesUnreadable as err:
         ctx.log.warning("no reply on %s: %s", owner.key, err)
         _fail(ctx, owner, seq)

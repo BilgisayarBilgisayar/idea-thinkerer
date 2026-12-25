@@ -259,7 +259,7 @@ project's deny rules are gathered). v1 has no replies, so there are no v1 tests 
 LANE_STALE = 20 * 60              # seconds: reply.lock is taken over after this, or when its process is dead
 LANE_WAIT = 10 * 60               # a second reply waits this long for the first
 PENDING_STALE = LANE_WAIT + LANE_STALE   # a pending entry with a live PID still expires after 30 min (guards PID reuse)
-GUARD_GRACE = 30                  # a message no process took over within this counts for nothing
+GUARD_GRACE = 30                  # a message no process took over within this holds nothing back; a later pass starts it
 REPLY_MINUTES = 10                # a reply run's longest time: with the 5 minutes of grace it ends before LANE_STALE
 
 @dataclass(frozen=True)
@@ -284,7 +284,7 @@ class Gate:                       # what the gates say: hold it, look at the usa
 
 def owner_of(ctx: Context, target: str) -> Owner | None
 def entries(ctx: Context) -> dict[str, dict[str, Any]]                         # state\replies.json
-def mark(ctx: Context, owner: Owner, seq: int, now: float, *, task: Mapping[str, str] | None = None) -> None
+def mark(ctx: Context, owner: Owner, seq: int, now: float, *, task: Mapping[str, str] | None = None) -> dict[str, Any] | None    # the entry it replaced
 def unmark(ctx: Context, owner: Owner, seq: int) -> None
 def take(ctx: Context, owner: Owner, pid: int, now: float | None = None) -> int | None
 def release(ctx: Context, owner: Owner, seq: int, *, waits: str | None = None, asks: str | None = None,
@@ -339,8 +339,8 @@ those of the entry it replaces (each once), since one reply may answer both. An 
 
 | State | How it looks | What it does |
 |---|---|---|
-| pending | no `waits`, no `asks`; (`pid` alive and `-60 <= now - at < PENDING_STALE`), or (no `pid` yet and `0 <= now - at < GUARD_GRACE`) | the guard: the main pass leaves its `tasks` |
-| waiting | `waits` names the gate that held it, or no `pid` after `GUARD_GRACE` (its process never started) | nothing is held back; a later pass starts the reply again |
+| pending | no `waits`, no `asks`; (`pid` alive and `-60 <= now - at < PENDING_STALE`), or (no `pid` yet and `-60 <= now - at < GUARD_GRACE`) | the guard: the main pass leaves its `tasks` |
+| waiting | `waits` names the gate that held it, or no `pid` after `GUARD_GRACE` (its process never started), or its process died (`lost` says which message each dead process had taken; after two deaths the next start only writes the failed note) | nothing is held back; a later pass starts the reply again |
 | asking | `asks` holds the question | the main pass leaves its `tasks` until the user's next message is settled |
 | gone | any other | counts for nothing, and is dropped at the next write |
 
@@ -475,7 +475,7 @@ times as `HH:MM` (`time.strftime("%a %H:%M")` when it isn't today). `Hold.why` h
   `projects.toml` is broken; `project_deny` raises `RulesUnreadable` when a configured project `path` isn't a readable
   directory or when `extra_deny`, `.claude\settings.json` or `.claude_audits\config.json` is unreadable or malformed; and
   `reply.spec` raises `RulesUnreadable` if any `projects\<app>\work\*\rules.json` exists and is unreadable or malformed.
-  `copy_data` keeps its own behaviour.
+  `copy_data` keeps its own behaviour for a file it can't read; it shares the reading of patterns.
 - **A strict app's copy that holds a data file isn't given** (`rules.is_data` over the names of its files, skipping `.git`;
   strict is what one function says, `rules.strict_app(ctx: Context, app: str) -> bool`: `privacy == "strict"` in
   `projects.toml` or in any work item's `rules.json`, and True when one of them can't be read; step 34 uses the same; a copy that is a symlink/junction,
@@ -540,7 +540,7 @@ nothing to answer. 6: `ctx.clock()` for state and gates, real time for processes
 clock moves only the words. 7: the temporary folder's removal retries as `files.unlink` does; `reply.md` may have a BOM or
 `\r\n`. 8: labels compared with `casefold`; non-ASCII text kept. 9: `action.json` and the timeline get new fields, and old ones
 read as before. 10: `offline`. 11: the message is saved before anything runs; a crash leaves an entry whose `pid` is dead,
-which counts for nothing, and the work goes on in the next session. 12: none. 13: the deny rules cover the app's secrets; the
+which holds nothing back, and the next pass starts the reply once more. 12: none. 13: the deny rules cover the app's secrets; the
 prompt holds no key. 14: the prompt goes to Claude only; STATUS.md and logs get no message text.
 
 ### Tests of step 32
@@ -888,3 +888,7 @@ For step 70's brief: every web action that sends a message or settles something 
 same app isn't notified.
 
 The four files are sealed.
+
+**Changed by the group fix** (`G4-check.md`, "Claude's answers"): the state table, `mark` and silent question 11 above say what holds
+now. Also: `chance` says "now" only while more than 12 minutes are left before the reset, and the `wrap_up` note of a window
+that is still under the limit names the reply's own cost.
