@@ -28,7 +28,7 @@ and requests, A audits, T attachments, V conversation, N Needs you, U pages, K c
 safety and recovery, X rules and privacy, F data formats. Z is behaviour with no v1 test, and E is
 what's new in v2.
 
-Counts: 832 tested behaviours, plus 36 with no test (Z) and 38 new in v2 (E). Of the 832,
+Counts: 832 tested behaviours, plus 36 with no test (Z) and 64 new in v2 (E). Of the 832,
 732 are keep, 88 are change and 12 are drop. Of the changes, 31 come from section
 4 and 57 follow the user's answers of 2026-12-17. Every drop has the user's yes.
 
@@ -127,6 +127,10 @@ keep line.
 | E58 | The internet while building is the package hosts only, by default (for Android also Google's Maven, Gradle's plugins and `localhost` for the emulator). The open internet is allowed only when the plan says why and the guide book asks. Builders never install a package the plan doesn't name, and the gates check the manifests against the plan | RECIPE 14.4, 9 |
 | E59 | A waiting app keeps its slot: while one approved app waits for the user, the next may start, with at most one building and one waiting. When both can go on, they take turns (Q049). No third starts, and keep-going still goes first (Q050) | RECIPE 14.5 |
 | E60 | The gates of an app v2 builds, set up by its first step. They are its tests (the plan's test command) and its acceptance tests, and the strictest free checker of its language that is in the sandbox: `mypy --strict`, `tsc --strict`, warnings as errors for Rust and Kotlin, `checkcode` for MATLAB, or skipped and noted. Then the privacy scan, with strings that look like keys, and a check that the app starts: a page answers, an Android app installs and opens on the emulator, a Windows program builds and its tests run in Ubuntu. An Android app asks no permission outside the plan's list | RECIPE 5.1 |
+| E61 | The process log of a work item (`process.json`, beside the catch log): how often each part of the recipe ran and how it ended (gates, acceptance tests, retries, checks by the other family); every time the user was needed, why, how long it waited, and whether it was one of the planned stops; the runner's fallbacks and unexpected events; and the cost of each phase, taken from `runs.json`, next to the estimate. The runner records only what a program can see. Weights and "could it be automated" come from a fixed table or from the next check | RECIPE 18.2 |
+| E62 | From the logs to a change: every 3 groups, and in the report, the two logs are summed up for the user. A gap or an avoidable stop seen twice, or once with a high weight (then at once), becomes a proposal with its evidence, written by a check or the summary, never by the runner. The other family checks it and the user decides. A part that catches nothing is offered for dropping only on evidence from several builds, and never a gate that costs no tokens | RECIPE 18.1, 18.3 |
+| E63 | A failure that isn't the step's. When a gate fails in code the step didn't touch, the step's work is kept as a patch, the old code is fixed by the family's strong model with a test in a commit of its own, and the step is put back and checked again; it isn't a try. When the connection drops, the work on disk stays and the next pass goes on from it; it isn't a try, and it goes to Needs you only after a day | RECIPE 18.4a, 18.4b |
+| E64 | Before its gates, the runner stops any process the run left behind, on a normal end too. No active gate may skip in the runner's own run, any skipped test must be one that was expected, and the privacy gate fails when it has no names to look for. The step's report lists what was caught before green. A fix of an acceptance test is checked by the other family before it is sealed again, or owed when that family's week is spent; tightening it after that check is part of the same round | RECIPE 18.4c–g, 18.4i |
 
 ## Behaviours by area
 

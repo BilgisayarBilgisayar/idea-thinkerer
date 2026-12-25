@@ -206,7 +206,7 @@ code path re-renders `MAP.md` or `GUIDE.md` unless it means to change them.
 | `state\notified.json` | `{stage key: epoch}`: the waiting stages a notification was shown for (E32) | engine.notify |
 | `state\actions\<id>\` | one folder per user action: `action.json` (who, what, when, the task it queued) and a copy of every file it changed, as it was before (E33) | store.journal |
 | `state\phone\` | the pairing key (`key`, never shown again after pairing) and the last event applied per device (E35) | flows.phone |
-| Work item files of the recipe | `steps\acceptance\` with `MANIFEST.json`, `.tries\`, `catches.json`, and `item.json`'s `family`, `estimate`, `stop_at`, `owed` and `unchecked` (5.11) | flows.build, flows.check |
+| Work item files of the recipe | `steps\acceptance\` with `MANIFEST.json`, `.tries\`, `catches.json`, `process.json`, and `item.json`'s `family`, `estimate`, `stop_at`, `owed` and `unchecked` (5.11) | flows.build, flows.check |
 
 ### 3.6 The two git repositories
 
@@ -452,7 +452,9 @@ Around those phases (RECIPE 4.5–4.9):
   for the user's folder.
 - **A request run** (E55) passes the app's gates, then the other family checks its diff. The check is skipped
   only for a batch under about 20 changed lines that touches nothing sensitive (RECIPE 4.9), and never for an
-  app with no tests. `phases.py` builds the run spec from the descriptor, so the protected list, the writable
+  app with no tests.
+
+`phases.py` builds the run spec from the descriptor, so the protected list, the writable
 globs and the wrap-up list are made in one place. The phases that only served work started before
 2026-12-16 (outline, group, the item map run, the council and council_revise) are not carried over
 (D1, D6). The live data needs none of them: every work item has a `PLAN.md` with brief groups.
@@ -463,7 +465,8 @@ from the task and the result in `store.runs.record()`, the only place a record i
 
 **The one tries policy** (E21). A try counts when a run finished but its settle says the job wasn't
 done, or when the run crashed. It doesn't count when the run was stopped by quota, wrap-up, PAUSE,
-the user, a lost connection, a lost run, a copy that didn't start, or a skipped check. After
+the user, a lost connection, a lost run, a copy that didn't start, or a skipped check, nor when a gate fails in
+code the step didn't touch (E63). After
 `max_attempts` (2) the task is no longer planned, and Needs you says so. This is v1's rule for
 builds, applied to everything. Proposals no longer count a quota cut, as v1 did. A failed step's changes are
 saved to `.tries\` and its work repo goes back to the last commit before the next try (RECIPE 4.4, E47). A run
@@ -648,13 +651,26 @@ Where the app keeps what RECIPE.md needs, per work item (`projects\<app>\work\<i
   - `recipe`: the version each brief follows. A change to the recipe applies from the next group (E56).
 - **`catches.json`:** the catch log of the work item, one record per mistake found, with what caught it
   (E57).
+- **`process.json`:** the process log of the work item (E61, RECIPE 18.2):
+  - `parts`: per group, how often each part ran and how it ended (passed, failed, false alarm). What a part caught
+    is read from `catches.json`, never written twice; what a step's report says it caught before green is counted
+    apart;
+  - `stops`: each time a stage waited for the user, with its name, how long, and whether it was a planned stop;
+  - `events`: the runner's fallbacks and unexpected events, each with a fixed kind (a gate failing in old code, a lost
+    connection, a leftover process, an unexpected skip, a broken environment, a crash, a check that fell through);
+  - the cost per phase is summed from `runs.json` when it is shown, not stored here.
+
+  Every 3 groups, and in the report, both logs are summed up for the user. What crosses RECIPE 18.3's thresholds
+  becomes a proposal the user decides on (E62).
 
 **The runner is the conductor** (E46). After every step or fix run, it runs the plan's test command and the
 other gates itself, in Ubuntu's sandbox with the internet off (only `localhost` for the emulator). It ticks
 the step in `PROGRESS.md` only when they pass, and reverts a tick the run wrote. It also checks that:
 - the count of passed tests never drops;
 - no skip or silenced type error is without its reason;
-- the gate files are unchanged.
+- the gate files are unchanged;
+- the run left no process behind, on a normal end too (E64);
+- no active gate skipped, and the privacy gate had names to look for (E64).
 
 ## 6. Timelines (§4.10)
 

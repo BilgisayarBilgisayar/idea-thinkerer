@@ -10,7 +10,7 @@ As `v2\RECIPE.md` says (section 4: briefs and checks in 4.2, one step in 4.3, fa
 section 5). The column "Done when" adds what is specific to each step, and the appendix gives each step the
 FEATURES lines its tests name.
 
-**Cost.** The steps add up to about 680% of a 5-hour window (about 6.8 full windows).
+**Cost.** The steps add up to about 683% of a 5-hour window (about 6.8 full windows).
 The 15 briefs add about 1.8 more, since each now comes with its acceptance tests (RECIPE 14.7). Their checks
 use Gemini's quota, not Claude's. The
 estimates follow v1's own (`[costs]`: a step 4–5%, a brief 5–6%) and will be measured as the work
@@ -96,7 +96,7 @@ From an idea line to an approved app; the rules every run follows.
 | 39 Privacy and data rules | `flows\rules.py`: never-read, extra_deny, data patterns, strict privacy, deny rules for runs | a strict app's data never appears in any run's allowed paths | 14 | 6 |
 | 40 A rule from the conversation, and the privacy switches | the reply's Rule: line, Make this a rule, saving it through `flows\rules.py` with its history (D9, E31); About's Strict and Let Gemini switches (E36): stricter at once, looser only after the confirmation, the copy refreshed for the new data rules; a strict app's own check switch (E41) | a rule made from a message shows under About and in the next run's rules | 3 | 6 |
 
-### G6. Build (steps 41–48, about 62% of a window)
+### G6. Build (steps 41–48, about 65% of a window)
 
 The phases of a piece of work, form to report.
 
@@ -107,8 +107,8 @@ The phases of a piece of work, form to report.
 | 43 The guide book | `flows\guide.py`: the guide phase, drafts, approval with the map, rule changes in the guide; everything asked up front, an owed plan check noted (E43) | an approved guide stays approved after a byte-identical migration | 11 | 7 |
 | 44 Briefs | `flows\build.py`: the group check of the last group (E38), brief and brief check, groups, efforts, drafts, map code lines; one family per group (E40); the acceptance tests, written, checked and sealed (E45); the silent questions and the recipe version (E56) | a brief never spans function and Look steps; a second group's brief waits for the group check of the first, a one-group item has none; a brief without its acceptance tests or silent questions is sent back | 8 | 9 |
 | 45 Steps | `flows\build.py`: step (with the shared start), ticks, BLOCKED, `flows\investigate.py` and calls; the runner's own gates after each step, ticking only after them (E46) | a blocked step gets INVESTIGATE.md and a Needs-you stage; a run that says green but isn't is a failed try | 23 | 9 |
-| 46 Unstuck and audits in work | unstuck by the other family, audits catch-up, the second check before the report; clean retries (E47); plan changes (E49) | unstuck runs once per stuck step; a retry starts from the last commit, with the failed try's patch named | 3 | 8 |
-| 47 Final check, fix and report | final check (other family), final fix, report, keep-going behaviour; fix answers and the fix check (E51); owed and unread checks (E52); the final check for every finished build (E53); the catch log (E57) | a Claude-built app's final check goes to Gemini or is skipped, never to Claude; the report names every check that never ran | 7 | 9 |
+| 46 Unstuck and audits in work | unstuck by the other family, audits catch-up, the second check before the report; clean retries (E47); plan changes (E49); failures that aren't the step's (E63); what the runner makes sure of before its gates (E64) | unstuck runs once per stuck step; a retry starts from the last commit, with the failed try's patch named; a gate that fails in old code costs the step no try and none of its work | 5 | 10 |
+| 47 Final check, fix and report | final check (other family), final fix, report, keep-going behaviour; fix answers and the fix check (E51); owed and unread checks (E52); the final check for every finished build (E53); the catch log (E57); the process log and what comes of the two logs (E61, E62) | a Claude-built app's final check goes to Gemini or is skipped, never to Claude; the report names every check that never ran | 9 | 10 |
 | 48 The manual | `flows\manual.py` | v1's manual cases pass | 10 | 5 |
 
 ### G7. Changes, looks and the map (steps 49–54, about 44% of a window)
@@ -275,8 +275,8 @@ not built.
 | 43 The guide book | E43, S036, W010–W013, W015–W016, W028–W029, W031. Dropped with the user's yes, not built: W016 |
 | 44 Briefs | E40, E45, E56, E38, K020, R037–R038, S034 |
 | 45 Steps | E46, B012, B016–B019, B032, B054–B055, C008–C010, C030, N001–N004, R042, R051–R053, S033, S035 |
-| 46 Unstuck and audits in work | E47, E49, G029 |
-| 47 Final check, fix and report | E51–E53, E57, B020–B022 |
+| 46 Unstuck and audits in work | E47, E49, E63–E64, G029 |
+| 47 Final check, fix and report | E51–E53, E57, E61–E62, B020–B022 |
 | 48 The manual | W001–W008, W014, Z28 |
 | 49 The map | A027, F006, M001–M004, M007–M017, M037, M044, M053–M054, W009 |
 | 50 Map runs and the draft | E03, M025–M034, M049, M052, P010, S021–S023. Dropped with the user's yes, not built: M033 |

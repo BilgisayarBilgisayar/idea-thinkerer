@@ -1,12 +1,13 @@
 # The build recipe
 
-**Version 1.1 (2026-12-19).** The user approved version 1.0 on 2026-12-19, after Gemini's check and Claude's
-review. Version 1.1 adds the first two checks that section 11 made from the catch log (section 17); Gemini
-checked it and the user approved it on 2026-12-20. Each brief
-names the version it follows (4.2).
+**Version 1.2 (2026-12-21), in effect from group G4.** The user approved version 1.0 on 2026-12-19, after
+Gemini's check and Claude's review. Version 1.1 added the first two checks that section 11 made from the catch
+log. Version 1.2 adds the process log and the rules that came out of building G3 (section 18); Gemini checked it
+and the user approved it on 2026-12-21, with one change (18.1). Section 17 lists every change. Each brief names
+the version it follows (4.2).
 
 Lines marked **New** were new in this recipe. Since 2026-12-19 they are in SPEC.md (5.4, 5.5, 5.11),
-PLAN.md (the steps that build them) and FEATURES.md (E39–E60), and V2-PROMPT and PLAN point here for the
+PLAN.md (the steps that build them) and FEATURES.md (E39–E64), and V2-PROMPT and PLAN point here for the
 process (14.6). Everything else restates what is already agreed, with the place it was agreed.
 
 This is how an idea becomes a working app: who does what, in what order, what each step must pass,
@@ -301,6 +302,7 @@ from the next group, never in the middle of one.
    - which v1 code was reused, and why;
    - **every call the brief didn't settle**;
    - anything left undone;
+   - every failure caught before green (18.4g);
    - **New:** the versions of the tools and packages it used (when commands ran).
 6. **Commit.**
    - Now: the diff is scanned for private data, committed as one commit ending with the co-author
@@ -319,7 +321,8 @@ that crashed.
 
 **What doesn't count:**
 - a stop by quota, wrap-up, PAUSE or the user;
-- a lost connection or a lost run;
+- a lost connection (18.4b) or a lost run;
+- a gate that fails in code the step didn't touch (18.4a);
 - a copy that didn't start;
 - a skipped check;
 - **New:** a run whose environment didn't work: the sandbox, Ubuntu, the emulator or a package host
@@ -473,7 +476,8 @@ A checker that isn't installed yet waits for the user's yes (E37), asked in the 
 
 ### 5.2 The conductor runs them itself (New)
 
-After every builder or fixer run, the conductor runs every gate itself, with no model involved.
+After every builder or fixer run, the conductor runs every gate itself, with no model involved. First it makes
+sure the run left no process behind (18.4d), and no active gate may skip in its run (18.4e, 18.4f).
 In the app it runs them in the sandbox **with the internet off** (only `localhost`, for the
 emulator and `adb`); now, the conductor session runs them on the PC. A run that says "all green" when it isn't is a failed try.
 
@@ -555,7 +559,7 @@ tests directly (with at least one test executed and zero skipped) and the full s
 2. If the planner agrees, it fixes the test in a commit of its own named as a brief fix; the other
    family checks the fix (as in 4.5) and the conductor updates `MANIFEST.json`. If the planner says
    the test is right, that counts as a failed try for the builder (4.4). At most one brief-fix round
-   per step; another disagreement goes to Needs you.
+   per step (18.4i says what counts as one; 18.4c, when its check runs); another disagreement goes to Needs you.
 3. Any fixed test goes in the catch log (section 10).
 
 ### 6.4 The promise list
@@ -787,7 +791,8 @@ Every mistake found is one line in `v2\steps\CATCHES.md` (in the app, one record
 - the user
 - in use
 
-Every group check reads the log. Every few groups, the conductor sums it up for the user:
+Every group check reads the log. Every 3 groups (after G5, G8, G11 and so on, and at v2's end), the conductor
+sums it up for the user, together with the process log (18.2):
 - which gates catch things, and which never do;
 - what got through to the user, or into use;
 - each family's record as builder and as checker.
@@ -820,7 +825,7 @@ gate should never need a model to catch it again.
 | Gates run by | the conductor, before each commit | the runner, after each step (5.2) |
 | Acceptance tests kept by | the hash gate and the commit check | the protected list |
 | After each step | the conductor also reads the step's report. **This is extra:** the app has no review between steps, and the catch log shows whether it catches anything the group check would miss | nothing between steps |
-| Commits | the `v2` branch, pushed after the scan | the work folder's repo (`work\<id>\app\` or `repo\`), handed over to `copies\<name>\` as one commit at the end; never pushed |
+| Commits | the `v2` branch, pushed after the scan and after reviewing other agents' commits (18.4h) | the work folder's repo (`work\<id>\app\` or `repo\`), handed over to `copies\<name>\` as one commit at the end; never pushed |
 
 ---
 
@@ -939,16 +944,17 @@ lines, then the G2 group check's findings and what came of them.
 | 2026-12-19 | **Version 1.0:** approved by the user | after Gemini's check and Claude's review |
 | 2026-12-19 | **Version 1.1**, under section 11: the gate `test_clocks.py` (a file's time only against the real clock), and NaN, Infinity and out-of-range numbers in silent question 1 | catch log: the clock mistake three times (step 02, G2 M8, S13); bad numbers twice (G2 M5, S9). Checked by Gemini in the G2 fix check; approved by the user on 2026-12-20 (13.1) |
 | 2026-12-19 | Carried into SPEC.md, PLAN.md and FEATURES.md (E39–E60); V2-PROMPT 6, 7 and 9 and PLAN's "How each step goes" now point here (14.6); the format of a `## Checked by` section moved here from V2-PROMPT 7 (7.1) | one home for the process |
+| 2026-12-21 | **Version 1.2:** the process log (18.2), how a log line becomes a change (18.3), and nine rules from building G3 (18.4). Drafted 2026-12-20, checked by Gemini and approved by the user on 2026-12-21, who set how often the summary comes: every 3 groups, and at once for a single high-weight item (18.1). Carried into SPEC.md, PLAN.md and FEATURES.md (E61–E64) on 2026-12-25 | the user's decision of 2026-12-20 (18.1); the process log of G3 (P1–P12) |
 
 ---
 
-## 18. Proposed for version 1.2 (draft: not in effect)
+## 18. The process log, and the rules from G3 (version 1.2)
 
 Drafted by Claude (Opus) on 2026-12-20 from the user's decision of that day and the process log of building G3
-(`v2\steps\PROCESS.md`). Under section 13 it takes effect only after Gemini's check and the user's yes, from the next
-group of each build. Once approved, it is carried into SPEC.md, PLAN.md and FEATURES.md in the same commit (13.3).
+(`v2\steps\PROCESS.md`), checked by Gemini and approved by the user on 2026-12-21. In effect from G4 (13.4). The
+P numbers are the lines of that log.
 
-### 18.1 The user's decision (2026-12-20)
+### 18.1 The user's decisions (2026-12-20 and 2026-12-21)
 
 - **Nothing is dropped while v2 is being built.** Every part of this recipe keeps running until v2 is complete, so there
   is evidence of what each part is worth. The cost of building v2 is tracked, but it isn't the benchmark.
@@ -956,6 +962,9 @@ group of each build. Once approved, it is carried into SPEC.md, PLAN.md and FEAT
   approval, an answer, a mistake to sort out, anything), the record says why, and whether a program or a run could have
   done it. If one could, it becomes a candidate for automation, weighed by how often it happens and how much it matters.
 - **The pipeline evolves** as more apps are built, and that log is what it evolves from.
+- **How often** (2026-12-21): the summary and its proposals come every 3 groups (after G5, G8, G11 and so on, and at
+  v2's end). A single item with a high weight doesn't wait for the summary: it is put to the user at once. In the app,
+  the same rhythm holds for each piece of work, with its report as the last one.
 
 ### 18.2 The process log (beside section 10's catch log)
 
@@ -988,11 +997,12 @@ in the summary rather than stored as a running global total inside each item. It
    keep them; `agy` and cut-off runs may leave them blank). Actual file sizes are recorded per step; comparing a
    module's size with a brief's guess is optional, only where the brief gives one in a fixed format.
 
-Every group check reads it along with the catch log. The conductor's summary every few groups covers it (section 10).
+Every group check reads it along with the catch log. The conductor's summary covers it (section 10, every 3 groups).
 
 ### 18.3 From the log to a change (extends section 11)
 
-- **Who proposes:** now, the conductor (in the summary every few groups, section 10) or a group/final check. In the
+- **Who proposes:** now, the conductor (in the summary every 3 groups, or at once for a single high-weight item:
+  18.1) or a group/final check. In the
   app, the runner flags when a threshold below is crossed, and a model run (the group/final check or periodic
   summary) drafts the proposal — the runner never changes this recipe or the app's own code (SPEC 14).
 - A **gap** seen twice, or once with a high weight, becomes a proposed rule (a clear ambiguity or missing mechanical
@@ -1007,7 +1017,7 @@ Every group check reads it along with the catch log. The conductor's summary eve
   **The user decides**, as with every change here (13.1); no stop in 3.1 or 3.3 is automated or removed without the
   user's yes.
 
-### 18.4 Rules proposed from G3's log
+### 18.4 Rules from G3's log
 
 a. **A gate that fails in code the step didn't touch** is not charged as the builder's try and does not discard the
    step's work, provided the failing test and its module are outside the step's diff and the failure is not caused
