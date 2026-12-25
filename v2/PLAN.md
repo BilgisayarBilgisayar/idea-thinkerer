@@ -136,7 +136,7 @@ The phases of a piece of work, form to report.
 | 50 Map runs and the draft | draft save and discard, map runs for apps, what changed, Leave it out for map changes (E03) | Leave it out takes only that work's map changes out | 17 | 7 |
 | 51 Changes: asking | `flows\change.py`: wishes, options, CHANGE.md, attachments to planned work, the change prompt | a wish while building pauses the build as v1's | 11 | 7 |
 | 52 Changes: settling | one settle for work and apps, undo, snapshots, briefs set aside, bigger change offers, looks outcome, rule changes; a change that adds steps is checked like a group (E54) | v1's settle_change and settle_project_change cases pass through one function | 26 | 8 |
-| 53 Three looks | `flows\looks.py`: the looks run (every screen), settle, pictures (`shots`; when one browser takes none, the next is tried: Edge took none on 2026-12-25 while an update of its own waited), app looks | a looks run that writes DESIGN.md early has it removed | 15 | 7 |
+| 53 Three looks | `flows\looks.py`: the looks run (every screen), settle, pictures (`shots`; it waits for the picture to be written before the page's folder goes, since Edge 159 ends at once and saves it a moment later, where v1 found none; when one browser takes none, the next is tried), app looks | a looks run that writes DESIGN.md early has it removed | 15 | 7 |
 | 54 The pick and the design | the pick with notes and combining, taste notes, a note that asks for a function goes through the change flow (E18), design, approval, try the app, the picker's data (E05) | a function note adds a function step before Look steps | 13 | 8 |
 
 ### G8. Apps, copies, requests and audits (steps 55–61, about 49% of a window)

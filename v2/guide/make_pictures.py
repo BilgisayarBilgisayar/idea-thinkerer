@@ -818,7 +818,7 @@ def main() -> None:
     for name, (make, (w, h)) in PAGES.items():
         html = pages / f"{name}.html"
         html.write_text(make(), encoding="utf-8")
-        # The next browser is tried when one takes no picture (Edge doesn't while an update of its own waits).
+        # The next browser is tried when one takes no picture (Edge 159 saves it after it ends, too late for v1's take).
         ok = any(shots.take(html, pictures / f"{name}.png", (w, h, 1), b) for b in browsers)
         print(name, "ok" if ok else "FAILED")
 
