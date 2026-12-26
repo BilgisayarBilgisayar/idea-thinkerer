@@ -176,6 +176,11 @@ def _stored_links(ctx: Context) -> dict[str, Any] | None:
     return value if isinstance(value, dict) else None
 
 
+def links_problem(ctx: Context) -> str | None:
+    """BROKEN_LINKS when inbox.json is there and can't be read as a dict (every idea would look not written up)."""
+    return BROKEN_LINKS if _stored_links(ctx) is None else None
+
+
 def link(ctx: Context, line: str, *, proposal: str | None = None, app: str | None = None) -> None:
     """Record that `line` became `proposal`, or belongs to `app`.
 

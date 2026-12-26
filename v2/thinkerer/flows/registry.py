@@ -29,7 +29,7 @@ URGENCY: Mapping[str, int] = {
         ("asks", "reply_asks", "request_asks"),
         ("guide_unapproved", "form_unchosen"),
         ("looks_pick", "design_unapproved", "try_app"),
-        ("proposal", "audit_units"),
+        ("proposal", "app_proposal", "audit_units"),
         ("result_waits", "request_failed", "copy_stuck", "failed_twice"),
         ("folders_grown",),
     ), start=1) for name in names}
@@ -37,6 +37,7 @@ PAGES: Mapping[str, tuple[str, ...]] = {
     "/": (), "/ideas": (), "/idea": (), "/apps": (), "/app": ("conversation", "map", "work", "about"), "/settings": (),
     "/activity": ()}
 NOT_FLOWS: Mapping[str, str] = {
+    "pictures": "the names of the drawings a cover can show",
     "registry": "the registry itself",
     "rules": "only the pattern functions until step 38",
 }
@@ -184,9 +185,10 @@ def check(flows: Sequence[Flow], modules: Sequence[str], not_flows: Mapping[str,
 
 
 def hooks(found: Sequence[Flow] | None = None) -> trigger.Hooks:
-    """What the flows give a pass: every flow as a source of tasks, their section of STATUS.md, and what waits for a
-    notification."""
+    """What the flows give a pass: every flow as a source of tasks, their section of STATUS.md, what waits for a
+    notification, and the upkeep of the flows that have some (`upkeep`)."""
     from . import needs              # needs imports this module
     given = list(flows() if found is None else found)
-    return trigger.Hooks(sources=given, status_sections=lambda ctx: needs.status_lines(ctx, given),
+    upkeep = [fn for flow in given for fn in getattr(flow, "upkeep", ())]
+    return trigger.Hooks(sources=given, upkeep=upkeep, status_sections=lambda ctx: needs.status_lines(ctx, given),
                          waiting=lambda ctx: needs.for_notify(ctx, given))

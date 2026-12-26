@@ -162,6 +162,7 @@ class RunSetup:
     may_write: tuple[str, ...] = ()     # protected names this run writes (GUIDE.md, CHANGE.md, ...)
     design: bool = False
     map_ok: bool = False
+    wrap_up_message: str = ""      # "": WRAP_UP_MESSAGE, which speaks of a work item's PROGRESS.md
 
 
 @dataclass(frozen=True)
@@ -328,7 +329,7 @@ def build_spec(ctx: Context, phase: Phase, task: Task, *, failures: int, model: 
         model=model or model_for(ctx.config, phase.role, failures),
         effort=effort or effort_for(ctx.config, phase.role),
         writable=list(phase.writable(ctx, task)), wrap_up_writable=list(phase.wrap_up_writable(ctx, task)),
-        wrap_up_message=WRAP_UP_MESSAGE, deny=list(setup.deny), protected=keep, allow=list(setup.allow),
+        wrap_up_message=setup.wrap_up_message or WRAP_UP_MESSAGE, deny=list(setup.deny), protected=keep, allow=list(setup.allow),
         shell_allow=list(setup.shell_allow), add_dirs=list(setup.add_dirs), plugin_dir=setup.plugin_dir,
         meta=meta, ubuntu=setup.ubuntu, shell=setup.shell, network=dict(setup.network), env_file=setup.env_file,
         lane=lane)

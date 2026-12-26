@@ -4,8 +4,9 @@ Today is {{date}}. The idea, exactly as written in `inbox.md` ({{origin}}):
 
 > {{line}}
 {{project_note}}{{attachments}}
-Write the proposal to `{{path}}`, relative to the current folder.{{learn_clause}} Create or change
-no other file.
+Write the proposal to `{{path}}` (a path that isn't absolute is relative to the current folder; an
+app's proposal goes into that app's own `proposals\` folder).{{learn_clause}} Create or change no
+other file.
 
 1. Read `about-me.md` and `learned.md`, then the title and `Status:` line of each existing file in
    `proposals\`, so you don't duplicate a proposal.

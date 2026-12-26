@@ -319,6 +319,8 @@ def reply_reads(ctx: Context, app: str) -> tuple[list[Path], list[str]]:
     anchored to its folders and the copy, a strict app's folders that hold data denied whole, and the links in the app's
     records and in its copy (`_link_rules`).
     RulesUnreadable when the rules can't all be known (a `projects\\<app>\\` that is a link included: files.safe)."""
+    if problem := apps.projects_problem(ctx):                   # else a strict app's copy would come with no rules
+        raise RulesUnreadable(problem)
     entry = _section(ctx, app)
     deny = project_deny(entry)
     if odd := next((rule for rule in deny if re.match(r"\s*read\s*\(", rule, re.IGNORECASE) and not _paths(rule)), None):
