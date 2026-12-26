@@ -179,6 +179,43 @@ test("app: it says when you arrive somewhere, and at what of the page, but not w
   assert.deepEqual((await open()).arrived, []);
 });
 
+test("app: words written on words that changed meanwhile are said once, not sent", async () => {
+  let line = "old";
+  const edit: Page = { title: () => "", draw: () => el("form", { act: { action: "edit", target: "", fields: {} } }, el("input", { type: "text", name: "line", value: line }),
+    el("input", { type: "checkbox", name: "on", checked: line === "theirs" }), el("textarea", { name: "note" })) };
+  const w = await open("/activity", { activity: edit });
+  const boxOf = (name: string): FElement => byName(w.page, name);
+  const again = async (live: string): Promise<void> => {
+    w.live = live;
+    await w.tick();
+  };
+  boxOf("note").value = "a note";
+  await again("2");
+  await fire(form(w), "submit");
+  assert.equal(w.posts.length, 1);                              // only the hash can have changed: nothing to say
+  boxOf("line").value = "mine";
+  await again("3");
+  line = "theirs";
+  await again("4");
+  await again("5");
+  assert.deepEqual([boxOf("line").value, boxOf("on").checked], ["mine", true]);
+  await fire(form(w), "submit");
+  assert.equal(w.posts.length, 1);
+  assert.ok(w.notice.textContent.startsWith("This changed while you were writing"));
+  assert.equal(boxOf("line").value, "mine");
+  await fire(form(w), "submit");
+  assert.deepEqual((w.posts[1]?.["fields"] as Record<string, unknown>)["line"], "mine");
+  boxOf("line").value = "refused";
+  w.reply = (at) => (at.pathname === "/api/act" ? [409, { error: "It changed.", why: "stale" }] : null);
+  line = "theirs again";
+  await fire(form(w), "submit");                                // the server's refusal has said it: the next press is sent
+  w.reply = null;
+  assert.equal(w.notice.textContent, "It changed.");
+  await fire(form(w), "submit");
+  assert.equal((w.posts.at(-1)?.["fields"] as Record<string, unknown>)["line"], "refused");
+  assert.equal(w.notice.textContent, "Saved.");
+});
+
 test("app: refused, failing or gone", async () => {
   const w = await open();
   box(w).value = "mine";

@@ -1,11 +1,12 @@
 // The app: which page is shown, what a click and a form do, and the look at the server every 10 seconds
 // (S2 brief, step 72, rule 7). The browser comes in through `Env`, so that tests bring their own.
 import { address, segment, viewUrl } from "./address.js";
-import { changed, el, forget, mount, typed } from "./dom.js";
+import { changed, crossed, el, forget, mount, typed, uncross } from "./dom.js";
 export const POLL = 10_000;
 const HOPS = 3; // how often one wish may be sent on
 const NOT_DRAWN = "This page couldn't be drawn.";
 const NOT_SENT = "Not connected, so this was not sent. What you typed is still here.";
+const CROSSED = "This changed while you were writing, so nothing was sent. What you typed is still here: look at the page again and press once more.";
 const NOT_READ = "The answer couldn't be read. Look at the page before you press again.";
 const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 const wordOrNull = (v) => v === null || typeof v === "string";
@@ -311,7 +312,14 @@ export function createApp(env, pages, side) {
         const press = JSON.stringify([action, target, fixed]);
         if (sending.has(press))
             return false;
+        // A page drawn again by itself brings the new hash, so the server can't see that you wrote on the old words.
+        if (form !== null && crossed(form)) {
+            uncross(form);
+            say(CROSSED);
+            return false;
+        }
         sending.add(press);
+        let heard = false;
         try {
             const before = form === null ? [] : typed(form);
             const then = { wish, generation, settled: settled === wish };
@@ -326,6 +334,7 @@ export function createApp(env, pages, side) {
                 say(NOT_SENT);
                 return false;
             }
+            heard = true;
             if (came.kind === "no") {
                 say(came.words);
                 await refresh(); // a fresh hash and token; what you typed stays
@@ -358,6 +367,8 @@ export function createApp(env, pages, side) {
             return true;
         }
         finally {
+            if (heard && form !== null)
+                uncross(form); // its own answer changed it, or the refusal has said so
             sending.delete(press);
         }
     }

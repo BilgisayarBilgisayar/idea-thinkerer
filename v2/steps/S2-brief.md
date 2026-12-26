@@ -202,6 +202,7 @@ export interface App { start(): Promise<void>; go(url: string): Promise<void>; a
    - **An action** is any element with `data-act`: a form on submit (never on click), a non-form element such as a button on click. It posts `{action, target, fields, at}` with `data-fields`, over which go the form's enabled named elements (a tick box as true or false; only a checked radio; buttons only when pressed via `submitter`, when it has a name), and the header `X-Token`. While one is on its way, the same action on the same target with the same
      `data-fields` isn't sent again. Done: the notice, the page from the answer (fetched, when the answer has neither a page nor a `go`), and the form resets to what the new view gives (empty for a message box, the saved values for an edit form, so it follows future refreshes again), unless you changed something in it meanwhile (its hidden fields don't count: the new page brings a new hash).
    - **Refused, stale, an old token or an error:** its words show as the notice, the page is fetched again (so the hash and token are fresh), and **what was typed stays**. Nothing is sent a second time by itself.
+   - **Words written on words that changed:** the page draws itself again and brings the new hash, so the server can't see that you wrote on the old words. When the page gives a box something else while it holds your words, the next press of its form says so, sends nothing and keeps them; the press after that sends (as after a refusal, which has said it already).
    - **No answer at all:** `offline` shows, what was typed stays, and the notice says it was not sent. The next answer of any kind, an error too, hides it.
    - **Live:** when the version differs from the page's, the view is fetched and drawn again in place. This is no wish: it never stops a `go` that is on its way, and it is dropped when you went elsewhere since.
    - **A page that has no code yet or throws** while it is drawn: "This page couldn't be drawn." with a link to Home; the next page works. A 404's words show the same way.
@@ -271,7 +272,7 @@ def map_data(text: str, steps: Sequence[Step] | None, *, target: str, kind: Kind
    `stage.ts`, `plain.ts` and `board.ts` (step 78) keep to the document's parts of step 72's rule 4, with `setPointerCapture` and `getBoundingClientRect`.
 8. **`update`** (the page's data came again) keeps where you are, the look you picked, the slider, the camera and what you are typing. A part that is gone closes its card and leads to the nearest part around it that is still there.
    When the address isn't the one the stage last saw (a link elsewhere on the page led to another place on this map), it goes to the place the address names.
-9. **Changing the map** (`edit.ts`), only when `editable`. Under the card: change it, move it, remove it ("Remove it, with the 2 parts inside it"), its connections, connect it. Under the map (`.mp-under`): + Part where you are, and the map as text. With a draft: `.draft` with its changes, `after`, Save and Discard; Save waits (`disabled`) while `busy`. A map that can't be read shows its problems and its text to put right.
+9. **Changing the map** (`edit.ts`), only when `editable`. Under the card: change it, move it, remove it ("Remove it, with the 2 parts inside it"), its connections, connect it. Under the map (`.mp-under`): + Part where you are, and the map as text. With a draft, over the map as in v1 (`.mp-under.over`, before the stage): `.draft` with its changes, `after`, Save and Discard; Save waits (`disabled`) while `busy`. A map that can't be read shows its problems and its text to put right.
    Each is a form with `data-act`, the `target` of the view, and `h`. These are the actions step 70 takes:
 
    | Action | Fields beside `h` |
@@ -464,3 +465,12 @@ The four files are sealed with this commit.
 - **A document that starts with a heading** had a line above it: gone. The base was looked at in day and night, 1,300 and 520 wide, with the notice and "Not connected" on it.
 - **Agreed:** the other calls in `72-report.md`. A step whose hash field isn't called `h` must know that a message box's name leaves out only `h`; two message boxes with the same action, target and fields don't stand on one page; `select multiple` isn't used.
 - **For step 73:** Back to a long page starts where the browser puts it before the page is drawn; look whether that is good enough once a real long page exists.
+
+### Step 77
+
+- **Your words over newer ones** (step 72, rule 7, new). The builder's doubt: a run changes the map while you write in "The map as text"; the page takes the new text's hash and keeps your words, as the sealed test asks, and Save would have put the old text back without a word. Now the first press says that it changed and sends nothing. It is in `dom.ts` and `app.ts`, so it holds for every form of every page (About you, settings, the rules).
+- **What you haven't saved stands over the map** (rule 9), as in v1: under it nobody would see it. On a map that can't be read it says why there is no Save.
+- **Esc works right after the slider** (rule 7): the slider is no box for words.
+- **Seen in real Edge** (`test_web_browser.py`): dragging, the wheel, two fingers, the slider, into a part and back without a reload, Esc, typing while the data comes again, the full window. Pictures of four maps, day and night.
+- **Agreed:** the other calls in `77-report.md`: a look that throws at any time makes way for the plain one; the forms of a card are folded; loose steps stand under the map; one more request after a move.
+- **For step 75:** v1 scrolled to the map when you opened its tab; the page around it decides that. **For step 80:** closing a card leaves the keyboard's place at the top of the page.

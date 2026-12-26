@@ -1,0 +1,66 @@
+{
+ "kind": "project",
+ "target": "Demo",
+ "title": "A very long name for an app that keeps the minutes of a neighbourhood association and more",
+ "subtitle": "",
+ "top": [
+  "minutes",
+  "decisions"
+ ],
+ "parts": [
+  {
+   "id": "minutes",
+   "name": "The minutes of every meeting of the association, with who was there and what was decided about what",
+   "line": "a line that goes on and on so that we see how a card wraps a very long explanation of one single part",
+   "note": "Donaudampfschifffahrtsgesellschaftskapitaensmuetzenhersteller is one word, and it has to break",
+   "code": [
+    "app/minutes/very/long/folder/names/that/keep/going/and/going/minutes_of_every_meeting.py"
+   ],
+   "parent": "",
+   "children": [],
+   "depth": 0,
+   "hue": "cobalt",
+   "own": "cobalt",
+   "done": 0,
+   "total": 0,
+   "steps": [],
+   "extra": []
+  },
+  {
+   "id": "decisions",
+   "name": "Entscheidungsbeschlussvorlagenverwaltungsprogrammbestandteil",
+   "line": "Donaudampfschifffahrtsgesellschaftskapitaensmuetzenhersteller",
+   "note": "",
+   "code": [],
+   "parent": "",
+   "children": [],
+   "depth": 0,
+   "hue": "pink",
+   "own": "pink",
+   "done": 0,
+   "total": 0,
+   "steps": [],
+   "extra": []
+  }
+ ],
+ "connections": [
+  {
+   "a": "minutes",
+   "b": "decisions",
+   "label": "every single decision that was taken at the meeting is copied there word for word",
+   "note": "including the votes against it and the names of those who abstained",
+   "both": false
+  }
+ ],
+ "whole": {
+  "done": 0,
+  "total": 0
+ },
+ "loose": [],
+ "look": "board",
+ "editable": true,
+ "draft": null,
+ "text": "# Map: A very long name for an app that keeps the minutes of a neighbourhood association and more\n\n## Parts\n- minutes: The minutes of every meeting of the association, with who was there and what was decided about what | a line that goes on and on so that we see how a card wraps a very long explanation of one single part\n  code: app/minutes/very/long/folder/names/that/keep/going/and/going/minutes_of_every_meeting.py\n  note: Donaudampfschifffahrtsgesellschaftskapitaensmuetzenhersteller is one word, and it has to break\n- decisions: Entscheidungsbeschlussvorlagenverwaltungsprogrammbestandteil | Donaudampfschifffahrtsgesellschaftskapitaensmuetzenhersteller\n\n## Connections\n- minutes -> decisions: every single decision that was taken at the meeting is copied there word for word | including the votes against it and the names of those who abstained\n",
+ "h": "bdd5c9159260",
+ "problems": []
+}

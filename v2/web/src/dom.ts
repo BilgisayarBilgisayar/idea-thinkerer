@@ -128,6 +128,8 @@ export function el(tag: string, attrs?: Attrs | null, ...children: Child[]): Tre
 interface Record_ {
   tree: Tree;
   value: string | null;           // what was drawn last, as the element gave it back; null: not watched
+  given: string | null;           // the same as the page gave it
+  crossed: boolean;               // the page gave something else while the box held your words
   checked: boolean | null;
   open: boolean | null;
   readonly listeners: Map<string, (e: Event) => void>;
@@ -184,7 +186,9 @@ function children(tree: Tree): readonly (Tree | string)[] {
 function properties(node: Control, record: Record_, tree: Tree, fresh: boolean, before: { value: string; checked: boolean; open: boolean } | null): void {
   if (isTick(tree)) {
     const want = attrOf(tree, "checked") !== undefined;
-    if (fresh || before?.checked === record.checked || before?.checked === want) node.checked = want;
+    const follows = fresh || before?.checked === record.checked || before?.checked === want;
+    if (follows) node.checked = want;
+    record.crossed = !follows && (record.crossed || want !== record.checked);
     record.checked = want;
   }
   if (isBox(tree)) {
@@ -193,6 +197,8 @@ function properties(node: Control, record: Record_, tree: Tree, fresh: boolean, 
     const follows = fresh || hidden || before?.value === record.value || before?.value === want;
     if (want !== null) {
       if (follows) node.value = want;
+      record.crossed = !follows && (record.crossed || want !== record.given);
+      record.given = want;
       record.value = follows ? node.value : want;
     } else if (tree.tag.toLowerCase() === "select" && follows) {
       record.value = node.value;
@@ -210,7 +216,7 @@ function properties(node: Control, record: Record_, tree: Tree, fresh: boolean, 
 const AS_PROPERTY = new Set(["open"]);
 
 function update(node: Element, tree: Tree, fresh: boolean, doc: Document): void {
-  const record: Record_ = drawn.get(node) ?? { tree, value: null, checked: null, open: null, listeners: new Map() };
+  const record: Record_ = drawn.get(node) ?? { tree, value: null, given: null, crossed: false, checked: null, open: null, listeners: new Map() };
   drawn.set(node, record);
   const old = fresh ? null : record.tree;
   const control = node as Control;
@@ -335,6 +341,19 @@ export function changed(form: Element, before: readonly Typed[]): boolean {
     if (was === undefined) return false;
     return (now.value !== was.value && now.value !== record?.value) || (now.checked !== was.checked && now.checked !== record?.checked);
   });
+}
+
+/** The page has other words now for a box you changed: yours were written on the old ones. */
+export function crossed(form: Element): boolean {
+  return boxes(form).some((box) => drawn.get(box)?.crossed === true);
+}
+
+/** You have been told, or did it yourself. */
+export function uncross(form: Element): void {
+  for (const box of boxes(form)) {
+    const record = drawn.get(box);
+    if (record !== undefined) record.crossed = false;
+  }
 }
 
 /** What was typed is done with: every box is as it was drawn, so that it follows the next drawing again. */

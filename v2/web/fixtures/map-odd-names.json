@@ -1,0 +1,122 @@
+{
+ "kind": "project",
+ "target": "Demo",
+ "title": "<b>Odd</b> names",
+ "subtitle": "",
+ "top": [
+  "html",
+  "constructor",
+  "hebrew",
+  "arabic",
+  "emoji"
+ ],
+ "parts": [
+  {
+   "id": "html",
+   "name": "<script>alert(1)</script>",
+   "line": "<img src=x onerror=alert(2)> & \"quotes\"",
+   "note": "",
+   "code": [],
+   "parent": "",
+   "children": [],
+   "depth": 0,
+   "hue": "cobalt",
+   "own": "cobalt",
+   "done": 0,
+   "total": 0,
+   "steps": [],
+   "extra": []
+  },
+  {
+   "id": "constructor",
+   "name": "constructor",
+   "line": "a part whose id is a word of JavaScript",
+   "note": "",
+   "code": [],
+   "parent": "",
+   "children": [],
+   "depth": 0,
+   "hue": "pink",
+   "own": "pink",
+   "done": 0,
+   "total": 0,
+   "steps": [],
+   "extra": []
+  },
+  {
+   "id": "hebrew",
+   "name": "שלום עולם",
+   "line": "מפה של הבית",
+   "note": "",
+   "code": [],
+   "parent": "",
+   "children": [],
+   "depth": 0,
+   "hue": "sun",
+   "own": "sun",
+   "done": 0,
+   "total": 0,
+   "steps": [],
+   "extra": []
+  },
+  {
+   "id": "arabic",
+   "name": "مكتبة",
+   "line": "كتبي",
+   "note": "",
+   "code": [],
+   "parent": "",
+   "children": [],
+   "depth": 0,
+   "hue": "mint",
+   "own": "mint",
+   "done": 0,
+   "total": 0,
+   "steps": [],
+   "extra": []
+  },
+  {
+   "id": "emoji",
+   "name": "🎹 Keys 😀",
+   "line": "pictures in a name",
+   "note": "",
+   "code": [],
+   "parent": "",
+   "children": [],
+   "depth": 0,
+   "hue": "grape",
+   "own": "grape",
+   "done": 0,
+   "total": 0,
+   "steps": [],
+   "extra": []
+  }
+ ],
+ "connections": [
+  {
+   "a": "html",
+   "b": "constructor",
+   "label": "</script><b>bold</b>",
+   "note": "",
+   "both": false
+  },
+  {
+   "a": "hebrew",
+   "b": "arabic",
+   "label": "שלום",
+   "note": "",
+   "both": true
+  }
+ ],
+ "whole": {
+  "done": 0,
+  "total": 0
+ },
+ "loose": [],
+ "look": "board",
+ "editable": true,
+ "draft": null,
+ "text": "# Map: <b>Odd</b> names\n\n## Parts\n- html: <script>alert(1)</script> | <img src=x onerror=alert(2)> & \"quotes\"\n- constructor: constructor | a part whose id is a word of JavaScript\n- hebrew: שלום עולם | מפה של הבית\n- arabic: مكتبة | كتبي\n- emoji: 🎹 Keys 😀 | pictures in a name\n\n## Connections\n- html -> constructor: </script><b>bold</b>\n- hebrew <-> arabic: שלום\n",
+ "h": "ed0f41db00a6",
+ "problems": []
+}

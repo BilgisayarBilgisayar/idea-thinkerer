@@ -1,0 +1,158 @@
+{
+ "kind": "project",
+ "target": "Demo",
+ "title": "Photo drawer",
+ "subtitle": "",
+ "top": [
+  "import",
+  "albums",
+  "search",
+  "backup"
+ ],
+ "parts": [
+  {
+   "id": "import",
+   "name": "Import",
+   "line": "copies the camera's card, once",
+   "note": "",
+   "code": [
+    "app/import/"
+   ],
+   "parent": "",
+   "children": [],
+   "depth": 0,
+   "hue": "cobalt",
+   "own": "cobalt",
+   "done": 0,
+   "total": 0,
+   "steps": [],
+   "extra": []
+  },
+  {
+   "id": "albums",
+   "name": "Albums",
+   "line": "your photos, sorted by you",
+   "note": "",
+   "code": [
+    "app/albums/"
+   ],
+   "parent": "",
+   "children": [
+    "faces",
+    "trips"
+   ],
+   "depth": 0,
+   "hue": "pink",
+   "own": "pink",
+   "done": 0,
+   "total": 0,
+   "steps": [],
+   "extra": []
+  },
+  {
+   "id": "faces",
+   "name": "Who is in it",
+   "line": "names you gave, kept here",
+   "note": "",
+   "code": [],
+   "parent": "albums",
+   "children": [],
+   "depth": 1,
+   "hue": "pink",
+   "own": "sun",
+   "done": 0,
+   "total": 0,
+   "steps": [],
+   "extra": []
+  },
+  {
+   "id": "trips",
+   "name": "Trips",
+   "line": "photos by place and date",
+   "note": "",
+   "code": [],
+   "parent": "albums",
+   "children": [],
+   "depth": 1,
+   "hue": "pink",
+   "own": "mint",
+   "done": 0,
+   "total": 0,
+   "steps": [],
+   "extra": []
+  },
+  {
+   "id": "search",
+   "name": "Search",
+   "line": "finds a photo by words and date",
+   "note": "",
+   "code": [],
+   "parent": "",
+   "children": [],
+   "depth": 0,
+   "hue": "sun",
+   "own": "sun",
+   "done": 0,
+   "total": 0,
+   "steps": [],
+   "extra": []
+  },
+  {
+   "id": "backup",
+   "name": "Backup",
+   "line": "a second copy on a disk of yours",
+   "note": "never deletes; it only adds",
+   "code": [],
+   "parent": "",
+   "children": [],
+   "depth": 0,
+   "hue": "mint",
+   "own": "mint",
+   "done": 0,
+   "total": 0,
+   "steps": [],
+   "extra": []
+  }
+ ],
+ "connections": [
+  {
+   "a": "import",
+   "b": "albums",
+   "label": "adds the new photos",
+   "note": "",
+   "both": false
+  },
+  {
+   "a": "albums",
+   "b": "search",
+   "label": "tells it what is new",
+   "note": "",
+   "both": false
+  },
+  {
+   "a": "albums",
+   "b": "backup",
+   "label": "copies each new photo",
+   "note": "at night",
+   "both": false
+  },
+  {
+   "a": "faces",
+   "b": "search",
+   "label": "names to look for",
+   "note": "",
+   "both": true
+  }
+ ],
+ "whole": {
+  "done": 0,
+  "total": 0
+ },
+ "loose": [],
+ "look": "board",
+ "editable": false,
+ "draft": null,
+ "text": "# Map: Photo drawer\n\n## Parts\n- import: Import | copies the camera's card, once\n  code: app/import/\n- albums: Albums | your photos, sorted by you\n  code: app/albums/\n  - faces: Who is in it | names you gave, kept here\n  - trips: Trips | photos by place and date\n- search: Search | finds a photo by words and date\n- backup: Backup | a second copy on a disk of yours\n  note: never deletes; it only adds\n\n## Connections\n- import -> albums: adds the new photos\n- albums -> search: tells it what is new\n- albums -> backup: copies each new photo | at night\n- faces <-> search: names to look for\n",
+ "h": "65211ee9e607",
+ "problems": []
+}

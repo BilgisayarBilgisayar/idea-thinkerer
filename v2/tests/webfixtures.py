@@ -21,7 +21,9 @@ from pathlib import Path
 from typing import Any, Literal, NotRequired, Required, Union, get_args, get_origin, get_type_hints
 
 from thinkerer import web
+from thinkerer.store.work import Step, parse_progress
 from thinkerer.web import site
+from thinkerer.web.views import map as mapview
 
 WEB = support.CODE / "web"
 SHAPES_FILE = WEB / "fixtures" / "SHAPES.json"
@@ -204,6 +206,187 @@ BUILDERS: dict[str, Callable[[], dict[str, Any]]] = {
 }
 
 
+# ---- the made-up maps (step 77) -----------------------------------------------------------------
+
+RECIPES = """# Map: Recipe box
+
+## Parts
+- shelf: Recipe shelf | your recipes, by when you cooked them
+  code: app/shelf/
+  note: only your own recipes; nothing is fetched from the web
+- kitchen: Cooking view | one recipe, step by step
+  - reader: Step reader | big type, tap to go on
+    code: app/cook/reader.py
+  - timers: Timers | several at once, each with its name
+- shopping: Shopping list | what a week of meals needs
+  - merge: Adding up | one line for each thing you need
+  - aisles: Aisles | in the order of your shop
+- store: Storage | keeps everything on this PC
+  code: app/store.py
+
+## Connections
+- shelf -> reader: opens a recipe
+- reader -> timers: starts a timer | when a step names a time
+- shelf -> merge: sends the week's meals
+- merge -> aisles: hands on the list
+- store <-> shelf: keeps the recipes
+"""
+
+RECIPE_PLAN = """State: ACTIVE
+- [x] 01 A shelf that lists your recipes (about 8% of a window) done 2026-12-02 (part: shelf)
+- [x] 02 Keep recipes on this PC: `app/store.py` (part: store)
+- [x] 03 Read one step at a time (part: reader)
+- [ ] 04 Timers that can run side by side (part: timers)
+- [ ] 05 Add up the week's shopping (part: merge)
+- [ ] 06 (Optional) Sort the list by your shop's aisles (part: aisles)
+- [ ] 07 Tidy up and write the manual
+"""
+
+PHOTOS = """# Map: Photo drawer
+
+## Parts
+- import: Import | copies the camera's card, once
+  code: app/import/
+- albums: Albums | your photos, sorted by you
+  code: app/albums/
+  - faces: Who is in it | names you gave, kept here
+  - trips: Trips | photos by place and date
+- search: Search | finds a photo by words and date
+- backup: Backup | a second copy on a disk of yours
+  note: never deletes; it only adds
+
+## Connections
+- import -> albums: adds the new photos
+- albums -> search: tells it what is new
+- albums -> backup: copies each new photo | at night
+- faces <-> search: names to look for
+"""
+
+GARDEN = """# Map: Garden planner
+
+## Parts
+- beds: Beds | where each bed is and how big
+- plants: Plants | what likes what, and when to sow
+- calendar: Calendar | what to do this week
+- journal: Journal | what grew well last year
+
+## Connections
+- beds -> calendar: what is planted where
+- plants -> calendar: when to sow and pick
+- journal -> plants: what to try again
+"""
+
+BROKEN = """# Map: Budget
+
+## Parts
+- accounts: Accounts | where the money is
+this line is prose, not a part
+- accounts: Twice | the same id again
+
+## Connections
+- accounts -> goals: fills
+"""
+
+
+def _plan(text: str) -> list[Step]:
+    return parse_progress(text).steps
+
+
+def _wide() -> str:
+    groups = {"desk": "Front desk", "rooms": "Rooms", "events": "Events", "money": "Money"}
+    inside = ["Bookings", "Members", "Reminders", "Reports", "Keys", "Messages"]
+    lines = ["# Map: Community house", "", "## Parts"]
+    for key, name in groups.items():
+        lines.append(f"- {key}: {name} | everything about the {name.lower()}")
+        lines += [f"  - {key}-{n.lower()}: {n} | {n.lower()} of the {name.lower()}" for n in inside[:5]]
+    lines += ["- paper: Paper forms | what still comes by hand", "- screen: Hall screen | today's plan by the door",
+              "", "## Connections", "- desk -> rooms: books a room", "- rooms -> events: holds", "- events -> money: sends bills",
+              "- desk-members -> money-reports: pays yearly", "- rooms-keys -> desk-reminders: asks back", "- paper -> desk: typed in",
+              "- events -> screen: shows today"]
+    return "\n".join(lines) + "\n"
+
+
+def _deep() -> str:
+    levels = [("town", "Town", "every map you keep"), ("street", "Street", "one part of the town"),
+              ("house", "House", "one address on the street"), ("floor", "Floor", "one storey of the house"),
+              ("room", "Room", "one room, with its things")]
+    lines = ["# Map: Home inventory", "", "## Parts"]
+    lines += [f"{'  ' * k}- {pid}: {name} | {line}" for k, (pid, name, line) in enumerate(levels)]
+    lines += ["        - shelf: Shelf | what stands on it", "- search: Search | where did I put it",
+              "", "## Connections", "- shelf -> search: tells what is there", "- room -> search: asks"]
+    return "\n".join(lines) + "\n"
+
+
+LOOP = """# Map: Study loop
+
+## Parts
+- read: Read | a chapter at a time
+- quiz: Quiz | questions about what you read
+- review: Review | what you got wrong, again
+
+## Connections
+- read -> quiz: makes questions from
+- quiz -> review: hands on the wrong ones
+- review -> read: sends you back to
+"""
+
+LONG = """# Map: A very long name for an app that keeps the minutes of a neighbourhood association and more
+
+## Parts
+- minutes: The minutes of every meeting of the association, with who was there and what was decided about what | a line that goes on and on so that we see how a card wraps a very long explanation of one single part
+  code: app/minutes/very/long/folder/names/that/keep/going/and/going/minutes_of_every_meeting.py
+  note: Donaudampfschifffahrtsgesellschaftskapitaensmuetzenhersteller is one word, and it has to break
+- decisions: Entscheidungsbeschlussvorlagenverwaltungsprogrammbestandteil | Donaudampfschifffahrtsgesellschaftskapitaensmuetzenhersteller
+
+## Connections
+- minutes -> decisions: every single decision that was taken at the meeting is copied there word for word | including the votes against it and the names of those who abstained
+"""
+
+ODD = """# Map: <b>Odd</b> names
+
+## Parts
+- html: <script>alert(1)</script> | <img src=x onerror=alert(2)> & "quotes"
+- constructor: constructor | a part whose id is a word of JavaScript
+- hebrew: \u05e9\u05dc\u05d5\u05dd \u05e2\u05d5\u05dc\u05dd | \u05de\u05e4\u05d4 \u05e9\u05dc \u05d4\u05d1\u05d9\u05ea
+- arabic: \u0645\u0643\u062a\u0628\u0629 | \u0643\u062a\u0628\u064a
+- emoji: \U0001F3B9 Keys \U0001F600 | pictures in a name
+
+## Connections
+- html -> constructor: </script><b>bold</b>
+- hebrew <-> arabic: \u05e9\u05dc\u05d5\u05dd
+"""
+
+
+def _maps() -> dict[str, Callable[[], dict[str, Any]]]:
+    def made(text: str, steps: str | None = None, **more: Any) -> Callable[[], dict[str, Any]]:
+        def build() -> dict[str, Any]:
+            data = mapview.map_data(text, None if steps is None else _plan(steps), **{"target": "Demo", "kind": "project", **more})
+            return dict(data)
+        return build
+
+    extra: dict[str, list[mapview.MapExtra]] = {"reader": [
+        {"title": "In the guide book", "text": "It shows **one step** at a time, in big type."},
+        {"title": "Calls made here", "text": "", "items": [
+            {"text": "Step 03: **no swiping**, a tap goes on", "note": "Made up for this picture.",
+             "button": {"label": "Reverse this", "action": "call.reverse", "target": "Demo", "fields": {"call": "03-1"}}}]}]}
+    changed = (RECIPES.replace("Timers | several", "Kitchen timers | several").replace("- store <-> shelf: keeps the recipes\n", "")
+               .replace("- store: Storage", "  - pantry: Pantry | what you already have\n- store: Storage"))
+    work = {"kind": "build", "subtitle": "Recipe box, next version", "editable": True}
+    return {
+        "map-build": made(RECIPES, RECIPE_PLAN, **work, extra=extra),
+        "map-project": made(PHOTOS),
+        "map-rough": made(GARDEN, kind="rough"),
+        "map-draft": made(changed, RECIPE_PLAN, **work, current=RECIPES),
+        "map-broken": made(BROKEN, kind="build", editable=True, title="Budget", current=GARDEN),
+        "map-one": made("# Map: Tally\n\n## Parts\n- tally: Tally | counts what you tap\n", editable=True),
+        "map-deep": made(_deep(), editable=True),
+        "map-wide": made(_wide()),
+        "map-loop": made(LOOP),
+        "map-long-names": made(LONG, editable=True),
+        "map-odd-names": made(ODD, editable=True),
+    }
+
+
 # ---- writing ------------------------------------------------------------------------------------
 
 def _json(value: object) -> str:
@@ -214,7 +397,7 @@ def wanted() -> dict[Path, str]:
     """Every file this writes, with what it would hold."""
     shapes = shapes_of(view_types())
     out = {SHAPES_FILE: _json(shapes), VIEWS_FILE: types_of(shapes)}
-    for name, build in BUILDERS.items():
+    for name, build in {**BUILDERS, **_maps()}.items():
         value = build()
         wrong = problems(value, TYPES[name.partition("-")[0]], shapes)
         if wrong:

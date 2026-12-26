@@ -1,0 +1,95 @@
+{
+ "kind": "project",
+ "target": "Demo",
+ "title": "Study loop",
+ "subtitle": "",
+ "top": [
+  "read",
+  "quiz",
+  "review"
+ ],
+ "parts": [
+  {
+   "id": "read",
+   "name": "Read",
+   "line": "a chapter at a time",
+   "note": "",
+   "code": [],
+   "parent": "",
+   "children": [],
+   "depth": 0,
+   "hue": "cobalt",
+   "own": "cobalt",
+   "done": 0,
+   "total": 0,
+   "steps": [],
+   "extra": []
+  },
+  {
+   "id": "quiz",
+   "name": "Quiz",
+   "line": "questions about what you read",
+   "note": "",
+   "code": [],
+   "parent": "",
+   "children": [],
+   "depth": 0,
+   "hue": "pink",
+   "own": "pink",
+   "done": 0,
+   "total": 0,
+   "steps": [],
+   "extra": []
+  },
+  {
+   "id": "review",
+   "name": "Review",
+   "line": "what you got wrong, again",
+   "note": "",
+   "code": [],
+   "parent": "",
+   "children": [],
+   "depth": 0,
+   "hue": "sun",
+   "own": "sun",
+   "done": 0,
+   "total": 0,
+   "steps": [],
+   "extra": []
+  }
+ ],
+ "connections": [
+  {
+   "a": "read",
+   "b": "quiz",
+   "label": "makes questions from",
+   "note": "",
+   "both": false
+  },
+  {
+   "a": "quiz",
+   "b": "review",
+   "label": "hands on the wrong ones",
+   "note": "",
+   "both": false
+  },
+  {
+   "a": "review",
+   "b": "read",
+   "label": "sends you back to",
+   "note": "",
+   "both": false
+  }
+ ],
+ "whole": {
+  "done": 0,
+  "total": 0
+ },
+ "loose": [],
+ "look": "board",
+ "editable": false,
+ "draft": null,
+ "text": "# Map: Study loop\n\n## Parts\n- read: Read | a chapter at a time\n- quiz: Quiz | questions about what you read\n- review: Review | what you got wrong, again\n\n## Connections\n- read -> quiz: makes questions from\n- quiz -> review: hands on the wrong ones\n- review -> read: sends you back to\n",
+ "h": "3f3a67c72fba",
+ "problems": []
+}

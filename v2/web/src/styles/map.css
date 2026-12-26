@@ -1,0 +1,157 @@
+/* The map's stage (v1's static\map\map.css), and what stands under it. Every rule sits under .mp-stage or .mp-under,
+   so it can't touch the page around them; each look adds its own under .look-NAME (step 78). The data names the
+   colours (data-hue); here each name gets its colour and ink (v1's drawings.HUES). */
+.mp-stage [data-hue=cobalt],.mp-under [data-hue=cobalt]{--h:#2F54EB;--h-ink:#fff}
+.mp-stage [data-hue=sun],.mp-under [data-hue=sun]{--h:#FFC21A;--h-ink:#1A1C29}
+.mp-stage [data-hue=tangerine],.mp-under [data-hue=tangerine]{--h:#FF8F1F;--h-ink:#1A1C29}
+.mp-stage [data-hue=mint],.mp-under [data-hue=mint]{--h:#14B88A;--h-ink:#fff}
+.mp-stage [data-hue=grape],.mp-under [data-hue=grape]{--h:#7B4DFF;--h-ink:#fff}
+.mp-stage [data-hue=pink],.mp-under [data-hue=pink]{--h:#FF5C9A;--h-ink:#fff}
+.mp-stage [data-hue=sky],.mp-under [data-hue=sky]{--h:#2FB0F0;--h-ink:#0D2233}
+.mp-stage [data-hue=lime],.mp-under [data-hue=lime]{--h:#9ED532;--h-ink:#1A1C29}
+
+.mp-stage{--dot:#2A3A60;--string:#8C9AB8;   /* the looks' dots and lines */
+position:relative;height:calc(100vh - 96px);min-height:540px;margin:0 0 18px;border-radius:26px;overflow:hidden;
+background:var(--side);border:1px solid var(--line);color:var(--text)}
+:root.day .mp-stage{--dot:#CDD3E2;--string:#7E879C}
+/* The full window. Below the notices; nothing outside the stage changes, so the page keeps its own scrolling. */
+.mp-stage.big{position:fixed;inset:10px;z-index:15;height:auto;min-height:0;margin:0;box-shadow:0 0 0 100vmax #00000080;overscroll-behavior:contain}
+.mp-stage.broken{display:none}
+.mp-stage button{font:inherit;color:inherit;cursor:pointer}
+.mp-stage :focus-visible{outline:2px solid var(--lamp);outline-offset:3px}
+.mp-stage .world :is(h1,h2,h3){font-family:"Sitka Heading","Sitka Text",Georgia,serif;font-weight:500;margin:0}
+.mp-stage .view{position:absolute;inset:0;overflow:hidden;touch-action:none;cursor:grab;outline:none;user-select:none}
+.mp-stage .view.panning{cursor:grabbing}
+.mp-stage .world{position:absolute;left:0;top:0;transform-origin:0 0}
+.mp-stage .bar{position:absolute;left:14px;right:14px;top:12px;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;
+pointer-events:none;z-index:4}
+.mp-stage .bar>*{pointer-events:auto}
+.mp-stage .where{display:flex;align-items:center;gap:2px;background:color-mix(in srgb,var(--card) 88%,transparent);
+backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:999px;padding:4px 6px;margin:0;min-width:0;overflow:hidden}
+.mp-stage .where a{padding:4px 11px;border-radius:999px;color:var(--mist);text-decoration:none;font-size:13.5px;cursor:pointer;
+white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:2.5em;flex:0 1 auto}
+.mp-stage .where a:hover{color:var(--text)}.mp-stage .where a.here{color:var(--text);font-weight:600;flex-shrink:0;max-width:min(100%,46ch)}
+.mp-stage .where .sep{color:var(--dim);font-size:12px;white-space:pre}
+.mp-stage .depth-slot{margin-left:auto;flex:none}
+.mp-stage .zoom{flex:none;display:flex;gap:4px;background:color-mix(in srgb,var(--card) 88%,transparent);backdrop-filter:blur(8px);
+border:1px solid var(--line);border-radius:999px;padding:4px}
+.mp-stage .zoom button{border:0;background:none;border-radius:999px;min-width:32px;height:30px;padding:0 11px;color:var(--mist);font-size:14px;white-space:nowrap}
+.mp-stage .zoom button:hover{background:var(--act-bg);color:var(--act-fg)}
+.mp-stage .zoom button[aria-pressed="true"]{background:var(--act-bg);color:var(--act-fg)}
+.mp-stage .depth{display:flex;align-items:center;gap:9px;background:color-mix(in srgb,var(--card) 88%,transparent);
+backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:999px;padding:4px 14px;height:40px;font-size:13.5px;color:var(--mist)}
+.mp-stage .depth label{font-weight:400;display:inline;margin:0}
+.mp-stage .depth input{width:96px;margin:0;padding:0;accent-color:var(--lamp);cursor:pointer;background:none;border:0}
+.mp-stage .depth output{min-width:1ch;color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+.mp-stage .hint{position:absolute;left:18px;bottom:14px;margin:0;max-width:max(12ch,calc(50% - 280px));font-size:13px;line-height:1.35;color:var(--dim);
+transition:opacity .6s;pointer-events:none}
+.mp-stage .hint.gone{opacity:0}
+.mp-stage .dock{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;align-items:center;gap:4px;margin:0;
+background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 4px 4px 14px;font-size:13.5px;
+box-shadow:0 6px 24px #0000002e;z-index:4;white-space:nowrap}
+.mp-stage .dock span{color:var(--dim);margin-right:4px}
+.mp-stage .dock [data-look-pick]{border:0;background:none;padding:5px 13px;border-radius:999px;color:var(--mist);white-space:nowrap}
+.mp-stage .dock [data-look-pick]:hover{color:var(--text)}
+.mp-stage .dock [data-look-pick].on{background:var(--act-bg);color:var(--act-fg)}
+.mp-stage .toast{position:absolute;left:50%;bottom:66px;transform:translate(-50%,10px);background:var(--act-bg);color:var(--act-fg);
+padding:8px 16px;border-radius:999px;font-size:13.5px;opacity:0;transition:opacity .25s,transform .25s;pointer-events:none;z-index:6}
+.mp-stage .toast:empty{display:none}
+
+/* the card of the part you opened, and its forms */
+.mp-stage .panel{position:absolute;top:12px;right:12px;bottom:12px;width:372px;max-width:calc(100% - 24px);background:var(--card);
+border:1px solid var(--line);border-radius:22px;overflow:hidden;transform:translateX(calc(100% + 30px));
+transition:transform .42s cubic-bezier(.3,.7,.2,1),visibility .42s;z-index:5;overflow-wrap:anywhere;visibility:hidden}
+.mp-stage .panel.open{transform:none;visibility:visible;transition:transform .42s cubic-bezier(.3,.7,.2,1)}   /* visible at once; hidden only when it has slid out */
+.mp-stage .mp-scroll{height:100%;overflow:auto;padding:20px 22px 24px}
+.mp-stage .close{position:absolute;top:14px;right:14px;border:0;background:var(--card2);width:30px;height:30px;border-radius:50%;
+color:var(--mist);font-size:17px;line-height:1}
+.mp-stage .path{font-size:12.5px;color:var(--mist);padding-right:36px}
+.mp-stage .path a{color:inherit;cursor:pointer;text-decoration:none}
+.mp-stage .path a:hover{color:var(--text);text-decoration:underline}
+.mp-stage .mp-about h2{font-family:"Sitka Display","Sitka Heading",Georgia,serif;font-size:31px;line-height:1.05;font-weight:600;margin:6px 0 0;padding-right:28px}
+.mp-stage .mp-about .line{font-family:"Sitka Text",Georgia,serif;font-size:16px;line-height:1.45;margin:8px 0 0}
+.mp-stage .sw{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--h);margin-right:7px;vertical-align:1px}
+.mp-stage .prog{display:flex;align-items:center;gap:10px;margin:14px 0 0;font-size:14px;color:var(--mist)}
+.mp-stage .prog b{color:var(--text);font-weight:600}
+.mp-stage .keep{margin:14px 0 0;background:color-mix(in srgb,var(--lamp) 14%,var(--card));border-radius:14px;padding:10px 13px;
+font-family:"Sitka Text",Georgia,serif;font-size:15px;line-height:1.45}
+.mp-stage .keep small{display:block;font-family:"Segoe UI Variable Text","Segoe UI",sans-serif;font-size:12px;color:var(--lamptext);font-weight:600}
+.mp-stage .mp-about h3{font-family:"Segoe UI Variable Text","Segoe UI",sans-serif;font-size:13px;font-weight:600;color:var(--mist);margin:18px 0 7px}
+.mp-stage .mp-about ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px}
+.mp-stage .mp-about li{font-size:14px;line-height:1.4}
+.mp-stage .links a{display:block;padding:7px 10px;border-radius:12px;background:var(--card2);color:var(--text);text-decoration:none;cursor:pointer;border-left:3px solid var(--h)}
+.mp-stage .links a:hover{background:color-mix(in srgb,var(--h,var(--tide)) 18%,var(--card2))}
+.mp-stage .links small{display:block;color:var(--mist);font-size:12.5px}
+.mp-stage .links .dir{color:var(--dim);font-size:12px;margin-right:4px}
+.mp-stage .chips{display:flex;flex-wrap:wrap;gap:6px}
+.mp-stage .chips a{padding:4px 11px;border-radius:999px;background:color-mix(in srgb,var(--h) 22%,var(--card2));color:var(--text);
+text-decoration:none;font-size:13.5px;cursor:pointer}
+.mp-stage .mp-about .steps li{display:grid;grid-template-columns:20px 26px minmax(0,1fr);align-items:baseline;color:var(--mist)}
+.mp-stage .mp-about .steps li.done{color:var(--text)}.mp-stage .steps .ck{color:var(--tide);font-weight:700}
+.mp-stage .steps .n{font-variant-numeric:tabular-nums;font-size:12.5px;color:var(--dim)}
+.mp-stage .steps em{font-style:normal;font-size:12px;color:var(--dim)}
+.mp-stage .mp-about code{font:12.5px/1.4 Consolas,monospace;background:var(--card2);border-radius:7px;padding:2px 7px}
+.mp-stage .note{font-size:13px;color:var(--mist);margin:4px 0 6px}
+.mp-stage .mp-about .md{font-size:14.5px;line-height:1.55}.mp-stage .mp-about .md p{margin:4px 0}
+.mp-stage .mp-forms{margin-top:20px;border-top:1px solid var(--line)}
+.mp-stage .mp-forms details{margin-top:14px}
+.mp-stage .mp-forms summary{font-weight:600;font-size:14px;cursor:pointer}
+.mp-stage .mp-forms form{margin:0 0 6px}
+.mp-stage .mp-forms textarea{min-height:64px;font-size:15px}
+.mp-stage .mp-forms input[type=text],.mp-stage .mp-forms select,.mp-stage .mp-forms textarea{border-radius:10px;padding:7px 10px}
+.mp-stage .mp-line{margin:10px 0;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.mp-stage .mp-line p{font-size:13px;margin:0 0 6px}
+.mp-stage .mp-line input[type=text]{margin-bottom:6px}
+
+.mp-stage .moon .disc{stroke-width:1.3}
+
+/* the plain look: a list that scrolls, under the bar and above the dock */
+.mp-stage.plain .view{overflow:auto;touch-action:auto;cursor:auto;user-select:text}
+.mp-stage.plain .world{position:static;padding:68px 24px 76px}
+.mp-stage.plain.has-sheet .world{padding-right:406px}
+.mp-stage.plain .zoom [data-zoom=out],.mp-stage.plain .zoom [data-zoom=in],.mp-stage.plain .depth-slot{display:none}
+.mp-stage.plain .zoom{margin-left:auto}
+.mp-stage .mp-plain{max-width:76ch;margin:0 auto;overflow-wrap:anywhere}
+.mp-stage .mp-plain h2{font-size:28px;line-height:1.15}
+.mp-stage .mp-sub{color:var(--mist);margin:2px 0 0}
+.mp-stage .mp-plain ul{list-style:none;margin:8px 0 0;padding:0}
+.mp-stage .mp-plain ul ul{margin:6px 0 0 8px;padding-left:16px;border-left:1px solid var(--line)}
+.mp-stage .mp-plain li{margin:0 0 6px}
+.mp-stage .mp-entry{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:10px;padding:8px 12px;border-radius:14px;
+background:var(--card2);border-left:4px solid var(--h)}
+.mp-stage .mp-entry a{color:var(--text);font-weight:600;text-decoration:none}
+.mp-stage .mp-entry a:hover{text-decoration:underline}
+.mp-stage .mp-entry a[aria-current]{color:var(--lamptext)}
+.mp-stage .mp-entry p{grid-column:2/-1;margin:0;color:var(--mist);font-size:13.5px}
+.mp-stage .mp-count{grid-column:3;color:var(--mist);font-size:12.5px;white-space:nowrap}
+
+.mp-stage.has-sheet .zoom{margin-right:396px}
+.mp-stage.has-sheet .dock{left:calc(50% - 198px)}       /* centred in what the card leaves free */
+.mp-stage.has-sheet .hint{opacity:0}
+
+/* under the map, and over it the changes you haven't saved */
+.mp-under{max-width:860px;overflow-wrap:anywhere}
+.mp-under summary{font-weight:600;cursor:pointer}
+.mp-under .card h2{margin-bottom:6px}
+.mp-under .draft{border:1.5px solid var(--lamp)}
+.mp-under .draft form{display:inline-flex}
+.mp-under .mp-problems{border:1.5px solid var(--bad)}
+.mp-under pre{white-space:pre-wrap}
+.mp-under textarea[name=text]{font:13.5px/1.5 "Cascadia Mono",Consolas,monospace}
+.mp-under .mp-loose ul{margin:0;padding-left:0;list-style:none}
+.mp-under .mp-loose em{font-style:normal;color:var(--dim);font-size:12.5px}
+
+@media (max-width:1180px){.mp-stage.has-sheet .depth label{display:none}}
+@media (max-width:1100px){.mp-stage .hint{display:none}}
+@media (max-width:760px){
+.mp-stage.has-sheet .dock{left:50%}
+.mp-stage{border-radius:20px;height:calc(100vh - 60px)}
+.mp-stage .panel{top:auto;left:8px;right:8px;bottom:8px;width:auto;height:58%;transform:translateY(calc(100% + 20px))}
+.mp-stage .dock{bottom:10px;font-size:12.5px;padding:3px}.mp-stage .dock span{display:none}
+.mp-stage .dock [data-look-pick]{padding:4px 10px}
+.mp-stage .bar{flex-wrap:wrap}.mp-stage .where a{padding:3px 8px;font-size:12.5px}
+.mp-stage .zoom button[data-zoom="home"]{display:none}
+.mp-stage.has-sheet .zoom{margin-right:0}
+.mp-stage.plain.has-sheet .world{padding-right:24px;padding-bottom:64%}
+}
+@media (prefers-reduced-motion:reduce){.mp-stage *{transition:none!important;animation:none!important}}

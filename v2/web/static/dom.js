@@ -150,8 +150,10 @@ function children(tree) {
 function properties(node, record, tree, fresh, before) {
     if (isTick(tree)) {
         const want = attrOf(tree, "checked") !== undefined;
-        if (fresh || before?.checked === record.checked || before?.checked === want)
+        const follows = fresh || before?.checked === record.checked || before?.checked === want;
+        if (follows)
             node.checked = want;
+        record.crossed = !follows && (record.crossed || want !== record.checked);
         record.checked = want;
     }
     if (isBox(tree)) {
@@ -161,6 +163,8 @@ function properties(node, record, tree, fresh, before) {
         if (want !== null) {
             if (follows)
                 node.value = want;
+            record.crossed = !follows && (record.crossed || want !== record.given);
+            record.given = want;
             record.value = follows ? node.value : want;
         }
         else if (tree.tag.toLowerCase() === "select" && follows) {
@@ -179,7 +183,7 @@ function properties(node, record, tree, fresh, before) {
 }
 const AS_PROPERTY = new Set(["open"]);
 function update(node, tree, fresh, doc) {
-    const record = drawn.get(node) ?? { tree, value: null, checked: null, open: null, listeners: new Map() };
+    const record = drawn.get(node) ?? { tree, value: null, given: null, crossed: false, checked: null, open: null, listeners: new Map() };
     drawn.set(node, record);
     const old = fresh ? null : record.tree;
     const control = node;
@@ -311,6 +315,18 @@ export function changed(form, before) {
             return false;
         return (now.value !== was.value && now.value !== record?.value) || (now.checked !== was.checked && now.checked !== record?.checked);
     });
+}
+/** The page has other words now for a box you changed: yours were written on the old ones. */
+export function crossed(form) {
+    return boxes(form).some((box) => drawn.get(box)?.crossed === true);
+}
+/** You have been told, or did it yourself. */
+export function uncross(form) {
+    for (const box of boxes(form)) {
+        const record = drawn.get(box);
+        if (record !== undefined)
+            record.crossed = false;
+    }
 }
 /** What was typed is done with: every box is as it was drawn, so that it follows the next drawing again. */
 export function forget(form) {

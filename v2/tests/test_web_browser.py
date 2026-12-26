@@ -1,5 +1,6 @@
 """The base in a real browser (step 72): a made-up page types, sends, is refused and goes Back in Edge, and says what it
-saw. The page tests run on a small page of their own; here are the things in which a real one could differ from it."""
+saw. The page tests run on a small page of their own; here are the things in which a real one could differ from it.
+The map is used the same way (step 77): dragged, zoomed, gone into and back, typed into."""
 import support
 
 import json
@@ -12,6 +13,7 @@ from html import unescape
 from acceptance.test_step72 import EDGE, in_edge
 from thinkerer.context import Context
 from thinkerer.web import server, site
+from thinkerer.web.views import map as mapview
 
 STATIC = support.CODE / "web" / "static"
 
@@ -94,6 +96,115 @@ drive().catch((e) => { saw.error = String(e); }).finally(() => {
 });
 """
 
+MAP = ("# Map: Films\n\n## Parts\n- lib: Library | your films\n- dl: Downloads | gets each file\n  - engine: Engine | resumes\n"
+       "  - rules: Rules | quiet hours\n\n## Connections\n- lib -> engine: sends what to get\n")
+
+# The real app page and its map, with a look that uses the stage's pointer camera (none does before step 78).
+MAP_PAGES = r"""
+import { el, mount } from "./dom.js";
+import { register } from "./map/looks.js";
+import { appPage } from "./pages/app.js";
+export const pages = { app: appPage };
+export const side = null;
+
+const loads = Number(sessionStorage.getItem("loads") ?? 0) + 1;
+sessionStorage.setItem("loads", String(loads));
+const saw = {};
+let pan = null;
+const boxes = (api) => {
+  pan = api.pan({ min: 0.3, max: 1.8 });
+  const link = (id, at, part, y) => el("a", { id, href: "#", "data-in": at, "data-part": part,
+    css: { position: "absolute", left: "200px", top: y + "px", width: "200px" } }, id);
+  const draw = () => mount(api.world, [link("to-engine", "", "engine", 100), link("into-dl", "dl", "", 160)], api.tools.doc);
+  return { hint: "made up", show: draw, home: () => {}, update: draw, close: () => {} };
+};
+
+const $ = (sel) => document.querySelector(sel);
+const until = async (what, true_) => {
+  for (let i = 0; i < 400; i++) { if (true_()) return; await new Promise((r) => setTimeout(r, 5)); }
+  throw new Error("waited in vain for: " + what);
+};
+const query = () => location.search;
+const where = () => $(".where").textContent.replace(/\s+/g, " ").trim();
+const open = () => $(".panel").classList.contains("open");
+const mouse = (on, type, x, y, more = {}) => on.dispatchEvent(new (type.startsWith("pointer") ? PointerEvent : MouseEvent)(type,
+  { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, pointerId: 7, detail: 1, ...more }));
+const click = (on) => { mouse(on, "pointerdown", 5, 5); mouse(on, "pointerup", 5, 5); mouse(on, "click", 5, 5); };
+
+async function drive() {
+  await until("the map", () => $(".mp-stage .mp-plain") !== null);
+  register("palace", boxes);
+  register("board", boxes);
+  click($('[data-look-pick="palace"]'));
+  await until("the look", () => $("#to-engine") !== null);
+
+  const link = $("#to-engine");
+  const before = { ...pan.cam };
+  mouse(link, "pointerdown", 300, 200);
+  mouse(link, "pointermove", 330, 220);
+  mouse(link, "pointermove", 360, 240);
+  mouse(link, "pointerup", 360, 240);
+  mouse(link, "click", 360, 240);
+  saw.drag = { moved: [pan.cam.x - before.x, pan.cam.y - before.y], url: query(), card: open() };
+
+  const world = () => $(".world").getBoundingClientRect();
+  const under = () => ({ x: (400 - world().left) / pan.cam.k, y: (300 - world().top) / pan.cam.k });
+  const was = under(), k = pan.cam.k;
+  const passed = $(".view").dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, clientX: 400, clientY: 300, deltaY: -300 }));
+  saw.wheel = { closer: pan.cam.k > k, stays: Math.abs(under().x - was.x) < 1 && Math.abs(under().y - was.y) < 1, page: passed };
+
+  const k2 = pan.cam.k, finger = (type, id, x) => mouse($(".view"), type, x, 300, { pointerId: id, pointerType: "touch" });
+  finger("pointerdown", 1, 300); finger("pointerdown", 2, 500); finger("pointermove", 1, 350); finger("pointermove", 2, 450);
+  const half = pan.cam.k / k2;
+  finger("pointerup", 1, 350);
+  const x = pan.cam.x;
+  finger("pointermove", 2, 460); finger("pointerup", 2, 460);
+  saw.pinch = { half: Math.abs(half - 0.5) < 0.001, jump: pan.cam.x - x };
+  const slider = $("#mp-depth");
+  slider.value = "1"; slider.dispatchEvent(new Event("input", { bubbles: true }));
+  saw.slider = [$(".depth output").textContent, localStorage.getItem("map-depth")];
+
+  click($("#into-dl"));
+  await until("inside", () => where() !== "Films");
+  saw.inside = { url: query(), where: where(), loads };
+  history.back();
+  await until("back", () => where() === "Films");
+  saw.back = { url: query(), where: where(), loads: Number(sessionStorage.getItem("loads")) };
+
+  click($("#to-engine"));
+  await until("the card", open);
+  const shown = open();
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }));
+  saw.escape = { open: shown, url: query(), closed: !open() };
+
+  click($("#to-engine"));
+  await until("the card again", open);
+  $(".mp-forms details").open = true;
+  const box = () => $(".panel input[name=line]");
+  const mine = box();
+  mine.focus();
+  mine.select();
+  document.execCommand("insertText", false, "my words");
+  const hash = () => JSON.parse(box().form.getAttribute("data-fields")).h;
+  const old = hash();
+  click($('[data-look-pick="board"]'));                      // posts; the answer brings the page's data again
+  await until("the new data", () => hash() !== old);
+  saw.typed = { value: box().value, same: box() === mine, focus: document.activeElement === mine,
+    renamed: $(".mp-under:not(.over)").textContent.includes("Manners"), newHash: hash() !== old, open: open() };
+
+  [...box().form.elements].find((b) => b.tagName === "BUTTON").click();
+  await until("kept", () => $("#notice").textContent === "Kept.");
+  click($('[data-zoom="big"]'));
+  saw.big = getComputedStyle($(".mp-stage")).position;
+}
+drive().catch((e) => { saw.error = String(e?.stack ?? e); }).finally(() => {
+  const out = document.createElement("pre");
+  out.id = "saw";
+  out.textContent = JSON.stringify(saw);
+  document.body.appendChild(out);
+});
+"""
+
 
 @unittest.skipUnless(EDGE, "Edge isn't on this PC")
 class InEdge(unittest.TestCase):
@@ -152,6 +263,63 @@ class InEdge(unittest.TestCase):
         self.assertEqual(saw["far"], {"address": "/settings#there", "at": True})
         self.assertEqual(saw["top"], 0)
         self.assertEqual(saw["back"], {"path": "/app/Demo", "text": "", "entries": 3})
+        self.assertNotIn("Content Security Policy", said)
+        self.assertNotRegex(said, r"CONSOLE.*(Uncaught|SyntaxError|TypeError)")
+
+    def test_a_map_in_use(self):
+        """M023, M024, U028: in a real browser the map is dragged and zoomed, goes into a part and back without a reload,
+        closes its card with Escape, and keeps what you type while its data comes again."""
+        version = [0]
+        posted = []
+
+        def data():
+            text = MAP.replace("Rules |", f"Manners {version[0]} |" if version[0] else "Rules |")
+            return mapview.map_data(text, None, target="Demo", kind="build", editable=True, look="board")
+
+        def look(ctx, target, fields):
+            posted.append(("look", dict(fields)))
+            version[0] += 1
+            return site.Done("")
+
+        def edit(ctx, target, fields):
+            posted.append(("edit", dict(fields)))
+            return site.Done("Kept.")
+
+        made = site.Site(views={"app": lambda ctx, query: {"map": data()}}, actions={"map.look": look, "map.edit": edit}, attach={},
+                         live=lambda ctx: "1")
+        first = data()["h"]
+        with support.temp_root() as root:
+            for name in ("ideas", "projects/Demo", "state"):
+                (root / "data" / name).mkdir(parents=True)
+            (root / "data" / "projects" / "Demo" / "app.json").write_text(
+                json.dumps({"name": "Demo", "title": "Demo", "kind": "built_here"}), encoding="utf-8")
+            shutil.copytree(STATIC, root / "static")
+            (root / "static" / "pages.js").write_text(MAP_PAGES, encoding="utf-8")
+            running = server.make_server(lambda: Context.load(str(root / "data"), env={}), port=0, site=made, static=root / "static")
+            thread = threading.Thread(target=running.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+            thread.start()
+            try:
+                page, said = in_edge(f"http://127.0.0.1:{running.server_address[1]}/app/Demo?tab=map")
+            finally:
+                running.shutdown()
+                running.server_close()
+                thread.join(5)
+        found = re.search(r'<pre id="saw">(.*?)</pre>', page, re.S)
+        self.assertIsNotNone(found, page[-1500:] + said[-1500:])
+        saw = json.loads(unescape(found[1]))
+        self.assertNotIn("error", saw)
+        self.assertEqual(saw["drag"], {"moved": [60, 40], "url": "?tab=map", "card": False})
+        self.assertEqual(saw["wheel"], {"closer": True, "stays": True, "page": False})
+        self.assertEqual(saw["pinch"], {"half": True, "jump": 10})              # the finger that stays goes on from where it is
+        self.assertEqual(saw["slider"], ["1", "1"])
+        self.assertEqual(saw["inside"], {"url": "?tab=map&in=dl", "where": "Films / Downloads", "loads": 1})
+        self.assertEqual(saw["back"], {"url": "?tab=map", "where": "Films", "loads": 1})
+        self.assertEqual(saw["escape"], {"open": True, "url": "?tab=map", "closed": True})
+        self.assertEqual(saw["typed"], {"value": "my words", "same": True, "focus": True, "renamed": True, "newHash": True, "open": True})
+        self.assertEqual(saw["big"], "fixed")
+        self.assertEqual([name for name, _ in posted], ["look", "look", "edit"])
+        self.assertEqual({k: posted[2][1][k] for k in ("part", "line")}, {"part": "engine", "line": "my words"})
+        self.assertNotEqual(posted[2][1]["h"], first)
         self.assertNotIn("Content Security Policy", said)
         self.assertNotRegex(said, r"CONSOLE.*(Uncaught|SyntaxError|TypeError)")
 
