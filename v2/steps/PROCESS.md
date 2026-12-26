@@ -149,6 +149,7 @@ The brief's estimate is in % of a 5-hour window.
 | 112 | Sonnet, medium | 215,985 | 36 | 8.9 | 8% | yes | 3 failures before green (the type check, a count of kinds in an older test, the stub report). It hadn't seen its tests fail, so the conductor asked for it: of 11 protections taken out, 2 had no test of the step's own. 1 safety doubt fixed (a suggestion that names an app which turned strict: 234,936 tokens, 7 calls, 4.9 min), 3 later ones accepted: such texts can name the app, never show its data |
 | 38 | Sonnet, high | 330,847 | 71 | 22.5 | 8% | yes | `rules.py` 993 lines against the brief's 680 (step 39 moves a third out). All new tests were seen failing first; 3 failures of its own tests and 1 of the type check before green. 59 protections taken out one at a time: 2 had no test. 4 safety doubts, all real: 2 fixed by the same builder (with 2 smaller things: 26 calls, 15.1 min; 78,049 tokens as reported, which looks too low), 2 in SPEC and later steps' notes |
 | 39 | Sonnet, medium | 311,818 | 53 | 23.5 | 5% | yes | `reads.py` 824 lines against the brief's 330, most of it moved out of `rules.py` (993 to 545). Tests seen failing first; 6 of its own failed after the code. 106 protections taken out one at a time: 17 had no test, 2 of them did nothing and went. 4 safety doubts: 3 are notes for steps 42, 45 and 55, 1 is narrowed by step 40. A fifth, one waiting app that holds up all work, fixed by the conductor (about 30 lines, 5 tests) |
+| 40 | Sonnet, high | 303,296 | 135 | 42.9 | 8% | yes | `privacy.py` 404 and `rule_card.py` 359 lines against the brief's 220 and 260: over the 400 lines from which a step is split since G6. 11 errors and 10 failures before the code; 3 failures in the first full suite. 89 protections taken out one at a time: 17 had no test. 4 safety doubts, all real: 3 fixed by the conductor (about 45 lines, 10 tests, 17 protections tried), 1 is a note for step 55 |
 
 Built beside G5 in a second chat (branch `v2-side`, merged on 2026-12-26), all at high effort, so not part of X1:
 
@@ -182,6 +183,7 @@ boundary):
 | 2026-12-26 17:00 (step 111 being built) | 25% | 39% | since 16:22: the end of step 36, step 37 and most of 111, and two other chats |
 | 2026-12-26 17:31 (step 112 being built) | 34% | 40% | |
 | 2026-12-26 18:30 (step 39 being built) | 66% | 45% | since 17:31: the end of step 112, step 38, the merge of `v2-side`, most of step 39, and another chat |
+| 2026-12-26 19:30 (step 40 being built) | 83% | 48% | since 18:30: the end of step 39 with its fix, most of step 40, answers to the user, and another chat |
 
 The G3 group fix took about 5% of the week and 34% of a 5-hour window, for 7 must and 11 should.
 

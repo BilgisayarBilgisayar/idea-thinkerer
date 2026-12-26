@@ -556,12 +556,13 @@ def _run_claude(ctx: Context, owner: lanes.Owner, seq: int, asked: list[int], cf
     try:
         folder.mkdir(parents=True)
         run_spec = (spec if way is None else way.spec)(ctx, owner, asked, cfg, folder)
-        if refused := next((problem for _name, problem in trigger.flow_checks(ctx, run_spec, hooks) if problem), None):
+        still = trigger.last_look(ctx, run_spec, hooks)
+        if refused := still():
             ctx.log.warning("no reply on %s: %s", owner.key, refused)
             _fail(ctx, owner, seq)                      # before Claude is started
             return []
         try:
-            result = world.claude_run(ctx, run_spec, run_cfg, before=reading, watch_user=False)
+            result = world.claude_run(ctx, run_spec, run_cfg, before=reading, watch_user=False, still=still)
         except Exception as err:
             crash = runs.crash_record(kind="reply", title=run_spec.meta["title"], target=owner.name, app=owner.app,
                                       work=None, phase="reply", cost_key="reply", lane="reply", error=err,

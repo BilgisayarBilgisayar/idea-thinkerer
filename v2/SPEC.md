@@ -1072,7 +1072,10 @@ Making it looser shows a confirmation that names what changes ("Gemini will read
 and code", "data files come back into the app's copy") and requires server-verified confirmation
 (`confirmed: true`, stale hash `h`, session token) on `POST /api/act`, never just a browser popup.
 Making it looser is refused (409) while a run is going on that app (preventing a race with the copy's refresh). Making it stricter never
-waits: it is written at once, and a run that is going on the app is stopped, since it started under the looser rules. Neither is ever
+waits: it is written at once, and a run that is going on the app is stopped, since it started under the looser rules. The same goes for every other rule made
+stricter (internet, commands, sites, tools, files never read; not the rules in words), from the page, a card or a Take it back; a rule of
+one piece of work leaves runs on other work alone. `gemini_checks = "never"` is a rule about the app's code: Gemini neither checks nor
+builds that app, strict or not, and only a hand edit of `projects.toml` changes it. Neither direction is ever
 allowed from the phone (E35), and
 "Take it back" (5.10) cannot bypass confirmation to loosen privacy. Only this About switch loosens
 the app: the work rules form and rule-change cards/replies still cannot loosen a strict project

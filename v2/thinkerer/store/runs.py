@@ -38,6 +38,11 @@ COST_KEYS: frozenset[str] = frozenset({
     "design", "reply", "guess", "lineup", "pretend",
     "learn", *EXTRA_COST_KEYS})
 LANES = ("main", "reply")
+RUN_FILES = "run-files"                # state\\run-files\\<run id>\\: one run's own files, gone when it ends
+STOP_FILE = "stop"                     # in it: why the run has to stop now, in the user's words for them
+PRIVATE = "you made its app more private"                # what a stop file says (`stop_live`)
+STRICTER = "you made a rule of its app stricter"
+TAKEN_BACK = "you took back a rule of its app"
 STOPS = ("finished", "wrap-up: ", "killed: ", "error: ")
 ID_RE = re.compile(r"\d{8}-\d{6}-[a-z_]+(-crash)?")
 LABEL_MAX = 100                      # characters of a model id or a program's name (E67)
@@ -456,3 +461,54 @@ def clear_current(ctx: Context, lane: str, run_id: str) -> None:
     cur = read_current(ctx, lane)
     if cur is not None and cur.get("run_id") == run_id:
         files.unlink(path)
+
+
+def _within(path: str, root: Path) -> bool:
+    """Whether `path` is `root` or in it, without regard to case."""
+    try:
+        parts, base = Path(path).resolve().parts, root.resolve().parts
+    except (OSError, ValueError):
+        return False
+    return [p.casefold() for p in parts[:len(base)]] == [p.casefold() for p in base]
+
+
+def live_on(ctx: Context, app: str, work: str | None = None) -> list[str]:
+    """The ids of the live runs on `app`, in either lane: a run that names the app, or that reads in its copy or its
+    records. With `work`, without the runs that name another piece of work."""
+    found = []
+    for lane in LANES:
+        cur = read_current(ctx, lane)
+        if cur is None:
+            continue
+        pid, run_id, reads = cur.get("pid"), cur.get("run_id"), cur.get("reads")
+        if not isinstance(pid, int) or isinstance(pid, bool) or not 0 < pid < 2**31 or not files.pid_alive(pid):
+            continue
+        doing = cur.get("work")
+        if work is not None and isinstance(doing, str) and doing.casefold() != work.casefold():
+            continue
+        folders = [cur.get("cwd"), *(reads if isinstance(reads, list) else [])]
+        named = cur.get("app")
+        if (isinstance(named, str) and named.casefold() == app.casefold()) or any(
+                _within(folder, base / app) for folder in folders if isinstance(folder, str) and folder
+                for base in (ctx.copies, ctx.projects_dir)):
+            found.append(run_id if isinstance(run_id, str) else "")
+    return found
+
+
+def stop_live(ctx: Context, app: str, why: str, work: str | None = None) -> None:
+    """Ask every live run on `app` (`live_on`) to stop: a stop file in the run's own files, which its watcher reads. Every run is
+    tried; the first failure is raised after them."""
+    failed: OSError | None = None
+    for run_id in live_on(ctx, app, work):
+        if not run_id:                                # no id of its own: nothing is written for it
+            continue
+        try:
+            folder = files.safe(ctx.state, f"{RUN_FILES}/{run_id}")
+            if folder.is_dir():
+                files.write_text(folder / STOP_FILE, why)
+        except files.UnsafePath:
+            continue
+        except OSError as err:
+            failed = failed or err
+    if failed is not None:
+        raise failed

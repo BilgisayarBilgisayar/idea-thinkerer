@@ -60,6 +60,7 @@ class Action:
     created_dirs: list[str] = field(default_factory=list)
     timeline: list[dict[str, Any]] = field(default_factory=list)  # [{"app" | "idea": name, "seq": n}]
     answered: bool = False                        # a plain question that a later action built on (take_out)
+    loosens_back: bool = False                    # taking it back would loosen a privacy rule: never offered
 
     def appended(self, seq: int, *, app: str | None = None, idea: str | None = None) -> None:
         """Note a timeline entry this action appended (exactly one of `app` and `idea`)."""
@@ -216,7 +217,7 @@ def _write(ctx: Context, act: Action) -> None:
 
 @contextmanager
 def action(ctx: Context, kind: str, label: str, paths: list[Any], *, app: str | None = None,
-           idea: str | None = None, task: dict[str, Any] | None = None) -> Iterator[Action]:
+           idea: str | None = None, task: dict[str, Any] | None = None, loosens_back: bool = False) -> Iterator[Action]:
     """Record one action: hold the journal lock for the whole `with` block and yield its `Action`.
 
     A body that raises leaves no journal (the exception goes on). Never nest actions (see the module note)."""
@@ -242,7 +243,7 @@ def action(ctx: Context, kind: str, label: str, paths: list[Any], *, app: str | 
         else:
             raise JournalError("Couldn't find a free name for this action; try again")
         act = Action(id=ident, kind=kind, label=label, at=at, app=app,
-                     idea=idea, task=dict(task) if task else None, paths=declared)
+                     idea=idea, task=dict(task) if task else None, paths=declared, loosens_back=loosens_back)
         folder = _action_dir(ctx) / act.id
         try:
             existing_dirs = _snapshot_before(ctx, act, folder)
@@ -333,7 +334,8 @@ def _load(folder: Path) -> Action | None:
         return None
     return Action(id=ident, kind=kind, label=label, at=float(at), app=app, idea=idea, task=task, paths=paths,
                   before=before, after=after, created_dirs=created, timeline=list(entries),
-                  answered=raw.get("answered") is True)
+                  answered=raw.get("answered") is True,
+                  loosens_back=raw.get("loosens_back", False) is not False)      # an odd value: the safer way
 
 
 def _order(act: Action) -> tuple[float, str]:
@@ -406,6 +408,7 @@ def _why_began(ctx: Context, act: Action) -> str | None:
 
 
 BUILT_ON = "A later change built on it"
+ASK_AGAIN = "Use the switch on About: it says what changes."
 
 
 def _built_on(ctx: Context, act: Action) -> bool:
@@ -414,6 +417,8 @@ def _built_on(ctx: Context, act: Action) -> bool:
 
 
 def _why_not(ctx: Context, act: Action) -> str | None:
+    if act.loosens_back:
+        return ASK_AGAIN
     why = _why_began(ctx, act)
     if why:
         return why
@@ -510,11 +515,19 @@ def take_back(ctx: Context, action_id: str) -> list[str]:
         if changed:
             raise JournalError(CHANGED + ", ".join(changed))
         done = _put_files_back(ctx, act, folder)
+        unstopped = False
+        if act.kind in ("privacy", "rule") and act.app:  # what was allowed may not be any more: a run that is going ends
+            try:
+                runs.stop_live(ctx, act.app, runs.PRIVATE if act.kind == "privacy" else runs.TAKEN_BACK)
+            except OSError:
+                unstopped = True
         touched = _remove_entries(ctx, act)
         _remove_created(ctx, act, touched)
         _rmtree(folder)
         _commit(ctx, f"Took back: {act.label}", act, touched)
         _take_out_answered(ctx)
+        if unstopped:
+            raise JournalError("Taken back, but a run that is going couldn't be asked to stop.")
         return sorted(done)
 
 
@@ -551,7 +564,7 @@ def take_out(ctx: Context, action_id: str) -> tuple[list[str], str]:
 
 def _take_out(ctx: Context, act: Action) -> str:
     """`take_out` with the journal lock held: "" when it was taken out, else why not. JournalError for a bad record."""
-    why = _why_began(ctx, act)
+    why = ASK_AGAIN if act.loosens_back else _why_began(ctx, act)
     if why:
         return why
     if _built_on(ctx, act):

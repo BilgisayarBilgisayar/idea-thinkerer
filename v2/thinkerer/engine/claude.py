@@ -41,7 +41,9 @@ if TYPE_CHECKING:
 BASE_FLAGS = ["--output-format", "stream-json", "--verbose", "--restricted", "--strict-mcp-config",
               "--permission-prompts", "none", "--no-session-persistence"]
 
-RUN_FILES = "run-files"
+RUN_FILES = runs.RUN_FILES
+STOP_UNREADABLE = "you asked it to stop (the file that says why can't be read)"
+STOP_UNSAID = "you asked it to stop"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)      # no console flashes up on Windows
 NO_CLAUDE = "error: no claude.exe under .vscode\\extensions"
 NO_ID = "error: no free run id (a run with the same id already exists)"
@@ -408,6 +410,18 @@ def feed(proc: subprocess.Popen[bytes], prompt: str) -> None:
         pass
 
 
+def asked_to_stop(rf: RunFiles) -> str | None:
+    """Why the run was asked to stop: the words of the stop file in its own files (`runs.stop_live`), or None. A file
+    that is there and can't be read is a stop too."""
+    try:
+        words = files.read_bytes(rf.folder / runs.STOP_FILE).decode("utf-8").strip()
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeDecodeError):
+        return STOP_UNREADABLE
+    return words or STOP_UNSAID
+
+
 def stop_process(proc: subprocess.Popen[bytes]) -> None:
     """Make sure the process is gone: wait for it, and if it won't go, kill it harder."""
     try:
@@ -421,12 +435,17 @@ def run(ctx: Context, spec: RunSpec, cfg: Mapping[str, Any], *, before: Reading 
         exe: Sequence[str] | None = None, ubuntu: Mapping[str, Any] | None = None, watch_user: bool = True,
         test_wrap_after: float | None = None, test_kill_after: float | None = None,
         popen: Callable[..., subprocess.Popen[bytes]] = subprocess.Popen, poll: float = 2.0,
-        last_activity: Callable[[], float | None] | None = None) -> RunResult:
+        last_activity: Callable[[], float | None] | None = None,
+        still: Callable[[], str | None] | None = None) -> RunResult:
     """Run and watch (v1's `claude_run.run`). `cfg` is the config the pass gives; `before` the reading the decision used.
     `test_wrap_after` and `test_kill_after` (seconds) force a wrap-up or a kill, for testing.
 
     A run that can't start (no program, Ubuntu not ready, no free run id, a process that won't start) ends with an
-    "error:" stop before anything of it is left behind; those are not tries of the task."""
+    "error:" stop before anything of it is left behind; those are not tries of the task.
+
+    `still` is asked once more when the run is on record as going and before it gets its prompt: a reason ends it
+    ("killed: <reason>") with nothing sent. So what the user changed on the way here is seen by one side or the other:
+    by this look, or by whoever changed it finding the run and leaving it a stop file."""
     started = time.time()
     five_before = before.five_hour.util if before is not None and before.five_hour is not None else None
 
@@ -489,16 +508,28 @@ def run(ctx: Context, spec: RunSpec, cfg: Mapping[str, Any], *, before: Reading 
     gate = gate_state(spec)
     activity_of = last_activity if last_activity is not None else (lambda: activity.last_activity(ctx))
     threads = [threading.Thread(target=stream.read_stdout, args=(out,), daemon=True),
-               threading.Thread(target=stream.read_stderr, args=(err_pipe,), daemon=True),
-               threading.Thread(target=feed, args=(proc, spec.prompt), daemon=True)]
+               threading.Thread(target=stream.read_stderr, args=(err_pipe,), daemon=True)]
+
+    def stop_now() -> None:
+        kill_tree(proc.pid)
+        if state is not None:
+            wsl.stop_runs(state, wsl.to_linux(rf.settings))
+
     try:
         runs.write_current(ctx, spec.lane, {
             "cost_key": spec.kind, **spec.meta, "run_id": run_id, "kind": spec.kind, "log": str(log_path),
-            "started": started, "cwd": str(spec.cwd), "model": spec.model, "effort": spec.effort, "pid": proc.pid,
+            "started": started, "cwd": str(spec.cwd), "reads": [str(spec.cwd), *map(str, spec.add_dirs)],
+            "model": spec.model, "effort": spec.effort, "pid": proc.pid,
             "max_thinking_tokens": lim.max_thinking_tokens, "lane": spec.lane})
+        why = still() if still is not None else None
+        if why is None:
+            threads.append(threading.Thread(target=feed, args=(proc, spec.prompt), daemon=True))
+        else:
+            w.stop = watch.KILLED + why
+            stop_now()
         for thread in threads:
             thread.start()
-        while True:
+        while why is None:
             try:
                 proc.wait(timeout=poll)
                 break
@@ -513,11 +544,10 @@ def run(ctx: Context, spec: RunSpec, cfg: Mapping[str, Any], *, before: Reading 
                     active = False
             with lock:
                 action = watch.tick(lim, w, now, user_active=active, paused=(ctx.data / "PAUSE").exists(),
-                                    test_wrap_after=test_wrap_after, test_kill_after=test_kill_after)
+                                    test_wrap_after=test_wrap_after, test_kill_after=test_kill_after,
+                                    stop_reason=asked_to_stop(rf))
             if action == "kill":
-                kill_tree(proc.pid)
-                if state is not None:
-                    wsl.stop_runs(state, wsl.to_linux(rf.settings))
+                stop_now()
                 break
             if action == "wrap":
                 gate["mode"] = "wrap_up"

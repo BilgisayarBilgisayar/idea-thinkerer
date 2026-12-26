@@ -12,6 +12,7 @@ import json
 import os
 import re
 import tomllib
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -342,20 +343,24 @@ def set_project_value(ctx: "Context", name: str, key: str, value: Any) -> None:
     ending as it is (a multi-line array is replaced whole). The result is read back, and must differ from
     the old file's only in that key, before it replaces the file; AppError, and nothing written, if the
     file is missing, the project isn't in it, or the result doesn't come out right."""
-    _check_key(key)
+    set_project_values(ctx, name, {key: value})
+
+
+def set_project_values(ctx: "Context", name: str, values: Mapping[str, Any]) -> None:
+    """`set_project_value` for several keys in one write: all of them, or none."""
+    for key in values:
+        _check_key(key)
     with ctx.lock("projects-toml"):
-        _set_value(ctx, name, key, value)
+        _set_values(ctx, name, values)
 
 
 def _set_value(ctx: "Context", name: str, key: str, value: Any) -> None:
     """`set_project_value` with the `projects-toml` lock already held by the caller."""
-    raw, nl, bom = _read_file(ctx)
-    lines = raw.replace("\r\n", "\n").split("\n")
-    n = re.escape(name)
-    header = re.compile(rf"^\s*\[\s*projects\s*\.\s*(?:{n}|\"{n}\"|'{n}')\s*\]\s*(#.*)?$")
-    start = next((i for i, x in enumerate(lines) if header.match(x)), None)
-    if start is None:
-        raise AppError(f"{name} isn't in projects.toml.")
+    _set_values(ctx, name, {key: value})
+
+
+def _set_line(lines: list[str], start: int, key: str, value: Any) -> None:
+    """Put `key = value` into the table whose header is `lines[start]`."""
     end = next((i for i in range(start + 1, len(lines)) if re.match(r"^\s*\[", lines[i])), len(lines))
     new = f"{key} = {toml_value(value)}"
     at = next((i for i in range(start + 1, end) if re.match(rf"^\s*{re.escape(key)}\s*=", lines[i])), None)
@@ -381,6 +386,18 @@ def _set_value(ctx: "Context", name: str, key: str, value: Any) -> None:
             except tomllib.TOMLDecodeError:
                 pass
         lines[at:stop + 1] = [new + comment]
+
+
+def _set_values(ctx: "Context", name: str, values: Mapping[str, Any]) -> None:
+    raw, nl, bom = _read_file(ctx)
+    lines = raw.replace("\r\n", "\n").split("\n")
+    n = re.escape(name)
+    header = re.compile(rf"^\s*\[\s*projects\s*\.\s*(?:{n}|\"{n}\"|'{n}')\s*\]\s*(#.*)?$")
+    start = next((i for i, x in enumerate(lines) if header.match(x)), None)
+    if start is None:
+        raise AppError(f"{name} isn't in projects.toml.")
+    for key, value in values.items():
+        _set_line(lines, start, key, value)
     text = nl.join(lines)
     unsafe = AppError("projects.toml couldn't be changed safely, so nothing was changed. Change it by "
                       "hand, or apply the change to this idea only.")
@@ -389,7 +406,7 @@ def _set_value(ctx: "Context", name: str, key: str, value: Any) -> None:
         section = before["projects"][name]
         if not isinstance(section, dict):
             raise unsafe
-        section[key] = _expected(value)
+        section.update({key: _expected(value) for key, value in values.items()})
     except (tomllib.TOMLDecodeError, KeyError, TypeError):
         raise unsafe from None
     if after != before:

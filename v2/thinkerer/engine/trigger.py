@@ -359,6 +359,12 @@ def flow_checks(ctx: Context, spec: RunSpec, hooks: Hooks) -> Iterator[tuple[str
         yield f"{FLOW_CHECK} {n}", problem or None
 
 
+def last_look(ctx: Context, spec: RunSpec, hooks: Hooks) -> Callable[[], str | None]:
+    """The flows' checks of `spec`, to ask once more when its run is about to get its prompt (`claude.run`'s `still`):
+    the first problem, or None."""
+    return lambda: next((problem for _name, problem in flow_checks(ctx, spec, hooks) if problem), None)
+
+
 def check_environment(ctx: Context, spec: RunSpec, player: str, hooks: Hooks, world: World, now: float) -> str | None:
     """E48: the first problem that would make this run fail before it begins, or None. In order: Ubuntu not ready (a run
     in Ubuntu), no agy in Ubuntu (an agy run there), no `claude.exe` (a Claude run on Windows), no agy (an agy run on
@@ -660,7 +666,8 @@ def _execute(ctx: Context, task: Task, phase: Phase, key: str, args: argparse.Na
     def claude_run(s: RunSpec) -> RunResult:
         return world.claude_run(ctx, s, run_cfg, before=reading, ubuntu=side if s.ubuntu else None,
                                 watch_user=not (force or task.keep_going or run_now), test_wrap_after=wrap_after,
-                                test_kill_after=kill_after, last_activity=lambda: world.last_activity(ctx))
+                                test_kill_after=kill_after, last_activity=lambda: world.last_activity(ctx),
+                                still=last_look(ctx, s, hooks))
 
     def keep(record: RunRecord) -> None:
         runs.append(ctx, record)
@@ -690,7 +697,8 @@ def _execute(ctx: Context, task: Task, phase: Phase, key: str, args: argparse.Na
         result = world.agy_run(
             ctx, spec, run_cfg, before=quota.fresh_quota(ctx.state, now, world.gemini_read), model=spec.model, ubuntu=side,
             watch_user=False, five_cap=quota.player_limits(cfg, ctx.settings, task.player, now)["five_hour_cap"],
-            test_wrap_after=wrap_after, test_kill_after=kill_after, read_quota=read_quota)
+            test_wrap_after=wrap_after, test_kill_after=kill_after, read_quota=read_quota,
+            still=last_look(ctx, spec, hooks))
     copy_failed = base is not None and not result.session_id        # the shared start couldn't be copied: not the step's fault
     if base is not None and work is not None:
         try:
@@ -933,12 +941,12 @@ def _warm(p: Pass, now: float) -> None:
 
     def ping(spec: RunSpec) -> RunResult:
         return world.claude_run(ctx, spec, p.cfg, before=reading, ubuntu=world.ubuntu(ctx, now) if spec.ubuntu else None,
-                                watch_user=False)
+                                watch_user=False, still=last_look(ctx, spec, p.hooks))
 
     titles = p.hooks.titles(ctx) if p.hooks.titles is not None else {}
 
     def refused(spec: RunSpec) -> str | None:
-        return next((problem for _name, problem in flow_checks(ctx, spec, p.hooks) if problem), None)
+        return last_look(ctx, spec, p.hooks)()
 
     kept = bases.keep_warm(ctx, p.cfg, reading, run=ping, now=now, titles=titles, settings_of=p.hooks.base_settings,
                            check=refused)

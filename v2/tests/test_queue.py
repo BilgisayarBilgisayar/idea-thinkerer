@@ -597,6 +597,9 @@ class Pick(unittest.TestCase):
         self.assertFalse(queue.gemini_allowed("strict", {}))
         self.assertTrue(queue.gemini_allowed("strict", {"allow_gemini": True}))
         self.assertFalse(queue.gemini_allowed("strict", {"allow_gemini": 1}))
+        for never in ("never", "Never "):              # a rule about the code keeps Gemini from building it too (E41)
+            for privacy in ("normal", "strict"):
+                self.assertFalse(queue.gemini_allowed(privacy, {"allow_gemini": True, "gemini_checks": never}))
 
     def test_balanced(self):
         """G004: the job goes to whichever of Claude and Gemini is further below its own pace line."""
@@ -791,9 +794,11 @@ class Assign(unittest.TestCase):
             self.assertEqual(lone.player, "gemini")
 
     def test_a_final_check_is_never_on_the_writers_family_for_strict_privacy(self):
-        """E19, X037: when Gemini may not read the app, its final check is skipped, not given to Claude."""
+        """E19, E41: when Gemini may not check the app, its final check is skipped, not given to Claude; letting Gemini
+        work on it is not letting it check."""
         with support.temp_root() as root:
-            ctx = context(root, projects={"demo": {"path": "x"}, "ok": {"path": "y", "allow_gemini": True}})
+            ctx = context(root, projects={"demo": {"path": "x", "allow_gemini": True},
+                                          "ok": {"path": "y", "gemini_checks": True}})
             work_folder(ctx, item={"id": "w1", "app": "demo", "builders": ["claude"]})
             work_folder(ctx, app="ok", item={"id": "w1", "app": "ok", "builders": ["claude"]})
             strict, allowed = run_task("a", "final_check", 0, privacy="strict"), \
@@ -829,9 +834,11 @@ class Assign(unittest.TestCase):
             self.assertEqual(task.player, "gemini")
 
     def test_a_strict_check_is_skipped(self):
-        """G032: Gemini never reads a strict app unless allowed, and Claude never checks Claude."""
+        """G032, E41: Gemini checks a strict app only with gemini_checks (allow_gemini alone doesn't do it), and Claude
+        never checks Claude."""
         with support.temp_root() as root:
-            ctx = context(root, projects={"demo": {"path": "x"}, "ok": {"path": "y", "allow_gemini": True}})
+            ctx = context(root, projects={"demo": {"path": "x", "allow_gemini": True},
+                                          "ok": {"path": "y", "gemini_checks": True}})
             work_folder(ctx, item={"id": "w1", "app": "demo", "written_by": {"brief-02": "claude"}})
             work_folder(ctx, app="ok", item={"id": "w1", "app": "ok", "written_by": {"brief-02": "claude"}})
             work_folder(ctx, work="g", item={"id": "g", "app": "demo", "written_by": {"brief-02": "gemini"}})
@@ -873,6 +880,31 @@ class Assign(unittest.TestCase):
 
 
 # ---- holding the other players' jobs -----------------------------------------------------------
+
+class CheckSwitch(unittest.TestCase):
+    """G5 step 40: the checks of a strict app have their own switch."""
+
+    def test_who_may_be_checked(self):
+        """E41: a normal app; a strict one only with exactly true; never with the text of a rule about its code."""
+        self.assertTrue(queue.checks_allowed(None, "normal"))
+        self.assertTrue(queue.checks_allowed({"gemini_checks": False}, "normal"))
+        for settings in (None, {}, {"allow_gemini": True}, {"gemini_checks": 1}, {"gemini_checks": "true"}):
+            self.assertFalse(queue.checks_allowed(settings, "strict"), settings)
+        self.assertTrue(queue.checks_allowed({"gemini_checks": True}, "strict"))
+        for never in ("never", "Never", "NEVER "):
+            for privacy in ("normal", "strict"):
+                self.assertFalse(queue.checks_allowed({"gemini_checks": never}, privacy), (never, privacy))
+
+    def test_never_skips_both_checks_with_its_reason(self):
+        """E41: the check is skipped, not owed, and says which rule."""
+        with support.temp_root() as root:
+            ctx = context(root, projects={"demo": {"path": "x", "gemini_checks": "never"}})
+            work_folder(ctx, item={"id": "w1", "app": "demo", "builders": ["claude"]})
+            plan, final = run_task("a", "plan_check", 0), run_task("b", "final_check", 0)
+            queue.assign_players(ctx, [plan, final], ctx.config, None, NOW, NoRead())
+            why = "a rule about this app's code keeps the other family out"
+            self.assertEqual([(x.player, x.player_why) for x in (plan, final)], [("skip", why)] * 2)
+
 
 class Hold(unittest.TestCase):
     def hold(self, ctx, tasks, force=False, read=None, c=None):

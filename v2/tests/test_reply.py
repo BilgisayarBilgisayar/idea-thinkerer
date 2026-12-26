@@ -1057,5 +1057,26 @@ class Flow(Base):
         self.assertIn("BLOCKED", prompt)
 
 
+class AskedOnceMore(Base):
+    """G5 step 40: the reply about to start is given the checks to ask again."""
+
+    def test_the_run_gets_the_same_checks(self):
+        """E36."""
+        private: list = []
+        seen: list = []
+
+        def claude_run(ctx, spec, cfg, **given):
+            seen.append(given["still"]())
+            private.append(True)
+            seen.append(given["still"]())
+            return RunResult("20270115-090000-reply", "killed: private", NOW, NOW + 1)
+
+        self.send("why?")
+        hooks = trigger.Hooks(env_checks=[lambda c, s: "private" if private else None])
+        reply.run(self.ctx, "demo", hooks, self.world(claude_run=claude_run), lane_wait=0.0)
+        self.assertEqual(seen, [None, "private"])
+        self.assertTrue(self.talk()[-1].get("failed_reply"))
+
+
 if __name__ == "__main__":
     unittest.main()

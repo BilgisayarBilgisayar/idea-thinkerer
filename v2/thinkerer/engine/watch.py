@@ -109,10 +109,13 @@ def _window_end(w: Watch, five: usage.Window | None) -> float | None:
     return five.resets_at if five is not None else w.window_end
 
 
-def kill_reason(lim: Limits, w: Watch, now: float, *, test_kill_after: float | None = None) -> str | None:
-    """Why the run must be killed now (the sentence after "killed: "), or None. The first that holds, in v1's order:
-    no sandbox, a runaway think, the window's end, the 5-hour hard stop, the week's ceiling, a wrap-up that took too
-    long, the kill test timer."""
+def kill_reason(lim: Limits, w: Watch, now: float, *, test_kill_after: float | None = None,
+                stop_reason: str | None = None) -> str | None:
+    """Why the run must be killed now (the sentence after "killed: "), or None. A `stop_reason` first: what the user
+    just pressed (a switch). Else the first that holds, in v1's order: no sandbox, a runaway think, the window's end,
+    the 5-hour hard stop, the week's ceiling, a wrap-up that took too long, the kill test timer."""
+    if stop_reason is not None:
+        return stop_reason
     five, seven = _windows(w, now)
     end = _window_end(w, five)
     left = None if end is None else end - now
@@ -159,7 +162,8 @@ def wrap_reason(lim: Limits, w: Watch, now: float, *, user_active: bool, paused:
 
 
 def tick(lim: Limits, w: Watch, now: float, *, user_active: bool, paused: bool,
-         test_wrap_after: float | None = None, test_kill_after: float | None = None) -> str | None:
+         test_wrap_after: float | None = None, test_kill_after: float | None = None,
+         stop_reason: str | None = None) -> str | None:
     """One check of the run: "kill" (and `w.stop` is "killed: <why>"), "wrap" (the first time only: `w.wrap_started` is
     `now` and `w.stop` is "wrap-up: <why>"), or None. A run that was killed is not checked again."""
     five, _seven = _windows(w, now)
@@ -167,7 +171,7 @@ def tick(lim: Limits, w: Watch, now: float, *, user_active: bool, paused: bool,
         w.window_end = five.resets_at
     if w.stop.startswith(KILLED):
         return None
-    why = kill_reason(lim, w, now, test_kill_after=test_kill_after)
+    why = kill_reason(lim, w, now, test_kill_after=test_kill_after, stop_reason=stop_reason)
     if why is not None:
         w.stop = KILLED + why
         return "kill"

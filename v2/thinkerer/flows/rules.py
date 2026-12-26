@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any
 from ..engine import claude as claude, phases
 from ..engine.patterns import _glob as _glob
 from ..engine.patterns import data_patterns as data_patterns, is_data as is_data
-from ..store import apps, files
+from ..store import apps, files, runs
 from ..store import work as work_store
 # what was here until step 39, offered as before
 from .reads import (FEW_LINKS as FEW_LINKS, FEW_RULES as FEW_RULES, PRIVACY, PUBLISH_DENY as PUBLISH_DENY,
@@ -384,6 +384,30 @@ def _save(ctx: Context, found: _Found, own: Mapping[str, Any], kind: str, before
     files.write_json(found.path, {**found.kept, "rules": dict(own), "history": [*history, entry][-MAX_HISTORY:]})
 
 
+def takes_away(kind: str, before: Any, after: Any) -> bool:
+    """Whether a run that started under `before` may do something that `after` forbids. The user's words are no lock."""
+    if kind == "never_read":
+        return any(item not in before for item in after)
+    if kind in ("sites", "tools"):
+        return any(item not in after for item in before)
+    if kind == "internet":
+        return INTERNET.index(after) > INTERNET.index(before)
+    if kind == "privacy":
+        return bool(after == "strict" != before)
+    return kind == "commands" and bool(before) and not after
+
+
+def _end_looser(ctx: Context, app: str, kind: str, was: Effective, work: str | None) -> None:
+    """After a change: what is running started under the rules before it, so a stricter one ends it (E36), and so does one
+    that can't be read back."""
+    try:
+        stricter = takes_away(kind, was.values[kind], _to_change(ctx, app, work).eff.values[kind])
+    except (RulesUnreadable, RuleError):
+        stricter = True
+    if stricter:
+        runs.stop_live(ctx, app, runs.STRICTER, work)
+
+
 def change(ctx: Context, app: str, kind: str, value: Any, *, work: str | None = None, by: str = "page") -> bool:
     """Save one rule of one work, or of the whole app (`work` None), checked first, with its history; False when nothing
     changed. RuleError, and nothing written, when it isn't allowed. Making an app strict also takes away an open internet
@@ -401,6 +425,7 @@ def change(ctx: Context, app: str, kind: str, value: Any, *, work: str | None = 
             written["internet"] = "packages"
         if entry is None:
             _save(ctx, found, {**found.own, **written}, kind, before, value, by)
+            _end_looser(ctx, app, kind, found.eff, work)
             return True
         for key, new in written.items():                    # the privacy first
             try:
@@ -410,6 +435,7 @@ def change(ctx: Context, app: str, kind: str, value: Any, *, work: str | None = 
                     raise RuleError(str(err)) from err
                 ctx.log.warning("%s: %s stays in projects.toml, which can't be changed there", app, key)
         _save(ctx, found, found.own, kind, before, value, by)
+        _end_looser(ctx, app, kind, found.eff, work)
     return True
 
 
@@ -433,6 +459,7 @@ def reset(ctx: Context, app: str, kind: str, *, work: str | None = None, by: str
             except apps.AppError as err:
                 raise RuleError(str(err)) from err
         _save(ctx, found, {k: v for k, v in found.own.items() if entry or k != kind}, kind, before, None, by)
+        _end_looser(ctx, app, kind, found.eff, work)
     return True
 
 

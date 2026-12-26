@@ -717,6 +717,91 @@ class WholePass(Fixture):
         self.assertIn("propose", out.getvalue())
         self.assertFalse((self.ctx.state / "checks.json").exists())
 
+    def test_a_run_ended_by_the_last_look_doesnt_loop(self) -> None:
+        """E36: the pass ends with it; it is no try, and the next pass waits at the check, going on with the others."""
+        private: list[bool] = []
+
+        def check(ctx: Context, spec: RunSpec) -> str | None:
+            return "private" if private and spec.meta["title"] == "Proposal 0" else None
+
+        def run(ctx: Context, spec: RunSpec, cfg: Any, **kw: Any) -> RunResult:
+            self.runner(ctx, spec, cfg, **kw)
+            private.append(True)
+            why = kw["still"]()
+            return RunResult(f"20270113-13{len(self.runner.calls):02d}00-propose",
+                             f"killed: {why}" if why else "finished", NOW, NOW + 1)
+
+        pool = Pool(t("Proposal 0", target="p0.md"), t("Proposal 1", target="p1.md"))
+        hooks = trigger.Hooks(sources=[pool], env_checks=[check], registry=registry(make_phase(
+            settle=lambda c, k, r: Settled(False, "stopped") if r.stop != "finished" else pool.settle(c, k, r))))
+        self.go(hooks, world(claude_run=run, spawn=self.spawn))
+        self.assertEqual((self.titles(), runs.attempts(self.ctx)), (["Proposal 0"], {}))
+        self.go(hooks, world(claude_run=run, spawn=self.spawn))
+        self.assertEqual(self.titles(), ["Proposal 0", "Proposal 1"])
+
+    def test_a_warm_copy_is_asked_once_more_too(self) -> None:
+        """E36: the keep-warm runs start through the same door."""
+        seen: list[Any] = []
+
+        def keep_warm(ctx: Context, cfg: Any, rd: Any, *, run: Any, **kw: Any) -> list[runs.RunRecord]:
+            run(RunSpec(kind="warm", prompt="ok", cwd=self.ctx.data, tools=[], model="m", effort=None, writable=[],
+                        wrap_up_writable=[], wrap_up_message=""))
+            return []
+
+        def claude_run(ctx: Context, spec: RunSpec, cfg: Any, **kw: Any) -> RunResult:
+            seen.append(kw["still"]())
+            return RunResult("20270113-130000-warm", "finished", NOW, NOW + 1)
+
+        hooks = trigger.Hooks(env_checks=[lambda c, s: "private" if s.kind == "warm" else None])
+        with mock.patch.object(bases, "keep_warm", keep_warm):
+            self.go(hooks, world(claude_run=claude_run, spawn=self.spawn))
+        self.assertEqual(seen, ["private"])
+
+
+class AskedOnceMore(Fixture):
+    """G5 step 40: the run about to start is given the flows' checks to ask again."""
+
+    def go(self, runner: Any, check: Any) -> list[runs.RunRecord]:
+        phase = make_phase(settle=lambda c, k, r: Settled(r.stop == "finished", "stopped"))
+        hooks = trigger.Hooks(registry=registry(phase), env_checks=[check])
+        with contextlib.redirect_stdout(io.StringIO()):
+            return trigger.run_task(self.ctx, t("A proposal", target="a.md"), args(), hooks, world(claude_run=runner),
+                                    trigger.load_config(self.ctx, NOW), reading(), NOW)
+
+    def test_the_run_gets_the_same_checks(self) -> None:
+        """E36: `still` asks what was asked before the run, on the run's own spec."""
+        found: list[str] = []
+        seen: list[Any] = []
+
+        def check(ctx: Context, spec: RunSpec) -> str | None:
+            return found[0] if found else None
+
+        def run(ctx: Context, spec: RunSpec, cfg: Any, **kw: Any) -> RunResult:
+            seen.append(kw["still"]())
+            found.append("private now")
+            seen.append(kw["still"]())
+            return RunResult("20270113-120100-propose", "killed: private now", NOW, NOW + 1)
+
+        (record,) = self.go(run, check)
+        self.assertEqual(seen, [None, "private now"])
+        self.assertEqual((record.ok, record.stop, runs.attempts(self.ctx)), (False, "killed: private now", {}))
+
+    def test_a_gemini_run_gets_them_too(self) -> None:
+        """E36: agy's runs start through the same door."""
+        seen: list[Any] = []
+
+        def run(ctx: Context, spec: RunSpec, cfg: Any, **kw: Any) -> RunResult:
+            seen.append(kw["still"]())
+            return RunResult("20270113-120100-propose", "finished", NOW, NOW + 1)
+
+        hooks = trigger.Hooks(registry=registry(make_phase()), env_checks=[lambda c, s: None])
+        task = t("A proposal", target="a.md")
+        task.player = "gemini"
+        with contextlib.redirect_stdout(io.StringIO()):
+            trigger.run_task(self.ctx, task, args(), hooks, world(agy_run=run), trigger.load_config(self.ctx, NOW),
+                             reading(), NOW)
+        self.assertEqual(seen, [None])
+
 
 if __name__ == "__main__":
     unittest.main()

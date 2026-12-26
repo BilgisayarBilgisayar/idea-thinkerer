@@ -315,5 +315,21 @@ class NoInternet(unittest.TestCase):
             self.assertTrue(got.startswith(watch.DISCONNECTED), word)
 
 
+class Asked(unittest.TestCase):
+    """G5 step 40: a run the user's switch stops."""
+
+    def test_a_reason_kills_the_run_even_while_it_wraps_up(self) -> None:
+        """E36: "killed: <reason>", which costs no try; nothing without a reason."""
+        w = seen()
+        self.assertIsNone(tick(w, stop_reason=None))
+        self.assertEqual(tick(w, stop_reason="you made its app more private"), "kill")
+        self.assertEqual(w.stop, "killed: you made its app more private")
+        self.assertFalse(watch.is_runaway(w.stop))
+        wrapping = seen(five=86.0)
+        self.assertEqual(tick(wrapping), "wrap")
+        self.assertEqual(tick(wrapping, stop_reason="x"), "kill")
+        self.assertEqual(watch.kill_reason(lim(), seen(), NOW, stop_reason="x"), "x")
+
+
 if __name__ == "__main__":
     unittest.main()

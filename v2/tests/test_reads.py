@@ -272,6 +272,15 @@ class Guard(Bed):
         self.file(self.data / "elsewhere" / "a.md")
         self.no(self.about(cwd=self.data / "elsewhere"), "data")
 
+    def test_a_rule_about_the_code_keeps_gemini_out_of_any_app(self):
+        """E41: `gemini_checks = "never"` holds for an app that isn't strict, whatever the run is for."""
+        files.write_text(self.data / "projects.toml", "")
+        self.section("demo", 'gemini_checks = "never"\nallow_gemini = true\n')
+        self.ok(self.on("demo"))
+        for player in ("gemini", "agy_claude", None):
+            for phase in ("execute", "plan_check"):
+                self.no(self.on("demo", meta={"player": player, "app": "demo", "phase": phase}), "rule about the code")
+
     def test_a_fault_outside_an_app(self):
         """X024: still a no."""
         with mock.patch.object(reads, "_your_folders", side_effect=OSError("C:/secret-name")):
@@ -552,10 +561,11 @@ class Guard(Bed):
         for phase in ("plan_check", "brief_check", "final_check"):
             self.ok(self.on(meta=meta(phase)))
         self.no(self.on(meta=meta("execute")), "only Claude")
-        for said in ('allow_gemini = "yes"\ngemini_checks = "never"\n', "allow_gemini = 1\ngemini_checks = 1\n"):
+        for said, why in (('allow_gemini = true\ngemini_checks = "never"\n', "rule about the code"),
+                          ('allow_gemini = "yes"\n', "only Claude"), ("allow_gemini = 1\ngemini_checks = 1\n", "only Claude")):
             self.section_key(said)
-            self.no(self.on(meta=meta("execute")), "only Claude")
-            self.no(self.on(meta=meta("plan_check")), "only Claude")
+            self.no(self.on(meta=meta("execute")), why)
+            self.no(self.on(meta=meta("plan_check")), why)
 
     def section_key(self, lines: str) -> None:
         files.write_text(self.data / "projects.toml", "")

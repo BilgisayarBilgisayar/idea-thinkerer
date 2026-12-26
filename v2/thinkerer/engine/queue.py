@@ -80,6 +80,7 @@ DEFAULT_CHOICE = "low"                 # E39 (RECIPE 14.1): when no level sets a
 
 NAMES = {"claude": "Claude", **quota.PLAYER_NAMES}
 CHECK_PHASES = ("plan_check", "brief_check")      # the other family checks a plan or a brief
+NEVER_CHECKED = "a rule about this app's code keeps the other family out"
 FINAL_CHECK = "final_check"
 SKIP_WHY = "no other model can check it"
 LITTLE_NEW = "and Claude checking Claude finds little new"          # v1's sentence for a check that can't go elsewhere
@@ -318,8 +319,25 @@ def balanced_pick(reading: Reading | None, gemini: dict[str, Any] | None, cfg: C
 
 
 def gemini_allowed(privacy: str, project: Mapping[str, Any] | None) -> bool:
-    """Strict privacy keeps a job on Claude, unless projects.toml allows Gemini for the project (X037: exactly true)."""
+    """Strict privacy keeps a job on Claude, unless projects.toml allows Gemini for the project (X037: exactly true). A
+    rule about the app's code (`kept_out`) keeps it on Claude whatever else is set."""
+    if kept_out(project):
+        return False
     return privacy != "strict" or bool(project and project.get("allow_gemini") is True)
+
+
+def kept_out(project: Mapping[str, Any] | None) -> bool:
+    """`gemini_checks = "never"`: a rule about the app's code keeps the other family out of all of it, building too."""
+    return bool(project) and str((project or {}).get("gemini_checks")).strip().casefold() == "never"
+
+
+def checks_allowed(project: Mapping[str, Any] | None, privacy: str) -> bool:
+    """Whether the other family may check a plan, a brief or a finished app (E41). The checks have their own switch: a
+    strict app's go to Gemini only with `gemini_checks` exactly true, whatever `allow_gemini` says of building.
+    "never" is a rule about the app's code, and holds for any app."""
+    if kept_out(project):
+        return False
+    return privacy != "strict" or bool(project and project.get("gemini_checks") is True)
 
 
 def pick(job: str | None, cfg: Config, settings: Any, work_dir: Path | None, reading: Reading | None, *,
@@ -332,7 +350,7 @@ def pick(job: str | None, cfg: Config, settings: Any, work_dir: Path | None, rea
     if chosen == "claude":
         return "claude", ""
     if not gemini_allowed(privacy, project):
-        return "claude", "strict privacy keeps it on Claude"
+        return "claude", NEVER_CHECKED if kept_out(project) else "strict privacy keeps it on Claude"
     if chosen == "balanced":
         return balanced_pick(reading, gemini, cfg, settings, now)
     if chosen == "gemini":
@@ -434,9 +452,10 @@ def _assign_check(ctx: Context, task: Task, item: dict[str, Any], project: dict[
     writer = written.get(key) if isinstance(written, dict) else None
     writer_name = writer if isinstance(writer, str) and writer in NAMES else "claude"
     other = "claude" if _family_of(writer_name) == "gemini" else "gemini"
-    if other == "gemini" and not gemini_allowed(task.privacy, project):
+    if other == "gemini" and not checks_allowed(project, task.privacy):
         task.player = "skip"
-        task.player_why = f"strict privacy keeps Gemini out, {LITTLE_NEW}"
+        task.player_why = (NEVER_CHECKED if kept_out(project)
+                           else f"strict privacy keeps Gemini out, {LITTLE_NEW}")
     else:
         task.player = other
         task.player_why = f"{NAMES[other]} checks what {NAMES[writer_name]} wrote"
@@ -449,9 +468,10 @@ def _assign_final_check(task: Task, item: dict[str, Any], project: dict[str, Any
     gemini_helped = isinstance(builders, list) and "gemini" in builders
     other = "agy_claude" if gemini_helped else "gemini"
     task.player, task.player_why = other, ""
-    if not gemini_allowed(task.privacy, project):
+    if not checks_allowed(project, task.privacy):
         task.player = "skip"
-        task.player_why = ("strict privacy keeps Gemini out, " + LITTLE_NEW if other == "gemini" else
+        task.player_why = (NEVER_CHECKED if kept_out(project) else
+                           "strict privacy keeps Gemini out, " + LITTLE_NEW if other == "gemini" else
                            "strict privacy keeps Claude in Antigravity out, and Gemini checking Gemini finds little new")
 
 

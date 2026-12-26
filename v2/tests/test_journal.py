@@ -677,5 +677,37 @@ class SourceTests(unittest.TestCase):
         self.assertIn("history.commit", text)
 
 
+class OneWay(Base):
+    """G5 step 40: an action that made an app more private."""
+
+    def change(self, **kw: Any) -> journal.Action:
+        files.write_text(self.ctx.data / "a.txt", "before")
+        with journal.action(self.ctx, "privacy", "x", ["a.txt"], **kw) as act:
+            files.write_text(self.ctx.data / "a.txt", "after")
+        return journal.actions(self.ctx)[0]
+
+    def test_it_isnt_taken_back_or_out(self) -> None:
+        """E36: refused in both ways, with where to go instead."""
+        act = self.change(loosens_back=True)
+        self.assertEqual(journal.can_take_back(self.ctx, act.id), (False, journal.ASK_AGAIN))
+        with self.assertRaises(journal.JournalError):
+            journal.take_back(self.ctx, act.id)
+        self.assertEqual(journal.take_out(self.ctx, act.id), ([], journal.ASK_AGAIN))
+        self.assertEqual((self.ctx.data / "a.txt").read_text(encoding="utf-8"), "after")
+
+    def test_missing_is_false_and_anything_odd_is_not(self) -> None:
+        """E36: an older journal has no such field; a damaged one is never read as free to loosen."""
+        act = self.change()
+        path = self.ctx.state / "actions" / act.id / "action.json"
+        kept = files.read_json(path, {})
+        self.assertIs(kept["loosens_back"], False)
+        del kept["loosens_back"]
+        files.write_json(path, kept)
+        self.assertTrue(journal.can_take_back(self.ctx, act.id)[0])
+        for odd in ("true", 1, None, "no"):
+            files.write_json(path, {**kept, "loosens_back": odd})
+            self.assertFalse(journal.can_take_back(self.ctx, act.id)[0], odd)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1270,5 +1270,46 @@ class Reading(unittest.TestCase):
         self.assertFalse(agy.is_failure("error: agy refused an action (rate-limit)"))
 
 
+class Stopped(Go):
+    """G5 step 40: agy's runs are asked and stopped as Claude's are."""
+
+    def test_still_is_asked_and_the_prompt_is_never_given(self) -> None:
+        """E36: after the current file is written; a reason ends the run before the prompt."""
+        with support.temp_root() as root:
+            asked: list[Any] = []
+            ctx = context(root)
+
+            def still() -> str | None:
+                asked.append((runs.read_current(ctx, "main") or {}).get("reads"))
+                return "it is private now"
+
+            _ctx, r = self.go(root, "ok", ctx=ctx, still=still)
+            self.assertEqual(r.stop, "killed: it is private now")
+            self.assertEqual((r.reply, r.session_id in ("", "conv-123")), ("", True))
+            self.assertEqual(asked, [[str(root / "work")]])
+            self.nothing_left(ctx)
+
+    def test_no_reason_runs_as_ever(self) -> None:
+        """E36."""
+        with support.temp_root() as root:
+            _ctx, r = self.go(root, "ok", still=lambda: None)
+            self.assertEqual((r.stop, r.reply), ("finished", "Done."))
+
+    def test_the_stop_file_ends_a_working_run(self) -> None:
+        """E36."""
+        with support.temp_root() as root:
+            ctx = context(root)
+
+            def activity_of() -> float | None:
+                for folder in (ctx.state / "run-files").iterdir():
+                    (folder / "stop").write_text("you made its app more private", encoding="utf-8")
+                return None
+
+            _ctx, r = self.go(root, "slow", ctx=ctx, watch_user=True, last_activity=activity_of)
+            self.assertEqual(r.stop, "killed: you made its app more private")
+            self.assertLess(r.ended - r.started, 25)
+            self.nothing_left(ctx)
+
+
 if __name__ == "__main__":
     unittest.main()

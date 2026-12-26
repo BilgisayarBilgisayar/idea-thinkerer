@@ -41,8 +41,10 @@ NOT_FLOWS: Mapping[str, str] = {
     "approval": "what the user decides about a proposal; the flow is proposal's",
     "maps": "the map of an app as data; its runs and draft come with step 50",
     "pictures": "the names of the drawings a cover can show",
+    "privacy": "the switches on About",
     "reads": "which files a run may read",
     "registry": "the registry itself",
+    "rule_card": "a rule change to press Apply on",
     "rules": "what the runs may do; the other flows ask it",
     "suggestions": "a list the other flows fill; shown on pages, never a stage",
 }

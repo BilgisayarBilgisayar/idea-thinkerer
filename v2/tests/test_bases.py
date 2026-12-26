@@ -730,5 +730,34 @@ class Pieces(unittest.TestCase):
         self.assertFalse(bases.same_settings({"deny": ["a", "b"]}, False, {}, ["b", "a"]))      # the order is part of it
 
 
+class Dropped(Fixture):
+    """G5 step 40: a shared start the switch dropped is never written back."""
+
+    def test_a_step_that_was_going_doesnt_bring_it_back(self) -> None:
+        """X054: the item holds no base any more, or another one: settling writes nothing."""
+        base = self.put_base(ago=60)
+        files.write_text(self.dir / "PROGRESS.md", done(PROGRESS, 2))
+        work_store.update_item(self.ctx, "demo", "w1", {}, drop=["base_session"])
+        result = RunResult("20261220-100000-step", "killed: private", time.time() - 3, time.time(), session_id=sid(5))
+        bases.settle_base(self.ctx, self.load(), dict(base), result, False, roots=self.roots)
+        self.assertNotIn("base_session", self.item())
+        self.assertFalse(self.has(sid(77)))
+        work_store.update_item(self.ctx, "demo", "w1", {"base_session": {"id": sid(8)}})
+        bases.settle_base(self.ctx, self.load(), dict(base), result, False, roots=self.roots)
+        self.assertEqual(self.item()["base_session"], {"id": sid(8)})
+
+    def test_a_warm_copy_that_ran_over_the_switch_doesnt_bring_it_back(self) -> None:
+        """X054."""
+        base = self.put_base(ago=60)
+
+        def run(spec: RunSpec) -> RunResult:
+            work_store.update_item(self.ctx, "demo", "w1", {}, drop=["base_session"])
+            return RunResult("20261220-100000-warm", "finished", time.time() - 3, time.time(), session_id=sid(5),
+                             exit_code=0)
+
+        bases.warm_base(self.ctx, self.load(), base, self.ctx.config, run=run, title="t", roots=self.roots)
+        self.assertNotIn("base_session", self.item())
+
+
 if __name__ == "__main__":
     unittest.main()

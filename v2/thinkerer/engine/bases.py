@@ -311,12 +311,22 @@ def _date(now: float) -> str:
     return time.strftime("%Y-%m-%d", time.localtime(now))
 
 
+def _still_held(work: Work, base: dict[str, Any]) -> bool:
+    """Whether the work item still holds this shared start. A privacy switch drops it while a copy of it runs, and
+    what was dropped is not written back."""
+    held = (work_store.load_item(work.dir) or {}).get(BASE_KEY)
+    return isinstance(held, dict) and held.get("id") == base.get("id")
+
+
 def settle_base(ctx: Context, work: Work, base: dict[str, Any], result: RunResult, copy_failed: bool, *,
                 roots: Sequence[Path] | None = None) -> None:
     """After a step that copied the base: its cache was just used, so the base lives on, unless the copy failed or no step
     of its brief is left; then its transcript is dropped and `base_session` removed (R041). Settling the same step run
     twice keeps one entry for it (question 4)."""
     brief = base.get("brief")
+    if not _still_held(work, base):
+        activity.drop_transcript(ctx, str(base.get("id")), roots)
+        return
     if (copy_failed or _other_model(base, result) or not isinstance(brief, str)
             or not work_store.steps_of_brief(work.dir, brief)):
         _drop(ctx, work, base, roots)
@@ -360,7 +370,11 @@ def warm_base(ctx: Context, work: Work, base: dict[str, Any], cfg: Config, *,
     res = run(spec)
     ok = res.stop == "finished" and bool(res.session_id)
     other = ok and _other_model(base, res)
-    if ok and not other:
+    if not _still_held(work, base):
+        activity.drop_transcript(ctx, str(base.get("id")), roots)
+        if res.session_id and res.session_id != base.get("id"):
+            activity.drop_transcript(ctx, res.session_id, roots)
+    elif ok and not other:
         renewed = dict(base)
         renewed["used"] = _time(res.ended) or base["used"]
         renewed["pings"] = _count(base.get("pings"), 0) + 1

@@ -984,5 +984,63 @@ class Commands(unittest.TestCase):
         self.assertEqual(none["last"], [])
 
 
+class Stopped(Go):
+    """G5 step 40: the run that is just starting, and the one the switch stops."""
+
+    WAITS = """
+        text = sys.stdin.read()
+        open(os.path.join(os.getcwd(), "heard.txt"), "w").write(text)
+        time.sleep(30)
+    """
+
+    def heard(self, root: Path) -> str:
+        path = root / "w" / "heard.txt"
+        return path.read_text() if path.exists() else ""
+
+    def test_still_is_asked_once_and_the_prompt_is_never_given(self) -> None:
+        """E36: asked after the current file is written; a reason ends the run before a word of the prompt."""
+        with support.temp_root() as root:
+            ctx = context(root)
+            asked: list[Any] = []
+
+            def still() -> str | None:
+                current = runs.read_current(ctx, "main") or {}
+                asked.append((current.get("cwd"), current.get("reads")))
+                return "it is private now"
+
+            _ctx, r = self.go(root, self.WAITS, ctx=ctx, still=still,
+                              spec_kw={"add_dirs": [root / "more"]})
+            self.assertEqual(r.stop, "killed: it is private now")
+            self.assertEqual(self.heard(root), "")
+            self.assertEqual(asked, [(str(root / "w"), [str(root / "w"), str(root / "more")])])
+            self.assertLess(r.ended - r.started, 25)
+            self.nothing_left(ctx)
+
+    def test_no_reason_gives_the_prompt(self) -> None:
+        """E36."""
+        with support.temp_root() as root:
+            _ctx, r = self.go(root, "print(len(sys.stdin.read()), file=sys.stderr)\nfinish()", still=lambda: None)
+            self.assertEqual(r.stop, "finished")
+            self.assertNotEqual(r.stderr.strip(), "0")
+
+    def test_the_stop_file_ends_a_working_run(self) -> None:
+        """E36: what it says is the stop; one that can't be read is a stop too."""
+        for content, said in ((b"you made its app more private", "you made its app more private"),
+                              (b"\xff\xfe\x00", claude.STOP_UNREADABLE), (b"", claude.STOP_UNSAID)):
+            with self.subTest(said), support.temp_root() as root:
+                ctx = context(root)
+
+                def activity_of(ctx: Context = ctx, content: bytes = content, root: Path = root) -> float | None:
+                    if self.heard(root):
+                        for folder in (ctx.state / "run-files").iterdir():
+                            (folder / "stop").write_bytes(content)
+                    return None
+
+                _ctx, r = self.go(root, self.WAITS, ctx=ctx, watch_user=True, last_activity=activity_of)
+                self.assertEqual(r.stop, "killed: " + said)
+                self.assertLess(r.ended - r.started, 25)
+                self.nothing_left(ctx)
+
+
 if __name__ == "__main__":
     unittest.main()

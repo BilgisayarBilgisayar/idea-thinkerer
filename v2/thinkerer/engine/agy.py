@@ -866,14 +866,15 @@ def run(ctx: Context, spec: RunSpec, cfg: Mapping[str, Any], *, before: dict[str
         test_wrap_after: float | None = None, test_kill_after: float | None = None,
         popen: Callable[..., subprocess.Popen[bytes]] = subprocess.Popen, poll: float = 2.0,
         read_quota: Callable[[], dict[str, Any] | None] | None = None,
-        last_activity: Callable[[], float | None] | None = None, home: Path | None = None) -> RunResult:
+        last_activity: Callable[[], float | None] | None = None, home: Path | None = None,
+        still: Callable[[], str | None] | None = None) -> RunResult:
     """Run agy and watch it (v1's `gemini_run.run`): the same contract as `claude.run`. `before` is the quota reading the
     decision used; `five_cap` the player's 5-hour limit (percent), which is the settings' for `spec.meta["player"]`
     (Gemini unless said) when not given. With `read_quota` the quota is read every `QUOTA_CHECK_EVERY` seconds, and the run
     wraps up at the cap. Unlike a Claude run, a wrap-up ends the process at once (v1). `watch_user` (v1 ignored it: Gemini's
     quota isn't Claude's) makes the user's use of Claude Code a reason to wrap up, as for a Claude run; `last_activity`
     gives that use (default: `activity.last_activity`, as `claude.run`'s; G3 check S7). `home` is what `~` in a deny
-    rule stands for on Windows (the user's, unless given).
+    rule stands for on Windows (the user's, unless given). `still` and the stop file are `claude.run`'s.
 
     A run that can't start (no agy, Ubuntu not ready, a hooks file that can't be changed, no free run id, a process that
     won't start) ends with an "error:" stop and leaves nothing behind; those are not tries of the task. A start without
@@ -961,17 +962,29 @@ def run(ctx: Context, spec: RunSpec, cfg: Mapping[str, Any], *, before: dict[str
     prompt = json.dumps({"event": "user", "message": {"content": preamble(spec) + spec.prompt}},
                         ensure_ascii=False) + "\n"
     threads = [threading.Thread(target=stream.read_stdout, args=(out,), daemon=True),
-               threading.Thread(target=stream.read_stderr, args=(err_pipe,), daemon=True),
-               threading.Thread(target=claude.feed, args=(proc, prompt), daemon=True)]
+               threading.Thread(target=stream.read_stderr, args=(err_pipe,), daemon=True)]
     sandbox_checked, last_quota = False, started
+
+    def stop_now() -> None:
+        claude.kill_tree(proc.pid)
+        if state is not None:
+            wsl.stop_runs(state, wsl.to_linux(rf.settings))
+
     try:
         runs.write_current(ctx, spec.lane, {
             "cost_key": spec.kind, **spec.meta, "run_id": run_id, "kind": spec.kind, "log": str(log_path),
-            "started": started, "cwd": str(spec.cwd), "model": model, "effort": spec.effort, "pid": proc.pid,
+            "started": started, "cwd": str(spec.cwd), "reads": [str(spec.cwd), *map(str, spec.add_dirs)],
+            "model": model, "effort": spec.effort, "pid": proc.pid,
             "player": player, "max_thinking_tokens": lim.max_thinking_tokens, "lane": spec.lane})
+        why = still() if still is not None else None
+        if why is None:
+            threads.append(threading.Thread(target=claude.feed, args=(proc, prompt), daemon=True))
+        else:
+            w.stop = watch.KILLED + why
+            stop_now()
         for thread in threads:
             thread.start()
-        while True:
+        while why is None:
             try:
                 proc.wait(timeout=poll)
                 break
@@ -1000,9 +1013,11 @@ def run(ctx: Context, spec: RunSpec, cfg: Mapping[str, Any], *, before: dict[str
                         active = (activity_of() or 0) > started
                     except OSError:
                         active = False
+                asked = claude.asked_to_stop(rf)
                 with lock:
                     action = watch.tick(lim, w, now, user_active=active, paused=(ctx.data / "PAUSE").exists(),
-                                        test_wrap_after=test_wrap_after, test_kill_after=test_kill_after)
+                                        test_wrap_after=test_wrap_after, test_kill_after=test_kill_after,
+                                        stop_reason=asked)
                 if (action is None and read_quota is not None and five_cap is not None
                         and now - last_quota >= QUOTA_CHECK_EVERY):
                     last_quota = now
@@ -1012,9 +1027,7 @@ def run(ctx: Context, spec: RunSpec, cfg: Mapping[str, Any], *, before: dict[str
                         w.stop = f"{watch.WRAP_UP}{name}'s 5-hour usage reached {used:g}% (limit {five_cap:g}%)"
                         action = "wrap"
             if action is not None:
-                claude.kill_tree(proc.pid)
-                if state is not None:
-                    wsl.stop_runs(state, wsl.to_linux(rf.settings))
+                stop_now()
                 break
         claude.stop_process(proc)
         for thread in threads:

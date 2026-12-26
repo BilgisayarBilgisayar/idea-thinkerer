@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ..engine import claude, phases
+from ..engine import claude, phases, queue
 from ..engine.patterns import _literal, _paths, _reaching, data_patterns, disk_paths, is_data
 from ..store import apps, files
 
@@ -754,6 +754,8 @@ def _app_problem(ctx: Context, spec: RunSpec, app: str) -> str | None:
             return f"The copy of {app} is being made again under its new privacy."
     folders = [folder for folder in (spec.cwd, *spec.add_dirs) if app.casefold() in _owners(ctx, folder)]
     commands = "Bash" in spec.tools
+    if spec.meta.get("player") != "claude" and queue.kept_out(apps.settings_of(ctx, app)):
+        return f"A rule about the code of {app} keeps Gemini out of it."
     if known.strict:
         if spec.meta.get("player") != "claude":
             key = "gemini_checks" if spec.meta.get("phase") in CHECK_PHASES else "allow_gemini"

@@ -701,6 +701,14 @@ What SPEC and the recipe left open, or what this brief changes in them. Please l
 - **Steps 42 and 45 (a build step's folders), safety:** `reads.run_deny` gives no rules for links. A step refuses a link in the folders it hands to a run, or adds `reply_reads`' link rules. The same for any later run that gets an app's records: `guard` looks only at their code folders. With `Bash`, `Read` rules hold nothing back, so step 45 moves the files away.
 - **Step 55 (the app's copies), safety:** what arrives in a folder between the last look and the run isn't seen (`still` of step 40 makes that time short), so the refresh never puts a file in while a run is starting or going.
 - **Step 102 (what goes to the phone), safety, also:** a run refused for a day makes an alert that names the app and nothing else.
+- **Step 55 (the app's copies), safety, also:** each copy remembers under which privacy it was made, and is made again when that differs from
+  now: a Strict switch that failed halfway can leave the copy unmarked (`refresh_copy`), and pressing it again changes nothing.
+- **Step 68 (an app's rules on the page), safety:** Strict and the two Gemini switches go through `privacy.set_switch` only; `rules.change` is never
+  called with `privacy` from a page. Its journal actions have the kind `rule`, or Take it back doesn't stop a run that is going. The page says
+  that a stricter rule stops what runs on the app now.
+- **Step 65 (the conversation):** a reply that a switch stopped says "couldn't answer" and isn't tried again. It should say that the switch did it.
+- **Step 108 (Mad Scientist), safety:** `privacy._make_strict` is where the open trials of an app are stopped.
+- **The next real check, safety:** a run in Ubuntu that gets a stop file while it works; so far only pretend programs were stopped.
 - **Settings, About you (the web step):** when nothing is collected, the page says why, with the reason `learn.folders(ctx)` gives.
 - **The first real look at Claude Code's notes (step 111):** the shape of the notes and the folder names on this PC were taken from the documentation and the brief, not looked at. Before the switch, look once with a count and the reasons only.
 - **The first real runs of `guess`** (they are cheap): do the models keep to the form, what does one cost, and does Claude Code read a `CLAUDE.md` of a folder above `state\wishes\` into them?
