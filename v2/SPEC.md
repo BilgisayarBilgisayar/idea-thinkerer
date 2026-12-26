@@ -744,6 +744,8 @@ Where the app keeps what RECIPE.md needs, per work item (`projects\<app>\work\<i
   any changed tests re-run on it first at 0 tokens (a second fast-model run starts only if a changed test fails), and is deleted before step 1 starts.
   A failure gets at most one planner fix pass and one re-trial before being flagged in the brief check's prompt (E86, RECIPE 20.5).
 - **A brief that depends on another program** quotes its documentation with the page and the day (E85, RECIPE 20.4).
+  A claim that a safety rule rests on is tried out or quoted too, whatever it is about and whoever makes it, or marked "not known: take the safer reading"; the
+  brief, check, fix and step prompts say so.
 - **Every check** ends with `## Questions for the user`, or `none` in it. A missing section is named as a gap, as with a step's report;
   a question that is the user's (RECIPE 3.3) becomes a stage in Needs you, with a recommendation (E87, RECIPE 20.6).
 - **`.tries\NN-try<k>.patch`** and its gate output: a failed try, saved before the reset (E47).

@@ -1,6 +1,6 @@
 # The build recipe
 
-**Version 1.3 (2026-12-25), in effect from group G4.** The user approved version 1.0 on 2026-12-19, after
+**Version 1.4 (2026-12-26), in effect from group G5; version 1.5 (one rule, 20.4) from G6, once Gemini has checked it.** The user approved version 1.0 on 2026-12-19, after
 Gemini's check and Claude's review. Version 1.1 added the first two checks that section 11 made from the catch
 log. Version 1.2 adds the process log and the rules that came out of building G3 (section 18); Gemini checked it
 and the user approved it on 2026-12-21, with one change (18.1). Version 1.3 adds real checks, fixed report sections and
@@ -951,6 +951,7 @@ lines, then the G2 group check's findings and what came of them.
 | 2026-12-21 | **Version 1.2:** the process log (18.2), how a log line becomes a change (18.3), and nine rules from building G3 (18.4). Drafted 2026-12-20, checked by Gemini and approved by the user on 2026-12-21, who set how often the summary comes: every 3 groups, and at once for a single high-weight item (18.1). Carried into SPEC.md, PLAN.md and FEATURES.md (E61–E64) on 2026-12-25 | the user's decision of 2026-12-20 (18.1); the process log of G3 (P1–P12) |
 | 2026-12-25 | **Version 1.3:** section 19. The user approved its parts, and Gemini checked it with SPEC.md, PLAN.md and FEATURES.md (E67–E70), which carry it, the same day. In effect from G4 | Claude Opus 5.6's review of v2 on 2026-12-25, and the user's answers to it |
 | 2026-12-25 | **Version 1.4:** section 20, trials (E75, E76) and three rules from G4 (20.4 to 20.6); on 2026-12-26 also finding out what the user wants (20.7) and ideas on the way (20.8). Carried into SPEC.md, PLAN.md and FEATURES.md (E77–E87) that day. Checked by Gemini and approved by the user on 2026-12-26. In effect from G5 | the user's decisions of 2026-12-25 and 2026-12-26; P19, P20, P23, P24 and P25 of the process log |
+| 2026-12-26 | **Version 1.5:** a claim that a safety rule rests on is tried out or quoted, whoever makes it and whatever it is about (20.4). Approved by the user on 2026-12-26, on Claude's recommendation. Carried into SPEC.md 5.11 and FEATURES.md (E85) the same day. In effect from G6, once Gemini has checked it (13.2) | P34 of the process log, after P19 and P25 |
 
 ---
 
@@ -1219,6 +1220,15 @@ in the brief as "not known: take the safer reading". The group check compares th
 
 **Why:** three safety findings of G4 (M1, M2 and the depth of relative rules) came from remembering how Claude Code reads a deny rule. Its
 documentation answers all three (P25; P19 was a first case).
+
+**From version 1.5 (G6): the same for every claim a safety rule rests on.** Safety is data, privacy, security, and what can't be undone. Such a claim is tried out in a few
+lines or quoted from its source, whatever it is about (Python and its library, Windows, v2's own code) and whoever makes it: planner, builder, checker or fixer. The
+brief, report or check says how it was tried, or where it stands. A claim that was neither tried nor quoted is written as "not known: take the safer reading".
+- It covers what a rule *relies on* ("this function refuses links"), not every sentence about the code.
+- A trial runs on made-up files in a temp folder, and where it can, it becomes the rule's test.
+
+**Why:** in G5's brief check a checker wrote from memory what a Python function refuses, and it was wrong for the case that matters: a strict app's data could have been read
+under another name (P34; the third such case after P19 and P25).
 
 ### 20.5 Acceptance tests pass once before they are sealed
 
