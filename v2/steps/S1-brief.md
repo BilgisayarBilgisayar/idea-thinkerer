@@ -371,7 +371,7 @@ class V1:
 5. **Ideas:** v1's `parse_inbox`: `- ` lines under `## Your ideas`, then those under `## Gemini's suggestions`, each stripped; a BOM is dropped. `link` is None when there is no entry or the entry isn't an object.
 6. **Proposals:** `ideas\proposals\*.md`, by name. `head` is `ideas.parse_proposal(name, text)`, and `where` is `where_it_lives(text, ...)` over the registered projects in `projects.toml`'s order.
 7. **Projects:** the tables of `projects.toml` in its order, then each folder of `projects\` whose name isn't already in `projects.toml` ignoring case (not registered; names with a dot in front aren't projects). `folder` is the `path` as it stands, "" when missing or not text. `itself`: the name is `_claude` (ignoring case), or `folder` matches the root (case and slashes normalised against `root` and `root.resolve()`).
-   **`strict` errs on the safe side:** it is False only for `privacy = "normal"` (spaces and capitals aside) or no `privacy`. Any other value is strict. A project that isn't a table is strict, with a Problem. **When `projects.toml` is there and can't be read (or its `projects` key isn't a table), every project is strict**, with one Problem.
+   **`strict` errs on the safe side:** it is False only for `privacy = "normal"` (spaces and capitals aside) or no `privacy`. Any other value is strict. A project that isn't a table is strict, with a Problem; so is one whose privacy is neither normal nor strict, and two names that differ only in capitals when either is strict. **When `projects.toml` is there and can't be read (or its `projects` key isn't a table), every project is strict**, with one Problem.
 8. **Items:** each folder of `lab\`. `item` is `item.json` whole, unknown fields too. No `item.json`, a broken one or an empty one (empty file or `{}`): one Problem at `lab/<slug>/item.json`, and the folder isn't an item. `progress` is `work.parse_progress` of `PROGRESS.md`, or None. `finished`: its state is DONE. `requests`: `item["requests"]` is exactly true. `project` and
    `home` are None when missing, empty or not text.
 9. **Runs:** the objects of `state\runs.json`; how many entries weren't objects is one Problem.
@@ -445,6 +445,9 @@ What SPEC and PLAN left open, or what this brief changes in them. Please look at
 | SPEC 11 | "a device never writes over its own copy that it couldn't read or take in whole"; "the device name is kept beside the home journals"; "each device keeps a copy of every journal at home; the meeting place is where they are handed over"; the rule for `at` and the 4-tuple sort key `(at, device, seq, id)` (call 2); device names in lower case, in 11.1 too; snapshots aren't written by the reference; a full journal: sync first, then a new device name; on the phone the home journals and the name are kept out of Android's own backup |
 | SPEC 11, Syncthing | nothing: "the maintained fork (Syncthing-Fork)" is still right. It is kept at github.com/researchxxl/syncthing-android now (seen 2026-12-26) |
 | SPEC 8.5 or the map's section | the map keeps text outside its two sections; a merge says every clash, connections included |
+| PLAN, step 84 | `v1.py` lists proposals whose name starts with `_`; v1 and v2's `load_proposals` skip them. `facts` counts them the same way in both layouts |
+| PLAN, step 85 (safety) | before `copies\` is copied whole, each strict project's copy is checked for the files it mustn't hold: v1 leaves them out only for the exact word `strict`, and `v1.py` is stricter. A folder of `projects\` with `registered` False has no known privacy: it is copied, and nothing reads it as "may be read" |
+| PLAN, steps 85 and 86 | the made-up folder has the old root's path only in `projects.toml` and the `item.json` files, and no work folder with its own `.git` (`lab\<slug>\app\`, `repo\`), `.map\` or `copy.json`: these steps add what they need to `tests\v1_data.py` |
 | SPEC 9.2, step 1 | "and `v1.py` reports no problem, or the user has said yes to each" |
 | FEATURES M004 | "end with one of them at the top level and the other where the project's map has it" |
 | `store\files.py` | `_read_bytes` could be `read_bytes`; then `migrate\v1.py` uses that |
@@ -482,6 +485,7 @@ What SPEC and PLAN left open, or what this brief changes in them. Please look at
 | 81 | Sonnet, high | 198,817 | 33 | 11.9 | 6% | yes | 2 failures before green, both in its own tests. 3 safety doubts: one was a hole in the brief, closed by the builder; one a small fix by the conductor; one settled by a rule |
 | 82 | Sonnet, high | 170,249 | 31 | 8.1 | 3% | yes | 3 safety doubts: one was a gap in the brief (Android's backup), closed by the conductor with the page (one web-fetch agent, 23,085 tokens); one a clearer message; one accepted |
 | 49 | Sonnet, high | 203,448 | 26 | 11.3 | 7% | yes | no failure before green. 2 safety doubts: one a loss v1 had too, closed by the conductor; one passed on to step 50 |
+| 83 | Sonnet, high | 256,660 | 33 | 10.2 | 7% | yes | 1 failure before green (mypy: four types missing). 2 safety doubts, both passed on to step 85 |
 
 ---
 
@@ -563,3 +567,13 @@ The four files are sealed with this commit.
 - A map over `MAX_TEXT` after an operation, and an unknown part in a page's address: for step 50, written there too.
 - Half a character: `clean` makes it a space now. The tag pattern is no longer quadratic either, with the same matches as v1's on 200,000 random texts.
 - Accepted: connections merge field by field; a clash between one of two connections from a to b doesn't say which; the other calls in the report.
+
+**Step 83** (its report's doubts):
+
+- `safety`, a project that is strict here and wasn't for v1 (`"Strict"`): the reader is right to be stricter. What its copy holds is checked in step 85, before anything is copied (in "Changes other files need").
+- `safety`, a folder of `projects\` that isn't registered: `strict` stays False, as rule 7 says, and the code says now that this allows nothing. Step 85's row has it too.
+- The proposals with `_`, and what the made-up folder doesn't have: rows for steps 84 to 86.
+- Half a character in a JSON file: accepted. The files are copied as bytes; a step that writes one anew tests it.
+- Rule 7 left out what the acceptance test's words say, that an odd privacy is a Problem. The builder followed the test, and the rule says it now.
+- Run in Ubuntu too, on a copy: steps 49 and 83, 126 tests, none skipped. That covers the report's line "The reader on Ubuntu", and links there are real symbolic links.
+- For later: `migrate --dry-run` also prints the reader's problems, so they are settled days before the switch.
