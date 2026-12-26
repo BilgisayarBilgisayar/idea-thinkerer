@@ -1,7 +1,7 @@
 # Idea thinkerer v2: the plan
 
 Written for the builders (Claude builds, Gemini checks each brief) and for the user's approval. It
-puts `SPEC.md` in order: 125 steps in 17 groups. One brief covers each group. A step's number says when it was planned, its
+puts `SPEC.md` in order: 124 steps in 17 groups (step 87, the way back to v1's layout, was dropped on 2026-12-27). One brief covers each group. A step's number says when it was planned, its
 group when it is built: 109 to 112 belong to G5, 113 to 125 to G6 and G6b. Every step is
 at most about 10% of a 5-hour window. Migration and the side-by-side run come before the switch;
 G16, the new look (steps 90–96) and G15 come after it.
@@ -16,11 +16,11 @@ FEATURES lines its tests name.
 
 | | All of v2 | Still to do after G5 and the eight steps built beside it (2026-12-26) |
 |---|---|---|
-| The steps | 790 | 461 |
-| The 17 briefs, each with its acceptance tests (RECIPE 14.7) | 204 | 144 |
-| The fixes after each group's check: a third of the steps, as G3's took (34 for 102) | 263 | 154 |
+| The steps | 782 | 453 |
+| The 17 briefs, each with its acceptance tests (RECIPE 14.7) | 204 | 132 |
+| The fixes after each group's check: a third of the steps, as G3's took (34 for 102) | 261 | 151 |
 | The real checks R1 (twice, one done) and R2 (RECIPE 19.1) | 45 | 40 |
-| **Together** | **1,302 (about 13 full windows)** | **799 (about 8 full windows)** |
+| **Together** | **1,292 (about 13 full windows)** | **776 (about 8 full windows)** |
 
 The step estimates follow v1's own (`[costs]`: a step 4–5%, a brief 5–6%). The briefs row (12% per group) includes the
 conductor's brief-time acceptance-test trial (RECIPE 20.5; 20.7's per-idea guesses run in the app, not while building v2).
@@ -173,6 +173,8 @@ tests not counted; a step whose brief comes to more than 400 is split again ther
 **Audits in a piece of work** (catching up before a brief, the second check before the report: B023, B024) stood in step 46, but need `flows\audits.py`, which steps 58 and 59 build. They
 belong to step 59 now, as phases that join the build there.
 
+**Built the lighter way** (trial X4, the user's yes of 2026-12-27): `v2\steps\PROCESS.md`, section 5, says what that is and what would count as better.
+
 **Real check R2** follows G6b's check: one tiny throwaway app from its proposal to its report, built by v2 itself
 (RECIPE 19.1; about 35%).
 
@@ -239,18 +241,17 @@ Drawn from the view models; tests on the fixtures (SPEC 2).
 | 81 Journal and reducer | `blocks\phone-sync\reference\` and its tests (SPEC 11) | two devices, duplicates, out of order, a half-written line, clock skew | 1 | 6 |
 | 82 Prompt and notes | `README.md`, `prompt.md`, `kotlin-notes.md` | a prompt gets the block's text by its name, and the Kotlin notes' numbers are the reference's | 0 | 3 |
 
-### G12. Migration (steps 83–88, about 41% of a window)
+### G12. Migration (steps 83–86 and 88, about 33% of a window)
 
-Last of the building: v1's data into v2's layout and back.
+Last of the building: v1's data into v2's layout. There is no way back into v1's (the user, 2026-12-27): v1's folder stays as it was at the switch.
 
 | Step | What it builds and tests | Done when | Lines | ≈ % |
 |---|---|---|---|---|
 | 83 Reading v1 | `migrate\v1.py` and a fixture builder shaped like today's data (every case in SPEC 9.4) | the fixture has each case of SPEC 9.4 | 0 | 7 |
 | 84 Facts | `migrate\facts.py` over both layouts (SPEC 9.4); `v1.py` lists proposals whose name starts with `_`, while v1 and v2's `load_proposals` skip them: both layouts count them the same way | facts of the fixture match a hand-written expected file | 0 | 6 |
 | 85 Forward: check, resolve, copy | the checks, resolving apps (the dry-run table), copying whole. **Safety:** before `copies\` is copied, each strict project's copy is checked for the files it mustn't hold (v1 leaves them out only for the exact word `strict`; `v1.py` is stricter), and a folder of `projects\` with `registered` False has no known privacy: it is copied, and nothing reads it as "may be read". The dry run prints the reader's problems too. The made-up folder (`tests\v1_data.py`) gets what 85 and 86 need: the old root's path in more files, and work folders with a `.git` of their own, `.map\` and `copy.json` | the dry run prints today's mapping as SPEC 9.2 lists it | 0 | 8 |
-| 86 Forward: move, rewrite, seed | moving per app, rewriting paths, dropping bases, old shapes converted, timelines seeded, app.json, gitignore, the commits | facts(v1) == facts(migrate(v1)) | 0 | 8 |
-| 87 Reverse and round trip | `migrate\reverse.py`, the round-trip test (E23), every idea, app, plan, conversation and look on a page after migration | facts(unmigrate(migrate(v1))) == facts(v1) | 1 | 8 |
-| 88 On the real copy | `v2\checks\migrate_copy.py` run on `v2-data\`; its report | the report shows no lost fact on the real copy | 0 | 4 |
+| 86 Forward: move, rewrite, seed | moving per app, rewriting paths, dropping bases, old shapes converted, timelines seeded, app.json, gitignore, the commits | facts(v1) == facts(migrate(v1)) (E23) | 1 | 8 |
+| 88 On the real copy | every idea, app, plan, conversation and look on a page after migration, on the made-up folder; `v2\checks\migrate_copy.py` run on `v2-data\`; its report | the report shows no lost fact on the real copy | 0 | 4 |
 
 ### G13. The looks of v2's pages (steps 89–96, about 53% of a window)
 
@@ -412,8 +413,7 @@ not built.
 | 83 Reading v1 | — (no v1 line; see the step) |
 | 84 Facts | — (no v1 line; see the step) |
 | 85 Forward: check, resolve, copy | — (no v1 line; see the step) |
-| 86 Forward: move, rewrite, seed | — (no v1 line; see the step) |
-| 87 Reverse and round trip | E23 |
+| 86 Forward: move, rewrite, seed | E23 |
 | 88 On the real copy | — (no v1 line; see the step) |
 | 89 Try v2 | — (no v1 line; see the step) |
 | 90 Look 1 | — (no v1 line; see the step) |
@@ -496,13 +496,12 @@ need only a step that is built before it, or a module that is there or that such
 | 84 Facts | `migrate.v1` |
 | 85 Forward: check, resolve, copy | 84, 55, `migrate.v1` |
 | 86 Forward: move, rewrite, seed | 85, 50, 53, 58 |
-| 87 Reverse and round trip | 86, 80 |
-| 88 On the real copy | 87, `migrate.copy_data` |
+| 88 On the real copy | 86, 80, `migrate.copy_data` |
 | 89 Try v2 | 80, 88 |
 | 97 Shadow passes | 86, `engine.decide` |
 | 98 Comparing decisions | 97, 69 |
 | 99 A day side by side | 98 |
-| 100 The switch and going back | 87, 99, `engine.schedule` |
+| 100 The switch and going back | 88, 99, `engine.schedule` |
 | 101 Done | 100 |
 | 106 Trials | 45, 47, 113, 117, 122 |
 | 107 The test apps | 106 |
@@ -524,7 +523,7 @@ need only a step that is built before it, or a module that is there or that such
 - `test_features.py` in fail mode: every keep and change line, and every E and Z line, is named by a
   passing test, or by a check script for what a test can't run headless (the Windows tasks, the
   desktop shortcut, the switch).
-- The migration round trip on the fixture and the real copy (steps 86–88).
+- The migration's facts on the made-up folder and the real copy (steps 86 and 88).
 - A day side by side with no unexpected difference (step 99).
 - No module over 1,500 lines; the user approved the guide, the looks and the switch.
 

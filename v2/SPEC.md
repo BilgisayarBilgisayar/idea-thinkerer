@@ -278,7 +278,7 @@ reads paths or the config from a module-level global.
 
 | Module | What it does | ≈ lines |
 |---|---|---|
-| `__main__.py` | The command line: `pass` (v1's flags: `--dry-run`, `--force`, `--soon WHY`, `--only`, `--target`, `--projects`, `--model`, `--effort`, `--ubuntu`, `--test-wrap-up-after`, `--test-kill-after`, `--status`, `--calibrate`), `web`, `shortcut`, `schedule`, `copy-data`, `migrate`, `unmigrate`, `facts`, `shadow`. Every flag is checked the same way (FEATURES Z08) | 300 |
+| `__main__.py` | The command line: `pass` (v1's flags: `--dry-run`, `--force`, `--soon WHY`, `--only`, `--target`, `--projects`, `--model`, `--effort`, `--ubuntu`, `--test-wrap-up-after`, `--test-kill-after`, `--status`, `--calibrate`), `web`, `shortcut`, `schedule`, `copy-data`, `migrate`, `facts`, `shadow`. Every flag is checked the same way (FEATURES Z08) | 300 |
 | `context.py` | `Context`: data root, code root, config, settings, projects, a clock (tests pass a fixed one), the logger. Made once per pass and once per web request | 250 |
 | `config.py` | `v2\config.default.toml` (v1's `config.toml` values) merged with `<data>\config.toml`, then `settings.json`. Clamps every limit in one place (FEATURES finding 12). Defines `looks`, `reply` (`models.reply`, `effort.reply`, `costs.reply`, `replies.per_window`), `wishes` (`guesses`, `drawings_max`) and `learn` (`never`, `chats`, `use`) | 450 |
 
@@ -385,7 +385,7 @@ moons, the message box). Compiled into `v2\web\static\`.
 |---|---|
 | `v2\prompts\` | The prompt templates. v1's are the starting point: each is reread and kept where it is already the best answer, and every prompt gets the shared rules (FEATURES finding 7). The inline prompt texts in v1's idle_runner.py move into the templates of their flow |
 | `v2\hooks\` | `gate.py`, `agy_gate.py`, `heartbeat.py`, `statusline.py`. v1's are small and tested; copied with their tests, `agy_gate.py` with v2's own refusals (a covered file, a command that asks to leave the sandbox, everything when the gate file can't be read), and with `heartbeat.py` and `statusline.py` resolving v2's data root from `--data <root>`, `THINKERER_DATA` or `v2\local.toml` (never `parents[2]`) and importing from `v2\thinkerer\` |
-| `v2\thinkerer\migrate\` | `v1.py` (reads v1's layout), `forward.py`, `reverse.py`, `facts.py`, `copy_data.py`, `seed.py` (timelines from v1 files) |
+| `v2\thinkerer\migrate\` | `v1.py` (reads v1's layout), `forward.py`, `facts.py`, `copy_data.py`, `seed.py` (timelines from v1 files) |
 | `v2\thinkerer\shadow\` | The side-by-side comparison (section 10) |
 | `v2\blocks\phone-sync\` | The phone block (section 11) |
 | `v2\tests\` | Python tests; `v2\web\tests\` TypeScript tests; `v2\checks\` scripts for things a test can't run headless |
@@ -984,7 +984,7 @@ timelines, and each flow calls it when its stage changes.
 
 The conversation is the timeline in file order, which is time order. It never depends on file dates
 (the v1 bug this settles). The migration seeds each timeline from v1's files, using v1's conversation
-logic, sorted by time (9.3).
+logic, sorted by time (9.2).
 
 ## 7. Stages and Needs you (§4.9)
 
@@ -1248,21 +1248,10 @@ an empty data root. It never changes the v1 root.
 8. **Check facts** (9.4). If the facts differ, the target is left for inspection and the migration
    reports failure.
 
-### 9.3 Reverse (`unmigrate`)
+### 9.3 Going back
 
-`python -m thinkerer unmigrate --from <data root> --to <empty folder>` builds v1's layout from v2's,
-for going back after days of use:
-- work goes back to `lab\<id>\` (its `attachments\` with it), app proposals go back to
-  `ideas\proposals\`, the files `attachments_from` names go back to `ideas\attachments\<key>\` under
-  their old names, a project's other attachments stay in `projects\<name>\attachments\` (where v1
-  keeps a project's), and unproposed Gemini entries
-  from `ideas\shelf.md` go back under `## Gemini's suggestions` in `ideas\inbox.md`.
-- `inbox.json` goes back to `state\`, paths are rewritten back, and `app.json` and timelines are
-  left out.
-
-What only v2 has is lost in reverse, and the command prints it: replies and app notes in
-timelines, `run_now.json`, Claude shelf entries, `wishes`, `known.json`, `suggestions.json` and `use.json`. Going back means v1's folder as it was at the switch, plus what
-the reverse brings over from v2's week. The user chooses whether to bring it.
+The migration only reads v1's folder, and nothing writes there afterwards. Going back means v1's folder as it was at the switch, with its tasks, hooks, shortcut and port
+put back (9.5, step 100). What was made in v2 meanwhile stays in v2's folder. No program carries it into v1's layout: the user doesn't expect to use v1 again (2026-12-27).
 
 ### 9.4 Facts
 
@@ -1280,7 +1269,7 @@ the reverse brings over from v2's week. The user chooses whether to bring it.
 - looks (pick.json contents), taste entries, attempts, `keep_going`, `hold`, settings,
 - run totals (count, cost, and count per kind).
 
-The test (E23) is `facts(v1) == facts(migrate(v1)) == facts(unmigrate(migrate(v1)))`. It runs on a
+The test (E23) is `facts(v1) == facts(migrate(v1))`. It runs on a
 fixture shaped like today's data covering every tricky case: (1) a finished built-here app with a
 second piece of work on the same app (`watch-companion` + new look), (2) a registered project with
 in-progress work and an `audit-setup-<x>` proposal, (3) an approved new-app item not yet in

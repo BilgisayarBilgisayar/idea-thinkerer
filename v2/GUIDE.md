@@ -265,7 +265,7 @@ press **Update my folder**, and their git history keeps the version before.
 4. **Side by side:** for at least a day, v2 makes its decisions on your real data next to v1 without
    running anything, and they are compared. Every difference must be one this guide explains.
 5. **The switch is yours.** Your data moves once to v2's own folder (`C:\Projects\thinkerer-data\`).
-   v1's folder stays exactly as it was for a week, so going back is one step.
+   v1's folder stays exactly as it was for a week, so going back is one step. What you made in v2 by then stays in v2's folder.
 6. **After the switch:** trials of other ways to build, on small test apps and on apps where you turn on Mad Scientist (group 16);
    then v2's new look; then answering from your phone (group 15, about 20% of a window) and the phone app, built by v2 itself.
 

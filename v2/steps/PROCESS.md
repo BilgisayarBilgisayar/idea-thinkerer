@@ -65,6 +65,7 @@ quota or a wasted try), *low* (friction).
 | P41 | 2026-12-26 | before the push | A commit of Gemini's held two jobs, a fix check and a design check. Its findings were answered, and its own edits to SPEC, PLAN and RECIPE were taken as reviewed too. They weren't, for a day, and G5 was built meanwhile | The conductor listed Gemini's unpushed commits (18.4h), found a review for four of five, and read the fifth's edits: one point open (`G4-check.md`) | 2 (P10) | medium (one line goes against the Strict switch; nothing is built from it yet) | Yes: a program lists each commit with `Agent: Antigravity` that no "Reviewed by Claude" section names. Not proposed to the user yet |
 | P42 | 2026-12-26 | the fix of G5's fix check | A fixer cleaned up after itself with `rm -rf` on the session's scratch folder, which the conductor used too: the drafts of G6's brief, eight test files and a throwaway checkout were gone | All of it was rebuilt within minutes from the commands in the session's own transcript, and the commit was still in git | 1 | medium (hours of work, saved by luck) | Yes, by the prompt: every agent gets a folder of its own to write scratch files in, and is told to delete nothing outside it. In the app each run has its own folder already |
 | P43 | 2026-12-26 | 7.1, what a must is | The user asked why so much goes into safety, since they are the only user and wouldn't do such odd things. Much of it is about runs that work alone, but some guarded against cases that need an attacker, a run that cheats on purpose, or files edited by hand in a strange way: a network of its own for the emulator, for one | The conductor closed only what would stop a builder, go wrong in ordinary use or lose files, and left the rest out. The emulator's network went | 1 | medium (cost: rules, tests and checks nobody needs) | Yes, by a rule: a must names a case from ordinary use: what the user does, a mistake a run makes by itself, text from the internet that a run reads, or a power cut. Anything else is at most a nit. Guarded always: the sensor data stays on the PC, the user's files, no lost work. In the prompts of G6's brief check already. **The user's yes: 2026-12-27** (RECIPE 21.4, E89): "this app won't be getting any attacks and will be used by me only"; what the conductor finds necessary may still be done |
+| P44 | 2026-12-27 | the cost of the way itself | The user asked how much is left and then why it takes so long, since v1's code was to be used and nothing bloated. Counted: v2 has 17,280 lines of code without comments (all of v1: 16,318) with about 40% done, 46,891 lines of tests (v1: 11,083), and briefs, plans and reports of about 350,000 words. By a rough estimate less than half of the quota goes into building the steps. 102 of the 253 lines in CATCHES are about safety | A lighter way, tried on G6b (X4). Step 87, the way back to v1, was dropped | 1 | high (quota, and the user's time) | Yes: sizes and quota against the plan are worked out by a program after each group and shown to the user, so that they needn't ask |
 
 **Pushing v2 (the user, 2026-12-26):** yes, without the scan for personal data this once; the check of 18.4h was done first.
 
@@ -230,8 +231,9 @@ the checks on privacy, deny rules and the user's data. About 70 steps are left, 
 | # | What is tried | Where | What is compared | What would change the recipe | State |
 |---|---|---|---|---|---|
 | X1 | The builder's effort: medium and high by turns (RECIPE 19.4) | G4 and G5, 10 steps | green at the first try, findings of the group check per step, tokens | as RECIPE 19.4 says, after G5 | **done (2026-12-26): can't tell, so nothing changes** (steps stay at high). The numbers are under "X1, the result" below |
-| X2 | A short brief: the promises, the acceptance tests and the silent questions, without the design | half of the steps left in G7 and G8, chosen before their briefs are written; after X3, not at the same time | the same, and tokens for writing the brief | no more musts in the short half, and clearly fewer tokens: briefs get shorter | to be planned with G7's brief (swapped with X3 by the user, 2026-12-26) |
+| X2 | A short brief: the promises, the acceptance tests and the silent questions, without the design | half of the steps left in G7 and G8, chosen before their briefs are written; after X3, not at the same time | the same, and tokens for writing the brief | no more musts in the short half, and clearly fewer tokens: briefs get shorter | **replaced by X4** (2026-12-27) |
 | X3 | Smarter reading: a program lists every function and heading with its lines and first sentence (no tokens, never out of date); the brief names functions, not files; after each step a program compares what the builder opened with what it changed or used | half of G6's steps, chosen before its brief is written | tokens and lines read per step, files opened that weren't needed or were missing from the list, green at the first try | the numbers under "X3, before it starts" below: it becomes part of each step | its program is written (`v2\checks\reading.py`); which steps is chosen with G6's brief |
+| X4 | The lighter way: a brief of half the length, one check by Gemini after building, a hard limit on size | G6b, all nine steps | quota for the planned work, and the musts that get past the check and the fixes | the numbers under "X4, before it starts" below: the lighter way becomes the recipe | the user's yes: 2026-12-27; starts with G6b's brief |
 
 **X1, the result** (2026-12-26, after G5's group check). Lines are the program's own (`v2\thinkerer`), with the fixes made before the next step.
 
@@ -277,6 +279,26 @@ What G5's ten builders opened (from their transcripts on this PC, so this cost n
   builder gets `map` of the files it needs and is told to open parts with `show`; the brief of a step "without" is written as G5's were.
 - **What counts as better,** the half with the program against the other half of G6, each per 100 lines of program written: at least **40% fewer code lines opened** and at least **25% fewer
   tokens read the first time**, every step green within the same number of tries, and no more musts per 1,000 lines than the other half plus one. Less than that: can't tell, and nothing changes.
+
+**X4, before it starts** (2026-12-27; the user asked for it after P44). Several changes at once, so it says whether the lighter way works, not which part of it did it. One at a time would take most of
+the groups that are left (RECIPE 20.2, point 1: the user agreed to the exception).
+
+| | As until now | The lighter way |
+|---|---|---|
+| The brief | G5: 17,000 words for ten steps, G6: 19,000 for twelve | at most 7,000 words for G6b's nine: what each step makes, its pins, the names and shapes other steps use, the rules, and only the silent questions that have an answer |
+| Acceptance tests | written with the brief, tried on a throwaway version | the same (the trial is cheap and found the most) |
+| Gemini's check of the brief | all of it | only the parts about the user's files, the write gate and the sandbox (in steps 45, 46 and 120), since these are never part of a trial (RECIPE 20.3) |
+| Gemini's group check | all of it | the same |
+| The fix check | after any must | only after a must about one of the three things of RECIPE 21.4 |
+| Size | an estimate in the brief | a step whose program goes over its planned lines by a quarter stops and is cut down or split; no test for a case that 21.4 calls a nit |
+
+- **What is measured.** Quota: G4, G5 and the eight steps beside them, 156% of a window as planned, took 59% of a week (3% on 2026-12-25 12:45, 62% on 2026-12-26 23:22), with all the talk, checks and
+  fixes in it. That is 0.38% of a week for each planned percent, so G6b's 47 would take about **18% of a week** the old way. Lines aren't the measure, since leaner code would look worse; they are
+  written down beside it. G6 is built the old way right before, and gives a second figure of the same kind.
+- **What gets past:** when G6b is done and fixed, Gemini reads it once more in a fresh chat, only for musts. In G5 the fix check found 8 in about 16,600 lines, which would be 1 or 2 in G6b.
+- **What counts as better:** at least a quarter less quota than G4 and G5 took (**at most 13% of a week**), and than G6 if G6 was cheaper; **at most 2 musts** in that last look, and none about the
+  three things of 21.4. Then the lighter way goes into the recipe, after the other family's check and the user's yes. Less than that: the parts are looked at one by one.
+- **X3 goes on inside it:** its two halves of G6b are both built the lighter way. It is judged on G6 first, with G6b beside it.
 
 **Candidates** (2026-12-25, suggested by the conductor after the user asked for more; not chosen yet). At about ten steps a
 trial there is room for three or four more before the switch.

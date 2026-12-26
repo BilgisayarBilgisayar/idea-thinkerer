@@ -13,7 +13,7 @@ from thinkerer import __main__ as cli
 from thinkerer.context import NoDataRoot
 from thinkerer.store import files
 
-COMMANDS = ["pass", "web", "shortcut", "schedule", "copy-data", "migrate", "unmigrate", "facts", "shadow"]
+COMMANDS = ["pass", "web", "shortcut", "schedule", "copy-data", "migrate", "facts", "shadow"]
 V1_MESSAGE = ("--model, --effort, --only, --projects, --target, --ubuntu and the --test options "
               "need --force or --dry-run")
 
@@ -139,7 +139,7 @@ class ForceOrDryRunTests(unittest.TestCase):
 
 
 class NotBuiltTests(unittest.TestCase):
-    CASES = [(["migrate"], "85"), (["unmigrate"], "87"), (["facts", "."], "84"),
+    CASES = [(["migrate"], "85"), (["facts", "."], "84"),
              (["shadow"], "97")]
 
     def test_a_command_not_built_exits_3_and_writes_nothing(self):

@@ -29,7 +29,7 @@ FORCE_MESSAGE = ("--model, --effort, --only, --projects, --target, --ubuntu and 
                  "need --force or --dry-run")
 
 # Commands not built yet: the step that builds them. They exit 3, so a scheduled task fails loudly.
-BUILT_IN_STEP = {"migrate": "85-86", "unmigrate": "87", "facts": "84", "shadow": "97"}
+BUILT_IN_STEP = {"migrate": "85-86", "facts": "84", "shadow": "97"}
 
 
 def _used(args: argparse.Namespace, name: str) -> bool:
@@ -129,10 +129,6 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--to", metavar="DIR", help="v2's data folder")
     p.add_argument("--dry-run", action="store_true", help="say what would change; change nothing")
     p.add_argument("--from-copy", action="store_true", help="read from the copy made by copy-data")
-
-    p = add("unmigrate", "move v2's data back into v1's layout")
-    p.add_argument("--from", dest="source", metavar="DIR", help="v2's data folder")
-    p.add_argument("--to", metavar="DIR", help="v1's folder")
 
     p = add("facts", "list the facts of a data folder, to compare two of them")
     p.add_argument("root", metavar="ROOT", help="the folder to read")
