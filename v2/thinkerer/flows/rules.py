@@ -311,14 +311,20 @@ def holds_data(folder: Path, patterns: list[str]) -> bool:
     return False
 
 
-def reply_reads(ctx: Context, app: str) -> tuple[list[Path], list[str]]:
-    """(the folders a reply on the app may read, the run's deny rules), SPEC 5.6. The folders: `projects\\<app>\\` and
-    the app's copy, those that exist; never the copy of the idea thinkerer itself, and never a copy that is a link or can't
-    be looked through, or a strict app's that holds data. The rules: the project's as they are, then anchored to every
-    folder given and to every work folder (those still to come included), each work item's `never_read` as it is and
-    anchored to its folders and the copy, a strict app's folders that hold data denied whole, and the links in the app's
-    records and in its copy (`_link_rules`).
-    RulesUnreadable when the rules can't all be known (a `projects\\<app>\\` that is a link included: files.safe)."""
+@dataclass(frozen=True)
+class _Known:
+    """An app's data rules as they were read."""
+    deny: list[str]                     # the project's, as they are
+    works: list[WorkRules]
+    strict: bool
+    project: list[str]                  # the project's, as patterns of its data files
+    never: dict[Path, list[str]]        # each work's `never_read` as deny rules
+    own: dict[Path, list[str]]          # and as patterns
+    patterns: list[str]                 # all of them
+
+
+def _known(ctx: Context, app: str) -> _Known:
+    """RulesUnreadable when the app's rules can't all be known."""
     if problem := apps.projects_problem(ctx):                   # else a strict app's copy would come with no rules
         raise RulesUnreadable(problem)
     entry = _section(ctx, app)
@@ -343,6 +349,27 @@ def reply_reads(ctx: Context, app: str) -> tuple[list[Path], list[str]]:
     never = {w.folder: pattern_rules(list(w.never_read)) for w in works}
     own = {folder: reach(found, never_read=True) for folder, found in never.items()}
     patterns = [*project, *(p for found in own.values() for p in found)]
+    return _Known(deny, works, strict, project, never, own, patterns)
+
+
+def data_rules(ctx: Context, app: str) -> tuple[bool, list[str]]:
+    """(whether the app is strict, the patterns of its data files), for a look at a folder of its code (`holds_data`).
+    RulesUnreadable as `reply_reads`."""
+    known = _known(ctx, app)
+    return known.strict, known.patterns
+
+
+def reply_reads(ctx: Context, app: str) -> tuple[list[Path], list[str]]:
+    """(the folders a reply on the app may read, the run's deny rules), SPEC 5.6. The folders: `projects\\<app>\\` and
+    the app's copy, those that exist; never the copy of the idea thinkerer itself, and never a copy that is a link or can't
+    be looked through, or a strict app's that holds data. The rules: the project's as they are, then anchored to every
+    folder given and to every work folder (those still to come included), each work item's `never_read` as it is and
+    anchored to its folders and the copy, a strict app's folders that hold data denied whole, and the links in the app's
+    records and in its copy (`_link_rules`).
+    RulesUnreadable when the rules can't all be known (a `projects\\<app>\\` that is a link included: files.safe)."""
+    known_rules = _known(ctx, app)
+    deny, works, strict, patterns = known_rules.deny, known_rules.works, known_rules.strict, known_rules.patterns
+    project, never, own = known_rules.project, known_rules.never, known_rules.own
     try:
         records = apps.app_dir(ctx, app)
     except apps.AppError as err:

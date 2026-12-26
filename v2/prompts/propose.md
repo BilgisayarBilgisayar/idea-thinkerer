@@ -14,6 +14,9 @@ other file.
    proposal using the template below exactly: same headings, same order. Keep
    `Status: PROPOSED` and `Origin: {{origin}}`, copy the inbox line word for word, and leave
    `Priority:` empty. "Cost estimate" counts whole 5-hour windows, where one window is 0 to 100%.
+   On the `Becomes:` line pick what the app should be: `page` (opened in a browser), `windows` (a
+   program on the PC) or `android` (on the phone); more than one with commas. The user can change it
+   when they approve.
 3. Reply with a two-sentence summary of the proposal.
 {{decisions}}
 {{rules}}

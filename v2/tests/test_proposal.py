@@ -320,7 +320,9 @@ class OnlyTheUserDecides(Base):
         self.upkeep()
         (self.root / "ideas" / "inbox.json").unlink()
         self.upkeep()
-        self.assertEqual([p.status for p in ideas.load_proposals(self.ctx)], ["APPROVED", "REJECTED"])
+        # by name: since step 36 the approved one has moved into its app, and apps' proposals are listed last
+        self.assertEqual({p.name: p.status for p in ideas.load_proposals(self.ctx)},
+                         {"a.md": "APPROVED", "b.md": "REJECTED"})
         self.assertEqual(set(ideas.links(self.ctx)), {PIANO, TUNER})
         self.assertEqual(self.decisions(), [("PROPOSED", "APPROVED"), ("PROPOSED", "REJECTED")])
 

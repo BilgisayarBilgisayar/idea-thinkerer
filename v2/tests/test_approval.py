@@ -1,0 +1,432 @@
+"""flows\\approval.py and the revise run of flows\\proposal.py (step 36), beside the acceptance tests: a half-done or
+hand-made approval, what a revision may not do, and the code folder's refusals. No run starts: the tests write what a
+run would have written, and settle it. Git runs only in the temporary folder."""
+import support  # noqa: F401
+
+import unittest
+from unittest import mock
+
+from thinkerer import config
+from thinkerer.context import Context
+from thinkerer.engine import claude, phases, queue
+from thinkerer.engine.phases import RunResult
+from thinkerer.flows import proposal, registry
+from thinkerer.store import apps, files, ideas, journal, runs, timeline
+
+NOW = support.NOW
+PIANO = "A piano practice app"
+KEY = ideas.idea_key(PIANO)
+STEM = "a-piano-practice-app"
+WEEK = "The week (project `demo`)"
+
+
+def text(line=PIANO, status="PROPOSED", title="Piano Practice", origin="Your ideas", notes="- too big"):
+    return (f"# {title}\nStatus: {status}\nOrigin: {origin}\nInbox line: \"{line}\"\nPriority:\nBecomes: page\n\n"
+            f"## Your notes\n{notes}\n\n## What it is\nAn app.\n")
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        hold = support.temp_root()
+        self.root = hold.__enter__()
+        self.addCleanup(hold.__exit__, None, None, None)
+        self.ctx = Context(data=self.root, code=support.CODE, config=config.load(None, support.CODE), settings={},
+                           projects={}, clock=support.fixed_clock())
+        self.ctx.config["wishes"]["guesses"] = 0
+        (self.root / "ideas" / "proposals").mkdir(parents=True)
+        (self.root / "projects").mkdir()
+        files.write_text(self.root / "ideas" / "inbox.md", f"# Inbox\n\n## Your ideas\n\n- {PIANO}\n")
+
+    def written(self, **kw):
+        """PIANO's proposal, linked and seen as waiting."""
+        path = self.root / "ideas" / "proposals" / f"{STEM}.md"
+        files.write_text(path, text(**kw))
+        ideas.link(self.ctx, PIANO, proposal=path.name)
+        proposal.note_decisions(self.ctx)
+        return path
+
+    def demo(self, **project):
+        """The user's folder (a repository), registered as demo, with a proposal about it, seen as waiting."""
+        yours = self.root / "yours" / "demo"
+        yours.mkdir(parents=True)
+        (yours / "main.py").write_text("main", encoding="utf-8")
+        for args in (("init", "-q"), ("add", "-A"), ("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x")):
+            support.git(*args, cwd=yours)
+        apps.save_app(self.ctx, {"name": "demo", "title": "Demo", "kind": "your_folder", "folder": str(yours)})
+        rows = "".join(f"{k} = {v}\n" for k, v in {"path": f'"{yours.as_posix()}"', **project}.items())
+        files.write_text(self.root / "projects.toml", f"[projects.demo]\n{rows}")
+        self.ctx.projects = apps.read_projects(self.ctx)
+        path = self.root / "projects" / "demo" / "proposals" / "the-week.md"
+        files.write_text(path, text(line=WEEK, title="The week"))
+        proposal.note_decisions(self.ctx)
+        return yours, path
+
+    def status(self, stem=STEM):
+        return ideas.find_proposal(self.ctx, stem).status
+
+    def hand(self, path, status):
+        files.write_text(path, ideas.set_field(files.read_text(path), "Status", status))
+
+    def upkeep(self):
+        for tidy in proposal.FLOW.upkeep:
+            tidy(self.ctx)
+
+    def tree(self, *tops):
+        return {p.relative_to(self.root).as_posix(): p.read_bytes() for top in tops
+                for p in (self.root / top).rglob("*") if p.is_file()}
+
+    def decisions_in(self, **owner):
+        return [e for e in timeline.read(self.ctx, **owner) if e["kind"] == "decision"]
+
+
+class NewApp(Base):
+    def test_broken_links_stop_it(self):
+        """E02: while inbox.json can't be read, no approval begins: the link would start the file anew."""
+        self.written()
+        files.write_text(self.root / "ideas" / "inbox.json", "{")
+        before = self.tree("ideas", "projects")
+        with self.assertRaises(ideas.IdeaError) as why:
+            proposal.approve(self.ctx, STEM)
+        self.assertEqual(str(why.exception), ideas.BROKEN_LINKS)
+        self.assertEqual(self.tree("ideas", "projects"), before)
+
+    def test_a_form_that_is_none(self):
+        """E42: what the card sends is one of the three, or nothing is written."""
+        self.written()
+        for forms in ([], ["poem"], ["page", "ios"]):
+            with self.assertRaises(ideas.IdeaError):
+                proposal.approve(self.ctx, STEM, forms=forms)
+        self.assertEqual(list((self.root / "projects").iterdir()), [])
+        self.assertEqual(proposal.becomes("# x\nBecomes: android, Page, android\n"), ["android", "page"])
+        self.assertEqual(proposal.becomes("# x\n\n## Plan\nBecomes: windows\n"), ["page"])
+
+    def test_a_half_done_approval_is_not_decided_again(self):
+        """E02: between the marker and the end, the proposal isn't waiting for anyone; the next pass ends it."""
+        self.written()
+        with mock.patch.object(timeline, "copy_idea", side_effect=OSError("full")), \
+                self.assertRaises(OSError) as why:
+            proposal.approve(self.ctx, STEM)
+        self.assertEqual(str(why.exception), "The app is being set up; it will be ready at the next check.")
+        for decide in (lambda: proposal.approve(self.ctx, STEM), lambda: proposal.reject(self.ctx, STEM),
+                       lambda: proposal.ask_changes(self.ctx, STEM, "x")):
+            with self.assertRaises(ideas.IdeaError):
+                decide()
+        files.write_text(self.root / "ideas" / "inbox.json", "{")
+        self.assertEqual(proposal.finish(self.ctx), [])          # it waits for the links
+        self.assertTrue((self.root / "ideas" / "proposals" / f"{STEM}.md").exists())
+        files.write_json(self.root / "ideas" / "inbox.json", {PIANO: {"proposal": f"{STEM}.md", "at": 1, "app": None}})
+        self.assertEqual(len(proposal.finish(self.ctx)), 1)
+        self.assertEqual(ideas.links(self.ctx)[PIANO]["app"], "piano-practice")
+        self.assertFalse((self.root / "ideas" / "proposals" / f"{STEM}.md").exists())
+        self.assertEqual(len(self.decisions_in(app="piano-practice")), 1)
+
+    def test_the_name_is_taken_by_another_approval(self):
+        """E02: the name is looked at again inside the action; the next one is taken."""
+        self.written()
+        real = apps.name_from_title
+        given = []
+
+        def name(title, ctx):
+            given.append(real(title, ctx))
+            if len(given) == 1:
+                (ctx.projects_dir / given[0]).mkdir()
+            return given[-1]
+
+        with mock.patch.object(apps, "name_from_title", name):
+            self.assertEqual(proposal.approve(self.ctx, STEM), "piano-practice-2")
+        self.assertEqual(list((self.root / "projects" / "piano-practice").iterdir()), [])
+        self.assertEqual(len(journal.actions(self.ctx)), 1)
+
+    def test_the_users_hand_approves_a_new_app(self):
+        """I012: a status the user set by hand is carried out at the next check, with no action to take back."""
+        path = self.written()
+        self.hand(path, "APPROVED")
+        self.upkeep()
+        app = self.root / "projects" / "piano-practice"
+        self.assertTrue((app / "work" / STEM / "item.json").exists())
+        self.assertNotIn("approving", files.read_json(app / "app.json", {}))
+        self.assertFalse(path.exists())
+        self.assertEqual(journal.actions(self.ctx), [])
+
+    def test_a_word_nobody_said_goes_back(self):
+        """I012: APPROVED without the user's decision is set back, and a hand edit right after still counts."""
+        path = self.root / "ideas" / "proposals" / f"{STEM}.md"
+        files.write_text(path, text(status="APPROVED"))           # a first sight is no decision
+        self.upkeep()
+        self.assertEqual(self.status(), "PROPOSED")
+        self.assertEqual(list((self.root / "projects").iterdir()), [])
+        self.hand(path, "APPROVED")                              # before the next check sees PROPOSED
+        self.upkeep()
+        self.assertEqual(ideas.find_proposal(self.ctx, STEM).app, "piano-practice")
+
+    def test_the_hooks_of_a_pass(self):
+        """I012: what a pass runs before its upkeep notes the user's decisions first."""
+        path = self.written()
+        self.hand(path, "APPROVED")
+        registry.hooks().finish_approvals(self.ctx)
+        self.assertEqual(ideas.find_proposal(self.ctx, STEM).app, "piano-practice")
+        self.assertEqual(list(proposal.FLOW.upkeep),
+                         [proposal.link_found, proposal.note_decisions, proposal.finish])
+
+    def test_an_audit_setup_makes_no_work(self):
+        """E02: an audit setup is the audits' (step 49): finish leaves it alone."""
+        self.demo()
+        path = self.root / "projects" / "demo" / "proposals" / "audits.md"
+        files.write_text(path, ideas.set_field(text(line="", status="APPROVED", title="Audits"), "Kind",
+                                               "audit setup"))
+        self.upkeep()
+        self.assertEqual(ideas.find_proposal(self.ctx, "audits").status, "APPROVED")
+        self.assertFalse((self.root / "projects" / "demo" / "work").exists())
+
+
+class InAnApp(Base):
+    def test_the_attachments_go_into_the_work(self):
+        """E02: an app's proposal keeps what was attached in its work folder, and ideas\\ lets go of it."""
+        self.demo()
+        folder = self.root / "ideas" / "attachments" / "the-week"
+        files.write_bytes(folder / "a.png", b"png")
+        files.write_json(folder / "index.json", [{"name": "a.png", "kind": "file", "note": "n", "bytes": 3}])
+        proposal.approve(self.ctx, "the-week", note="yes")
+        work = self.root / "projects" / "demo" / "work" / "the-week"
+        self.assertEqual((work / "attachments" / "a.png").read_bytes(), b"png")
+        self.assertIn("## a.png", files.read_text(work / "attachments" / "NOTES.md"))
+        self.assertFalse(folder.exists())
+        self.assertFalse((work / "form.json").exists())
+        self.assertIn("yes", files.read_text(work / "PROPOSAL.md"))
+        self.assertEqual(self.status("the-week"), "APPROVED")
+
+    def test_an_error_before_the_status(self):
+        """E02: the status is written last: an approval that fails leaves the proposal waiting, and nothing twice."""
+        _, path = self.demo()
+        before = self.tree("projects")
+        real = files.write_bytes
+
+        def fails(target, data):
+            if str(target) == str(path):
+                raise OSError("full")
+            real(target, data)
+
+        with mock.patch.object(files, "write_bytes", fails), self.assertRaises(OSError):
+            proposal.approve(self.ctx, "the-week")
+        self.assertEqual(self.status("the-week"), "PROPOSED")
+        self.assertEqual(self.decisions_in(app="demo"), [])
+        self.assertEqual({k: v for k, v in self.tree("projects").items() if not k.endswith(".jsonl")}, before)
+        proposal.approve(self.ctx, "the-week")
+        self.assertEqual(len(self.decisions_in(app="demo")), 1)
+
+    def test_approve_and_take_it_back(self):
+        """I012: the work goes again and the proposal waits, byte for byte."""
+        self.demo()
+        before = self.tree("projects", "ideas")
+        proposal.approve(self.ctx, "the-week")
+        self.upkeep()
+        act, = journal.actions(self.ctx)
+        journal.take_back(self.ctx, act.id)
+        self.assertEqual({k: v for k, v in self.tree("projects", "ideas").items() if not k.endswith(".jsonl")}, before)
+        self.upkeep()
+        self.assertEqual(self.status("the-week"), "PROPOSED")
+
+    def test_by_hand(self):
+        """I012: the user's own APPROVED on an app's proposal makes its work."""
+        _, path = self.demo()
+        self.hand(path, "APPROVED")
+        self.upkeep()
+        item = files.read_json(self.root / "projects" / "demo" / "work" / "the-week" / "item.json", {})
+        self.assertEqual((item["kind"], item["project"], item["app"], item["id"]),
+                         ("repo", "demo", "demo", "the-week"))
+        self.assertEqual(proposal.finish(self.ctx), [])
+
+
+class Deciding(Base):
+    def test_reject_and_take_it_back(self):
+        """E02: a rejection removes the drawings; taking it back brings them and the status back."""
+        self.written()
+        files.write_bytes(self.root / "ideas" / "wishes" / KEY / "a.png", b"png")
+        before = self.tree("ideas")
+        proposal.reject(self.ctx, STEM)
+        act, = journal.actions(self.ctx)
+        self.assertIsNone(act.task)
+        journal.take_back(self.ctx, act.id)
+        self.assertEqual({k: v for k, v in self.tree("ideas").items() if "/timelines/" not in k}, before)
+
+    def test_asking_for_changes_queues_a_revision(self):
+        """I012: the decision's action names the revise run, and no build run exists for what isn't approved."""
+        self.written()
+        proposal.ask_changes(self.ctx, STEM, "smaller")
+        act, = journal.actions(self.ctx)
+        self.assertEqual(act.task, {"kind": "revise", "target": STEM})
+        self.assertEqual(self.status(), "REVISE")
+        self.assertEqual(list((self.root / "projects").iterdir()), [])
+
+
+class Revising(Base):
+    def revise_task(self):
+        found = [t for t in proposal.FLOW.tasks(self.ctx, self.ctx.config, NOW) if t.kind == "revise"]
+        return found[0] if found else None
+
+    def build(self, task):
+        return phases.build_spec(self.ctx, phases.REGISTRY.get("revise"), task, failures=0)
+
+    def settle(self, task):
+        return phases.REGISTRY.get("revise").settle(self.ctx, task, RunResult("r", "finished", NOW, NOW + 9))
+
+    def test_what_a_run_may_not_do(self):
+        """I012: unchanged or still REVISE is no revision; APPROVED is set back to PROPOSED with the Inbox line."""
+        path = self.written()
+        proposal.ask_changes(self.ctx, STEM, "smaller")
+        task = self.revise_task()
+        self.assertEqual((task.phase, task.cost, task.privacy, task.app),
+                         ("revise", float(self.ctx.config["costs"]["revise"]), "normal", None))
+        self.build(task)
+        self.assertEqual(self.settle(task).note, "the run didn't write the proposal")
+        files.write_text(path, text(status="REVISE", title="Other", notes=""))
+        done = self.settle(task)
+        self.assertEqual((done.ok, done.note), (False, "the proposal's status is REVISE, not PROPOSED"))
+        self.assertIn("smaller", files.read_text(path))
+        files.write_text(path, text(line="another line", status="APPROVED"))
+        self.assertFalse(self.settle(task).ok)
+        found = ideas.find_proposal(self.ctx, STEM)
+        self.assertEqual((found.status, found.inbox_line), ("PROPOSED", PIANO))
+        self.upkeep()
+        self.assertEqual(self.status(), "PROPOSED")
+
+    def test_a_run_that_ended_before_its_settle(self):
+        """I012: the user's REVISE is noted before the run starts, so an APPROVED it leaves is never theirs."""
+        path = self.written()
+        self.hand(path, "REVISE")                                 # no upkeep has seen it
+        self.build(self.revise_task())
+        self.hand(path, "APPROVED")
+        self.upkeep()
+        self.assertEqual(self.status(), "PROPOSED")
+        self.assertEqual(list((self.root / "projects").iterdir()), [])
+        self.assertEqual([d["to"] for d in ideas.load_decisions(self.ctx)], ["REVISE"])
+
+    def test_tries_and_order(self):
+        """Q045: a revision comes before a new proposal; one that used up its tries is left."""
+        self.written()
+        files.write_text(self.root / "ideas" / "inbox.md", f"## Your ideas\n- {PIANO}\n- A tuner\n")
+        proposal.ask_changes(self.ctx, STEM, "smaller")
+        tasks = queue.order(proposal.FLOW.tasks(self.ctx, self.ctx.config, NOW))
+        self.assertEqual([t.kind for t in tasks], ["revise", "propose"])
+        key = phases.REGISTRY.get("revise").tries_key(tasks[0])
+        self.assertEqual(key, runs.tries_key("revise", proposal=f"{STEM}.md"))
+        for _ in range(self.ctx.config["runs"]["max_attempts"]):
+            runs.note_try(self.ctx, key, "count")
+        self.assertIsNone(self.revise_task())
+
+    def test_the_notes_are_committed_before_the_run(self):
+        """I012: what the user wrote by hand is in the history before a run can touch it."""
+        path = self.written(notes="- only by hand")
+        support.git("init", "-q", cwd=self.ctx.ideas)
+        self.hand(path, "REVISE")
+        self.build(self.revise_task())
+        shown = support.git("show", f"HEAD:proposals/{STEM}.md", cwd=self.ctx.ideas)
+        self.assertIn("- only by hand", shown.stdout)
+
+    def test_a_name_no_lock_can_take(self):
+        """I012: a proposal whose file name can't be decided or settled gets no revision run."""
+        files.write_text(self.root / "ideas" / "proposals" / "my idea.md", text(line="", status="REVISE"))
+        self.assertIsNone(self.revise_task())
+        with self.assertRaises(ideas.IdeaError):
+            proposal.reject(self.ctx, "my idea")
+
+    def test_a_strict_apps_proposal(self):
+        """I012: its revision is a strict run that reads the app's records and copy, never the user's folder."""
+        yours, path = self.demo(privacy='"strict"', extra_deny='["Read(*.csv)"]')
+        (self.ctx.copies / "demo").mkdir(parents=True)
+        proposal.ask_changes(self.ctx, "the-week", "shorter")
+        task = self.revise_task()
+        self.assertEqual((task.app, task.privacy, task.target), ("demo", "strict", "the-week"))
+        spec = self.build(task)
+        self.assertEqual(spec.writable[0].lower(), str(path).lower())
+        self.assertIn(self.root / "projects" / "demo", spec.add_dirs)
+        self.assertIn(self.ctx.copies / "demo", spec.add_dirs)
+        self.assertNotIn(yours, spec.add_dirs)
+        self.assertTrue(any(r.startswith("Read(") and r.endswith("*.csv)") for r in spec.deny))
+        self.assertIn(f"Edit({claude.rule_path(self.ctx.ideas / 'about-me.md')})", spec.deny)
+
+
+class NamesUsedBefore(Base):
+    def test_a_decided_name_is_not_used_again(self):
+        """I012: an old decision under a name can never approve a new proposal."""
+        path = self.written()
+        self.hand(path, "APPROVED")
+        proposal.note_decisions(self.ctx)
+        path.unlink()
+        files.write_json(self.root / "ideas" / "inbox.json", {})
+        task, = proposal.FLOW.tasks(self.ctx, self.ctx.config, NOW)
+        self.assertEqual(task.data["file"], f"{STEM}-2.md")
+
+    def test_a_deleted_ones_memory_is_dropped(self):
+        """I012: a new run's file is unseen, whatever a deleted proposal of that name left behind."""
+        path = self.written()
+        path.unlink()
+        files.write_json(self.root / "ideas" / "inbox.json", {})
+        task, = proposal.FLOW.tasks(self.ctx, self.ctx.config, NOW)
+        phases.build_spec(self.ctx, phases.REGISTRY.get("propose"), task, failures=0)
+        files.write_text(path, text(status="APPROVED"))           # the run ends before its settle
+        self.upkeep()
+        self.assertEqual(self.status(), "PROPOSED")
+
+
+class CodeFolder(Base):
+    def test_the_copy_is_the_source(self):
+        """P035: the app's copy when there is one; a file it tracks though ignored comes too."""
+        yours, _ = self.demo()
+        copy = self.ctx.copies / "demo"
+        copy.mkdir(parents=True)
+        (copy / ".gitignore").write_text("*.log\n", encoding="utf-8")
+        (copy / "kept.log").write_text("tracked", encoding="utf-8")
+        for args in (("init", "-q"), ("add", "-A", "-f"),
+                     ("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x")):
+            support.git(*args, cwd=copy)
+        proposal.approve(self.ctx, "the-week")
+        files.write_text(self.root / "state" / "making" / "left" / "data.csv", "x")
+        code = proposal.code_folder(self.ctx, "demo", "the-week")
+        self.assertEqual(sorted(p.name for p in code.iterdir()), [".git", ".gitignore", "kept.log"])
+        self.assertIn("kept.log", support.git("ls-files", cwd=code).stdout)
+        item = files.read_json(code.parent / "item.json", {})
+        self.assertEqual(item["base_commit"], support.git("rev-parse", "HEAD", cwd=copy).stdout.strip())
+        self.assertEqual(item["baseline"], support.git("rev-parse", "HEAD", cwd=code).stdout.strip())
+        self.assertFalse((self.root / "state" / "making").exists())
+
+    def test_what_stops_it(self):
+        """P035: no repository, rules that can't be read, or no such work: ValueError in words, nothing left."""
+        yours, _ = self.demo()
+        proposal.approve(self.ctx, "the-week")
+        work = self.root / "projects" / "demo" / "work" / "the-week"
+        with self.assertRaises(ValueError):
+            proposal.code_folder(self.ctx, "demo", "nothing")
+        files.write_text(work / "rules.json", "{")
+        with self.assertRaises(ValueError) as why:
+            proposal.code_folder(self.ctx, "demo", "the-week")
+        self.assertNotIn("rules.json", str(why.exception))
+        (work / "rules.json").unlink()
+        files.write_text(self.root / "projects.toml", "[projects.demo\n")
+        with self.assertRaises(ValueError):
+            proposal.code_folder(self.ctx, "demo", "the-week")
+        files.write_text(self.root / "projects.toml", "")
+        (self.ctx.copies / "demo").mkdir(parents=True)            # a copy that is no repository
+        with self.assertRaises(ValueError) as why:
+            proposal.code_folder(self.ctx, "demo", "the-week")
+        self.assertIn("demo", str(why.exception))
+        self.assertFalse((work / "repo").exists())
+
+
+class CopiedTimeline(Base):
+    def test_the_idea_stays_and_the_copy_is_made_once(self):
+        """E01: the app gets the conversation with its numbers; a second copy adds nothing."""
+        for n in ("one", "two", "three"):
+            timeline.append(self.ctx, {"who": "you", "kind": "message", "text": n}, idea=KEY)
+        timeline.remove(self.ctx, {3}, idea=KEY)
+        before = self.tree("ideas")
+        self.assertEqual(timeline.copy_idea(self.ctx, KEY, "app"), [1, 2])
+        self.assertEqual(timeline.copy_idea(self.ctx, KEY, "app"), [1, 2])
+        self.assertEqual(self.tree("ideas"), before)
+        self.assertEqual(timeline.append(self.ctx, {"who": "you", "kind": "note"}, app="app"), 4)
+        self.assertEqual(timeline.copy_idea(self.ctx, "idea-nothing", "other"), [])
+        self.assertFalse((self.root / "projects" / "other").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -4,6 +4,7 @@ Origin: <origin>
 Inbox line: "<the inbox line exactly as written>"
 Priority:
 Cost estimate: about <N> windows over <M> steps
+Becomes: <page, windows or android; more than one with commas>
 Picture: <the one drawing from the list of pictures that fits it best, by its name>
 
 ## Your notes

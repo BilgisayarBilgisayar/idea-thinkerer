@@ -202,6 +202,23 @@ def move_idea(ctx: Context, old: str, new: str) -> bool:
         return True
 
 
+def copy_idea(ctx: Context, key: str, app: str) -> list[int]:
+    """The idea's conversation becomes the new app's (SPEC 3.3): `ideas\\timelines\\<key>.jsonl` is copied to
+    `projects\\<app>\\timeline.jsonl` with its `seq` numbers and its removed-entry markers, under both keys' locks
+    (taken in sorted order). The idea's file stays. The live seqs of the app's timeline; when that file is there
+    already nothing is written, so a second copy adds nothing."""
+    idea_key, _, src, _ = _owner(ctx, None, key)
+    app_key, _, dst, _ = _owner(ctx, app, None)
+    with contextlib.ExitStack() as locks:
+        for name in sorted({idea_key, app_key}):
+            locks.enter_context(ctx.lock(name))
+        there = dst.exists()
+        found = [(raw, value) for raw in _lines(dst if there else src) if (value := _parse(raw)) is not None]
+        if found and not there:
+            files.write_bytes(dst, b"\n".join(raw for raw, _value in found) + b"\n")
+    return [int(value["seq"]) for _raw, value in found if _live(value)]
+
+
 def drop_if_empty(ctx: Context, *, app: str | None = None, idea: str | None = None) -> bool:
     """Delete the timeline file when it holds no entry (Take it back, for a file the action made), under the
     timeline's lock so an append can't land between the check and the delete. True if it was deleted."""

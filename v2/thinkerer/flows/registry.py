@@ -37,6 +37,7 @@ PAGES: Mapping[str, tuple[str, ...]] = {
     "/": (), "/ideas": (), "/idea": (), "/apps": (), "/app": ("conversation", "map", "work", "about"), "/settings": (),
     "/activity": ()}
 NOT_FLOWS: Mapping[str, str] = {
+    "approval": "what the user decides about a proposal; the flow is proposal's",
     "pictures": "the names of the drawings a cover can show",
     "registry": "the registry itself",
     "rules": "only the pattern functions until step 38",
@@ -189,9 +190,16 @@ def check(flows: Sequence[Flow], modules: Sequence[str], not_flows: Mapping[str,
 
 def hooks(found: Sequence[Flow] | None = None) -> trigger.Hooks:
     """What the flows give a pass: every flow as a source of tasks, their section of STATUS.md, what waits for a
-    notification, and the upkeep of the flows that have some (`upkeep`)."""
+    notification, and the upkeep (`upkeep`) and half-done approvals (`finish_approvals`) of the flows that have some."""
     from . import needs              # needs imports this module
     given = list(flows() if found is None else found)
     upkeep = [fn for flow in given for fn in getattr(flow, "upkeep", ())]
+    finishers = [fn for flow in given if (fn := getattr(flow, "finish_approvals", None)) is not None]
+
+    def finish(ctx: Context) -> None:
+        for fn in finishers:
+            fn(ctx)
+
     return trigger.Hooks(sources=given, upkeep=upkeep, status_sections=lambda ctx: needs.status_lines(ctx, given),
-                         waiting=lambda ctx: needs.for_notify(ctx, given))
+                         waiting=lambda ctx: needs.for_notify(ctx, given),
+                         finish_approvals=finish if finishers else None)

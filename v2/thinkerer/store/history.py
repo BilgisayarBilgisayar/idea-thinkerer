@@ -64,9 +64,28 @@ def one_line(message: str) -> str:
     return text[:MESSAGE_MAX].rstrip() or "Update"
 
 
-def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
+def _env() -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if k not in _DROP_FROM_ENV}
     env["GIT_TERMINAL_PROMPT"] = "0"
+    return env
+
+
+def output(cwd: Path, *args: str, timeout: float = TIMEOUT) -> bytes:
+    """What one git command prints, in `cwd`, with the neutral settings: for a repository that isn't one of the app's
+    own (a work's code folder, and the folder it is made from). OSError when git can't be run or says no; its words
+    aren't passed on, since they can name the user's files."""
+    try:
+        done = subprocess.run(["git", *GIT_CFG, *args], cwd=cwd, env=_env(), stdin=subprocess.DEVNULL,
+                              capture_output=True, timeout=timeout, creationflags=NO_WINDOW)
+    except subprocess.SubprocessError as err:
+        raise OSError(f"git {args[0]}: {type(err).__name__}") from err
+    if done.returncode != 0:
+        raise OSError(f"git {args[0]} exited {done.returncode}")
+    return done.stdout
+
+
+def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    env = _env()
     if args[0] != "check-ignore":               # it refuses the setting, and takes names as they are
         env["GIT_LITERAL_PATHSPECS"] = "1"      # a file name is never a pattern
     try:

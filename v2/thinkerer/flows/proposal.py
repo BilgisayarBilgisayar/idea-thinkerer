@@ -1,5 +1,6 @@
-"""Proposals (SPEC 3.3, 7; G5 brief, step 35): an idea line of the inbox becomes a written proposal that waits for the
-user. v1's `plan_tasks` (its propose part), `run_proposal_task` and `decisions_block`, as a flow and one phase.
+"""Proposals (SPEC 3.3, 7; G5 brief, steps 35 and 36): an idea line of the inbox becomes a written proposal that waits for
+the user, and one they send back is revised. v1's `plan_tasks` (its propose and revise part), `run_proposal_task` and
+`decisions_block`, as a flow and two phases. What the user decides is `approval`, offered here under the same names.
 
 A proposal for a new app is written into `ideas\\proposals\\`; a line marked (project `name`) gives one in that app's own
 `proposals\\`. An app named in the text is read through its records and its copy, never the user's folder. Asking for the
@@ -7,12 +8,16 @@ tasks writes nothing (a dry run and the page's queue ask too); the upkeep links 
 link, and then notices the user's decisions. A run never decides: only a change seen to begin at a proposal that waited
 for the user, or that they had decided, is theirs. While `inbox.json` can't be read, nothing is proposed or linked: every idea
 would be written up again.
+
+A revision keeps the user's notes by the program's hand: what was under "Your notes" when the task was made is put back
+where a run dropped it.
 """
 from __future__ import annotations
 
 import math
 import re
 import time
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -24,6 +29,10 @@ from ..engine.decide import Task
 from ..engine.phases import RunResult, RunSetup, Settled
 from ..store import apps, attachments, files, history, ideas, runs
 from . import pictures, registry, rules
+from .approval import BECOMES as BECOMES
+from .approval import STEM, rewrite, see_waiting
+from .approval import approve as approve, ask_changes as ask_changes, becomes as becomes, code_folder as code_folder
+from .approval import finish as finish, reject as reject
 from .registry import Stage, StageKind, Thing
 
 if TYPE_CHECKING:
@@ -79,24 +88,6 @@ def _line_of(line: str) -> str:
     return line.strip('"')
 
 
-def _see_waiting(ctx: Context, name: str) -> None:
-    """Note the proposal as seen waiting, so an answer given before the next pass is still a change from PROPOSED."""
-    seen = ideas.load_seen(ctx)
-    entry = seen.get(name)
-    if not (isinstance(entry, dict) and entry.get("status") == "PROPOSED"):
-        seen[name] = {"status": "PROPOSED", "since": ctx.clock()}
-        ideas.save_seen(ctx, seen)
-
-
-def _rewrite(ctx: Context, path: Path, change: Callable[[str], str]) -> None:
-    """`change` the proposal's text in the file's own style, under its lock; nothing is written when it is the same."""
-    with ctx.lock(f"proposal-{path.stem}"):
-        text, newline = files.read_doc(path)
-        changed = change(text)
-        if changed != text:
-            files.write_doc(path, changed, newline)
-
-
 def _move_attachments(ctx: Context, line: str, stem: str) -> None:
     """The idea's attachments become its proposal's (I002). One that can't be moved stays where it is."""
     try:
@@ -133,11 +124,11 @@ def link_found(ctx: Context) -> int:
             if p.status != "PROPOSED":
                 ctx.log.warning("the proposal %s was left with status %s; set to PROPOSED", p.name, p.status)
                 try:
-                    _rewrite(ctx, path, lambda text: ideas.set_field(text, "Status", "PROPOSED"))
+                    rewrite(ctx, path, lambda text: ideas.set_field(text, "Status", "PROPOSED"))
                 except (OSError, ValueError, files.Locked) as err:      # unlinked, so the next pass tries again
                     ctx.log.warning("%s could not be rewritten (%s)", p.name, type(err).__name__)
                     continue
-            _see_waiting(ctx, p.name)
+            see_waiting(ctx, p.name)
         _move_attachments(ctx, line, p.stem)            # before the link: a crash between leaves it to be done again
         ideas.link(ctx, line, proposal=p.name, app=p.app)
         written.append((p.app, path))
@@ -181,7 +172,15 @@ def _target(ctx: Context, task: Task) -> Path:
     return ideas.proposal_path(ctx, str(task.data["file"]).removesuffix(".md"), task.app)
 
 
-def _setup(ctx: Context, task: Task) -> RunSetup:
+def _named(ctx: Context, task: Task) -> list[str]:
+    """The apps a run reads: those its idea's line names, or for a revision those the proposal names and its own."""
+    names = apps_named(ctx, str(task.data.get("before") or task.data["line"]))
+    if task.app and task.app.lower() not in {name.lower() for name in names}:
+        names.append(task.app)
+    return names
+
+
+def _reading(ctx: Context, task: Task) -> RunSetup:
     """The run works in ideas\\. Each named app gives its records and its copy to read, with its rules; rules that can't
     all be known raise, and the run doesn't start."""
     ctx.ideas.mkdir(parents=True, exist_ok=True)
@@ -190,7 +189,7 @@ def _setup(ctx: Context, task: Task) -> RunSetup:
         ideas.ensure_learned(ctx)
     add_dirs: list[Path] = []
     deny = [f"Edit({claude.rule_path(ctx.ideas / name)})" for name in ("inbox.md", "about-me.md")]
-    for name in apps_named(ctx, str(task.data["line"])):
+    for name in _named(ctx, task):
         try:
             given, rules_of = rules.reply_reads(ctx, name)
         except rules.RulesUnreadable as err:
@@ -201,6 +200,24 @@ def _setup(ctx: Context, task: Task) -> RunSetup:
         add_dirs.append(ctx.projects_dir / task.app)
     return RunSetup(cwd=ctx.ideas, tools=list(TOOLS), deny=deny, add_dirs=add_dirs,
                     wrap_up_message=WRAP_UP.format(name=task.data["file"]))
+
+
+def _setup(ctx: Context, task: Task) -> RunSetup:
+    """A new proposal's run. Its file's name is free, so anything noted as seen under it is a deleted one's: forgotten,
+    or a run that ended before its settle could pass for the user's answer."""
+    seen = ideas.load_seen(ctx)
+    if seen.pop(str(task.data["file"]), None) is not None:
+        ideas.save_seen(ctx, seen)
+    return _reading(ctx, task)
+
+
+def _revise_setup(ctx: Context, task: Task) -> RunSetup:
+    """A revision's run. The user's REVISE is noted first: whatever word the run writes then follows a REVISE, which is
+    never taken for the user's. The proposal is committed as it is: a run that dies before its settle may have dropped
+    a note, and one written by hand is in no commit yet."""
+    note_decisions(ctx)
+    _save_history(ctx, f"Before the revision: {task.title}", [(task.app, _target(ctx, task))])
+    return _reading(ctx, task)
 
 
 def _pending(ctx: Context) -> list[tuple[dict[str, Any], ideas.Proposal | None]]:
@@ -250,7 +267,7 @@ def _decisions_block(ctx: Context) -> tuple[str, str]:
 def _project_note(ctx: Context, task: Task) -> str:
     """Where to read each named app: its copy and its records, never the user's folder."""
     out = ""
-    for name in apps_named(ctx, str(task.data["line"])):
+    for name in _named(ctx, task):
         copy, records = ctx.copies / name, ctx.projects_dir / name
         places = [f"its code is at `{copy}`"] if copy.is_dir() else []
         places += [f"its records (plans, reports, maps) are at `{records}`"] if records.is_dir() else []
@@ -275,6 +292,16 @@ def _prompt(ctx: Context, task: Task) -> str:
         ctx, "propose.md", date=time.strftime("%Y-%m-%d", time.localtime(ctx.clock())), line=line, origin=ORIGIN,
         path=path, decisions=block, learn_clause=clause, project_note=_project_note(ctx, task), attachments=note,
         pictures=pictures.text(), points=wishes.points_text(wishes.load(ctx, key)))
+
+
+def _revise_prompt(ctx: Context, task: Task) -> str:
+    block, clause = _decisions_block(ctx)
+    stem = str(task.data["file"]).removesuffix(".md")
+    note = attachments.prompt_note(attachments.folder(ctx, idea=stem), f"{attachments.ATTACH}\\{stem}", ATTACH_USE)
+    return phases.render_prompt(
+        ctx, "revise.md", date=time.strftime("%Y-%m-%d", time.localtime(ctx.clock())),
+        path=str(_target(ctx, task)) if task.app else f"proposals/{task.data['file']}", decisions=block,
+        learn_clause=clause, project_note=_project_note(ctx, task), attachments=note, pictures=pictures.text())
 
 
 def _writable(ctx: Context, task: Task) -> list[str]:
@@ -313,8 +340,8 @@ def _settle(ctx: Context, task: Task, result: RunResult) -> Settled:
             text = ideas.set_field(text, "Inbox line", f'"{line}"')
         return text
 
-    _rewrite(ctx, path, waiting)
-    _see_waiting(ctx, path.name)
+    rewrite(ctx, path, waiting)
+    see_waiting(ctx, path.name)
     if found.status != "PROPOSED":
         ctx.log.warning("the proposal %s was written with status %s; set to PROPOSED", path.name, found.status)
         _save_history(ctx, f"Propose: {found.title}", [(task.app, path)])
@@ -327,11 +354,92 @@ def _settle(ctx: Context, task: Task, result: RunResult) -> Settled:
     return Settled(True, kept=(str(path),))
 
 
+def _notes(text: str) -> list[str]:
+    """The lines under "Your notes"."""
+    bounds = ideas.section_bounds(text, "Your notes")
+    if bounds is None:
+        return []
+    return [line.rstrip() for line in text[bounds[0]:bounds[1]].split("\n")[1:] if line.strip()]
+
+
+def _keep_notes(text: str, notes: Sequence[str]) -> str:
+    """`text` with each of `notes` that is gone from "Your notes" put back at the end of the section."""
+    have = Counter(_notes(text))
+    gone = []
+    for line in notes:
+        if have[line]:
+            have[line] -= 1
+        else:
+            gone.append(line)
+    return ideas.append_to_section(text, "Your notes", "\n".join(gone)) if gone else text
+
+
+def _revise_settle(ctx: Context, task: Task, result: RunResult) -> Settled:
+    """The job is done when the run changed the file and left it PROPOSED. The user's notes and the `Inbox line` are put
+    back, and since a run never decides, any status but REVISE and PROPOSED becomes PROPOSED. Still REVISE: not done."""
+    path = _target(ctx, task)
+    text = files.read_text(path)
+    if text is None or text == task.data["before"]:
+        return Settled(False, NO_FILE)
+    found = ideas.parse_proposal(path.name, text, task.app)
+    line = str(task.data["line"])
+
+    def kept(text: str) -> str:
+        text = _keep_notes(text, task.data["notes"])
+        if line and ideas.parse_proposal(path.name, text).inbox_line != line:
+            text = ideas.set_field(text, "Inbox line", f'"{line}"')
+        if found.status not in ("REVISE", "PROPOSED"):
+            text = ideas.set_field(text, "Status", "PROPOSED")
+        return text
+
+    rewrite(ctx, path, kept)
+    if found.status != "REVISE":
+        see_waiting(ctx, path.name)
+    _mark_learned(ctx)
+    _save_history(ctx, f"Revise: {found.title}", [(task.app, path)])
+    if found.status != "PROPOSED":
+        return Settled(False, f"the proposal's status is {found.status}, not PROPOSED")
+    return Settled(True, kept=(str(path),))
+
+
 PROPOSE = phases.Phase(
     name="propose", flow="proposal", job=None, role="proposal", cost_key="propose", setup=_setup, prompt=_prompt,
     writable=_writable, wrap_up_writable=_wrap_up_writable, settle=_settle,
     tries_key=lambda task: runs.tries_key("propose", line=str(task.data["line"])))
 phases.REGISTRY.register(PROPOSE)
+
+REVISE = phases.Phase(
+    name="revise", flow="proposal", job=None, role="proposal", cost_key="revise", setup=_revise_setup,
+    prompt=_revise_prompt, writable=_writable, wrap_up_writable=_wrap_up_writable, settle=_revise_settle,
+    tries_key=lambda task: runs.tries_key("revise", proposal=f"{task.target}.md"))
+phases.REGISTRY.register(REVISE)
+
+
+def _revisions(ctx: Context, cfg: Config, proposals: Sequence[ideas.Proposal]) -> list[Task]:
+    """Each proposal the user sent back, with tries left (Q045: before any new one)."""
+    tasks = []
+    for p in proposals:
+        if p.status != "REVISE" or p.kind == ideas.SETUP_KIND or not STEM.fullmatch(p.stem) \
+                or runs.exhausted(ctx, runs.tries_key("revise", proposal=p.name), cfg["runs"]["max_attempts"]):
+            continue
+        before = files.read_text(ideas.proposal_path(ctx, p.stem, p.app))
+        if before is None:
+            continue
+        named = [*apps_named(ctx, before), *([p.app] if p.app else [])]
+        strict = any(rules.strict_app(ctx, name) for name in named)
+        tasks.append(Task("revise", p.title, float(cfg["costs"]["revise"]), band=queue.BANDS["revise"],
+                          target=p.stem, app=p.app, phase=REVISE.name, privacy="strict" if strict else "normal",
+                          data={"file": p.name, "line": p.inbox_line, "before": before,
+                                "notes": _notes(before.replace("\r\n", "\n"))}))
+    return tasks
+
+
+def _after_noting(ctx: Context) -> None:
+    """The half-done approvals a pass finishes before anything else: the user's decisions are noted first, or one made
+    by hand since the last pass would be taken for a run's word."""
+    link_found(ctx)
+    note_decisions(ctx)
+    finish(ctx)
 
 
 # ---- the flow "proposal" -------------------------------------------------------------------------------
@@ -354,7 +462,8 @@ def _stage_name(p: ideas.Proposal) -> str:
 class Proposals:
     name: str = "proposal"
     stages: Mapping[str, StageKind] = field(default_factory=lambda: STAGES)
-    upkeep: Sequence[Callable[[Context], object]] = (link_found, note_decisions)       # in this order
+    upkeep: Sequence[Callable[[Context], object]] = (link_found, note_decisions, finish)       # in this order
+    finish_approvals: Callable[[Context], None] = _after_noting
 
     def things(self, ctx: Context) -> Iterable[Thing]:
         if problem := ideas.links_problem(ctx):
@@ -380,15 +489,19 @@ class Proposals:
         return registry.make(self, thing, thing.name, since=thing.since, **values)
 
     def tasks(self, ctx: Context, cfg: Config, now: float) -> list[Task]:
-        """At most one a pass: the next idea (I009)."""
+        """Every revision asked for, and at most one new proposal a pass: the next idea (I009). A name the user has ever
+        decided on isn't used again: the old decision would speak for the new one."""
+        proposals = ideas.load_proposals(ctx)
+        revisions = _revisions(ctx, cfg, proposals)
         if ideas.links_problem(ctx):
-            return []
-        line = next_idea(ctx, cfg, ideas.load_proposals(ctx))
+            return revisions
+        line = next_idea(ctx, cfg, proposals)
         if line is None:
-            return []
-        stem = ideas.unique_slug(ideas.slugify(line), ideas.taken_stems(ctx))
+            return revisions
+        decided = {str(d.get("proposal")) for d in ideas.load_decisions(ctx) if isinstance(d, dict)}
+        stem = ideas.unique_slug(ideas.slugify(line), ideas.taken_stems(ctx) | decided)
         strict = any(rules.strict_app(ctx, name) for name in apps_named(ctx, line))
-        return [Task("propose", line, float(cfg["costs"]["propose"]), band=queue.BANDS["propose"],
+        return [*revisions, Task("propose", line, float(cfg["costs"]["propose"]), band=queue.BANDS["propose"],
                      target=ideas.idea_key(line), app=app_of(ctx, line), phase=PROPOSE.name,
                      privacy="strict" if strict else "normal", data={"line": line, "file": f"{stem}.md"})]
 
