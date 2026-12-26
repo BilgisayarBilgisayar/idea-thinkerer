@@ -404,6 +404,40 @@ class Safety(Web):
                 self.assertEqual((r.status, r.json["why"]), (411, "bad"))
                 self.assertLess(time.monotonic() - began, 5)
 
+    def raw(self, head: str, body: bytes = b"") -> bytes:
+        """The answer to a request written by hand, whose client then sends nothing more but stays."""
+        with socket.create_connection(("127.0.0.1", self.port), timeout=15) as s:
+            s.sendall(head.replace("\n", "\r\n").encode() + b"\r\n\r\n" + body)
+            got = b""
+            while b"\r\n\r\n" not in got:
+                piece = s.recv(4096)
+                if not piece:
+                    break
+                got += piece
+            return got
+
+    def test_said_twice(self):
+        """S045, S048: two Hosts, two lengths or a body in pieces: a request two programs could read in two ways is refused."""
+        body = json.dumps({"action": "note", "target": "", "fields": NOW_HASH}).encode()
+        host, own = f"Host: 127.0.0.1:{self.port}", f"Origin: {self.origin}\nX-Token: {TOKEN}\nContent-Type: application/json"
+        size = f"Content-Length: {len(body)}"
+        for head, status in ((f"{host}\nHost: evil.example\n{own}\n{size}", 400), (f"{host}\n{own}\n{size}\n{size}0", 411),
+                             (f"{host}\n{own}\n{size}\nTransfer-Encoding: chunked", 411), (f"{host}\n{own}\nTransfer-Encoding: chunked", 411)):
+            with self.subTest(head=head[-60:]):
+                self.assertIn(f" {status} ".encode(), self.raw(f"POST /api/act HTTP/1.1\n{head}", body).split(b"\r\n")[0])
+        self.assertEqual(self.calls, [])
+        self.assertIn(b" 200 ", self.raw(f"POST /api/act HTTP/1.1\n{host}\n{own}\n{size}", body).split(b"\r\n")[0])
+        self.assertEqual(len(self.calls), 1)
+
+    def test_a_post_that_never_ends(self):
+        """S048: a refused post that says it is huge and then only drips is let go after DRAIN seconds, with its answer."""
+        self.assertLessEqual(server.DRAIN, 30)
+        with mock.patch.object(server, "DRAIN", 0.5):
+            began = time.monotonic()
+            got = self.raw(f"POST /api/act HTTP/1.1\nHost: 127.0.0.1:{self.port}\nOrigin: http://evil.example\nContent-Length: 2000000000", b"x" * 5000)
+            self.assertIn(b" 403 ", got.split(b"\r\n")[0])
+            self.assertLess(time.monotonic() - began, 8)
+
 
 class Actions(Web):
     def test_an_action(self):

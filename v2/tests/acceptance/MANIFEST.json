@@ -138,23 +138,19 @@
     },
     "test_step62.py": {
       "step": "62",
-      "sha256": "ec46c3d041d3a282516eac38e32a292e41a37523aa9b17863d78f57217893fa1",
-      "sealed": false
+      "sha256": "05c061406b95d0c41ccf0b83af3bdb62e2f980dc165f3482944bb33519bf61ef"
     },
     "test_step72.py": {
       "step": "72",
-      "sha256": "a58a94220f5fadb7b3afc0bccf50f1b5d756aaf768a8cfbd1e063d6c6166fbad",
-      "sealed": false
+      "sha256": "8d099736addeee3ff16acd5afafd5dc24e5db268ed3bf9f53b64f0e27ea02b3e"
     },
     "test_step77.py": {
       "step": "77",
-      "sha256": "d523909632ced6762a39351ae9f97fb4054bf86110330edf8215c32e07a3e658",
-      "sealed": false
+      "sha256": "d523909632ced6762a39351ae9f97fb4054bf86110330edf8215c32e07a3e658"
     },
     "test_step78.py": {
       "step": "78",
-      "sha256": "35b13a403bdea64a2834be98d90b657b4a9747bb74f97863edc9ee9e9f0a762e",
-      "sealed": false
+      "sha256": "15d740dcd78d8a7d8904297c102cd0219bb0576681267cd6655ccca2d73cbd75"
     }
   }
 }

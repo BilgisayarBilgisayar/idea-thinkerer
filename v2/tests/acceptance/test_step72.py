@@ -741,6 +741,7 @@ class Page(Checks):
       const w = await open("/app/Piano?tab=map");
       const before = w.views;
       byName(w.page, "text").value = "two\nlines"; byName(w.page, "on").checked = true;
+      w.h = "h2";                                                   // the action changes the text, so the new page has another hash
       const e = await fire(w.form(), "submit");
       assert.ok(e.defaultPrevented);
       const [post] = w.posts();
@@ -748,7 +749,7 @@ class Page(Checks):
       assert.deepEqual([post.headers["Content-Type"], post.headers["X-Token"]], ["application/json", "t1"]);
       assert.equal(w.notice.textContent, "Saved <b>it</b>.");
       assert.equal(byTag(w.notice, "b").length, 0);
-      assert.deepEqual([byName(w.page, "text").value, byName(w.page, "on").checked], ["", false]);
+      assert.deepEqual([byName(w.page, "text").value, byName(w.page, "on").checked, byName(w.page, "h").value], ["", false, "h2"]);
       assert.equal(w.views, before);                                 // the answer brought the page
       await fire(byName(w.page, "text"), "click");
       assert.equal(w.posts().length, 1);                             // clicking inside a form doesn't send it

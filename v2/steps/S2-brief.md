@@ -80,7 +80,7 @@ def file_of(ctx: Context, path: str) -> Path | None               # /app/<name>/
 def manual_of(ctx: Context, path: str) -> Path | None             # /manual/<app>, /manual/thinkerer
 
 # web\server.py
-CSP; MANUAL_CSP; MAX_BODY = attachments.MAX_UPLOAD + 2 * 1024 * 1024; MAX_FIELDS = 256_000; IDLE_EXIT = 3 * 3600; APP = "idea-thinkerer-v2"
+CSP; MANUAL_CSP; MAX_BODY = attachments.MAX_UPLOAD + 2 * 1024 * 1024; MAX_FIELDS = 256_000; DRAIN = 10.0; IDLE_EXIT = 3 * 3600; APP = "idea-thinkerer-v2"
 def theme(ctx: Context, now: float) -> str
 def parse_multipart(body: bytes, ctype: str) -> tuple[dict[str, str], list[tuple[str, str, bytes]]]      # v1's
 class Server(ThreadingHTTPServer): token: str; started: str; last_request: float
@@ -117,7 +117,7 @@ def main(make: Callable[[], Context], *, port: int, browser: bool, open_browser:
 8. **`POST /api/attach/<kind>/<target>`:** multipart; the target is what follows the kind, each segment decoded as in rule 1 and joined by `/`. The page's address is the field `at`, which the handler doesn't get as a file. No `<target>`, or a kind nobody has built: 404. Handlers come with steps 65, 68 and 70.
 9. **Order of the checks, for every request:** the Host is one header, exactly `127.0.0.1:<port>` or `localhost:<port>`, else 400 and nothing more. For a post, from its headers and in this order: no `Transfer-Encoding` and one `Content-Length` of ASCII digits only (no `+`, `_` or sign), else 411 (`bad`) at once; the address (404 `missing`); the Origin, exactly `http://<one of the two hosts>` (403 `origin`);
    the token, in the header `X-Token`, compared with `secrets.compare_digest` on bytes (403 `token`); the content type (`application/json` or `multipart/form-data`, parameters such as `charset` allowed: 415 `bad`); the size, at most `MAX_FIELDS` for `/api/act` and `MAX_BODY` for an upload (413 `too_big`, with the limit in MB for an upload). **Only a post that passes all of these is kept in memory.** The body of any other is read in pieces and thrown away
-   before the refusal is sent (Windows breaks a connection closed with unread bytes), capped at `MAX_BODY` bytes and a few seconds so a huge or trickled hostile post can't hold a thread; any undrained refusal closes the connection. Then: a body shorter than its length (400 `bad`), the JSON (400 `bad`; `NaN`/`Infinity` via `parse_constant` and nesting too deep for Python's reader too), and the action's name (404 `missing`). Only then anything runs. No other address takes a post, and no other method is answered (405).
+   before the refusal is sent (Windows breaks a connection closed with unread bytes), for at most `DRAIN` = 10 seconds: then the refusal is sent and the connection closed, so a huge or dripping post can't hold a thread. The cap is time and not bytes, because a picture that is too big, sent from the app's own page, must get its words and not a broken connection. Then: a body shorter than its length (400 `bad`), the JSON (400 `bad`; `NaN`/`Infinity` via `parse_constant` and nesting too deep for Python's reader too), and the action's name (404 `missing`). Only then anything runs. No other address takes a post, and no other method is answered (405).
 10. **Every answer** has the strict policy (`default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'`), `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` (with
     `no-referrer` v1's Approve button posted `Origin: null`), `Cache-Control: no-store` and `Cross-Origin-Resource-Policy: same-origin`; redirects and errors too, also those Python's server makes itself (`send_error`). No `Access-Control-` header ever.
 11. **Files.** `/app/<name>/file/<path>` and `/idea/<key>/file/<path>`: every segment is decoded by itself (rule 1), then the path is one of these, checked with `files.safe`, and a real file:
@@ -144,7 +144,7 @@ halfway?* Rule 7. *Privacy?* The token only in the shell and in answers to a rig
 - v1's security cases (S043–S056) on a real server, each refusal with its code and with nothing run;
 - every address of the table in both directions, v1's three addresses, an idea before and after its approval;
 - pictures, downloads, and 40 ways to ask for something else; a junction in an attachments folder;
-- a post that broke off, one too big from somewhere else, and the same one whole;
+- a post that broke off, one too big from somewhere else, one that never ends, a length or Host said twice, and the same post whole;
 - started twice, on a taken port, with another data folder, idle, without a data folder.
 
 ---
@@ -199,7 +199,7 @@ export interface App { start(): Promise<void>; go(url: string): Promise<void>; a
    - **Another page, or another app's or idea's, starts empty:** nothing typed on one is ever in a box of the other. Another tab of the same app keeps what both have.
    - **An answer's `go`:** from a view, `replace` it (after a clicked link: `push` that link, then `replace` it, so the history gets one entry); from an action, `push` it. Only an answer to the latest wish counts: a slow page or action never draws over the one you went to since. An action's notice still shows.
    - **An action** is any element with `data-act`: a form on submit (never on click), a non-form element such as a button on click. It posts `{action, target, fields, at}` with `data-fields`, over which go the form's enabled named elements (a tick box as true or false; only a checked radio; buttons only when pressed via `submitter`, when it has a name), and the header `X-Token`. While one is on its way, the same action on the same target with the same
-     `data-fields` isn't sent again. Done: the notice, the page from the answer (fetched, when the answer has neither a page nor a `go`), and the form resets to what the new view gives (empty for a message box, the saved values for an edit form, so it follows future refreshes again), unless what is in it changed meanwhile.
+     `data-fields` isn't sent again. Done: the notice, the page from the answer (fetched, when the answer has neither a page nor a `go`), and the form resets to what the new view gives (empty for a message box, the saved values for an edit form, so it follows future refreshes again), unless you changed something in it meanwhile (its hidden fields don't count: the new page brings a new hash).
    - **Refused, stale, an old token or an error:** its words show as the notice, the page is fetched again (so the hash and token are fresh), and **what was typed stays**. Nothing is sent a second time by itself.
    - **No answer at all:** `offline` shows, what was typed stays, and the notice says it was not sent. The next answer of any kind, an error too, hides it.
    - **Live:** when the version differs from the page's, the view is fetched and drawn again in place. This is no wish: it never stops a `go` that is on its way, and it is dropped when you went elsewhere since.
@@ -346,7 +346,7 @@ export function arrow(from: Rect, to: Rect, others: readonly Rect[], lane: -1 | 
 ## What waits for G9 (and why)
 
 - **63:** `Site.live` from the files' times, `Site.side`, the covers' drawings, **U004** (Gemini's quota read in the background: its reader is the side panel).
-- **65, 68, 70:** the handlers of `/api/attach/`. **67:** the app view's `map` (guide book, audits and calls go in as `extra`, with `items`/`button` for "Reverse this"), and W021's work-in-development manual if kept alongside `/manual/<app>`. **69 and 70:** the actions behind **S053** (settings), **S055** (Pause), **S056** (About you) and the saving half of **U030**; this step has the ways they are refused. **70:** the `map.*` actions.
+- **65, 68, 70:** the handlers of `/api/attach/`. **67:** the app view's `map` (guide book, audits and calls go in as `extra`, with `items`/`button` for "Reverse this"), and W021's work-in-development manual if kept alongside `/manual/<app>`. **63 and 69:** the actions behind **S055** (Pause), **S053** (settings), **S056** (About you) and the saving half of **U030**; this step has the ways they are refused. **70:** the `map.*` actions.
 - **38 or 68:** **U001** (each rule in plain words: `flows\rules.py`, step 38, isn't here; shown on About in step 68). **48 or 67:** the manual of a piece of work before its app has one (W007): `/manual/<app>` serves only the app's.
 - **80:** phone width; the base only keeps from breaking on it.
 
@@ -378,7 +378,8 @@ What SPEC and the recipe left open, or what this brief changes in them. Please l
 ## Changes other files need (for the main chat)
 
 - **PLAN appendix (single-owner rule in `test_features.py`):** every ID can belong to only ONE step's appendix row, so move IDs cleanly instead of duplicating "halves" across two rows:
-  - **PLAN 62** (line 351): move S040, S041, U013–U015 to **PLAN 72**; move U004 to **PLAN 63**; move U001 to **PLAN 38** (or **68**); keep U028, U030, S047, S048, S053, S055, S056 on one owning step each (or move S053, S055, S056 to **PLAN 69/70** and U028 to **PLAN 72** — never in two rows). **PLAN 78:** move M044 here from **PLAN 49** (or keep M044 in 49 and note it only in prose). **PLAN 62/67:** note W021's app manual route is built in 62 while keeping W021 owned by one step.
+  - S040, S041 and U013–U015 from 62 to **72**; U004 from 62 to **63**; U001 from 62 to **38** (its `rules.describe` writes the words; not built yet, so its own tests can name the id); S053 and S056 from 62 to **69**, S055 to **63** (Pause is on the side panel); M044 from 49 to **78**, as brief S1 has it.
+  - U028, U030, S047 and S048 stay in 62. Their page half is tested in 72 too, but they are owned once.
 - **PLAN 72, "Done when":** "the shapes test passes on both sides, and `src\views.ts` is what Python writes".
 - **SPEC 4.5:** `web\site.py` (what a page, an action and an upload are) and `web\routes.py` (addresses); in `web\src\`: `app.ts`, `address.ts`, `dom.ts`, `markdown.ts`, `pages.ts`, `views.ts` (written by Python).
 - **SPEC 8.4:** the token's header, `at` in `POST /api/act`, `go` in an answer; stricter CSP (`style-src 'self'` without `'unsafe-inline'`, `form-action 'none'`) and `Cross-Origin-Resource-Policy: same-origin`; "headings, lists, emphasis, code and links to the app's own pages" also has tables, quotes, tick boxes, the head's fields and web links (U013, U015).
@@ -430,3 +431,14 @@ every test fails that looks at the stubbed part; the one that didn't (a post tha
 ## Questions for the user
 
 none
+
+## Reviewed by Claude (Opus 5.6, 2026-12-26)
+
+Every finding is accepted, and every change but one is kept. The throwaway version failed three of the changed tests, each for a real gap: `NaN` in a post, `%2f` in a manual's address, and the button of a call on a part's card. Changed or added after the check:
+
+- **A refused body is read for at most 10 seconds, not `MAX_BODY` bytes** (step 62, rule 9). With the byte cap a picture over the limit would have got a broken connection in place of "too big", which `test_too_big` forbids. A post that never ends now has a test, and so do two Hosts, two lengths and `Transfer-Encoding`, which had only the rule.
+- **A message box is emptied although the action changed the page's hash** (step 72, rule 7). The throwaway compared the hidden hash too and kept the sent words in the box; no test saw it, as the hash never changed in one.
+- **180 between the board and what stands outside it** (step 78, rule 4) is now measured by the test.
+- **The list for PLAN's appendix** names one step for each id, where the check left some open.
+
+The four files are sealed with this commit.

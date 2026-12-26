@@ -95,7 +95,8 @@ class Layout(Checks):
         for (const s of at) assert.ok(Number.isFinite(s.x) && Number.isFinite(s.y), b.name);
         for (let i = 0; i < at.length; i++) for (let j = i + 1; j < at.length; j++) {
           const p = at[i], q = at[j], c = clear(p, q), said = `${b.name}: ${p.id} and ${q.id}: ${JSON.stringify([p, q])}`;
-          if (p.ghost || q.ghost) assert.ok(c.x >= 24 || c.y >= 24, said);
+          if (p.ghost !== q.ghost) assert.ok(c.x >= 180, said);                         // outside the board: room for an arrow and its words
+          else if (p.ghost) assert.ok(c.x >= 24 || c.y >= 24, said);
           else assert.ok(c.x >= 252 || c.y >= Math.max(p.h, q.h) / 2 - .5, said);       // a part's width across, or half its height up and down
         }
       }
