@@ -273,16 +273,37 @@ def _section(ctx: Context, app: str) -> dict[str, Any]:
     return {}
 
 
+def _own_strict(ctx: Context, app: str) -> bool:
+    """Whether `projects\\<app>\\rules.json` makes the app strict: any `privacy` there but "normal" does.
+    RulesUnreadable when the file is there and can't be read."""
+    value = _read_rules(ctx.projects_dir / app / "rules.json")
+    own = None if value is None else value.get("rules")
+    if own is not None and not isinstance(own, dict):
+        raise RulesUnreadable(f"{app}'s rules.json: rules isn't a table")
+    privacy = (own or {}).get("privacy")
+    if privacy is not None and not isinstance(privacy, str):
+        raise RulesUnreadable(f"{app}'s rules.json: privacy isn't text")
+    return privacy is not None and privacy.casefold() != "normal"
+
+
+def start_strict(ctx: Context, app: str, at: float, by: str) -> None:
+    """Write `projects\\<app>\\rules.json` for an app that is strict from its first day; one that is there stays."""
+    path = apps.app_dir(ctx, app) / "rules.json"
+    if not path.exists():
+        files.write_json(path, {"rules": {"privacy": "strict"},
+                                "history": [{"at": at, "rule": "privacy", "from": None, "to": "strict", "by": by}]})
+
+
 def strict_app(ctx: Context, app: str) -> bool:
-    """Whether the app is strict: `privacy = "strict"` in projects.toml or in any work item's rules.json, and True when
-    one of them can't be read."""
+    """Whether the app is strict: `privacy = "strict"` in projects.toml, in the app's rules.json or in any work item's,
+    and True when one of them can't be read."""
     if apps.projects_problem(ctx):
         return True
     try:
         privacy = _section(ctx, app).get("privacy")
         if privacy is not None and (not isinstance(privacy, str) or privacy.casefold() == "strict"):
             return True
-        return any(w.strict for w in work_rules(ctx, app))
+        return _own_strict(ctx, app) or any(w.strict for w in work_rules(ctx, app))
     except RulesUnreadable:
         return True
 
@@ -332,6 +353,7 @@ def _known(ctx: Context, app: str) -> _Known:
     if odd := next((rule for rule in deny if re.match(r"\s*read\s*\(", rule, re.IGNORECASE) and not _paths(rule)), None):
         raise RulesUnreadable(f"a deny rule can't be understood: {odd[:80]}")
     works = work_rules(ctx, app)
+    _own_strict(ctx, app)                   # a rules.json of the app that can't be read: its rules aren't all known
     path = str(entry.get("folder") or entry.get("path") or "")     # your folder: absolute rules name it (v1)
     strict = strict_app(ctx, app)
     roots = [path]

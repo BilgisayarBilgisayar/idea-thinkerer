@@ -1,7 +1,7 @@
 # Step 36 report: Decide and approve
 
 ## Built
-- `flows\approval.py` (new, about 620 lines; in `NOT_FLOWS`): `BECOMES`, `becomes`, `approve`, `reject`, `ask_changes`,
+- `flows\approval.py` (new, about 650 lines; in `NOT_FLOWS`): `BECOMES`, `becomes`, `approve`, `reject`, `ask_changes`,
   `finish`, `code_folder`. It is a module of its own because `proposal.py` with it would have been far past 750 lines.
   `flows\proposal.py` offers these names as the brief lists them.
 - `flows\proposal.py` (about 510 lines): the phase `revise`, a task for each proposal sent back, `finish` last in the
@@ -10,8 +10,12 @@
 - `flows\rules.py`: `data_rules` (strict and the data patterns of an app); the reading part of `reply_reads` moved into
   `_known`, with the same behaviour.
 - `store\timeline.py`: `copy_idea`. `store\history.py`: `output` (git with `GIT_CFG`, its output as bytes).
+- After the step (the conductor's rulings on two safety doubts):
+  - A new app whose proposal names a strict app starts strict. `flows\rules.py` has `start_strict`, and `strict_app`
+    reads `projects\<app>\rules.json`; a broken one also stops a reply.
+  - A yes or a no taken back is an entry in `decisions.json` (`store\ideas.py`: `detect_decisions`).
 - Prompts: the `Becomes:` line in `proposal_template.md`, `propose.md` asks for it, `revise.md` keeps it.
-- Tests: `tests\test_approval.py` (new, 25). Two existing tests changed. `test_the_folder` in `test_registry.py` lists
+- Tests: `tests\test_approval.py` (new, 34; 9 of them for the two rulings). Two existing tests changed. `test_the_folder` in `test_registry.py` lists
   `approval` in `NOT_FLOWS`. `test_an_answer_is_never_overwritten` in `test_proposal.py` compares each proposal by
   name: a hand-edited `APPROVED` is now carried out in the upkeep, so that proposal moves into an app and the list's
   order changes.
@@ -39,27 +43,40 @@
 - `code_folder` records `base_commit`, `project_path` and `baseline` in `item.json`, adds with `-f` (tracked files that
   are also ignored belong to the baseline), refuses a source without its own `.git`, refuses links and members of a
   `.git` folder, and builds under `state\making\`, where no run reads.
+- Ruled: a new app whose proposal's title, inbox line or text names a strict app (in backticks) starts strict. The
+  approval note counts too, since it becomes part of that text. `rules.json` is written before anything is copied,
+  `app.json` keeps the names as `strict_from`, and the approval's entry says why. A mark without the names still
+  finishes. A proposal about an app changes nothing: that app has its own setting.
+- In that `rules.json`, any `privacy` but `normal` counts as strict, as step 38's brief says for all of them.
+- Ruled: a change from `APPROVED` or `REJECTED` back to `PROPOSED` is noted, so a taken-back approval is not the newest
+  word after the next pass, and what runs before `finish` notes it first. Both entries are told to the next proposal
+  run if the first wasn't learned yet. `finish`'s own way back to `PROPOSED` is noted as seen, so it makes no entry.
+- One proposal per name is compared: during a half-done approval it is in two places, and the app's copy counts.
+  Without that, a stuck approval would add "back to waiting" at every pass.
+- Accepted: an approval carried out from a hand edit, or completed by `finish`, has no Take it back. A hand edit from
+  `REVISE` to `APPROVED` before the revision ran is asked again.
 
 ## Doubts
-- safety: a new app approved from a proposal that names a strict app is an ordinary app, though its proposal and
-  conversation may hold details of the strict one. Nothing runs on it yet; steps 42 and 43 need a rule before it does.
+- safety: a strict app is known only by its name in backticks in what the approval reads. A name without them, one that
+  a revision dropped from the text, or one that stands only in the idea's conversation (which is copied into the new
+  app) doesn't make it strict.
+- safety: while `projects.toml` can't be read, an app listed only there, with no records folder, isn't recognised, so a
+  new app that names it doesn't start strict. Refusing to approve a new app then, as for `inbox.json`, would close it.
+- safety: a proposal about an app that isn't strict, naming a strict one, puts its work in the first and its decision
+  in what is learned (ruled: that app has its own setting).
 - safety: step 42 must build only a proposal whose status is `APPROVED`, and skip an app whose `app.json` has
   `approving`. A process that dies between `item.json` and the status, or a status set back by hand, leaves work under
-  a proposal that isn't approved.
-- safety: an approval carried out from a hand edit, and one that `finish` completes, has no journal action, so there is
-  no Take it back for it.
-- safety: a taken-back approval stays the newest entry in `decisions.json` (and in what is learned). Today no run can
-  write that proposal again without a `REVISE` of yours coming after it; a later step that lets a run edit a waiting
-  proposal would have to record the take-back.
-- `APPROVED` with no work and no recorded approval goes back to `PROPOSED`. Data brought over from v1 (step 88) needs its
-  work folders or its decisions.
+  a proposal that isn't approved. (For step 42's brief.)
+- safety: step 43 must not turn `gemini_checks` on by itself for an app with `strict_from`. (For step 43's brief.)
+- The approval of a new app that starts strict is never learned: a strict app's decisions are left out of `learned.md`.
+- `APPROVED` with no work and no recorded approval goes back to `PROPOSED`. Data brought over from v1 needs its work
+  folders or its decisions. (For step 88's brief.)
 - A test item (`Origin: test`) is never recorded as a decision, so setting one to `APPROVED` by hand is reverted.
-- A hand edit from `REVISE` to `APPROVED`, before the revision ran, is reverted: nothing is counted from `REVISE`.
 - A reply still pending at approval, or a later message on the idea, is written in the idea's timeline, not the app's.
-  The web step (65) should send them to the app.
+  (For step 65's brief.)
 - An app that was built here and has neither a folder nor a copy gets no code folder for a later change.
 - A half-done approval whose original proposal the user deletes stays half done and is logged at every pass.
-- The drawings go at approval, as SPEC 3.3 says; step 53 may want the picked one.
+- The drawings go at approval, as SPEC 3.3 says; step 53 may want the picked one. (For step 53's brief.)
 
 ## Caught before green
 - My test of the code folder expected an empty `state\making`, but the code removes the folder. The test was wrong; its
@@ -69,6 +86,10 @@
 - Found by reading my own code again, not by a failing test, and each now has one: a hand-set `REVISE` on a name no lock
   can take would have crashed the settle; a revision dying before its settle could lose a note that was in no commit.
 - The step's acceptance tests passed on their first run.
+- For the rulings: reading the change showed that noting "back to waiting" would repeat at every pass while an approval
+  is half done. My first test of `finish`'s way back never reached `finish` (the upkeep's linking set the status
+  first), so it would have passed without the guard. Both were seen by reading, and both tests now fail when their guard
+  is taken out.
 
 ## Not tested
 - A real revision run, and whether a real planner fills `Becomes:` sensibly.
@@ -77,10 +98,10 @@
 - `code_folder` on a large real repository, long paths, `export-ignore`, or git filters such as LFS, which
   `git archive` runs.
 - The history commits of an approval after it is taken back.
+- A run on a new app that started strict: no kind of run on a new app exists yet.
 
 ## Ideas this opened
-- The approve card could say when a new app comes from a proposal that names a strict app, and offer Strict there.
-- Taking back a decision could also take it out of what is learned about your taste.
+- The approve card could say beforehand that the new app will start strict, and why.
 
 ## Left undone
 - Nothing of step 36. `code_folder` has no caller until step 42, and the buttons come with the web steps, as the brief

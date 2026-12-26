@@ -6,6 +6,7 @@ A decision from the page is one journal action with one timeline entry, so it ca
 Approving a new app (SPEC 3.3): `app.json` with `approving`, then copies only (never a move), then the inbox line's link,
 then the originals in `ideas\\` go, and `approving` is cleared last: `finish` runs the same steps again from any point and
 ends in the same files. A proposal about an app gets its work in that app, and its status last. The idea's timeline stays.
+A new app whose proposal names a strict app starts strict, before anything is copied into it.
 
 A run never decides: `finish` carries out a `Status: APPROVED` it finds in a file only when the newest decision noted
 for that proposal is the user's approval, and sets any other back to PROPOSED.
@@ -23,7 +24,7 @@ import stat
 import tarfile
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -75,6 +76,7 @@ class _Marker:
     forms: list[str]
     at: float
     copied: bool = False            # everything is in the app: what is left is the link and the originals
+    strict_from: list[str] = field(default_factory=list)        # the strict apps its words name
 
 
 # ---- small things -----------------------------------------------------------------------------
@@ -240,15 +242,32 @@ def _work(ctx: Context, app: str, stem: str, text: str, newline: str, kind: str,
                                       "project": app if kind == "repo" else None, "step_bases": {}, "last_run": None})
 
 
-def _entry(ctx: Context, app: str, stem: str, title: str, note: str, act: journal.Action | None) -> int | None:
+def _entry(ctx: Context, app: str, stem: str, title: str, note: str, act: journal.Action | None,
+           private: str = "") -> int | None:
     """The approval in the app's conversation, once; its seq, None when it is there already."""
     if any(e.get("approves") == stem for e in timeline.read(ctx, app=app)):
         return None
-    text = f"Approved \"{title}\"." + (f" {note}" if note else "")
+    text = f"Approved \"{title}\"." + (f" {note}" if note else "") + (f"\n{private}" if private else "")
     seq = timeline.append(ctx, {"who": "you", "kind": "decision", "text": text, "approves": stem}, app=app)
     if act is not None:
         act.appended(seq, app=app)
     return seq
+
+
+def _strict_named(ctx: Context, said: str) -> list[str]:
+    """The strict apps that `said` names; one whose rules can't be read is strict."""
+    from .proposal import apps_named        # proposal imports this module
+    return [name for name in apps_named(ctx, said) if rules.strict_app(ctx, name)]
+
+
+def _private_like(ctx: Context, names: Sequence[str]) -> str:
+    """What a new app's conversation says about why it is strict; "" when it isn't."""
+    if not names:
+        return ""
+    titles = [found.title if (found := apps.load_app(ctx, name)) else name for name in names]
+    like = " and ".join([", ".join(titles[:-1]), titles[-1]] if len(titles) > 1 else titles)
+    which = "those apps" if len(titles) > 1 else "that app"
+    return f"It is private like {like}, because the proposal names {which}; the Strict switch on About changes that."
 
 
 def _start(ctx: Context, name: str, p: ideas.Proposal, line: str, key: str, note: str,
@@ -256,12 +275,14 @@ def _start(ctx: Context, name: str, p: ideas.Proposal, line: str, key: str, note
     """The new app's `app.json`, marked "approving": the approval has begun."""
     text = files.read_doc(ideas.proposal_path(ctx, p.stem))[0]
     marker = _Marker(p.stem, key, line, note, _day(ctx), list(forms if forms is not None else becomes(text)),
-                     ctx.clock())
+                     ctx.clock(), strict_from=_strict_named(ctx, f"{text}\n{line}\n{note}"))
+    private = {"strict_from": marker.strict_from} if marker.strict_from else {}      # stays for good (step 43)
     picture = pictures.picked(ideas.split_head(text)[1].get("Picture", ""))
     folder = apps.app_dir(ctx, name)
     try:
         apps.save_app(ctx, {"name": name, "title": p.title, "kind": "built_here", "created": marker.at,
-                            "from": [p.stem], "folder": None, "picture": picture or None, "approving": asdict(marker)})
+                            "from": [p.stem], "folder": None, "picture": picture or None, **private,
+                            "approving": asdict(marker)})
     except BaseException:
         with contextlib.suppress(OSError):
             folder.rmdir()                          # only an empty one goes, or the name would look taken
@@ -278,7 +299,8 @@ def _marker(value: Any) -> _Marker:
     if not (all(isinstance(t, str) for t in texts) and STEM.fullmatch(marker.proposal)
             and STEM.fullmatch(marker.idea_key) and isinstance(marker.forms, list)
             and all(f in BECOMES for f in marker.forms) and isinstance(marker.at, (int, float))
-            and not isinstance(marker.at, bool) and math.isfinite(marker.at)):
+            and not isinstance(marker.at, bool) and math.isfinite(marker.at)
+            and isinstance(marker.strict_from, list) and all(isinstance(n, str) for n in marker.strict_from)):
         raise ValueError("its approving mark can't be read")
     return marker
 
@@ -288,6 +310,8 @@ def _copy_into_app(ctx: Context, name: str, m: _Marker, sources: Sequence[Path],
     from . import wishes                    # wishes imports the flow that imports this module
     app = apps.app_dir(ctx, name)
     stem = m.proposal
+    if m.strict_from:
+        rules.start_strict(ctx, name, m.at, "approval")         # first: what follows may hold what was read there
     text, newline = files.read_doc(ideas.proposal_path(ctx, stem))
     approved = ideas.decide(text, "APPROVED", m.note, m.day)
     files.write_doc(app / "proposals" / f"{stem}.md", approved, newline)
@@ -306,7 +330,7 @@ def _copy_into_app(ctx: Context, name: str, m: _Marker, sources: Sequence[Path],
     _copy_attachments(sources, app / attachments.ATTACH)
     _work(ctx, name, stem, approved, newline, "app", m.at, m.forms, sources)
     title = ideas.parse_proposal(f"{stem}.md", text).title
-    _entry(ctx, name, stem, title, m.note, act)
+    _entry(ctx, name, stem, title, m.note, act, _private_like(ctx, m.strict_from))
 
 
 def _set_up(ctx: Context, name: str, act: journal.Action | None) -> list[Path]:

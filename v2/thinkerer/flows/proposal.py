@@ -73,9 +73,12 @@ def app_of(ctx: Context, line: str) -> str | None:
 
 def note_decisions(ctx: Context) -> int:
     """Upkeep: each change of a proposal's status by the user is one entry in state\\decisions.json; how many are new.
-    Every status is noted as seen; only a change from one of `DECIDED_FROM` is a decision."""
+    Every status is noted as seen; only a change from one of `DECIDED_FROM` is a decision. A yes or a no taken back is one
+    too, so an old approval is never the newest word on a proposal that waits again."""
     seen = ideas.load_seen(ctx)
-    now_seen, new = ideas.detect_decisions(ideas.load_proposals(ctx), seen, ctx.clock())
+    # one per name: while an approval is half done the proposal is in two places, and the app's copy (the later) counts
+    proposals = {p.name: p for p in ideas.load_proposals(ctx)}
+    now_seen, new = ideas.detect_decisions(proposals.values(), seen, ctx.clock())
     new = [d for d in new if d["from"] in DECIDED_FROM]
     ideas.add_decisions(ctx, new)                   # first: a crash between the two repeats one, and loses none
     if now_seen != seen:

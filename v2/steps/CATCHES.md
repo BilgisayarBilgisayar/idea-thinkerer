@@ -150,6 +150,8 @@ G2 fix review on, planning, checking and fixing run on Opus.
 | 2026-12-26 | 109 | Two failed runs of the pretend user would have dropped the questions that were already there | Claude (Opus 5.6, the brief) | conductor (reading the step) | the questions are asked without it; a test |
 | 2026-12-26 | 110 | `max_open_proposals` stopped the pretend user of the very idea that held the place, so that idea would have waited for good | Claude (Opus 5.6, the brief) | acceptance test of step 109, run by the builder | an idea that holds a place gets its run; a test |
 | 2026-12-26 | 110 | A line noted while playing about money or privacy would have counted as the user's answer, read by a run | Claude (Opus 5.6, the brief) | builder (its own call) | it is asked in the guide book; a test |
+| 2026-12-26 | 36 | (safety) An app grown out of an idea about a private app would have been an ordinary one, open to Gemini, with what was read there in its proposal | Claude (Opus 5.6, the brief) | builder (doubt) | it starts private; a test |
+| 2026-12-26 | 36 | (safety) An approval that was taken back stayed the newest thing v2 knew about that proposal | Claude (Opus 5.6, the brief) | builder (doubt) | the way back is noted too; a test |
 
 The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
 

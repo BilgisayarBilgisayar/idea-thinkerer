@@ -339,7 +339,9 @@ REVISE: phases.Phase
 `app`. *The PC dies between 5 and 6?* `finish` finds `approving`, removes what is left and clears it. *An error halfway (a full disk)?* The journal forgets the action, the pass finishes it, and the page says `The app is being set up; it will be ready at the
 next check.` *A folder `projects\<name>\` without `app.json`?* The name counts as taken (`taken_names`). *A proposal edited by hand to `Status: APPROVED`?* `finish(ctx)` handles both `app.json` `"approving"` markers and hand-edited `Status: APPROVED` proposals lacking `work\<stem>\item.json` (skipping `ideas.SETUP_KIND`), without a journal entry.
 **But only what the user approved:** the newest entry for it in `state\decisions.json` says `to: APPROVED` (step 35's `note_decisions` writes only changes that are the user's, and runs before `finish`). Without one, a run wrote the word: `finish` sets the proposal back to PROPOSED and logs it, so that the user is asked.
-For the same reason approving a proposal about an app writes `work\<stem>\` first and the status last.
+For the same reason approving a proposal about an app writes `work\<stem>\` first and the status last. A change back to PROPOSED (Take it back) is noted too, so a taken-back approval is never the newest entry.
+*The proposal of a new app names a strict app?* The new app starts strict (`projects\<name>\rules.json`, before anything else is copied), since its proposal and conversation can hold what was read there; `app.json` keeps the names as `strict_from`, and its conversation says why. (Added after the
+step was built, from its builder's safety doubt.)
 
 ### Tests of step 36
 
@@ -677,6 +679,11 @@ What SPEC and the recipe left open, or what this brief changes in them. Please l
 - **The group check of G5:** the guesses don't see what is attached to an idea, so a point can ask what an attachment answers. Is naming the files in `guess.md` enough?
 - **The web step with the play button (65 or 70):** taking back a play *message* that has its answer already removes both from the conversation and leaves the points it settled, without a button to take those back. It should take the answer's action back too, or refuse.
 - **The group check of G5, on step 110:** `known.json` is one file for all ideas, so Take it back on an answer is refused once an answer about another idea has been recorded (`change_answer` still works). Good enough?
+- **Step 42 (the plan and what follows), safety:** work is built only while its proposal says APPROVED, and never for an app whose `app.json` still has `approving`. An app built here that has neither a folder nor a copy yet gives `code_folder` nothing to start a later change from: say where that code is.
+- **Step 43 (the guide book), safety:** `gemini_checks = true` for a new strict app only when `app.json` has no `strict_from`: there the user is asked.
+- **Step 53 (drawings):** the drawings of an idea are removed at approval; should the picked one go to the app?
+- **Step 65 (an idea's page):** once the idea is an app, a message on its old page, or a reply still on its way at the approval, belongs in the app's conversation.
+- **Step 88 (v1's data comes over):** an APPROVED proposal without its work folder and without a noted decision goes back to PROPOSED, so the work folders and `decisions.json` come over first.
 - **The first real runs of `guess`** (they are cheap): do the models keep to the form, what does one cost, and does Claude Code read a `CLAUDE.md` of a folder above `state\wishes\` into them?
 
 ---

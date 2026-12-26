@@ -521,14 +521,16 @@ def teaches_nothing(p: Proposal) -> bool:
 
 def detect_decisions(proposals: Iterable[Proposal], seen: dict[str, Any],
                      now: float) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """Compare statuses with the last scan. Returns the new 'seen' map and new decision records."""
+    """Compare statuses with the last scan. Returns the new 'seen' map and new decision records: a change to one of
+    `USER_STATUSES`, and one from APPROVED or REJECTED back to PROPOSED (the user took it back)."""
     new_seen, decisions = {}, []
     for p in proposals:
         old = seen.get(p.name, {})
         entry = {"status": p.status, "since": old.get("since", now)}
         if old.get("status") != p.status:
             entry["since"] = now
-            if p.status in USER_STATUSES and not teaches_nothing(p):
+            back = p.status == "PROPOSED" and old.get("status") in ("APPROVED", "REJECTED")
+            if (p.status in USER_STATUSES or back) and not teaches_nothing(p):
                 decisions.append({"proposal": p.name, "title": p.title, "from": old.get("status"),
                                   "to": p.status, "at": now, "learned": False})
         new_seen[p.name] = entry

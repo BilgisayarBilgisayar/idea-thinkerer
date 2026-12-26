@@ -143,6 +143,7 @@ The brief's estimate is in % of a 5-hour window.
 | 35 | Sonnet, medium | 193,692 | 32 | 5.8 | 7% | yes | 0 failures before green. 3 safety doubts, all real, settled at once: 7 small fixes by the same builder in two rounds (7.3 min more). It stopped at a sealed test that a ruling of the conductor would have broken, and showed that another ruling could overwrite the user's answer |
 | 109 | Sonnet, high | 313,658 | 64 | 13.5 | 8% | yes | `wishes.py` 600 lines against the brief's 330. 2 safety doubts: 1 real (a fix by the same builder), 1 a note for the web step; 4 smaller ones noted for later |
 | 110 | Sonnet, medium | 229,034 | 25 | 8.6 | 7% | yes | `wishes.py` 952 lines against the brief's 600. A step 109 acceptance test caught a mistake of the brief. 1 safety doubt, not a problem (the prompt goes to Claude only) |
+| 36 | Sonnet, high | 87,959 (as reported; it looks too low for 70 calls) | 70 | 18.4 | 8% | yes | a module of its own (`approval.py`). It closed several holes by itself (a name decided on before isn't used again; the proposal is committed before a revision). 4 safety doubts: 2 fixed by the same builder, 1 for step 42's brief, 1 accepted |
 
 **Quota readings** (from v1's `state\usage.json`, read with the user's yes of 2026-12-20; from now on at each step
 boundary):

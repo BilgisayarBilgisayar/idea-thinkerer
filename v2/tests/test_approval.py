@@ -10,7 +10,7 @@ from thinkerer import config
 from thinkerer.context import Context
 from thinkerer.engine import claude, phases, queue
 from thinkerer.engine.phases import RunResult
-from thinkerer.flows import proposal, registry
+from thinkerer.flows import proposal, registry, rules
 from thinkerer.store import apps, files, ideas, journal, runs, timeline
 
 NOW = support.NOW
@@ -426,6 +426,157 @@ class CopiedTimeline(Base):
         self.assertEqual(timeline.append(self.ctx, {"who": "you", "kind": "note"}, app="app"), 4)
         self.assertEqual(timeline.copy_idea(self.ctx, "idea-nothing", "other"), [])
         self.assertFalse((self.root / "projects" / "other").exists())
+
+
+class StrictNamed(Base):
+    """A new app whose proposal names a strict app is strict from its first day."""
+
+    def setUp(self):
+        super().setUp()
+        apps.save_app(self.ctx, {"name": "quiet", "title": "Quiet Lab", "kind": "your_folder", "folder": None})
+        files.write_text(self.root / "projects.toml", '[projects.quiet]\nprivacy = "strict"\n')
+        self.ctx.projects = apps.read_projects(self.ctx)
+        self.app = self.root / "projects" / "piano-practice"
+
+    def record(self):
+        return files.read_json(self.app / "app.json", {})
+
+    def test_it_starts_strict(self):
+        """E02: its rules say strict and why, app.json keeps the name, and Take it back removes all of it."""
+        self.written(notes="- like `Quiet`")
+        proposal.approve(self.ctx, STEM, note="yes")
+        kept = files.read_json(self.app / "rules.json", {})
+        self.assertEqual(kept["rules"], {"privacy": "strict"})
+        self.assertEqual(kept["history"], [{"at": self.record()["created"], "rule": "privacy", "from": None,
+                                            "to": "strict", "by": "approval"}])
+        self.assertEqual((self.record()["strict_from"], "approving" in self.record()), (["quiet"], False))
+        self.assertTrue(rules.strict_app(self.ctx, "piano-practice"))
+        self.assertTrue(rules.data_rules(self.ctx, "piano-practice")[0])
+        entry, = self.decisions_in(app="piano-practice")
+        self.assertEqual(entry["text"], 'Approved "Piano Practice". yes\nIt is private like Quiet Lab, because the '
+                                        'proposal names that app; the Strict switch on About changes that.')
+        journal.take_back(self.ctx, journal.actions(self.ctx)[0].id)
+        self.assertFalse(self.app.exists())
+
+    def test_the_rules_come_first_and_an_old_mark_still_finishes(self):
+        """E02: nothing is copied into the app before it is strict; a mark without the names is finished too."""
+        self.written(notes="- like `quiet`")
+        with mock.patch.object(timeline, "copy_idea", side_effect=OSError("full")), self.assertRaises(OSError):
+            proposal.approve(self.ctx, STEM)
+        self.assertTrue(rules.strict_app(self.ctx, "piano-practice"))
+        self.assertEqual(self.record()["approving"]["strict_from"], ["quiet"])
+        self.assertEqual(len(proposal.finish(self.ctx)), 1)
+        self.assertEqual(len(files.read_json(self.app / "rules.json", {})["history"]), 1)
+
+        files.write_text(self.root / "ideas" / "inbox.md", "# Inbox\n\n## Your ideas\n\n- Another\n")
+        files.write_text(self.root / "ideas" / "proposals" / "other.md", text(line="Another", title="Other"))
+        with mock.patch.object(timeline, "copy_idea", side_effect=OSError("full")), self.assertRaises(OSError):
+            proposal.approve(self.ctx, "other")
+        record = self.root / "projects" / "other" / "app.json"
+        old = files.read_json(record, {})
+        del old["approving"]["strict_from"]
+        files.write_json(record, old)
+        self.assertEqual(len(proposal.finish(self.ctx)), 1)
+        self.assertNotIn("approving", files.read_json(record, {}))
+
+    def test_named_in_the_idea_and_approved_by_hand(self):
+        """I012: the inbox line counts, and so does a hand edit's approval; rules that can't be read count as strict."""
+        line = "A timer like `demo`"
+        files.write_text(self.root / "ideas" / "inbox.md", f"# Inbox\n\n## Your ideas\n\n- {line}\n")
+        apps.save_app(self.ctx, {"name": "demo", "title": "Demo", "kind": "built_here", "folder": None})
+        files.write_text(self.root / "projects" / "demo" / "work" / "w1" / "rules.json", "{")
+        path = self.root / "ideas" / "proposals" / "timer.md"
+        files.write_text(path, text(line=line, title="Timer"))
+        ideas.link(self.ctx, line, proposal=path.name)
+        proposal.note_decisions(self.ctx)
+        self.hand(path, "APPROVED")
+        self.upkeep()
+        self.assertEqual(files.read_json(self.root / "projects" / "timer" / "app.json", {})["strict_from"], ["demo"])
+        self.assertTrue(rules.strict_app(self.ctx, "timer"))
+
+    def test_nothing_strict_named(self):
+        """E02: an app that names none gets no rules and no mark of it; work in an app keeps that app's setting."""
+        self.written()
+        proposal.approve(self.ctx, STEM)
+        self.assertFalse((self.app / "rules.json").exists())
+        self.assertNotIn("strict_from", self.record())
+        self.assertFalse(rules.strict_app(self.ctx, "piano-practice"))
+
+        _, path = self.demo()
+        files.write_text(self.root / "projects.toml",
+                         files.read_text(self.root / "projects.toml") + '[projects.quiet]\nprivacy = "strict"\n')
+        self.ctx.projects = apps.read_projects(self.ctx)
+        files.write_text(path, text(line=WEEK, title="The week", notes="- like `quiet`"))
+        proposal.approve(self.ctx, "the-week")
+        self.assertFalse((self.root / "projects" / "demo" / "rules.json").exists())
+        self.assertFalse(rules.strict_app(self.ctx, "demo"))
+
+    def test_the_apps_rules_file_fails_closed(self):
+        """E02: an app's rules.json that can't be read, or says an unknown word, makes it strict; a broken one stops a
+        reply."""
+        own = self.root / "projects" / "quiet" / "rules.json"
+        files.write_text(self.root / "projects.toml", "")
+        self.ctx.projects = {}
+        self.assertFalse(rules.strict_app(self.ctx, "quiet"))
+        for said, strict in (('{"rules": {"privacy": "normal"}}', False), ('{"rules": {"privacy": "strcit"}}', True),
+                             ('{"rules": {"privacy": 7}}', True), ("{", True)):
+            files.write_text(own, said)
+            self.assertEqual(rules.strict_app(self.ctx, "quiet"), strict, said)
+        with self.assertRaises(rules.RulesUnreadable):
+            rules.reply_reads(self.ctx, "quiet")
+
+
+class TakenBack(Base):
+    """A yes or a no taken back is noted, so it is never the newest word on a proposal that waits."""
+
+    def said(self):
+        return [(d["from"], d["to"]) for d in ideas.load_decisions(self.ctx)]
+
+    def test_the_next_propose_run_hears_both(self):
+        """I008: approve, then Take it back: both are told, in order."""
+        self.written()
+        proposal.approve(self.ctx, STEM)
+        self.upkeep()
+        journal.take_back(self.ctx, journal.actions(self.ctx)[0].id)
+        self.upkeep()
+        self.upkeep()
+        self.assertEqual(self.said(), [("PROPOSED", "APPROVED"), ("APPROVED", "PROPOSED")])
+        files.write_text(self.root / "ideas" / "inbox.md", f"# Inbox\n\n## Your ideas\n\n- {PIANO}\n- A tuner\n")
+        task, = proposal.FLOW.tasks(self.ctx, self.ctx.config, NOW)
+        prompt = phases.build_spec(self.ctx, phases.REGISTRY.get("propose"), task, failures=0).prompt
+        first = prompt.index("(Piano Practice): PROPOSED -> APPROVED")
+        self.assertLess(first, prompt.index("(Piano Practice): APPROVED -> PROPOSED"))
+
+    def test_a_rejection_taken_back(self):
+        """I008: REJECTED back to PROPOSED is an entry too."""
+        self.written()
+        proposal.reject(self.ctx, STEM)
+        self.upkeep()
+        journal.take_back(self.ctx, journal.actions(self.ctx)[0].id)
+        self.upkeep()
+        self.assertEqual(self.said(), [("PROPOSED", "REJECTED"), ("REJECTED", "PROPOSED")])
+
+    def test_the_programs_own_way_back_is_no_entry(self):
+        """I008: finish sets a word nobody said back to PROPOSED; that isn't the user's, and nothing is noted."""
+        path = self.written()
+        self.hand(path, "REVISE")
+        self.upkeep()
+        self.hand(path, "APPROVED")             # a run's word: it comes after a REVISE
+        self.upkeep()
+        self.upkeep()
+        self.assertEqual((self.status(), self.said()), ("PROPOSED", [("PROPOSED", "REVISE")]))
+
+    def test_a_half_done_approval_is_noted_once(self):
+        """I008: while the proposal is in two places, the app's copy counts, pass after pass."""
+        self.written()
+        with mock.patch.object(ideas, "link", side_effect=OSError("full")):
+            with self.assertRaises(OSError):
+                proposal.approve(self.ctx, STEM)
+            for _ in range(3):
+                self.upkeep()
+        self.assertTrue((self.root / "ideas" / "proposals" / f"{STEM}.md").exists())
+        self.upkeep()
+        self.assertEqual(self.said(), [("PROPOSED", "APPROVED")])
 
 
 if __name__ == "__main__":
