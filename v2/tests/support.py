@@ -21,6 +21,7 @@ if str(CODE) not in sys.path:
     sys.path.insert(0, str(CODE))
 
 from thinkerer.engine import notify  # noqa: E402
+from thinkerer.flows import learn  # noqa: E402
 
 NOW = 1_800_000_000.0               # a fixed moment, for clocks in tests
 
@@ -32,6 +33,14 @@ def no_toast(cmd, **_kw):
 
 # `World.notify` and `notify.check` default to `toast` itself, so it is its own default that is replaced
 notify.toast.__kwdefaults__["run"] = no_toast
+
+
+def no_home() -> Path:
+    """In place of `learn.home`: no test ever looks at the real home folder, a whole pass in a test included."""
+    raise AssertionError("a test looked for the real home folder")
+
+
+learn.home = no_home
 
 
 def hhmm(t: float) -> str:

@@ -24,7 +24,6 @@ import shutil
 import stat
 import tarfile
 import time
-import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
@@ -256,24 +255,12 @@ def _entry(ctx: Context, app: str, stem: str, title: str, note: str, act: journa
     return seq
 
 
-def _words(text: str) -> str:
-    """`text` as a name is looked for in it: any case (dotted and dotless i too), no accents, and `_`, `-` and a space
-    all as one space."""
-    folded = unicodedata.normalize("NFKD", text.casefold())
-    folded = "".join(c for c in folded if not unicodedata.combining(c)).replace("\u0131", "i")
-    return re.sub(r"[\s_-]+", " ", folded).strip()
-
-
 def _strict_named(ctx: Context, said: Sequence[str]) -> list[str]:
     """The strict apps that `said` names, by name or title as a whole word in any form: unlike `apps_named`, no backticks
     are asked for, since a wrong hit only makes a new app private. One whose rules can't be read is strict."""
-    text = _words("\n".join(said))
-
-    def named(word: str) -> bool:
-        return bool(word) and re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text) is not None
-
+    text = rules.folded("\n".join(said))
     return [app.name for app in apps.apps(ctx, sync=False)
-            if (named(_words(app.name)) or named(_words(app.title))) and rules.strict_app(ctx, app.name)]
+            if (rules.said_in(text, app.name) or rules.said_in(text, app.title)) and rules.strict_app(ctx, app.name)]
 
 
 def _private_like(ctx: Context, names: Sequence[str]) -> str:

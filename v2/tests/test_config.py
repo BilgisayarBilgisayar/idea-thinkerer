@@ -153,6 +153,7 @@ GOOD = [
     ("week_percent", 0, 0), ("week_percent", 1.0, 1.0), ("week_percent", 100, 100),
     ("positive_number", 7.5, 7.5), ("positive_number", 100, 100),
     ("text", "", ""), ("text", "Ubuntu-24.04", "Ubuntu-24.04"),
+    ("texts", [], []), ("texts", ["a", ""], ["a", ""]),
 ]
 
 BAD = [
@@ -175,6 +176,7 @@ BAD = [
     ("positive_number", 0), ("positive_number", -1), ("positive_number", 101), ("positive_number", True),
     ("positive_number", INF),
     ("count_to_9", -1), ("count_to_9", 10), ("count_to_9", True), ("count_to_9", 1.5), ("count_to_9", "3"),
+    ("texts", "a"), ("texts", [1]), ("texts", ["a", None]), ("texts", None), ("texts", {}),
     ("nonsense kind", 1),
 ]
 

@@ -157,6 +157,11 @@ G2 fix review on, planning, checking and fixing run on Opus.
 | 2026-12-26 | 38 | A broken `projects.toml` stopped runs and approvals, and only the log said so: no step had it under Needs you | Claude (the briefs since G2) | conductor (settling a doubt of step 36) | in step 38's brief |
 | 2026-12-26 | 37 | What the user changes inside the Taste section while the taste run is going would have been overwritten (the brief protected only the other sections) | Claude (Opus 5.6, the brief) | builder (its own call) | the section is replaced only if it still reads as the run was given it; a test |
 | 2026-12-26 | 37 | A `---` line in the new Taste section would have left the rest of it outside the section for good | Claude (Opus 5.6, the brief) | builder (its own call) | refused; a test |
+| 2026-12-26 | 111 | (safety) Claude Code names the notes' folder after the git repository, so a private app inside a larger repository, or a worktree, would have got past the check by name | Claude (Opus 5.6, the brief) | builder (read the documentation again) | the repository's root is skipped too; a test |
+| 2026-12-26 | 111 | (safety) Another setting (`CLAUDE_CODE_PROJECT_DIR_NAME`) also puts all notes into one folder, and a misspelled `[learn] never` barred nothing | Claude (Opus 5.6, the brief) | builder (read the documentation again) | nothing is collected then; tests |
+| 2026-12-26 | 111 | (safety) A chat opened in the folder above a private app can be about that app, and its notes were collected | Claude (Opus 5.6, the brief) | builder (doubt) | the folders above are skipped; a test |
+| 2026-12-26 | 111 | The conductor told the builder to open the data folder, from a wrong memory of where the data will stand | Claude (Opus 5.6, conductor) | conductor (reading SPEC 3.1 right after) | taken back within minutes |
+| 2026-12-26 | 22 | A test of the clashing run ids asked for 1.5 s of waiting, where 1 to 2 s is right: it failed now and then, by the moment it started | Claude (Sonnet, the test) | builder of step 111 (a failing part that came and went) | the test asks for the second that is certain |
 
 The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
 

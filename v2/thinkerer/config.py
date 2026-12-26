@@ -68,6 +68,8 @@ def _limits() -> dict[tuple[str, str], str]:
     add("replies", "positive_count", "per_window")
     add("replies", "week_percent", "past_pace")
     add("replies", "positive_number", "window_per_week_percent")
+    add("learn", "switch", "chats use")
+    add("learn", "texts", "never")
     return table
 
 
@@ -164,6 +166,8 @@ def clamp(kind: str, value: Any) -> Any:
         return value if isinstance(value, bool) else None
     if kind == "text":
         return value if isinstance(value, str) else None
+    if kind == "texts":
+        return list(value) if isinstance(value, list) and all(isinstance(x, str) for x in value) else None
     return None
 
 

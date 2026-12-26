@@ -27,7 +27,8 @@ FOLDERS = ("ideas", "projects", "lab", "state", "logs")        # copied when pre
 CACHE_DIRS = {"node_modules", ".build-cache", "__pycache__"}
 DATA_SUFFIXES = (".mat", ".gcf")
 STATE_NAMES = ("lock.json", "reply.lock", "current_run.json", "current_reply.json", "gate.json",
-               "agy-gate.json", "gate-*.json", "settings-*.json", "run-settings.json", "agy-run-settings.json")
+               "agy-gate.json", "gate-*.json", "settings-*.json", "run-settings.json", "agy-run-settings.json",
+               "learn.json", "learn_seen.json", "learn*.json.broken-*")    # what was learned about the user (SPEC 9.1)
 LOCK_AGE = 3 * 3600                    # v1's rule: a pass lock older than this is stale
 PAUSE_TEXT = "made by copy-data: v2 never runs live work on this copy (dry runs only)\n"
 

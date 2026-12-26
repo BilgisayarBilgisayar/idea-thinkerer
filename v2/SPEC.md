@@ -228,7 +228,7 @@ code path re-renders `MAP.md` or `GUIDE.md` unless it means to change them.
 | `ideas\known.json` | `{kind: [the last 20: right or not, idea, date]}` over a fixed closed list of non-3.3 kinds (E78) | flows.wishes |
 | `projects\<name>\suggestions.json` | `[{id, text, source, now, later, dearer, rests_on, state, reason, at}]` (E82, E84) | flows.suggestions |
 | `projects\<name>\use.json` | the weekly sum of the app's use log: validated slug screens/buttons, counts, minutes; no raw timestamps or event lines (E81) | flows.learn |
-| `state\learn.json`, `state\learn_seen.json` | `learn.json`: `{waiting: [{id, text, source, at, folder_hash}], deleted: [fingerprint]}` (points waiting for Keep/Change/Delete; no chat text); `learn_seen.json`: `{looked, seen: {note: fingerprint}}` kept separate so daily collection doesn't break Take it back on Keep/Delete (E83) | flows.learn |
+| `state\learn.json`, `state\learn_seen.json` | `learn.json`: `{waiting: [{id, text, source, at, folder_hash}], deleted: [fingerprint]}` (points waiting for Keep/Change/Delete; no chat text); `learn_seen.json`: `{looked, summed, seen: {note: fingerprint}}` (when the notes were looked at, and when the use logs were summed) kept separate so daily collection doesn't break Take it back on Keep/Delete (E83) | flows.learn |
 | `state\stash\<run_id>\` | untracked covered files temporarily stashed outside `cwd`/`add_dirs` during a terminal run, restored on end or crash recovery and skipped by `copy-data` (section 13) | flows.build |
 | Work item files of the recipe | `steps\acceptance\` with `MANIFEST.json`, `.tries\`, `catches.json`, `process.json`, and `item.json`'s `family`, `estimate`, `stop_at`, `owed` and `unchecked` (5.11) | flows.build, flows.check |
 
@@ -912,6 +912,8 @@ collects the notes, without a model:
 - **Claude's** are there already: Claude Code keeps notes in `~/.claude/projects/<folder>/memory/`, one file each. `flows.learn` looks once a day at
   those of type `user` or `feedback`, and takes only a note's one-line `description`. A folder is skipped before it is opened when it belongs to a
   strict app (its folder, subfolders, copy and work folders, in the Windows and the WSL spelling), to `[learn] never`, or to v1's or v2's own runs.
+  Claude Code names that folder after the git repository, so the root of a strict app's repository (a worktree's main one too) is skipped, and so is every
+  folder above the app's. When the user's settings put all notes into one folder (`autoMemoryDirectory`, `CLAUDE_CODE_PROJECT_DIR_NAME`), nothing is collected.
 - **Gemini's** are pasted: Gemini on the web takes a standing instruction (its Settings, Personal Intelligence, Instructions for Gemini) but can't
   reach the PC. Settings, About you, has the text for it with Copy, and a box for its answer. The box takes notes from any other chat too.
   Each line is one point, at most 20 at a time.

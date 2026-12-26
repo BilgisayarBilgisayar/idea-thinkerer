@@ -685,10 +685,12 @@ What SPEC and the recipe left open, or what this brief changes in them. Please l
 - **Step 43 (the guide book), safety:** `gemini_checks = true` for a new strict app only when `app.json` has no `strict_from`: there the user is asked.
 - **Step 53 (drawings):** the drawings of an idea are removed at approval; should the picked one go to the app?
 - **Step 53 (picking a look), safety:** the pick calls `taste.note_pick` with the `design\` folder that stands beside the work's `PROPOSAL.md` (that is how a test item is told), names `ideas\taste.json` in its journal action and commits it. `looks_note(ctx)` fills `{{taste}}` for Claude's runs only: the Taste section can hold a point from an app that became strict later, so another player gets none.
-- **The page with the Strict switch (step 65 or 70):** when it goes on, say that what was learned from this app's looks before stays in Taste, with a link to it. The page's save of `about-me.md` holds the `about-me` lock (`about_me.put` has `expect` for a section).
+- **The page with the Strict switch (step 65 or 70):** when it goes on, say that what was learned from this app's looks before stays in Taste, and a note kept before stays in "What your chats show", with links to both (Gemini's runs read `about-me.md` too). The page's save of `about-me.md` holds the `about-me` lock (`about_me.put` has `expect` for a section).
 - **The group check of G5, on step 37:** Take it back on Propose this or Take off is refused once a weekly run changed `shelf.md`. An approved idea that never stood on the shelf can be offered again in the same words (`add` could look at the proposals' lines too).
 - **Step 65 (an idea's page):** once the idea is an app, a message on its old page, or a reply still on its way at the approval, belongs in the app's conversation.
 - **Step 88 (v1's data comes over):** an APPROVED proposal without its work folder and without a noted decision goes back to PROPOSED, so the work folders and `decisions.json` come over first.
+- **Settings, About you (the web step):** when nothing is collected, the page says why, with the reason `learn.folders(ctx)` gives.
+- **The first real look at Claude Code's notes (step 111):** the shape of the notes and the folder names on this PC were taken from the documentation and the brief, not looked at. Before the switch, look once with a count and the reasons only.
 - **The first real runs of `guess`** (they are cheap): do the models keep to the form, what does one cost, and does Claude Code read a `CLAUDE.md` of a folder above `state\wishes\` into them?
 
 ---

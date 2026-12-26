@@ -25,7 +25,7 @@ from ..engine import lanes, phases, queue, watch
 from ..engine.decide import Task
 from ..engine.phases import RunResult, RunSetup, RunSpec, Settled
 from ..store import apps, files, history, ideas, journal, runs, timeline
-from . import proposal, registry, reply
+from . import learn, proposal, registry, reply
 from .registry import Stage, StageKind, Thing
 
 if TYPE_CHECKING:
@@ -461,6 +461,8 @@ def known(ctx: Context) -> str:
         if text:
             text = text[-KNOWN_CHARS:] if name == "learned.md" else text[:KNOWN_CHARS]
             parts.append(f"### {title}\n\n{_fenced(text)}")
+    if use := learn.use_text(ctx):                       # never a strict app's (E81)
+        parts.append(f"### What their apps' use logs sum up\n\n{_fenced(use)}")
     return "\n\n".join(parts) or "Nothing yet."
 
 

@@ -188,3 +188,10 @@ past_pace = 1.0                    # past the week's pace line, replies go on un
                                    # the week, in % of a week (0 = they wait for the line like everything else)
 window_per_week_percent = 7.5      # 1% of a week is about this much of a 5-hour window (the decisions logs of
                                    # 12-02 to 12-10 say 7-8)
+
+[learn]                            # SPEC 5.14: what v2 learns about you without a model
+chats = true                       # collect the one-line notes Claude Code keeps about you, once a day, and take
+                                   # pasted ones (false: none of that). Nothing of a strict-privacy app is opened
+use = true                         # sum your apps' use logs once a day, and give the sums of apps that aren't
+                                   # strict to the runs that guess what you want
+never = []                         # folders whose chats' notes are never read, e.g. ['C:\Work\diary']

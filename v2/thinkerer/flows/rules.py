@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import unicodedata
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
@@ -306,6 +307,20 @@ def strict_app(ctx: Context, app: str) -> bool:
         return _own_strict(ctx, app) or any(w.strict for w in work_rules(ctx, app))
     except RulesUnreadable:
         return True
+
+
+def folded(text: str) -> str:
+    """`text` as a name is looked for in it: any case (dotted and dotless i too), no accents, and `_`, `-` and a space
+    all as one space."""
+    plain = unicodedata.normalize("NFKD", text.casefold())
+    plain = "".join(c for c in plain if not unicodedata.combining(c)).replace("\u0131", "i")
+    return re.sub(r"[\s_-]+", " ", plain).strip()
+
+
+def said_in(text: str, name: str) -> bool:
+    """Whether `name` stands in `text` (already `folded`) as a whole word, in any form."""
+    word = folded(name)
+    return bool(word) and re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text) is not None
 
 
 def holds_data(folder: Path, patterns: list[str]) -> bool:
