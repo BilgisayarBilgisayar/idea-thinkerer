@@ -88,6 +88,16 @@ What a part needs to know between passes is in the work's `item.json` (`work_sto
 
 A value of the wrong shape counts as missing, in every one of them (RECIPE 8.1): `work_runs.table(item, key)` and `work_runs.rows(item, key)` give a dict and a list of dicts, whatever the file holds.
 
+**New settings.** Each goes into `config.default.toml` with a comment and into `config.LIMITS` in the step that is named here; nothing else is added.
+
+| Setting | Default | What | Step |
+|---|---|---|---|
+| `[runs] gate_minutes` | 10 | the longest one gate of an app may take, 1 to 30 | 113 |
+| `[privacy] names` | `[]` | more words the privacy gate looks for, beside this PC's own (`texts`) | 113 |
+| `[costs] trial` | 4 | the throwaway version of a group (a guess, to measure) | 116 |
+| `[models] trial`, `[effort] trial` | `"sonnet"`, `"medium"` | who writes the throwaway version | 117 |
+| `[costs] group_check`, `group_fix`, `fix_check` | 3, 6, 2 | (guesses, to measure) | 118 |
+
 ---
 ## Step 41: What it becomes, and the emulator (about 6%)
 
@@ -641,7 +651,7 @@ def promises_left(ctx, work) -> list[str]                          # for the fin
 
 1. **What the brief's run writes** beside the brief: in `steps\acceptance\` a few tests for each step, in the app's own language and runner, from what the brief fixes and nothing it leaves open, and `MANIFEST.json`: `{"tests": [{"file": "P1_loop_test.py", "step": 3, "promises": ["P1"], "target": "tests/acceptance/test_loop.py"}], "run": "<command that runs a list of targets, {files} in it>"}`. The program adds
    the hashes. `problems`: every step of the group has at least one test (Look groups none at all, and so a step the brief marks "nothing to try: <why>"); each promise named is in the plan; each file and target is a plain relative path (`files.safe`), no link, no two with one target, not one of the app's own test files; `run` begins with the plan's own runner. A brief without its tests is sent back.
-2. **The trial** (E86), after the brief and before its check: a run of the building family's **fast** model (`[models] trial`, role `execute`), in Ubuntu's sandbox with no internet, on a copy of the code folder at `work\<id>\.trial\code\`. It gets the brief, may read nothing else of the work, writes only there, and is told that this version is thrown away and only has to make the tests pass; it never gets the acceptance files,
+2. **The trial** (E86), after the brief and before its check: a run of the building family's **fast** model (`[models] trial`, role `trial`), in Ubuntu's sandbox with no internet, on a copy of the code folder at `work\<id>\.trial\code\`. It gets the brief, may read nothing else of the work, writes only there, and is told that this version is thrown away and only has to make the tests pass; it never gets the acceptance files,
    so that it can't write to them. Its `deny` is the work's. Then the program puts the tests in and runs them (`gates.run`): each must pass there, and fail on the copy as it was **before** the run ("a test that passes on nothing tests nothing"). What each did goes to `.trial\result.json`.
 3. **When one doesn't:** the planner gets one run that fixes the brief or the tests, with the result, and then one more trial. What still isn't right is written into the brief check's prompt ("these two were never seen to pass"), and the build goes on. A trial that couldn't run (no sandbox) counts as neither: it waits, as any run without its environment. An app whose rules allow no commands has no trial; its tests are
    written, and the check is told that nobody ran them.
