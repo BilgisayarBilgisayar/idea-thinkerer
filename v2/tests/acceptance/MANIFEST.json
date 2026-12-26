@@ -125,6 +125,22 @@
     "test_step40.py": {
       "step": "40",
       "sha256": "acfde966e2da6a2055735830c10fcfcd853a736f3643b3a82ffcb4def36dab8f"
+    },
+    "test_step81.py": {
+      "step": "81",
+      "sha256": "3eccfd4c6f1dceda193841b803762099c4ffff60b6e2c6dc3e535afa7ee785ab"
+    },
+    "test_step82.py": {
+      "step": "82",
+      "sha256": "33e0f4c5b31b6123373e7cbce3899fbca1e3b6cee3d1da178e453f89e65f5ff3"
+    },
+    "test_step49.py": {
+      "step": "49",
+      "sha256": "bb2aa4fa27d25caa7a88efd5954fab82b5b6b219530dc05aaa81373482cc58cb"
+    },
+    "test_step83.py": {
+      "step": "83",
+      "sha256": "02a7c00b842c8735989ae5b841bb32858485fe9fa77b70c9f3eae452017b3f5c"
     }
   }
 }
