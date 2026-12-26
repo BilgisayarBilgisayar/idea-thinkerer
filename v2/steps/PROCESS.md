@@ -59,6 +59,7 @@ quota or a wasted try), *low* (friction).
 | P35 | 2026-12-26 | after G5's brief check | The user had to look at each chat to see whether it was done | A hook on this PC shows a Windows notification when a chat is done or needs the user (outside the repository) | 1 | low | Yes: done |
 | P36 | 2026-12-26 | X1 | The trial's row named what is compared, but not from which difference on the recipe would change, as RECIPE 20.2 asks | Judged as "can't tell"; X3's numbers are written down before its first step | 1 | low (a trial that can't be decided) | Yes: a trial without a number in "what would change the recipe" doesn't start |
 | P37 | 2026-12-26 | G5's group fix | The 5-hour window stood at 90% when the fix was to start, with 36 minutes to go | The conductor waited for the reset with a timer and did the logs and trial X1 meanwhile, so that no fixer is cut off halfway | 1 | low | Yes: the app does it already (`decide.py`) |
+| P38 | 2026-12-26 | G6's split | Step 46 was to build "audits catch-up", which needs a module of steps 58 and 59, two groups later | Moved to step 59, where it joins the build as a phase | 2 (P31) | medium (a step that can't be finished) | Yes, proposed for the next recipe version: a plan's step names the modules it needs, and a program checks that an earlier step makes each |
 
 ## 2. What each part earns
 
@@ -252,6 +253,9 @@ What G5's ten builders opened (from their transcripts on this PC, so this cost n
 
 - **What the numbers can't say:** a part opened only to learn a pattern from, or a sealed test, counts as not used. 35 and 36 hold their later rounds of fixes too. So only the difference
   between the two halves counts, not the share itself.
+- **Which steps** (chosen on 2026-12-26, before any brief of G6, so that both halves come to about the same size): **with** the program 113, 42, 116, 44 and 118 in G6, and 119, 120, 121 and 47 in G6b
+  (about 2,650 lines); **without** it 41, 114, 115, 43, 117, and 45, 46, 122, 48 (about 2,650). All at the same effort. The brief of a step "with" names functions, not files, and its
+  builder gets `map` of the files it needs and is told to open parts with `show`; the brief of a step "without" is written as G5's were.
 - **What counts as better,** the half with the program against the other half of G6, each per 100 lines of program written: at least **40% fewer code lines opened** and at least **25% fewer
   tokens read the first time**, every step green within the same number of tries, and no more musts per 1,000 lines than the other half plus one. Less than that: can't tell, and nothing changes.
 

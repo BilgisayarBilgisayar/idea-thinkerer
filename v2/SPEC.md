@@ -330,7 +330,8 @@ v1 split each of these three ways, across lab.py, idle_runner.py and webui.py.
 | `wishes.py` | What the user wants from an idea: the guesses, the open points, the pretend user and its hits, playing the app in words, and the final-check pretend-user runner called by `build.py` (5.14) | 650 |
 | `learn.py` | The sums of the use logs and the weekly run on them; the notes the AIs keep about the user, collected without a model, and Keep, Change and Delete (5.14) | 400 |
 | `suggestions.py` | An app's list of suggestions: where they come from, when they are shown, yes and no (5.14) | 300 |
-| `build.py` | A work item's phases from form to report, as `Phase` entries | 1,200 |
+| `build.py` | A work item's phases from form to report, as `Phase` entries | 1,100 |
+| `gates.py`, `checks.py`, `acceptance.py` | Beside `build.py`: an app's gates and how they are judged (E60, E46); who checks, the plan, brief, group and final checks with their fixes, owed checks (E19, E38, E51, E52); acceptance tests from writing to sealing (E45, E86) | 350, 600, 300 |
 | `form.py` | What an app becomes (page, Windows program, Android app) and its build environment | 350 |
 | `guide.py` | The guide book: state, drafts, approval with the map, the rule-change answer | 450 |
 | `looks.py` | Three looks, the pick (with notes and combining), the design, its approval, project looks, the picker's data, taste notes | 750 |
@@ -1450,7 +1451,7 @@ side stays Python's standard library only.
 
 - **The real programs are checked apart from the tests** (RECIPE 19.1): `v2\checks\real_check.py` runs Claude, Gemini and
   Ubuntu for real on throwaway folders, after G4 and before the day side by side, and a tiny throwaway app is built
-  from start to finish after G6. The conductor starts them; no test does.
+  from start to finish after G6b. The conductor starts them; no test does.
 - **Every keep line has a test that names its ID** in the test's docstring (`"""Q014: ..."""`).
   `v2\tests\test_features.py` reads FEATURES.md and fails for any keep or change line (and any E or
   Z line that isn't marked "check script") that no test names. A drop line the user approved is
