@@ -848,7 +848,10 @@ RECIPE 20 says what a trial is and what it may never touch. In the app:
     over to `copies\<name>\` as one commit (never touching the user's folder until "Update my folder") and the loser's work
     folder is discarded. If both pass, the better one by the trial's rule is handed over; the user picks (through a Needs-you
     stage in `flows.registry`, section 7) only when the two look or work differently.
-  - The groups of a large build (multi-step new build or multi-step change) take turns between the two ways.
+  - The groups of a large build (multi-step new build or multi-step change) take turns between the two ways. This is how a way is
+    tried on a hard project; there is no large test app (the user, 2026-12-26). Only a way that did well on the test apps is tried
+    here: as good for less quota, or better for at most one and a half times the quota (`[trials] most_quota`, 1.5). A way from the
+    app's own records is tried on its small requests first. Each group is another task, so only a large difference counts.
   - A new way comes from the app's own records (which steps failed, what checks keep finding, where the tokens went), one at a
     time, checked by the other family (including 20.3) before running. It is a proposal of RECIPE 18.3's kind that covers this
     app only, and the switch is the user's yes to it; if it wins, the routine is saved in `projects\<name>\routine.json` and

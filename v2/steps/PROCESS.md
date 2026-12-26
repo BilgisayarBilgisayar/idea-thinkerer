@@ -232,6 +232,12 @@ least three times per app, since one model answers differently each time. It is 
 run again when a new model comes out. It doesn't show what happens in long projects, so X1 to X3 go on with v2's own steps.
 Proposed: the first idle work after the switch; its place in PLAN is settled with G5's brief.
 
+**No building test before G6** (the user, 2026-12-26). The conductor had proposed one small made-up app, built twice with today's recipe and
+twice by one strong Claude in one session. The user's reason against it: a small app gets one group anyway, so it says little about small
+apps and nothing about hard ones. They expect one strong model from start to finish to be cheaper for easy projects, and want that tried later:
+it is the first way to try on the test apps (step 107, "One sitting" in `v2\trials\MIXES.md`). A way that does well there for a
+reasonable quota is then tried on a large build of an app the user marks Mad Scientist, so no large test app is made (SPEC 5.13).
+
 **Experiments on real projects** (the user's idea of 2026-12-25): a switch per project; while it is on, its work may be used to try
 other ways of building, and the conductor may think up new ones that suit that project. Its name is **Mad Scientist** (the user's
 choice, 2026-12-25), with a line under it such as "Tries unusual ways to build this app. Uses extra quota."; a robot in lab
