@@ -142,6 +142,7 @@ GOOD = [
     ("minutes", 0, 0), ("minutes", 12.5, 12.5), ("hours", 4, 4), ("days", 30, 30),
     ("count", 0, 0), ("count", 5, 5), ("count", 5.0, 5), ("positive_count", 1, 1),
     ("cost", 0, 0), ("cost", 1.5, 1.5),
+    ("count_to_9", 0, 0), ("count_to_9", 9, 9), ("count_to_9", 5.0, 5),
     ("period", "day", "day"), ("period", "night", "night"),
     ("model", "opus", "opus"), ("model", "haiku", "haiku"), ("model", "sonnet", "sonnet"),
     ("model", "claude-opus-4-5", "claude-opus-4-5"),
@@ -173,6 +174,7 @@ BAD = [
     ("week_percent", -1), ("week_percent", 101), ("week_percent", True), ("week_percent", NAN), ("week_percent", "1"),
     ("positive_number", 0), ("positive_number", -1), ("positive_number", 101), ("positive_number", True),
     ("positive_number", INF),
+    ("count_to_9", -1), ("count_to_9", 10), ("count_to_9", True), ("count_to_9", 1.5), ("count_to_9", "3"),
     ("nonsense kind", 1),
 ]
 

@@ -46,12 +46,14 @@ def _limits() -> dict[tuple[str, str], str]:
     add("runs", "days", "keep_logs_days")
     add("runs", "hours", "base_keep_warm_hours")
     add("runs", "text", "apps_home")
+    add("wishes", "count_to_9", "guesses")
     add("models", "model", "proposal plan brief guide execute execute_retry audit map change manual form "
-        "probe check taste looks reply")
+        "probe check taste looks reply guess lineup pretend")
     add("effort", "effort", "proposal plan brief guide execute audit map change manual form check taste "
-        "looks reply")
+        "looks reply guess lineup pretend")
     add("costs", "cost", "propose revise suggest plan brief brief_per_extra_step check taste guide change "
-        "step report final_fix unstuck audit audit_setup audit_verify map manual form looks design reply")
+        "step report final_fix unstuck audit audit_setup audit_verify map manual form looks design reply "
+        "guess lineup pretend")
     add("change", "window_percent", "ask_above")
     add("requests", "cost", "small_up_to max_cost")
     add("requests", "positive_count", "per_run")
@@ -143,6 +145,9 @@ def clamp(kind: str, value: Any) -> Any:
         return _count(value, 0)
     if kind == "positive_count":
         return _count(value, 1)
+    if kind == "count_to_9":
+        got = _count(value, 0)
+        return got if got is not None and got <= 9 else None
     if kind == "period":
         return _choice(value, PERIODS)
     if kind == "model":

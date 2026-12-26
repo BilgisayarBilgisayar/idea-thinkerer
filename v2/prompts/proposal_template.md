@@ -24,7 +24,8 @@ on the proposal's page.>
 ## Before you decide
 <The 2 to 5 points most likely to change the user's mind, most important first, one line each:
 what it won't do that they might expect, what it needs from them or costs, the biggest risk. The
-user reads these before the rest.>
+user reads these before the rest. After them, one line for each thing the task says v2 decided
+without asking, if it lists any.>
 
 ## Why it fits you
 <Tie it to the profile: interests, goals, constraints. Be specific.>

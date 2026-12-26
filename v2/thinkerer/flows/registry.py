@@ -29,7 +29,7 @@ URGENCY: Mapping[str, int] = {
         ("asks", "reply_asks", "request_asks"),
         ("guide_unapproved", "form_unchosen"),
         ("looks_pick", "design_unapproved", "try_app"),
-        ("proposal", "app_proposal", "audit_units"),
+        ("proposal", "app_proposal", "audit_units", "idea_points"),
         ("result_waits", "request_failed", "copy_stuck", "failed_twice"),
         ("folders_grown",),
     ), start=1) for name in names}

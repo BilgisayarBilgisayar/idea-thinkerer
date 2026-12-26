@@ -39,7 +39,7 @@ TITLE_WIDTH = 60                       # a task's title in a "held" line
 # SPEC 5.3's bands, by name. Band 10 is empty: Gemini's lines go to the shelf, not to a proposal (D2).
 BANDS: dict[str, int] = {
     "revise": 1, "work_change": 2, "app_change": 3, "app_looks": 3, "requests": 4, "manual": 5, "taste": 6,
-    "propose": 7, "audits": 8, "maps": 8, "builds": 9, "audit_verify": 11, "suggest": 12}
+    "wishes": 7, "propose": 7, "audits": 8, "maps": 8, "builds": 9, "audit_verify": 11, "suggest": 12}
 FIRST_BAND, LAST_BAND = 1, 12
 
 CHOICES = {
@@ -129,6 +129,8 @@ def _sort_key(task: Task) -> tuple[int, int, float]:
     band = _band(task)
     if band == BANDS["builds"]:               # keep-going items first, then the work whose last run is oldest
         return band, 0 if task.keep_going else 1, _num(task.last_at) or 0.0
+    if band == BANDS["propose"]:              # an idea's guesses before a proposal (SPEC 5.3)
+        return band, 0 if task.kind == "wishes" else 1, 0.0
     if band == BANDS["audits"]:               # audits, then maps (a map is also band 8)
         return band, 1 if task.kind == "map" else 0, 0.0
     return band, 0, 0.0

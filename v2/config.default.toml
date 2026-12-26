@@ -43,6 +43,9 @@ max_thinking_tokens = 60000        # a run that thinks this long in one go witho
 apps_home = 'C:\Projects'          # a finished new app is copied here, into a folder of its own, with a
                                    # CLAUDE.md for the chat that gets it running ("" = leave it in lab\)
 
+[wishes]                           # SPEC 5.14: before a new-app idea is written up, short runs guess what it
+guesses = 5                        # should do and you are asked where they differ (0 to 9; 0: written up at once)
+
 # Approved work runs in three phases (your choice of 2026-12-04):
 #   1. plan:  sees the whole project, writes the step outline (PLAN.md, PROGRESS.md)
 #   2. brief: before each step, details just that step for the coder (steps\NN-brief.md)
@@ -62,6 +65,9 @@ taste = "opus"                     # learning your taste from the looks you pick
 map = "opus"                       # drawing a map (v1 default; its config.toml left it out)
 looks = "opus"                     # one setting for an item's looks and a project's looks (v1 fell back to opus)
 reply = "opus"                     # answering your message in a conversation (SPEC 5.6)
+guess = "sonnet"                   # one guess of what a new app should do (SPEC 5.14)
+pretend = "sonnet"                 # the pretend user's answers to the open points
+lineup = "opus"                    # lining the guesses up into points
 audit = "sonnet"
 probe = "haiku"
 
@@ -80,9 +86,15 @@ taste = "medium"
 map = "high"
 looks = "high"                     # an item's and a project's looks (v1 fell back to high)
 reply = "medium"                   # answering your message in a conversation
+guess = "medium"
+lineup = "medium"
+pretend = "medium"
 
 [costs]                            # estimates in % of a 5-hour window; checked with --calibrate on 2026-12-10
 propose = 4
+guess = 0.5                        # one of the guesses before a proposal (a guess, to measure)
+lineup = 1                         # lining them up (a guess, to measure)
+pretend = 0.5                      # the pretend user (a guess, to measure)
 revise = 3
 suggest = 4
 plan = 8                           # first run on approved work: the steps (PROGRESS.md) and their outline (PLAN.md)

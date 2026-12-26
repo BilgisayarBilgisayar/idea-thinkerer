@@ -152,8 +152,10 @@ def open_count(proposals: Sequence[ideas.Proposal]) -> int:
 
 
 def waits_for_answers(ctx: Context, key: str) -> bool:
-    """Whether the idea `key` waits for the user's answers. Step 109 fills it in."""
-    return False
+    """Whether the idea `key` isn't ready to be written up: a guess or the line-up is still to run, or the user is still
+    to be asked (step 109)."""
+    from . import wishes                # wishes imports this module
+    return wishes.waits(ctx, key)
 
 
 def next_idea(ctx: Context, cfg: Config, proposals: Sequence[ideas.Proposal]) -> str | None:
@@ -263,6 +265,7 @@ def _project_note(ctx: Context, task: Task) -> str:
 
 
 def _prompt(ctx: Context, task: Task) -> str:
+    from . import wishes                # wishes imports this module
     line = str(task.data["line"])
     key = ideas.idea_key(line)
     block, clause = _decisions_block(ctx)
@@ -271,7 +274,7 @@ def _prompt(ctx: Context, task: Task) -> str:
     return phases.render_prompt(
         ctx, "propose.md", date=time.strftime("%Y-%m-%d", time.localtime(ctx.clock())), line=line, origin=ORIGIN,
         path=path, decisions=block, learn_clause=clause, project_note=_project_note(ctx, task), attachments=note,
-        pictures=pictures.text())
+        pictures=pictures.text(), points=wishes.points_text(wishes.load(ctx, key)))
 
 
 def _writable(ctx: Context, task: Task) -> list[str]:

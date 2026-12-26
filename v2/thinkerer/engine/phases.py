@@ -67,7 +67,7 @@ PLACEHOLDERS: frozenset[str] = frozenset({
     "scopes", "proposal", "config_rule", "project_note", "plan_format", "groups_format", "steps_label",
     "step_lines", "previous_report", "draft_note", "brief_file", "context", "brief", "read_first", "changes",
     "built_note", "guide_draft", "attachments", "attached", "ui_guide", "looks_draft", "task", "report_checks",
-    "internet", "tools", "rule_change", "current_rules", "tool_list", "strict_note", "notes", "section",
+    "internet", "tools", "points", "rule_change", "current_rules", "tool_list", "strict_note", "notes", "section",
     "section_title", "taste", "audits", "audits_read", "audit_format", "missing", "stale", "what", "where",
     "map", "map_also", "map_except", "map_ticked", "map_keep", "map_start", "map_format", "read_code",
     "map_code", "built", "map_changes", "wrote", "step_cost", "brief_cost", "ask_above", "map_apply",

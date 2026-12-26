@@ -11,6 +11,7 @@ import contextlib
 import hashlib
 import json
 import re
+import shutil
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
@@ -231,6 +232,7 @@ def edit_idea(ctx: Context, key: str, new: str, app: str = "", apps: Container[s
         if not " ".join(new.split()):
             if changed != text:
                 files.write_doc(path, changed, newline)
+            _drop_wishes(ctx, key)
             return None
         result = _idea_line(new, app, apps)
         new_key = idea_key(result)
@@ -248,7 +250,22 @@ def edit_idea(ctx: Context, key: str, new: str, app: str = "", apps: Container[s
                 with contextlib.suppress(Exception):
                     undo()
             raise
+        if new_key != key:
+            _drop_wishes(ctx, key)
         return result
+
+
+def _drop_wishes(ctx: Context, key: str) -> None:
+    """The guesses and answers kept for the idea `key` were about other words than it has now: `ideas\\wishes\\<key>.json`
+    and `<key>\\` go (step 109). What can't be removed is left and logged: the edit itself is made."""
+    try:
+        with ctx.lock(f"wishes-{key}"):
+            files.unlink(files.safe(ctx.data, f"ideas/wishes/{key}.json"))
+            folder = files.safe(ctx.data, f"ideas/wishes/{key}")
+            if folder.is_dir():
+                shutil.rmtree(folder)
+    except (OSError, ValueError, files.Locked) as err:
+        ctx.log.warning("an edited idea's wishes were not removed (%s: %s)", type(err).__name__, err)
 
 
 # ---- names of proposals ------------------------------------------------------------------------

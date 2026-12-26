@@ -35,7 +35,7 @@ EXTRA_COST_KEYS = ("base", "warm", "probe")
 COST_KEYS: frozenset[str] = frozenset({
     "propose", "revise", "suggest", "plan", "brief", "check", "taste", "guide", "change", "step", "report",
     "final_fix", "unstuck", "audit", "audit_setup", "audit_verify", "map", "manual", "form", "looks",
-    "design", "reply", *EXTRA_COST_KEYS})
+    "design", "reply", "guess", "lineup", "pretend", *EXTRA_COST_KEYS})
 LANES = ("main", "reply")
 STOPS = ("finished", "wrap-up: ", "killed: ", "error: ")
 ID_RE = re.compile(r"\d{8}-\d{6}-[a-z_]+(-crash)?")
@@ -328,6 +328,9 @@ def tries_key(kind: str, *, line: str | None = None, proposal: str | None = None
         return f"revise:{proposal}"
     if kind == "suggest":
         return "suggest:"
+    if kind == "wishes":                        # one count for an idea's guesses, line-up and pretend user
+        need(key=key)
+        return f"wishes:{key}"
     if kind == "execute":
         need(work=work, phase=phase)
         return f"execute:{work}:{phase}:{step}"

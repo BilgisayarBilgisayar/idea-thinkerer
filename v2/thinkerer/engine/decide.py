@@ -20,9 +20,11 @@ from . import quota
 from .quota import minutes as minutes
 from .usage import Reading, Window
 
-# v1's 14 main-queue kinds, names unchanged, so "Do it now" and the side-by-side comparison keep matching.
+# v1's 14 main-queue kinds, names unchanged, so "Do it now" and the side-by-side comparison keep matching; then v2's
+# `wishes`.
 TASK_KINDS = ("revise", "execute", "project_change", "project_looks", "requests", "manual", "taste",
-              "propose", "audit", "audit_propose", "audit_setup", "map", "audit_verify", "suggest")
+              "propose", "audit", "audit_propose", "audit_setup", "map", "audit_verify", "suggest",
+              "wishes")
 WINDOW = 5 * 3600
 ACTIONS = ("skip", "probe", "run")
 CHAT_PROBE_SLACK = 120        # checks come every 15 minutes, so a reading 2 minutes short of due counts as due

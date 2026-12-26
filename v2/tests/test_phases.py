@@ -56,17 +56,17 @@ class Prompts(unittest.TestCase):
             ctx = context(root)
             with self.assertRaisesRegex(ValueError, "no value for line, origin"):
                 phases.render_prompt(ctx, "propose.md", date="d", path="p", decisions="", learn_clause="",
-                                     project_note="", attachments="", pictures="")
+                                     project_note="", attachments="", pictures="", points="")
             with self.assertRaisesRegex(ValueError, "pictures"):
                 phases.render_prompt(ctx, "propose.md", date="d", path="p", decisions="", learn_clause="",
-                                     project_note="", attachments="", line="x", origin="y")
+                                     project_note="", attachments="", line="x", origin="y", points="")
 
     def test_full_values_render(self):
         """F007: v1's test_full_values_render and the cover-picture test, with the pictures given by the caller."""
         with support.temp_root() as root:
             text = phases.render_prompt(context(root), "propose.md", date="d", path="p", decisions="",
                                         learn_clause="", line="an idea", origin="your idea", project_note="",
-                                        attachments="", pictures="- robot: a robot\nPicture: <name>")
+                                        attachments="", points="", pictures="- robot: a robot\nPicture: <name>")
             self.assertNotIn("{{", text)
             self.assertIn("> an idea", text)
             self.assertIn("- robot: a robot", text)

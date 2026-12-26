@@ -161,12 +161,12 @@ class Starts(Fixture):
                                             "--target", target])
 
     def test_every_kind_of_the_command_line_is_accepted(self) -> None:
-        """SPEC 5.7: each of v1's 14 kinds starts a pass; the reply lane is not started this way."""
+        """SPEC 5.7: each of v1's 14 kinds and v2's wishes starts a pass; the reply lane is not started this way."""
         from thinkerer import __main__ as cli
         seen: list[list[str]] = []
         for kind in cli.TASK_KINDS:
             api.start_task(self.ctx, kind, "x", spawn=seen.append)
-        self.assertEqual(len(seen), 14)
+        self.assertEqual(len(seen), 15)
         with self.assertRaises(ValueError):
             api.start_task(self.ctx, "reply", "x", spawn=seen.append)
 

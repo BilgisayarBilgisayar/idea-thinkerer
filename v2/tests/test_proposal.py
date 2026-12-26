@@ -30,6 +30,7 @@ class Base(unittest.TestCase):
         self.addCleanup(hold.__exit__, None, None, None)
         self.ctx = Context(data=self.root, code=support.CODE, config=config.load(None, support.CODE), settings={},
                            projects={}, clock=support.fixed_clock())
+        self.ctx.config["wishes"]["guesses"] = 0        # step 109: an idea waits for its guesses before its proposal
         (self.root / "ideas" / "proposals").mkdir(parents=True)
         self.inbox(PIANO, TUNER)
 
