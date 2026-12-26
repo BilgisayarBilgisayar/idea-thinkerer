@@ -1,7 +1,7 @@
 # Step 36 report: Decide and approve
 
 ## Built
-- `flows\approval.py` (new, about 650 lines; in `NOT_FLOWS`): `BECOMES`, `becomes`, `approve`, `reject`, `ask_changes`,
+- `flows\approval.py` (new, about 670 lines; in `NOT_FLOWS`): `BECOMES`, `becomes`, `approve`, `reject`, `ask_changes`,
   `finish`, `code_folder`. It is a module of its own because `proposal.py` with it would have been far past 750 lines.
   `flows\proposal.py` offers these names as the brief lists them.
 - `flows\proposal.py` (about 510 lines): the phase `revise`, a task for each proposal sent back, `finish` last in the
@@ -14,8 +14,10 @@
   - A new app whose proposal names a strict app starts strict. `flows\rules.py` has `start_strict`, and `strict_app`
     reads `projects\<app>\rules.json`; a broken one also stops a reply.
   - A yes or a no taken back is an entry in `decisions.json` (`store\ideas.py`: `detect_decisions`).
+  - For that approval a strict app is known by its name or title however it is written, also in the idea's
+    conversation; and no new app is approved while `projects.toml` can't be read (`flows\approval.py`).
 - Prompts: the `Becomes:` line in `proposal_template.md`, `propose.md` asks for it, `revise.md` keeps it.
-- Tests: `tests\test_approval.py` (new, 34; 9 of them for the two rulings). Two existing tests changed. `test_the_folder` in `test_registry.py` lists
+- Tests: `tests\test_approval.py` (new, 43; 18 of them for the rulings). Two existing tests changed. `test_the_folder` in `test_registry.py` lists
   `approval` in `NOT_FLOWS`. `test_an_answer_is_never_overwritten` in `test_proposal.py` compares each proposal by
   name: a hand-edited `APPROVED` is now carried out in the upkeep, so that proposal moves into an app and the list's
   order changes.
@@ -43,10 +45,17 @@
 - `code_folder` records `base_commit`, `project_path` and `baseline` in `item.json`, adds with `-f` (tracked files that
   are also ignored belong to the baseline), refuses a source without its own `.git`, refuses links and members of a
   `.git` folder, and builds under `state\making\`, where no run reads.
-- Ruled: a new app whose proposal's title, inbox line or text names a strict app (in backticks) starts strict. The
-  approval note counts too, since it becomes part of that text. `rules.json` is written before anything is copied,
-  `app.json` keeps the names as `strict_from`, and the approval's entry says why. A mark without the names still
-  finishes. A proposal about an app changes nothing: that app has its own setting.
+- Ruled: a new app whose proposal, inbox line, approval note or idea's conversation names a strict app starts strict.
+  `rules.json` is written before anything is copied, `app.json` keeps the names as `strict_from`, and the approval's
+  entry says why. A mark without the names still finishes.
+- Ruled: for this one look, a name or a title counts as a whole word in any case, with or without backticks, and `_`,
+  `-` and a space are the same. Accents are dropped too, and the dotless `i` reads as `i`. `apps_named` keeps its
+  backticks rule everywhere else.
+- Ruled: while `projects.toml` can't be read, approving a new app is refused before anything is written. A hand-edited
+  `APPROVED` keeps its status and is tried again at each pass; a marked approval goes on, since its mark has the names.
+  Approving a proposal about an app works as before. The sentence says "I", as the one for `inbox.json` does.
+- Ruled: a proposal about an app that isn't strict, naming a strict one, changes nothing: that app has its own switch,
+  and what is learned goes to Claude only.
 - In that `rules.json`, any `privacy` but `normal` counts as strict, as step 38's brief says for all of them.
 - Ruled: a change from `APPROVED` or `REJECTED` back to `PROPOSED` is noted, so a taken-back approval is not the newest
   word after the next pass, and what runs before `finish` notes it first. Both entries are told to the next proposal
@@ -57,18 +66,18 @@
   `REVISE` to `APPROVED` before the revision ran is asked again.
 
 ## Doubts
-- safety: a strict app is known only by its name in backticks in what the approval reads. A name without them, one that
-  a revision dropped from the text, or one that stands only in the idea's conversation (which is copied into the new
-  app) doesn't make it strict.
-- safety: while `projects.toml` can't be read, an app listed only there, with no records folder, isn't recognised, so a
-  new app that names it doesn't start strict. Refusing to approve a new app then, as for `inbox.json`, would close it.
-- safety: a proposal about an app that isn't strict, naming a strict one, puts its work in the first and its decision
-  in what is learned (ruled: that app has its own setting).
+- safety: what was attached to the idea, and the answers and suggestions in `wishes.json`, are copied into the new app
+  too and aren't looked at, so a strict app named only there doesn't make the new one strict.
+- safety: a message written on the idea after the approval has begun (a reply still running, or while it is half done),
+  and before the conversation is copied, goes into the new app without being looked at.
 - safety: step 42 must build only a proposal whose status is `APPROVED`, and skip an app whose `app.json` has
   `approving`. A process that dies between `item.json` and the status, or a status set back by hand, leaves work under
   a proposal that isn't approved. (For step 42's brief.)
 - safety: step 43 must not turn `gemini_checks` on by itself for an app with `strict_from`. (For step 43's brief.)
 - The approval of a new app that starts strict is never learned: a strict app's decisions are left out of `learned.md`.
+- A strict app whose name or title is an everyday word will make many new apps start private.
+- A hand-edited `APPROVED` that waits for `projects.toml` says why only in the log: nothing built so far puts a broken
+  `projects.toml` under "Needs you".
 - `APPROVED` with no work and no recorded approval goes back to `PROPOSED`. Data brought over from v1 needs its work
   folders or its decisions. (For step 88's brief.)
 - A test item (`Origin: test`) is never recorded as a decision, so setting one to `APPROVED` by hand is reverted.

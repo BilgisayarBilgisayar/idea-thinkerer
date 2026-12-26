@@ -453,8 +453,9 @@ class StrictNamed(Base):
         self.assertTrue(rules.strict_app(self.ctx, "piano-practice"))
         self.assertTrue(rules.data_rules(self.ctx, "piano-practice")[0])
         entry, = self.decisions_in(app="piano-practice")
-        self.assertEqual(entry["text"], 'Approved "Piano Practice". yes\nIt is private like Quiet Lab, because the '
-                                        'proposal names that app; the Strict switch on About changes that.')
+        self.assertEqual(entry["text"], 'Approved "Piano Practice". yes\nIt is private like Quiet Lab, because its '
+                                        'proposal or conversation names that app; the Strict switch on About changes '
+                                        'that.')
         journal.take_back(self.ctx, journal.actions(self.ctx)[0].id)
         self.assertFalse(self.app.exists())
 
@@ -577,6 +578,105 @@ class TakenBack(Base):
         self.assertTrue((self.root / "ideas" / "proposals" / f"{STEM}.md").exists())
         self.upkeep()
         self.assertEqual(self.said(), [("PROPOSED", "APPROVED")])
+
+
+class NamedInAnyForm(Base):
+    """For a new app's approval, a strict app is known by its name or title however it is written."""
+
+    def strict(self, name, title):
+        apps.save_app(self.ctx, {"name": name, "title": title, "kind": "your_folder", "folder": None})
+        files.write_text(self.root / "projects.toml", f'[projects.{name}]\nprivacy = "strict"\n')
+        self.ctx.projects = apps.read_projects(self.ctx)
+
+    def approved(self):
+        """The names the new app keeps as `strict_from` ([] when it starts normal)."""
+        name = proposal.approve(self.ctx, STEM)
+        found = files.read_json(self.root / "projects" / name / "app.json", {}).get("strict_from", [])
+        self.assertEqual(rules.strict_app(self.ctx, name), bool(found))
+        return found
+
+    def test_without_backticks(self):
+        """E02: the name in plain words, any case."""
+        self.strict("quiet", "Night Lab")
+        self.written(notes="- like QUIET, but smaller")
+        self.assertEqual(self.approved(), ["quiet"])
+
+    def test_a_hyphen_for_an_underscore(self):
+        """E02: `_`, `-` and a space count as the same, in the name and in what is read."""
+        self.strict("sensor_rig", "Rig")
+        self.written(notes="- reads what the Sensor-Rig writes")
+        self.assertEqual(self.approved(), ["sensor_rig"])
+
+    def test_its_title(self):
+        """E02: the title counts as the name does."""
+        self.strict("nl", "Night Lab")
+        self.written(notes="- for the night_lab")
+        self.assertEqual(self.approved(), ["nl"])
+
+    def test_only_in_the_conversation(self):
+        """E02: the idea's conversation is copied into the new app, so a reply that names one counts."""
+        self.strict("quiet", "Night Lab")
+        self.written()
+        timeline.append(self.ctx, {"who": "claude", "kind": "reply", "text": "As quiet does it."}, idea=KEY)
+        self.assertEqual(self.approved(), ["quiet"])
+
+    def test_a_longer_word_does_not_count(self):
+        """E02: "labels" and "collab" are not the app lab."""
+        self.strict("lab", "Lab")
+        self.written(notes="- labels, a collab, lab2 and the Labrador")
+        timeline.append(self.ctx, {"who": "you", "kind": "message", "text": "Availability labels"}, idea=KEY)
+        self.assertEqual(self.approved(), [])
+
+
+class BrokenProjects(Base):
+    """While projects.toml can't be read, which apps are private isn't known."""
+
+    def break_it(self):
+        files.write_text(self.root / "projects.toml", "[projects.quiet\n")
+
+    def test_no_new_app_is_approved(self):
+        """E02: refused in words, and nothing is written."""
+        self.written()
+        files.write_bytes(self.root / "ideas" / "wishes" / KEY / "a.png", b"png")
+        self.break_it()
+        before = self.tree("ideas", "projects")
+        with self.assertRaises(ideas.IdeaError) as why:
+            proposal.approve(self.ctx, STEM)
+        self.assertIn("projects.toml has a mistake", str(why.exception))
+        self.assertIn("can't tell which apps are private", str(why.exception))
+        self.assertEqual(self.tree("ideas", "projects"), before)
+        self.assertEqual(journal.actions(self.ctx), [])
+
+    def test_a_hand_edit_waits(self):
+        """I012: the user's APPROVED stays as it is, and is carried out once the file is right."""
+        path = self.written()
+        self.hand(path, "APPROVED")
+        self.break_it()
+        self.upkeep()
+        self.upkeep()
+        self.assertEqual(self.status(), "APPROVED")
+        self.assertEqual(list((self.root / "projects").iterdir()), [])
+        files.write_text(self.root / "projects.toml", "")
+        self.upkeep()
+        self.assertEqual(ideas.find_proposal(self.ctx, STEM).app, "piano-practice")
+
+    def test_a_marked_approval_goes_on(self):
+        """E02: the mark has all it needs, the strict names too."""
+        apps.save_app(self.ctx, {"name": "quiet", "title": "Quiet Lab", "kind": "your_folder", "folder": None})
+        files.write_text(self.root / "projects.toml", '[projects.quiet]\nprivacy = "strict"\n')
+        self.written(notes="- like quiet")
+        with mock.patch.object(timeline, "copy_idea", side_effect=OSError("full")), self.assertRaises(OSError):
+            proposal.approve(self.ctx, STEM)
+        self.break_it()
+        self.assertEqual(len(proposal.finish(self.ctx)), 1)
+        record = files.read_json(self.root / "projects" / "piano-practice" / "app.json", {})
+        self.assertEqual((record["strict_from"], "approving" in record), (["quiet"], False))
+
+    def test_an_apps_proposal_is_approved_as_before(self):
+        """E02: work in an app that is there names no new app, so nothing waits."""
+        self.demo()
+        self.break_it()
+        self.assertEqual(proposal.approve(self.ctx, "the-week"), "demo")
 
 
 if __name__ == "__main__":

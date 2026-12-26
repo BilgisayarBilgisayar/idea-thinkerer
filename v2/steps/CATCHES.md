@@ -152,6 +152,9 @@ G2 fix review on, planning, checking and fixing run on Opus.
 | 2026-12-26 | 110 | A line noted while playing about money or privacy would have counted as the user's answer, read by a run | Claude (Opus 5.6, the brief) | builder (its own call) | it is asked in the guide book; a test |
 | 2026-12-26 | 36 | (safety) An app grown out of an idea about a private app would have been an ordinary one, open to Gemini, with what was read there in its proposal | Claude (Opus 5.6, the brief) | builder (doubt) | it starts private; a test |
 | 2026-12-26 | 36 | (safety) An approval that was taken back stayed the newest thing v2 knew about that proposal | Claude (Opus 5.6, the brief) | builder (doubt) | the way back is noted too; a test |
+| 2026-12-26 | 36 | (safety) A private app named without backticks, or only in the idea's conversation, didn't make the new app private | Claude (Opus 5.6, the ruling) | builder (doubt) | any form of the name counts, in the conversation too; tests |
+| 2026-12-26 | 36 | (safety) With a broken `projects.toml` a new app was approved without knowing which apps are private | Claude (Opus 5.6, the brief) | builder (doubt) | it is refused until the file is fixed; tests |
+| 2026-12-26 | 38 | A broken `projects.toml` stopped runs and approvals, and only the log said so: no step had it under Needs you | Claude (the briefs since G2) | conductor (settling a doubt of step 36) | in step 38's brief |
 
 The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
 

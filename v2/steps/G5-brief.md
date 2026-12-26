@@ -341,7 +341,7 @@ next check.` *A folder `projects\<name>\` without `app.json`?* The name counts a
 **But only what the user approved:** the newest entry for it in `state\decisions.json` says `to: APPROVED` (step 35's `note_decisions` writes only changes that are the user's, and runs before `finish`). Without one, a run wrote the word: `finish` sets the proposal back to PROPOSED and logs it, so that the user is asked.
 For the same reason approving a proposal about an app writes `work\<stem>\` first and the status last. A change back to PROPOSED (Take it back) is noted too, so a taken-back approval is never the newest entry.
 *The proposal of a new app names a strict app?* The new app starts strict (`projects\<name>\rules.json`, before anything else is copied), since its proposal and conversation can hold what was read there; `app.json` keeps the names as `strict_from`, and its conversation says why. (Added after the
-step was built, from its builder's safety doubt.)
+step was built, from its builder's safety doubt.) Here a strict app counts as named by its name or title as a whole word in any form, without backticks too, and also when only the idea's conversation names it. While `projects.toml` can't be read, no new app is approved, and a hand-edited approval waits.
 
 ### Tests of step 36
 
@@ -545,6 +545,7 @@ def drop_project_value(ctx: Context, name: str, key: str) -> bool               
 6. `change` for the app and `change` for a work validate first, write nothing when refused, and keep the last 100 entries of history. Each is one read-modify-write under `ctx.lock("rules-<app>")`. They don't open a journal action: the web action does (step 65), and the switches of step 40 do.
    Making an app strict is more than this setting (step 40, item 4), so only `privacy.py` calls `change` with `privacy`; the card and the page's form hand that line to it. `reset` of a strict `privacy` is refused with the sentence of item 4.
 7. The prompt files `commands.md`, `rules_exec.md` and `rules_request.md` say "lab" nowhere; if one does, change that word only.
+8. **A broken `projects.toml` is shown** (added after step 36): `needs.py` lists the text of `apps.projects_problem(ctx)` as an alert, like the broken `inbox.json`, with what waits for it (`Until it is fixed, no new app is made and nothing runs on your apps.`). It stops runs since step 32 and approvals since step 36, and until now only the log said so. A notification for it gives no app's name (`needs.py`'s own rule for alerts). A test.
 
 **Silent questions:** *A `rules.json` that is there but broken?* `effective` raises `RulesUnreadable`, and no run of that app starts: v1 counted it as "no changes" (S001), which would drop a strict rule. A value of the wrong shape inside a file that can be read is ignored, except `privacy` (including an unknown string value like `"strcit"`) and `never_read`: those raise `RulesUnreadable`.
 *An unknown word for `privacy` in `projects.toml`?* The app is strict, and its runs go on as a strict app's: a slip there must never make it less private. *`internet: open` in `projects.toml` with strict?* Clamped, with v1's note. *Two pages open?* The second change is checked against the rules as they are then. *`words` with the same text twice?* Once. *A work folder without `rules.json`?* The app's rules.
@@ -584,6 +585,7 @@ def guard(ctx: Context, spec: RunSpec) -> str | None          # why this run may
    A no there is a reply that failed (`_fail`), before Claude is started. A refusal names the app and the reason, never a file.
 3. **`data_in` names files only on the user's page**, never in a log, a prompt or a notification.
 4. What a run with a terminal needs on top (files moved away, `state\stash\`) is step 45's, and the copy check with its page is step 55's: both call `data_in`.
+5. **What else goes into a new app is searched too** (added after step 36; no run on a new app exists before step 42). `approval._strict_named` also gets the texts of the idea's `wishes\<key>.json` (the points, the user's answers) and the names of the attached files. And at the end of `_copy_into_app` the app's own conversation is searched once more: a message written between the start and the copy counts, and makes the app strict there and then (`strict_from` is completed in the mark and in `app.json`). A test for each of the three.
 
 **Silent questions:** *A huge copy?* `holds_data` stops at the first find; `data_in` at the twentieth. *A rule that can't be understood?* No run (as `reply_reads`). *A rule for a folder elsewhere on the disk?* It stays in `deny` as it is, and marks nothing in the copy as data. *A normal app with `extra_deny`?* The rules hold; its files are no reason to refuse.
 

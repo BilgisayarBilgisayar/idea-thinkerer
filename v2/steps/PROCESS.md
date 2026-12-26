@@ -143,7 +143,7 @@ The brief's estimate is in % of a 5-hour window.
 | 35 | Sonnet, medium | 193,692 | 32 | 5.8 | 7% | yes | 0 failures before green. 3 safety doubts, all real, settled at once: 7 small fixes by the same builder in two rounds (7.3 min more). It stopped at a sealed test that a ruling of the conductor would have broken, and showed that another ruling could overwrite the user's answer |
 | 109 | Sonnet, high | 313,658 | 64 | 13.5 | 8% | yes | `wishes.py` 600 lines against the brief's 330. 2 safety doubts: 1 real (a fix by the same builder), 1 a note for the web step; 4 smaller ones noted for later |
 | 110 | Sonnet, medium | 229,034 | 25 | 8.6 | 7% | yes | `wishes.py` 952 lines against the brief's 600. A step 109 acceptance test caught a mistake of the brief. 1 safety doubt, not a problem (the prompt goes to Claude only) |
-| 36 | Sonnet, high | 87,959 (as reported; it looks too low for 70 calls) | 70 | 18.4 | 8% | yes | a module of its own (`approval.py`). It closed several holes by itself (a name decided on before isn't used again; the proposal is committed before a revision). 4 safety doubts: 2 fixed by the same builder, 1 for step 42's brief, 1 accepted |
+| 36 | Sonnet, high | 87,959 (as reported; it looks too low for 70 calls) | 70 | 18.4 | 8% | yes | a module of its own (`approval.py`). It closed several holes by itself (a name decided on before isn't used again; the proposal is committed before a revision). 4 safety doubts: 2 fixed by the same builder, 1 for step 42's brief, 1 accepted. Each round of fixes opened new, smaller ones: 2 more fixed in a second round (171,825 tokens, 18 calls, 5.9 min; 196,984, 8 calls, 3.4 min), then 2 in the brief of step 39 |
 
 **Quota readings** (from v1's `state\usage.json`, read with the user's yes of 2026-12-20; from now on at each step
 boundary):
@@ -163,6 +163,8 @@ boundary):
 | 2026-12-25 15:30 (the design changes, group fix part 2 under way) | 24% | 12% | Opus, group fix part 2: 261,156 tokens, 96 tool calls, 27.5 min: 9 findings and 2 safety points fixed |
 | 2026-12-25 16:00 (group fix part 2 reviewed, R1 without checks 1 and 4) | 33% | 14% | since 15:00: 25% of a window and 5% of the week, for the design changes, part 2 of the group fix with its review, and R1 |
 | 2026-12-26 12:45 (step 35 and its fixes) | 61% | 28% | two other chats build beside this one, so a reading no longer says what one step costs |
+| 2026-12-26 13:15 (steps 109, 110 and 36 built) | 85% | 32% | three chats at once |
+| 2026-12-26 16:22 (step 36's fixes) | 0% (a new window) | 35% | the week resets Wed 30 Dec 01:00 |
 
 The G3 group fix took about 5% of the week and 34% of a 5-hour window, for 7 must and 11 should.
 

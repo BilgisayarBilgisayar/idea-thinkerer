@@ -6,7 +6,8 @@ A decision from the page is one journal action with one timeline entry, so it ca
 Approving a new app (SPEC 3.3): `app.json` with `approving`, then copies only (never a move), then the inbox line's link,
 then the originals in `ideas\\` go, and `approving` is cleared last: `finish` runs the same steps again from any point and
 ends in the same files. A proposal about an app gets its work in that app, and its status last. The idea's timeline stays.
-A new app whose proposal names a strict app starts strict, before anything is copied into it.
+A new app whose proposal or idea's conversation names a strict app starts strict, before anything is copied into it; no
+new app is approved while `projects.toml` can't be read, since which apps are private isn't known then.
 
 A run never decides: `finish` carries out a `Status: APPROVED` it finds in a file only when the newest decision noted
 for that proposal is the user's approval, and sets any other back to PROPOSED.
@@ -23,6 +24,7 @@ import shutil
 import stat
 import tarfile
 import time
+import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
@@ -254,10 +256,24 @@ def _entry(ctx: Context, app: str, stem: str, title: str, note: str, act: journa
     return seq
 
 
-def _strict_named(ctx: Context, said: str) -> list[str]:
-    """The strict apps that `said` names; one whose rules can't be read is strict."""
-    from .proposal import apps_named        # proposal imports this module
-    return [name for name in apps_named(ctx, said) if rules.strict_app(ctx, name)]
+def _words(text: str) -> str:
+    """`text` as a name is looked for in it: any case (dotted and dotless i too), no accents, and `_`, `-` and a space
+    all as one space."""
+    folded = unicodedata.normalize("NFKD", text.casefold())
+    folded = "".join(c for c in folded if not unicodedata.combining(c)).replace("\u0131", "i")
+    return re.sub(r"[\s_-]+", " ", folded).strip()
+
+
+def _strict_named(ctx: Context, said: Sequence[str]) -> list[str]:
+    """The strict apps that `said` names, by name or title as a whole word in any form: unlike `apps_named`, no backticks
+    are asked for, since a wrong hit only makes a new app private. One whose rules can't be read is strict."""
+    text = _words("\n".join(said))
+
+    def named(word: str) -> bool:
+        return bool(word) and re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text) is not None
+
+    return [app.name for app in apps.apps(ctx, sync=False)
+            if (named(_words(app.name)) or named(_words(app.title))) and rules.strict_app(ctx, app.name)]
 
 
 def _private_like(ctx: Context, names: Sequence[str]) -> str:
@@ -267,15 +283,17 @@ def _private_like(ctx: Context, names: Sequence[str]) -> str:
     titles = [found.title if (found := apps.load_app(ctx, name)) else name for name in names]
     like = " and ".join([", ".join(titles[:-1]), titles[-1]] if len(titles) > 1 else titles)
     which = "those apps" if len(titles) > 1 else "that app"
-    return f"It is private like {like}, because the proposal names {which}; the Strict switch on About changes that."
+    return (f"It is private like {like}, because its proposal or conversation names {which}; "
+            "the Strict switch on About changes that.")
 
 
 def _start(ctx: Context, name: str, p: ideas.Proposal, line: str, key: str, note: str,
            forms: Sequence[str] | None) -> None:
     """The new app's `app.json`, marked "approving": the approval has begun."""
     text = files.read_doc(ideas.proposal_path(ctx, p.stem))[0]
+    talk = [str(entry.get("text") or "") for entry in timeline.read(ctx, idea=key)]     # copied into the app too
     marker = _Marker(p.stem, key, line, note, _day(ctx), list(forms if forms is not None else becomes(text)),
-                     ctx.clock(), strict_from=_strict_named(ctx, f"{text}\n{line}\n{note}"))
+                     ctx.clock(), strict_from=_strict_named(ctx, [text, line, note, *talk]))
     private = {"strict_from": marker.strict_from} if marker.strict_from else {}      # stays for good (step 43)
     picture = pictures.picked(ideas.split_head(text)[1].get("Picture", ""))
     folder = apps.app_dir(ctx, name)
@@ -364,8 +382,17 @@ def _set_up(ctx: Context, name: str, act: journal.Action | None) -> list[Path]:
     return [ctx.ideas / "inbox.json", original, answers, drawings, *sources, record.parent]
 
 
-def _approve_new(ctx: Context, found: ideas.Proposal, note: str, forms: Sequence[str] | None) -> str:
+def _no_new_app(ctx: Context) -> str | None:
+    """Why no new app can be approved now, in words; None when one can."""
     if problem := ideas.links_problem(ctx):
+        return problem
+    if problem := apps.projects_problem(ctx):
+        return f"{problem} Until it is fixed I can't tell which apps are private, so no new app is made."
+    return None
+
+
+def _approve_new(ctx: Context, found: ideas.Proposal, note: str, forms: Sequence[str] | None) -> str:
+    if problem := _no_new_app(ctx):
         raise ideas.IdeaError(problem)
     stem = found.stem
     name = apps.name_from_title(found.title, ctx)
@@ -523,7 +550,7 @@ def _carry_out(ctx: Context, p: ideas.Proposal) -> str:
     if p.app is not None:
         _commit(ctx, f"Approve: {p.title}", _into_app(ctx, p, key, "", None))
         return f"{p.name}: you approved it; its work is set up in {p.app}"
-    if problem := ideas.links_problem(ctx):
+    if problem := _no_new_app(ctx):                 # the status stays: the next pass tries again
         raise ideas.IdeaError(problem)
     name = apps.name_from_title(p.title, ctx)
     _start(ctx, name, p, line, key, "", None)
