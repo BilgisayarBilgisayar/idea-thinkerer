@@ -138,9 +138,8 @@ class Proposing(unittest.TestCase):
         self.assertNotIn(str(yours).lower(), spec.prompt.lower().replace("/", "\\"))
         self.assertFalse(spec.shell)
         self.assertFalse(spec.network)
-        self.assertEqual({p.lower() for p in spec.writable},
-                         {str(self.root / "ideas" / "proposals" / task.data["file"]).lower(),
-                          str(self.root / "ideas" / "learned.md").lower()})
+        self.assertEqual({p.lower() for p in spec.writable},          # not learned.md: every later run is told what it says
+                         {str(self.root / "ideas" / "proposals" / task.data["file"]).lower()})
 
     def test_an_idea_for_an_app_goes_into_the_app(self):
         """SPEC 3.3: a line marked for an app gives a proposal in the app's own folder, linked to it."""

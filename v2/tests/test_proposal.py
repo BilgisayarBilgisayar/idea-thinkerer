@@ -880,6 +880,21 @@ class OnlyTheUserDecides(Base):
                 self.assertNotIn("z.md", self.spec_of(task).prompt)
                 self.assertEqual(task.privacy, "strict")
 
+    def test_a_strict_run_cannot_write_the_notes(self):
+        """The fix check's answer: learned.md is told to every later run, so the lock on writing keeps it out, not a word."""
+        self.app("quiet_lab", privacy="strict")
+        files.write_text(self.root / "ideas" / "proposals" / "a.md", text("a", status="REVISE"))
+        learned = str(self.root / "ideas" / "learned.md")
+        for task in self.tasks():
+            with self.subTest(task.kind):
+                self.assertIn(learned, self.spec_of(task).writable)
+                key = "a" if task.kind == "revise" else ideas.idea_key(PIANO)
+                files.write_json(self.root / "ideas" / "attachments" / key / "index.json",
+                                 [{"name": "quiet lab.png", "kind": "file", "note": ""}])
+                spec = self.spec_of(task)
+                self.assertEqual([p.replace("\\", "/").rpartition("/")[2] for p in spec.writable], [task.data["file"]])
+                self.assertNotIn(learned, spec.wrap_up_writable)
+
     def spec_of(self, task):
         return phases.build_spec(self.ctx, phases.REGISTRY.get(task.phase), task, failures=0)
 

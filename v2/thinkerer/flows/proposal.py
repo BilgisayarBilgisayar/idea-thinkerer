@@ -328,7 +328,7 @@ def _reading(ctx: Context, task: Task) -> RunSetup:
     all be known raise, and the run doesn't start."""
     ctx.ideas.mkdir(parents=True, exist_ok=True)
     _target(ctx, task).parent.mkdir(parents=True, exist_ok=True)        # before reply_reads: it gives what exists
-    if _pending(ctx):
+    if task.privacy != "strict" and _pending(ctx):
         ideas.ensure_learned(ctx)
     add_dirs: list[Path] = []
     deny = [f"Edit({claude.rule_path(ctx.ideas / name)})" for name in ("inbox.md", "about-me.md")]
@@ -467,7 +467,9 @@ def _revise_prompt(ctx: Context, task: Task) -> str:
 
 
 def _writable(ctx: Context, task: Task) -> list[str]:
-    return [str(_target(ctx, task)), str(ideas.learned_path(ctx))]
+    """The proposal, and learned.md for the user's decisions. Not for a strict task: it reads a strict app's things, and
+    every later run is told what learned.md says."""
+    return [str(_target(ctx, task))] + ([str(ideas.learned_path(ctx))] if task.privacy != "strict" else [])
 
 
 def _wrap_up_writable(ctx: Context, task: Task) -> list[str]:
