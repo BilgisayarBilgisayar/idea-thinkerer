@@ -162,6 +162,8 @@ G2 fix review on, planning, checking and fixing run on Opus.
 | 2026-12-26 | 111 | (safety) A chat opened in the folder above a private app can be about that app, and its notes were collected | Claude (Opus 5.6, the brief) | builder (doubt) | the folders above are skipped; a test |
 | 2026-12-26 | 111 | The conductor told the builder to open the data folder, from a wrong memory of where the data will stand | Claude (Opus 5.6, conductor) | conductor (reading SPEC 3.1 right after) | taken back within minutes |
 | 2026-12-26 | 22 | A test of the clashing run ids asked for 1.5 s of waiting, where 1 to 2 s is right: it failed now and then, by the moment it started | Claude (Sonnet, the test) | builder of step 111 (a failing part that came and went) | the test asks for the second that is certain |
+| 2026-12-26 | 112 | (safety) A suggestion made from one app's use stayed in another app's list after the first one turned private | Claude (Opus 5.6, the brief) | builder (doubt) | not shown, not sent, and taken out of the list; tests |
+| 2026-12-26 | 112 | Two protections of the weekly run (no private app in its prompt; no run when nothing changed) had no test of their own | Claude (Sonnet, the tests) | conductor (asked for each protection to be taken out once) | tests added |
 
 The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
 

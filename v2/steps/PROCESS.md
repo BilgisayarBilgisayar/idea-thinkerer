@@ -144,8 +144,9 @@ The brief's estimate is in % of a 5-hour window.
 | 109 | Sonnet, high | 313,658 | 64 | 13.5 | 8% | yes | `wishes.py` 600 lines against the brief's 330. 2 safety doubts: 1 real (a fix by the same builder), 1 a note for the web step; 4 smaller ones noted for later |
 | 110 | Sonnet, medium | 229,034 | 25 | 8.6 | 7% | yes | `wishes.py` 952 lines against the brief's 600. A step 109 acceptance test caught a mistake of the brief. 1 safety doubt, not a problem (the prompt goes to Claude only) |
 | 36 | Sonnet, high | 87,959 (as reported; it looks too low for 70 calls) | 70 | 18.4 | 8% | yes | a module of its own (`approval.py`). It closed several holes by itself (a name decided on before isn't used again; the proposal is committed before a revision). 4 safety doubts: 2 fixed by the same builder, 1 for step 42's brief, 1 accepted. Each round of fixes opened new, smaller ones: 2 more fixed in a second round (171,825 tokens, 18 calls, 5.9 min; 196,984, 8 calls, 3.4 min), then 2 in the brief of step 39 |
-| 37 | Sonnet, medium | 258,823 | 38 | 9.2 | 6% | yes | 708 lines of code against the brief's 510. 1 failure of its own test and 5 of the type check before green. 4 safety doubts, none needs code now: 2 are no problem (the PC, Claude only), 2 are notes for step 53 |
+| 37 | Sonnet, medium | 258,823 | 38 | 9.2 | 6% | yes | 708 lines of code against the brief's 510. 1 failure of its own test and 5 of the type check before green. 4 safety doubts, none needs code now: 2 are no problem (the PC, Claude only), 2 are notes for step 54 |
 | 111 | Sonnet, high | 318,600 | 64 | 32.8 | 8% | yes | `learn.py` 773 lines against the brief's 380: it should have been two steps. 10 failing tests before green. It took 21 protections out one at a time: 2 had no test. 7 safety doubts: 1 fixed by the same builder (356,861 tokens, 19 calls, 16.9 min, slowed by an unsteady test and three chats on the PC), 6 accepted, since a point reaches nobody but the user before Keep. **The user asked why one step takes 40 minutes:** from G6 on a step expected to go over about 400 lines of code is split |
+| 112 | Sonnet, medium | 215,985 | 36 | 8.9 | 8% | yes | 3 failures before green (the type check, a count of kinds in an older test, the stub report). It hadn't seen its tests fail, so the conductor asked for it: of 11 protections taken out, 2 had no test of the step's own. 1 safety doubt fixed (a suggestion that names an app which turned strict: 234,936 tokens, 7 calls, 4.9 min), 3 later ones accepted: such texts can name the app, never show its data |
 
 **Quota readings** (from v1's `state\usage.json`, read with the user's yes of 2026-12-20; from now on at each step
 boundary):
@@ -168,6 +169,7 @@ boundary):
 | 2026-12-26 13:15 (steps 109, 110 and 36 built) | 85% | 32% | three chats at once |
 | 2026-12-26 16:22 (step 36's fixes) | 0% (a new window) | 35% | the week resets Wed 30 Dec 01:00 |
 | 2026-12-26 17:00 (step 111 being built) | 25% | 39% | since 16:22: the end of step 36, step 37 and most of 111, and two other chats |
+| 2026-12-26 17:31 (step 112 being built) | 34% | 40% | |
 
 The G3 group fix took about 5% of the week and 34% of a 5-hour window, for 7 must and 11 should.
 

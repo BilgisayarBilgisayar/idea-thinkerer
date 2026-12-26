@@ -39,10 +39,10 @@ PAGES: Mapping[str, tuple[str, ...]] = {
 NOT_FLOWS: Mapping[str, str] = {
     "about_me": "sections of about-me.md, for taste and learn",
     "approval": "what the user decides about a proposal; the flow is proposal's",
-    "learn": "what v2 learns from notes and use logs; its weekly run comes with step 112",
     "pictures": "the names of the drawings a cover can show",
     "registry": "the registry itself",
     "rules": "only the pattern functions until step 38",
+    "suggestions": "a list the other flows fill; shown on pages, never a stage",
 }
 _NAMED = ("/idea", "/app")            # pages that are one thing's: they need its name in the path
 _LINK = re.compile(r"(?P<path>[^?#]*)(?:\?tab=(?P<tab>[^#]*))?(?:#(?P<anchor>[A-Za-z0-9_-]+))?")
@@ -193,11 +193,9 @@ def check(flows: Sequence[Flow], modules: Sequence[str], not_flows: Mapping[str,
 def hooks(found: Sequence[Flow] | None = None) -> trigger.Hooks:
     """What the flows give a pass: every flow as a source of tasks, their section of STATUS.md, what waits for a
     notification, and the upkeep (`upkeep`) and half-done approvals (`finish_approvals`) of the flows that have some."""
-    from . import learn, needs       # needs imports this module
+    from . import needs              # needs imports this module
     given = list(flows() if found is None else found)
     upkeep = [fn for flow in given for fn in getattr(flow, "upkeep", ())]
-    if found is None:
-        upkeep.append(learn.upkeep)      # no flow yet (step 112 gives it one)
     finishers = [fn for flow in given if (fn := getattr(flow, "finish_approvals", None)) is not None]
 
     def finish(ctx: Context) -> None:

@@ -14,10 +14,12 @@ from unittest import mock
 
 from thinkerer import config
 from thinkerer.context import Context
-from thinkerer.engine import activity, wsl
-from thinkerer.flows import about_me, learn, registry, wishes
+from thinkerer.engine import activity, phases, queue, wsl
+from thinkerer.engine.decide import Task
+from thinkerer.engine.phases import RunResult
+from thinkerer.flows import about_me, learn, registry, shelf, suggestions, wishes
 from thinkerer.migrate import copy_data
-from thinkerer.store import apps, files, journal
+from thinkerer.store import apps, files, journal, runs
 
 NOW = support.NOW
 DAY = 86400
@@ -837,6 +839,184 @@ class Use(Bed):
         self.assertIn(learn.upkeep, registry.hooks().upkeep)
         for name in ("learn.json", "learn_seen.json"):
             self.assertIn(name, copy_data.STATE_NAMES)
+
+
+class Weekly(Bed):
+    """The run `learn` on the sums (E82; step 112)."""
+
+    def setUp(self):
+        super().setUp()
+        for repo in ("ideas", "projects"):
+            support.git("init", "-q", cwd=self.data / repo)
+        self.app("demo")
+
+    def use(self, app, screen="list", count=3):
+        files.write_json(self.data / "projects" / app / "use.json", {
+            "weeks": {"2027-W02": {"screens": {screen: {"opened": count, "minutes": 5}}, "controls": {"add": 1}}},
+            "at": self.now})
+
+    def tasks(self):
+        return learn.FLOW.tasks(self.ctx, self.ctx.config, self.now)
+
+    def spec(self, task):
+        return phases.build_spec(self.ctx, phases.REGISTRY.get("learn"), task, failures=0)
+
+    def settle(self, task, rows=(), stop="finished", text=None):
+        if text is None:
+            text = "```json\n" + json.dumps({"suggestions": list(rows)}) + "\n```"
+        return phases.REGISTRY.get("learn").settle(self.ctx, task, RunResult("r", stop, self.now, self.now, reply=text))
+
+    def row(self, text, app="demo"):
+        return {"app": app, "text": text, "rests_on": "use"}
+
+    def test_how_it_runs(self):
+        """E82: always Claude on Sonnet, with no tools, after the taste run in band 6."""
+        self.use("demo")
+        task, = self.tasks()
+        spec = self.spec(task)
+        self.assertEqual((spec.model, spec.effort, spec.tools, task.cost, task.band, task.kind),
+                         ("sonnet", "medium", [], 2.0, 6, "learn"))
+        taste = Task("taste", "t", 1.0, band=queue.BANDS["taste"])
+        self.assertEqual([t.kind for t in queue.order([task, taste])], ["taste", "learn"])
+
+    def test_not_due(self):
+        """E82: 0 tokens with nothing summed, with use off, with projects.toml broken and with the tries used up."""
+        self.assertEqual(self.tasks(), [])
+        self.use("demo")
+        self.ctx.config["learn"]["use"] = False
+        self.assertEqual(self.tasks(), [])
+        self.ctx.config["learn"]["use"] = True
+        runs.set_tries(self.ctx, "learn:", self.ctx.config["runs"]["max_attempts"])
+        self.assertEqual(self.tasks(), [])
+        runs.set_tries(self.ctx, "learn:", 0)
+        files.write_text(self.data / "projects.toml", "[projects")
+        self.assertEqual(self.tasks(), [])
+
+    def test_once_a_week_and_only_after_a_good_run(self):
+        """E82: a failed or cut run is not a run had; a time in the future counts as never."""
+        self.use("demo")
+        task, = self.tasks()
+        self.assertFalse(self.settle(task, [self.row("x")], stop="killed: reset").ok)
+        self.assertFalse(self.settle(task, text="```json\n{}\n```").ok)
+        self.assertEqual(len(self.tasks()), 1)
+        self.assertTrue(self.settle(task, stop="wrap-up: quota").ok)
+        self.use("demo", count=9)
+        self.assertEqual(self.tasks(), [])
+        self.now -= DAY
+        self.assertEqual(len(self.tasks()), 1)
+        self.now += 9 * DAY
+        self.assertEqual(len(self.tasks()), 1)
+
+    def test_an_unchanged_sum_is_not_looked_at_again(self):
+        """E82: after the week, only a sum that changed since makes a run."""
+        self.use("demo")
+        task, = self.tasks()
+        self.assertTrue(self.settle(task).ok)
+        self.now += 8 * DAY
+        self.use("demo")
+        self.assertEqual(self.tasks(), [])
+        self.use("demo", count=4)
+        self.assertEqual(len(self.tasks()), 1)
+
+    def test_a_strict_app_is_out_even_if_no_name_matched(self):
+        """Its own strictness keeps it out of the run, beside the search for its name."""
+        self.app("hush", privacy="strict")
+        self.use("demo")
+        self.use("hush", "secretscreen")
+        with mock.patch.object(learn, "_names", return_value=False):
+            task, = self.tasks()
+            prompt = self.spec(task).prompt
+        self.assertEqual(list(task.data["sums"]), ["demo"])
+        self.assertNotIn("secretscreen", prompt)
+        self.assertNotIn("- hush (", prompt)
+
+    def test_a_sum_that_changed_during_the_run_counts_next_week(self):
+        """E82: what the run saw is what is remembered."""
+        self.use("demo")
+        task, = self.tasks()
+        self.use("demo", count=50)
+        self.assertTrue(self.settle(task).ok)
+        self.now += 8 * DAY
+        self.assertEqual(len(self.tasks()), 1)
+
+    def test_a_broken_memory_of_the_runs(self):
+        """A broken learn_seen.json is kept beside and started anew."""
+        self.use("demo")
+        files.write_text(self.data / "state" / "learn_seen.json", "{")
+        task, = self.tasks()
+        self.assertTrue(self.settle(task).ok)
+        self.assertEqual(self.tasks(), [])
+        self.assertTrue(list((self.data / "state").glob("learn_seen.json.broken-*")))
+
+    def test_what_the_prompt_holds(self):
+        """E82: what each app is for and the last year's no's; nothing of a strict app by any road."""
+        self.app("quiet_lab", privacy="strict", title="Night Watch")
+        self.app("other")
+        self.use("demo", "list")
+        self.use("quiet_lab", "secretscreen")
+        self.use("other", "quiet-lab")                                   # a screen that says the name
+        proposals = self.data / "projects" / "demo" / "proposals"
+        proposals.mkdir()
+        files.write_text(proposals / "demo.md", "# Demo\n\n## What it is\nCounts tea.\nAll day.\n\n## Map\n- a\n")
+        suggestions.add(self.ctx, "demo", [{"text": "Old one", "source": "report"}])
+        suggestions.add(self.ctx, "demo", [{"text": "New one", "source": "report"}])
+        suggestions.add(self.ctx, "demo", [{"text": "Naming one", "source": "report"}])
+        old, new, naming = (s.id for s in suggestions.load(self.ctx, "demo"))
+        real, self.now = self.now, self.now - 400 * DAY
+        suggestions.no(self.ctx, "demo", old, "too old")
+        self.now = real
+        suggestions.no(self.ctx, "demo", new, "not for me")
+        suggestions.no(self.ctx, "demo", naming, "Night  WATCH does it")
+        task, = self.tasks()
+        prompt = self.spec(task).prompt
+        for word in ("Counts tea. All day.", "New one (reason: not for me)"):
+            self.assertIn(word, prompt)
+        for word in ("Old one", "Naming one", "quiet", "Night", "secretscreen"):
+            self.assertNotIn(word, prompt)
+        self.assertEqual(list(task.data["sums"]), ["demo"])
+
+    def test_an_app_that_became_strict_since_the_task_was_made(self):
+        """A strict app is on neither side, by what is known when the prompt is made and when it is settled."""
+        self.app("other")
+        self.use("demo")
+        self.use("other", "otherscreen")
+        task, = self.tasks()
+        files.write_json(self.data / "projects" / "other" / "rules.json", {"rules": {"privacy": "strict"}})
+        self.assertNotIn("otherscreen", self.spec(task).prompt)
+        self.assertTrue(self.settle(task, [self.row("x", "other"), self.row("like Other", "demo"),
+                                           self.row("Other again", None)]).ok)
+        self.assertEqual((suggestions.load(self.ctx, "other"), suggestions.load(self.ctx, "demo"),
+                          shelf.offers(self.ctx)), ([], [], []))
+
+    def test_what_is_taken_from_an_answer(self):
+        """E82: five at most, rows that aren't whole are dropped, and ids and states are the program's."""
+        self.use("demo")
+        task, = self.tasks()
+        rows = [7, {"text": "no app named"}, self.row(""), {**self.row("Good"), "id": "s1", "state": "yes"},
+                self.row("In capitals", "DEMO"), self.row("Sixth")]
+        self.assertTrue(self.settle(task, rows).ok)
+        self.assertEqual([(s.text, s.state, s.source) for s in suggestions.load(self.ctx, "demo")],
+                         [("Good", "open", "use"), ("In capitals", "open", "use")])
+
+    def test_a_list_or_a_shelf_that_cannot_be_read(self):
+        """One broken list loses its own and nothing else; a broken shelf is a failed try."""
+        self.app("other")
+        self.use("demo")
+        task, = self.tasks()
+        files.write_text(self.data / "projects" / "demo" / "suggestions.json", "{")
+        got = self.settle(task, [self.row("a"), self.row("b", "other")])
+        self.assertTrue(got.ok and got.note)
+        self.assertEqual(len(suggestions.load(self.ctx, "other")), 1)
+        (self.data / "ideas" / "shelf.md").write_bytes(b"\xff\xfe\xff")
+        self.assertFalse(self.settle(task, [self.row("c", None)]).ok)
+
+    def test_use_switched_off_while_it_ran(self):
+        """The switch holds for what is written too."""
+        self.use("demo")
+        task, = self.tasks()
+        self.ctx.config["learn"]["use"] = False
+        self.assertTrue(self.settle(task, [self.row("a")]).ok)
+        self.assertEqual(suggestions.load(self.ctx, "demo"), [])
 
 
 if __name__ == "__main__":

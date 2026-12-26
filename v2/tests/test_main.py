@@ -55,9 +55,9 @@ class HelpTests(unittest.TestCase):
             self.assertIn(name, result.stdout)
 
     def test_only_lists_the_14_kinds_and_reply(self):
-        """Finding 16: TASK_KINDS has v1's 14 kinds and v2's wishes, and the --only help lists them and reply."""
-        self.assertEqual(len(cli.TASK_KINDS), 15)
-        self.assertEqual(len(set(cli.TASK_KINDS)), 15)
+        """Finding 16: TASK_KINDS has v1's 14 kinds and v2's wishes and learn, and the --only help lists them and reply."""
+        self.assertEqual(len(cli.TASK_KINDS), 16)
+        self.assertEqual(len(set(cli.TASK_KINDS)), 16)
         _, out, _ = run("pass", "--help")
         flat = " ".join(out.split())
         for kind in (*cli.TASK_KINDS, "reply"):

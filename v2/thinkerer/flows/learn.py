@@ -6,6 +6,9 @@ and a folder that may belong to a strict app is left alone by its name, before a
 can't be known, nothing is collected. A point waits in `state\\learn.json` until the user presses Keep; only then does a
 run get it, from `about-me.md`. What was looked at, and when, is in `state\\learn_seen.json`, so a daily look doesn't
 change the file Take it back must find as it left it. A note's text never goes into a log or an error.
+Once a week, when a sum has changed, the run `learn` looks at the sums of the apps that aren't strict and offers
+suggestions (E82): for an app's own list, or for the shelf. It has no tools and answers with one `json` block; the
+program sets everything else, and drops what names a strict app.
 Lock order: the journal, then `learn`, then `about-me`.
 """
 from __future__ import annotations
@@ -16,17 +19,22 @@ import json
 import os
 import re
 import secrets
+import shutil
 import time
 import unicodedata
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ..engine import activity, wsl
-from ..store import apps, files, history, ideas, journal
-from . import about_me, rules
+from ..config import Config
+from ..engine import activity, phases, queue, watch, wsl
+from ..engine.decide import Task
+from ..engine.phases import RunResult, RunSetup, Settled
+from ..store import apps, files, history, ideas, journal, runs
+from . import about_me, rules, shelf, suggestions
+from .registry import Stage, StageKind, Thing
 
 if TYPE_CHECKING:
     from ..context import Context
@@ -42,6 +50,11 @@ SHARED_FOLDER = "CLAUDE_CODE_PROJECT_DIR_NAME"      # with it, every project's n
 LOG_BYTES, WEEKS, NAMES, MAX_STAY = 5 * 1024 * 1024, 26, 100, 600
 USE_NAMES, USE_CHARS = 20, 6000              # what a prompt gets: names of each kind an app, and characters in all
 GONE = "That point isn't waiting any more."
+WEEK, YEAR = 7 * DAY, 365 * DAY
+SUGGESTED = 5                                # suggestions of one weekly run at most
+SUMS_CHARS, PURPOSE_CHARS, NOES_CHARS = 12_000, 300, 4000     # of its prompt
+TITLE = "what your apps' use suggests"
+WRAP_UP = "Quota wrap-up: answer now, as well as you can, then stop."
 
 _FIELD = re.compile(r"([ \t]*)([A-Za-z0-9_-]+)[ \t]*:(?:[ \t]+(.*))?$")
 _LEAD = re.compile(r"^(?:[-*+\u2022\u2023\u25e6\u2013\u2014](?=\s|$)|\u2022|\d{1,2}[.)](?=\s)"
@@ -92,6 +105,7 @@ class _Bar:
     exact: set[str] = field(default_factory=set)         # barred names (small letters)
     words: set[str] = field(default_factory=set)         # barred wherever they stand in a name
     said: set[str] = field(default_factory=set)          # strict apps' names and titles, for a line of a note
+    apps: dict[str, set[str]] = field(default_factory=dict)      # the same, by app (small letters)
 
     def name(self, *given: str) -> None:
         for text in given:
@@ -204,8 +218,14 @@ def _strict(ctx: Context) -> _Bar:
             for other in (*_above(place), *_repositories(place)):       # that folder alone, not what else is in it
                 bar.exact |= _spellings(other)
         bar.said.update(said)
+        bar.apps[low] = set(said)
         bar.name(*said)
     return bar
+
+
+def strict_names(ctx: Context) -> dict[str, set[str]]:
+    """Each strict app (small letters) with its name and titles; ValueError when which apps are strict isn't known."""
+    return _strict(ctx).apps
 
 
 def _bar_the_rest(ctx: Context, bar: _Bar, home_folder: Path) -> None:
@@ -777,13 +797,30 @@ def use_text(ctx: Context, *, app: str | None = None) -> str:
     return "\n\n".join(block for name in names if (block := _use_of(ctx, name)))[:USE_CHARS]
 
 
+def _clean_lists(ctx: Context, now: float) -> None:
+    """Once a day, whatever is switched off: it is about what is private."""
+    if apps.projects_problem(ctx) or _recent(_table(ctx, _seen_path(ctx), aside=False).get("cleaned"), now) \
+            or not any(ctx.projects_dir.glob("*/suggestions.json")):
+        return
+    try:
+        if not suggestions.drop_private(ctx):
+            return                                          # not known yet: the next pass looks again
+    except Exception as err:
+        ctx.log.warning("the suggestions weren't looked through (%s)", type(err).__name__)
+        return
+    with ctx.lock("learn"):
+        files.write_json(_seen_path(ctx), {**_table(ctx, _seen_path(ctx), aside=True), "cleaned": now})
+
+
 def upkeep(ctx: Context) -> None:
-    """The pass's part: look at the notes and sum each app's use log, each once a day."""
+    """The pass's part: look at the notes, sum each app's use log, and take out of the apps' lists of suggestions what
+    names an app that is strict now; each once a day."""
     now = ctx.clock()
     try:
         collect(ctx, now)
     except Exception as err:        # the sums go on; only the type is logged: a message or a traceback could hold a note
         ctx.log.warning("the notes weren't looked at (%s)", type(err).__name__)
+    _clean_lists(ctx, now)
     if not _on(ctx, "use") or apps.projects_problem(ctx) \
             or _recent(_table(ctx, _seen_path(ctx), aside=False).get("summed"), now):
         return
@@ -794,3 +831,214 @@ def upkeep(ctx: Context) -> None:
             ctx.log.warning("a use log wasn't summed (%s)", type(err).__name__)
     with ctx.lock("learn"):
         files.write_json(_seen_path(ctx), {**_table(ctx, _seen_path(ctx), aside=True), "summed": now})
+
+
+# ---- the weekly run on the sums (E82) ------------------------------------------------------------------
+
+class BadAnswer(ValueError):
+    """An answer of the weekly run that can't be read."""
+
+
+def _others(ctx: Context) -> tuple[list[apps.App], list[str]]:
+    """(the apps that may be in the prompt, the strict apps' names). `_Unknown` when that isn't known. An app whose own
+    name or title says a strict one's is left out too."""
+    said = sorted(_strict(ctx).said)
+    return [a for a in apps.apps(ctx, sync=False)
+            if not rules.strict_app(ctx, a.name) and not _names(said, f"{a.name} \n {a.title}")], said
+
+
+def _sums(found: Sequence[apps.App], said: Sequence[str], ctx: Context) -> dict[str, str]:
+    """{app: its sum as a prompt gets it}, without one that says a strict app's name."""
+    return {a.name: block for a in found if (block := _use_of(ctx, a.name)) and not _names(said, block)}
+
+
+def _digest(block: str) -> str:
+    return _hash(block)
+
+
+def _seen_sums(state: Mapping[str, Any]) -> dict[str, Any]:
+    value = state.get("sums")
+    return value if isinstance(value, dict) else {}
+
+
+def _due(ctx: Context, now: float) -> dict[str, str]:
+    """{app: the digest of its sum} of what the run would get: the changed sums first, as many as the prompt holds.
+    {} when it isn't due: once a week at most, and only when a sum has changed since."""
+    state = _table(ctx, _seen_path(ctx), aside=False)
+    last = state.get("suggested")
+    if isinstance(last, (int, float)) and not isinstance(last, bool) and 0 < last <= now and now - last < WEEK:
+        return {}                                           # a time in the future counts as never
+    try:
+        found, said = _others(ctx)
+    except _Unknown:
+        return {}
+    sums, seen = _sums(found, said, ctx), _seen_sums(state)
+    changed = [name for name, block in sums.items() if seen.get(name) != _digest(block)]
+    if not changed:
+        return {}
+    out: dict[str, str] = {}
+    size = 0
+    for name in [*changed, *(n for n in sums if n not in changed)]:
+        size += len(sums[name])
+        if out and size > SUMS_CHARS:
+            break
+        out[name] = _digest(sums[name])
+    return out
+
+
+def _purpose(ctx: Context, app: str) -> str:
+    """What the app is for: "What it is" of one of its proposals; "" when none says."""
+    try:
+        found = sorted((apps.app_dir(ctx, app) / "proposals").glob("*.md"))
+    except (apps.AppError, OSError):
+        return ""
+    for path in found:
+        text = (files.read_text(path) or "").replace("\r\n", "\n")
+        part = re.search(r"^## What it is[ \t]*\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL)
+        if part and part[1].strip():
+            return " ".join(part[1].split())[:PURPOSE_CHARS]
+    return ""
+
+
+def _noes(ctx: Context, found: Sequence[apps.App], said: Sequence[str], now: float) -> list[str]:
+    """What the user said no to in the last year, the newest first, with the reasons."""
+    rows = [(s.at, app.name, s) for app in found for s in suggestions.load(ctx, app.name)
+            if s.state == "no" and now - s.at < YEAR]
+    out: list[str] = []
+    size = 0
+    for _at, name, s in sorted(rows, key=lambda row: -row[0]):
+        line = f"- {name}: {s.text} (reason: {' '.join((s.reason or 'none given').split())})"
+        if _names(said, line):
+            continue
+        size += len(line)
+        if size > NOES_CHARS:
+            break
+        out.append(line)
+    return out
+
+
+def _run_folder(ctx: Context) -> Path:
+    return files.safe(ctx.data, "state/learn-run")
+
+
+def _setup(ctx: Context, task: Task) -> RunSetup:
+    """No tools and nothing to write, in an empty folder of the run's own."""
+    folder = _run_folder(ctx)
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True, exist_ok=True)
+    return RunSetup(cwd=folder, tools=[], wrap_up_message=WRAP_UP)
+
+
+def _prompt(ctx: Context, task: Task) -> str:
+    from .wishes import _fenced            # wishes imports this module
+    found, said = _others(ctx)
+    listed = []
+    for app in found:
+        purpose = _purpose(ctx, app.name)
+        line = f"- {app.name} ({app.title})"
+        listed.append(f"{line}: {purpose}" if purpose and not _names(said, purpose) else line)
+    sums = _sums(found, said, ctx)
+    use = "\n\n".join(sums[name] for name in task.data["sums"] if name in sums)
+    noes = "\n".join(_noes(ctx, found, said, ctx.clock()))
+    return phases.render_prompt(ctx, "learn_use.md", apps=_fenced("\n".join(listed)), use=_fenced(use),
+                                noes=_fenced(noes or "Nothing yet."))
+
+
+def _rows(text: str) -> list[Any]:
+    """The first five suggestions of an answer; BadAnswer when it can't be read."""
+    from . import wishes
+    try:
+        value = wishes.json_block(text)
+    except wishes.BadAnswer as err:
+        raise BadAnswer(str(err)) from None
+    found = value.get("suggestions") if isinstance(value, dict) else None
+    if not isinstance(found, list):
+        raise BadAnswer("the block has no list of suggestions")
+    return found[:SUGGESTED]
+
+
+def _settle(ctx: Context, task: Task, result: RunResult) -> Settled:
+    """Each suggestion goes to its app's list, or with `"app": null` to the shelf, by Claude. One that names a strict
+    app, or an app that isn't there or is strict, is dropped. Written last: that the run was had, and what it saw."""
+    shutil.rmtree(_run_folder(ctx), ignore_errors=True)
+    if not (result.stop == "finished" or result.stop.startswith(watch.WRAP_UP)):
+        return Settled(False, "the run was cut short")
+    if not _on(ctx, "use"):
+        return Settled(True, "the use sums are switched off")
+    try:
+        rows = _rows(result.reply)
+        found, said = _others(ctx)
+    except (BadAnswer, _Unknown) as err:
+        return Settled(False, str(err))
+    names = {a.name.casefold(): a.name for a in found}
+    mine: dict[str, list[dict[str, Any]]] = {}
+    shelved: list[str] = []
+    for row in rows:
+        if not isinstance(row, dict) or "app" not in row or not isinstance(row.get("text"), str) \
+                or not row["text"].strip():
+            continue
+        rests = row.get("rests_on") if isinstance(row.get("rests_on"), str) else ""
+        app = row["app"]
+        if _names(said, f"{row['text']} \n {rests}"):
+            continue
+        if app is None:
+            shelved.append(row["text"])
+        elif isinstance(app, str) and app.casefold() in names:
+            mine.setdefault(names[app.casefold()], []).append(
+                {"text": row["text"], "source": "use", "rests_on": rests or "your apps' use"})
+    unread = 0
+    for name, offered in mine.items():
+        try:
+            suggestions.add(ctx, name, offered)
+        except suggestions.Unreadable:
+            unread += 1
+    if shelved:
+        try:
+            with ctx.lock("journal", timeout=journal.LOCK_TIMEOUT):
+                added = shelf.add(ctx, shelved, shelf.BY_CLAUDE)
+        except ideas.IdeaError as err:
+            return Settled(False, str(err))
+        if added:
+            history.commit(ctx, "ideas", "Ideas for the shelf from your apps' use", [shelf.path(ctx)])
+    with ctx.lock("learn"):
+        state = _table(ctx, _seen_path(ctx), aside=True)
+        files.write_json(_seen_path(ctx), {**state, "suggested": ctx.clock(),
+                                           "sums": {**_seen_sums(state), **task.data["sums"]}})
+    return Settled(True, f"{unread} lists of suggestions can't be read" if unread else "")
+
+
+LEARN = phases.Phase(
+    name="learn", flow="learn", job=None, role="learn", cost_key="learn", setup=_setup, prompt=_prompt,
+    writable=lambda ctx, task: [], wrap_up_writable=lambda ctx, task: [], settle=_settle,
+    tries_key=lambda task: runs.tries_key("learn"))
+phases.REGISTRY.register(LEARN)
+
+
+# ---- the flow "learn" ----------------------------------------------------------------------------------
+
+@dataclass
+class Learning:
+    """No stage: learning waits for nobody."""
+    name: str = "learn"
+    stages: Mapping[str, StageKind] = field(default_factory=dict)
+    upkeep: Sequence[Callable[[Context], None]] = field(default_factory=lambda: (upkeep,))
+
+    def things(self, ctx: Context) -> Iterable[Thing]:
+        return []
+
+    def stage(self, ctx: Context, thing: Thing) -> Stage:
+        raise ValueError(f"learn has no stages: {thing.key}")
+
+    def tasks(self, ctx: Context, cfg: Config, now: float) -> list[Task]:
+        """One run a week at most, while `[learn] use` is on and a sum has changed (E82): else 0 tokens."""
+        if not _on(ctx, "use") or apps.projects_problem(ctx) \
+                or runs.exhausted(ctx, runs.tries_key("learn"), cfg["runs"]["max_attempts"]):
+            return []
+        sums = _due(ctx, now)
+        if not sums:
+            return []
+        return [Task("learn", TITLE, float(cfg["costs"]["learn"]), band=queue.BANDS["learn"], phase=LEARN.name,
+                     data={"sums": sums})]
+
+
+FLOW = Learning()

@@ -68,6 +68,7 @@ reply = "opus"                     # answering your message in a conversation (S
 guess = "sonnet"                   # one guess of what a new app should do (SPEC 5.14)
 pretend = "sonnet"                 # the pretend user's answers to the open points
 lineup = "opus"                    # lining the guesses up into points
+learn = "sonnet"                   # the weekly look at your apps' use (SPEC 5.14)
 audit = "sonnet"
 probe = "haiku"
 
@@ -89,12 +90,14 @@ reply = "medium"                   # answering your message in a conversation
 guess = "medium"
 lineup = "medium"
 pretend = "medium"
+learn = "medium"
 
 [costs]                            # estimates in % of a 5-hour window; checked with --calibrate on 2026-12-10
 propose = 4
 guess = 0.5                        # one of the guesses before a proposal (a guess, to measure)
 lineup = 1                         # lining them up (a guess, to measure)
 pretend = 0.5                      # the pretend user (a guess, to measure)
+learn = 2                          # the weekly look at your apps' use (a guess, to measure)
 revise = 3
 suggest = 4
 plan = 8                           # first run on approved work: the steps (PROGRESS.md) and their outline (PLAN.md)

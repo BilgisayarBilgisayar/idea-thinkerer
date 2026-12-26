@@ -227,7 +227,7 @@ def _options_of(value: Any, guesses: int) -> list[tuple[str, tuple[int, ...]]]:
     return out
 
 
-def _block(text: str) -> Any:
+def json_block(text: str) -> Any:
     """The value of the one ```json block of an answer."""
     if len(text) > MAX_REPLY:
         raise BadAnswer("the answer is too long")
@@ -244,7 +244,7 @@ def parse_lineup(text: str, guesses: int) -> tuple[list[Point], list[str]]:
     """(points, suggestions) of a line-up. The run only lines up: the ids and states are set here. One guess in all
     behind a point makes it a suggestion, all of them behind one option settles it, anything else is open; a point of
     `ALWAYS_ASKED` is always open."""
-    value = _block(text)
+    value = json_block(text)
     raw = value.get("points") if isinstance(value, dict) else None
     if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_POINTS:
         raise BadAnswer(f"the block needs 1 to {MAX_POINTS} points")
@@ -276,7 +276,7 @@ def parse_lineup(text: str, guesses: int) -> tuple[list[Point], list[str]]:
 def parse_pretend(text: str, points: Sequence[Point]) -> dict[str, dict[str, Any]]:
     """{point id: {"option", "sure", "from"}} for every point of `points`; else BadAnswer. An answer to another point is
     ignored: the user may have settled it while the run was going."""
-    value = _block(text)
+    value = json_block(text)
     raw = value.get("answers") if isinstance(value, dict) else None
     if not isinstance(raw, list):
         raise BadAnswer("the block needs a list of answers")

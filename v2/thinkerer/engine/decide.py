@@ -24,7 +24,7 @@ from .usage import Reading, Window
 # `wishes`.
 TASK_KINDS = ("revise", "execute", "project_change", "project_looks", "requests", "manual", "taste",
               "propose", "audit", "audit_propose", "audit_setup", "map", "audit_verify", "suggest",
-              "wishes")
+              "wishes", "learn")
 WINDOW = 5 * 3600
 ACTIONS = ("skip", "probe", "run")
 CHAT_PROBE_SLACK = 120        # checks come every 15 minutes, so a reading 2 minutes short of due counts as due

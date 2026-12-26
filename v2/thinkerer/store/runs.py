@@ -35,7 +35,8 @@ EXTRA_COST_KEYS = ("base", "warm", "probe")
 COST_KEYS: frozenset[str] = frozenset({
     "propose", "revise", "suggest", "plan", "brief", "check", "taste", "guide", "change", "step", "report",
     "final_fix", "unstuck", "audit", "audit_setup", "audit_verify", "map", "manual", "form", "looks",
-    "design", "reply", "guess", "lineup", "pretend", *EXTRA_COST_KEYS})
+    "design", "reply", "guess", "lineup", "pretend",
+    "learn", *EXTRA_COST_KEYS})
 LANES = ("main", "reply")
 STOPS = ("finished", "wrap-up: ", "killed: ", "error: ")
 ID_RE = re.compile(r"\d{8}-\d{6}-[a-z_]+(-crash)?")

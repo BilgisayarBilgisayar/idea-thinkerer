@@ -226,7 +226,7 @@ code path re-renders `MAP.md` or `GUIDE.md` unless it means to change them.
 | `state\trials\<id>.json`, `<data>\trials\<id>\` | a trial: its question, both ways, what would count as better, its builds and their numbers; and the folders it builds in (E75) | flows.trials |
 | `ideas\wishes\<key>.json`, `ideas\wishes\<key>\`, then `projects\<name>\wishes.json` | `{line, guesses, points: [{id, kind, text, options, state, visual, pretend, answer, source}], suggestions: [...], skipped, lined_up, at}`; `source` is `said`, `knew` or `decided`, `pretend` holds its answer, how sure it is, what from and when, always written before `answer`; `ideas\wishes\<key>\` holds optional PNG drawings (E77–E80) | flows.wishes |
 | `ideas\known.json` | `{kind: [the last 20: right or not, idea, date]}` over a fixed closed list of non-3.3 kinds (E78) | flows.wishes |
-| `projects\<name>\suggestions.json` | `[{id, text, source, now, later, dearer, rests_on, state, reason, at}]` (E82, E84) | flows.suggestions |
+| `projects\<name>\suggestions.json` | `[{id, text, source, now, later, dearer, rests_on, state, reason, at}]`; `at` is when it was offered, for a no when it was said (E82, E84) | flows.suggestions |
 | `projects\<name>\use.json` | the weekly sum of the app's use log: validated slug screens/buttons, counts, minutes; no raw timestamps or event lines (E81) | flows.learn |
 | `state\learn.json`, `state\learn_seen.json` | `learn.json`: `{waiting: [{id, text, source, at, folder_hash}], deleted: [fingerprint]}` (points waiting for Keep/Change/Delete; no chat text); `learn_seen.json`: `{looked, summed, seen: {note: fingerprint}}` (when the notes were looked at, and when the use logs were summed) kept separate so daily collection doesn't break Take it back on Keep/Delete (E83) | flows.learn |
 | `state\stash\<run_id>\` | untracked covered files temporarily stashed outside `cwd`/`add_dirs` during a terminal run, restored on end or crash recovery and skipped by `copy-data` (section 13) | flows.build |
@@ -933,6 +933,7 @@ useless, so each says what it rests on. A strict app's `use.json` is read only b
 **Suggestions** (`flows\suggestions.py`, E84): an app's list, shown under "Try the app" and with the report, and on its About tab after that. One
 marked much dearer later is shown when its group ends (without pausing the build: RECIPE 3.3). Yes makes it a change while a build is in progress,
 or a request after; no keeps it with its reason, for `learn` and so that it isn't offered again. No run builds one by itself.
+One that names another app which is strict now is neither shown nor sent, and leaves the list.
 
 ## 6. Timelines (§4.10)
 
