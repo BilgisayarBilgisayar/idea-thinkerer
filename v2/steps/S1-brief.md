@@ -454,7 +454,10 @@ What SPEC and PLAN left open, or what this brief changes in them. Please look at
 | `test_registry.py` | both branches add names to `NOT_FLOWS` and to `test_the_folder`: the merge keeps both |
 | `MANIFEST.json` | both branches add entries: the merge keeps both, and the hashes are checked by the gate |
 
-**Bugs found in files that aren't this chat's:** none so far.
+**The merge was tried** in a throwaway clone on 2026-12-26 (`v2` at `74b138c`, `v2-side` at `d4b969d`): 2020 of 2020 tests ran, 9 skipped, none failed. Only the last two files of the table conflict. In `MANIFEST.json` take `v2`'s side (its `test_step40.py` is sealed, this branch's isn't yet) and add
+this branch's four entries (81, 82, 49, 83). In `test_registry.py` the list gets the names of both sides, sorted.
+
+**Bugs found in files that aren't this chat's:** none.
 
 **Owed after the merge:** these four steps have no group check of their own. They are read in the next group check (G5's), so its prompt names their commits (RECIPE 7.5).
 
