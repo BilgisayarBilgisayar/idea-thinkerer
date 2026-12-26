@@ -85,6 +85,8 @@ class Guarding(unittest.TestCase):
         self.assertIsNone(reads.guard(self.ctx, self.on("hush")))
         self.assertIsNone(reads.guard(self.ctx, self.on("demo", meta={"player": "gemini", "app": "demo"})))
         self.assertIsNone(reads.guard(self.ctx, self.spec()))
+        self.assertIsNone(reads.guard(self.ctx, self.on("demo", network={"allowedDomains": ["*"]})))
+        self.assertIsNone(reads.guard(self.ctx, self.on("hush", network={"allowedDomains": ["pypi.org"]})))
         other = self.data / "state" / "run"
         other.mkdir(exist_ok=True)
         deny = reads.run_deny(self.ctx, "hush", None, commands=False)
@@ -93,6 +95,7 @@ class Guarding(unittest.TestCase):
                 "a folder in it": self.on("demo", cwd=other, add_dirs=[self.yours / "demo"]),
                 "a folder above it": self.on("demo", cwd=other, add_dirs=[self.yours]),
                 "no rules": self.on("hush", deny=[]), "a rule left out": self.on("hush", deny=deny[1:]),
+                "any site on a strict app": self.on("hush", network={"allowedDomains": ["*"]}),
                 "another family": self.on("hush", meta={"player": "gemini", "app": "hush"}),
                 "an app the spec doesn't name": self.on("hush", deny=[], meta={"player": "claude"})}.items():
             with self.subTest(name):

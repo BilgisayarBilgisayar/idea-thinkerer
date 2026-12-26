@@ -236,6 +236,21 @@ class Deciding(unittest.TestCase):
         self.assertNotIn("secret", str(why.exception))
         self.assertEqual([p for p in (self.root / "projects").rglob("*.csv")], [])
 
+    def test_a_link_in_the_history_is_refused(self):
+        """Unpacked, a link to a file inside would be a second copy of it under a name no rule knows."""
+        yours = self.demo()
+        blob = support.git("rev-parse", "HEAD:secret.csv", cwd=yours).stdout.strip()
+        support.git("update-index", "--add", "--cacheinfo", f"120000,{blob},link.txt", cwd=yours)
+        support.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "a link", cwd=yours)
+        self.assertIn("120000", support.git("ls-tree", "HEAD", "link.txt", cwd=yours).stdout)
+        proposal.approve(self.ctx, "the-week")
+        with self.assertRaises(ValueError) as why:
+            proposal.code_folder(self.ctx, "demo", "the-week")
+        self.assertIn("demo", str(why.exception))
+        self.assertNotIn("link.txt", str(why.exception))
+        work = self.root / "projects" / "demo" / "work" / "the-week"
+        self.assertEqual([p.name for p in work.iterdir() if p.is_dir() and p.name != "attachments"], [])
+
     def test_a_new_app_gets_an_empty_folder(self):
         name = proposal.approve(self.ctx, STEM)
         code = proposal.code_folder(self.ctx, name, STEM)

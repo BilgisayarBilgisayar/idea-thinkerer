@@ -108,10 +108,23 @@ class Layers(Bed):
         """Read as "no changes", it would drop a strict rule. A value of the wrong shape is ignored, but not a private one."""
         path = self.work("here", "one", sites="a", commands="yes") / "rules.json"
         self.assertEqual((self.values("here", "one")["sites"], self.values("here", "one")["commands"]), ([], True))
-        for text in ("{", "[]", '{"rules": {"privacy": 7}}', '{"rules": {"never_read": "x"}}'):
-            path.write_text(text, encoding="utf-8")
-            with self.subTest(text), self.assertRaises(rules.RulesUnreadable):
-                rules.effective(self.ctx, "here", "one")
+        own = self.root / "projects" / "here" / "rules.json"
+        for where in (path, own):
+            for text in ("{", "[]", '{"rules": {"privacy": 7}}', '{"rules": {"privacy": "strcit"}}', '{"rules": {"never_read": "x"}}'):
+                where.write_text(text, encoding="utf-8")
+                with self.subTest(text, where=where.parent.name), self.assertRaises(rules.RulesUnreadable):
+                    rules.effective(self.ctx, "here", "one")
+                with self.subTest(text, where=where.parent.name, strict=True):
+                    self.assertTrue(rules.strict_app(self.ctx, "here"))
+            where.unlink()
+        self.assertFalse(rules.strict_app(self.ctx, "here"))
+
+    def test_a_privacy_word_nobody_knows_is_strict(self):
+        """A slip in projects.toml must not make an app less private than the user meant."""
+        self.folder("slip", privacy='"strcit"')
+        self.assertTrue(rules.strict_app(self.ctx, "slip"))
+        self.assertEqual(self.values("slip")["privacy"], "strict")
+        self.assertFalse(rules.strict_app(self.ctx, "yours"))
 
     def test_reset_and_a_refused_change(self):
         self.work("here", "one")

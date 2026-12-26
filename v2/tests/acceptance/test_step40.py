@@ -5,6 +5,7 @@ Written by the planner with the brief (RECIPE 6.2); the builder doesn't change t
 import support  # noqa: F401
 
 import os
+import sys
 import unittest
 from unittest import mock
 
@@ -13,8 +14,9 @@ if not (support.CODE / "steps" / "40-report.md").exists():
 
 from thinkerer import config  # noqa: E402
 from thinkerer.context import Context  # noqa: E402
-from thinkerer.engine import queue, watch  # noqa: E402
+from thinkerer.engine import claude, queue, watch  # noqa: E402
 from thinkerer.engine.decide import Task  # noqa: E402
+from thinkerer.engine.phases import RunSpec  # noqa: E402
 from thinkerer.flows import privacy, reads, rule_card, rules  # noqa: E402
 from thinkerer.store import apps, files, journal, timeline  # noqa: E402
 
@@ -185,6 +187,38 @@ class Switches(Bed):
         (self.ctx.state / "current_run.json").unlink()
         privacy.set_switch(self.ctx, "here", "strict", False, confirmed=True, h=ask.h)
         self.assertFalse(rules.strict_app(self.ctx, "here"))
+
+    def test_a_run_on_its_way_is_asked_once_more_and_stops_at_the_file(self):
+        """Made private between the first look and the start: the prompt is never given. While it works: the file ends it."""
+        script, heard = self.root / "fake_claude.py", self.root / "heard.txt"
+        script.write_text("import pathlib, sys, time\n"
+                          "text = sys.stdin.read()\n"
+                          f"pathlib.Path({str(heard)!r}).write_text(text)\n"
+                          "time.sleep(60)\n", encoding="utf-8")
+        spec = RunSpec(kind="execute", prompt="do it", cwd=self.root / "ideas", tools=["Read"], model="sonnet", effort="medium",
+                       writable=[], wrap_up_writable=[], wrap_up_message="wrap up", meta={"title": "Step 1", "app": "here", "work": "one"})
+        asked = []
+
+        def still():
+            """By now the page can see the run, so a switch pressed from here on finds it."""
+            asked.append(files.read_json(self.ctx.state / "current_run.json", {}).get("app"))
+            return "you made its app more private" if len(asked) == 1 else None
+
+        def last_activity():
+            if heard.exists() and heard.read_text() and not rules.strict_app(self.ctx, "here"):
+                privacy.set_switch(self.ctx, "here", "strict", True)
+            return None
+
+        for n, given in enumerate(("", "do it"), 1):
+            r = claude.run(self.ctx, spec, self.ctx.config, before=None, exe=[sys.executable, str(script)], poll=0.05,
+                           last_activity=last_activity, still=still)
+            with self.subTest(n):
+                self.assertTrue(r.stop.startswith(watch.KILLED), r.stop)
+                self.assertLess(r.ended - r.started, 30)
+                self.assertEqual(heard.read_text() if heard.exists() else "", given)
+                self.assertFalse((self.ctx.state / "current_run.json").exists())
+        self.assertEqual(asked, ["here", "here"])
+        self.assertTrue(rules.strict_app(self.ctx, "here"))
 
     def test_a_switch_that_stops_halfway_leaves_the_app_strict(self):
         """Each write fails once, both ways: from its first step on, the app is strict."""

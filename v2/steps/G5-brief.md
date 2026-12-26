@@ -181,7 +181,8 @@ FLOW = ...                              # name "wishes"; the stage "idea_points"
    suggestion never loops, and `Noted` points added during play in step 110 never skip `lineup`). An open point without `pretend`: `pretend` (step 110; until then no task is made for it
    and the points are asked without it). `proposal.waits_for_answers` is true while `next_run` gives something or `asked` isn't empty. If `wishes\<key>.json` exists and is unreadable
    JSON, `load` returns `None` without writing; every writer (`settle`, `answer`, `just_write`, `change_answer`) runs under `ctx.lock(f"wishes-{key}")` and calls `files.set_aside`
-   before overwriting a broken file (RECIPE 8.1).
+   before overwriting a broken file (RECIPE 8.1). **Where a journal action is open too, its lock is always taken first** (`journal.action`, then `wishes-<key>`, then `known`), in this step and in step 110: two
+   writers that take them the other way round would wait for each other.
 3. **The runs** use `task.kind = "wishes"` (with `target=<idea key>`) and three phases, `guess`, `lineup` and `pretend`, each with **no tools** (`tools=[]`), nothing writable, `cwd` a folder of its own under `state\wishes\` that
    the settle removes, and its answer in `RunResult.reply`. Claude Code's reference (looked up 2026-12-26): `""` for `--tools` disables all built-in tools, which is what `claude.command` makes of
    an empty list; the unit test looks at that command line. A guess is `step` 1 to 5 of the same task. Its prompt never holds another guess, nor says that there are others.
@@ -311,14 +312,16 @@ REVISE: phases.Phase
 2. **Approving a new app** follows SPEC 3.3, in this order (its steps 5 to 7 are changed with this brief: see call 6):
    1. the name (`apps.name_from_title`); 2. `projects\<name>\app.json` with `approving`; 3. copies: the proposal (now APPROVED) into `projects\<name>\proposals\`, the timeline, `wishes.json`, `suggestions.json` from the
    suggestions in it, the attachments, and `work\<stem>\` with `item.json`, `PROPOSAL.md`, `form.json` (`{"chosen": [...]}`, v1's format) and its attachments; 4. `app` in `inbox.json`; 5. the originals in `ideas\` go; 6. `approving` is cleared, **last**.
-   Because `journal.action` takes `paths` before acquiring `ctx.lock("journal")`, re-check inside the action that the proposal is still `PROPOSED`/`REJECTED` AND `projects\<name>\` does not yet exist; if another concurrent approval took `name`, abort the action cleanly and retry `name_from_title` (up to 5 tries).
+   Because `journal.action` takes `paths` before acquiring `ctx.lock("journal")`, re-check inside the action, **before its first write**, that the proposal is still `PROPOSED`/`REJECTED` AND `projects\<name>\` does not yet exist; if another concurrent approval took `name`, abort the action cleanly (an action whose body raises before a write leaves nothing behind) and retry `name_from_title` (up to 5 tries).
    Every file write and removal uses `files.write_bytes`/`files.unlink`. Each part checks whether it is done already, so `finish` can run it again from any point and end in the same files (without appending a duplicate `decision` entry). `approving` therefore keeps all that the later parts need: the stem, the key, the line, the note, the day and the forms.
    **`attachments.merge` isn't one of these parts:** it copies first and writes its list after, so a crash in between and a second run leave `a (2).png` (found when these tests were tried). The app's folder is new, so its files are copied under their own names, the list last.
 3. **`suggestions.json`** (step 112 reads it): a list of `{"id": "s1", "text", "source": "guess", "now": null, "later": null, "dearer": false, "rests_on": "one of the five guesses", "state": "open", "reason": null, "at"}`.
 4. **The idea's timeline stays where it is.** The journal keeps no copy of a timeline, so one that was removed couldn't come back. The app's copy (`timeline.copy_idea(ctx, key, app) -> list[int]`, new in `store\timeline.py`, the only writer of timelines) locks both timelines in sorted order, writes via `files.write_bytes`, is idempotent when `projects\<app>\timeline.jsonl` already exists (returning its live seqs without duplicating), keeps the `seq` numbers, and every copied entry is given to `act.appended(seq, app=name)`:
    otherwise Take it back would leave the timeline, and with it the app's folder. Once `inbox.json` names the app, only the app's timeline is written.
 5. **The code folder is not made by the click, nor by the next pass.** Copying a repository takes seconds, the journal would have to hash it, and a folder that appears later is a change that Take it back refuses. It is made just before the work's first run, whose setup calls
-   `code_folder` (step 42; here it is built and tested by itself). It is v1's `setup_item` from `work.mkdir()` on: `app\` with an empty baseline commit, or `repo\` from `git archive HEAD` (P035: tracked files only, unpacked with `tarfile.extractall(..., filter="data")` so symlinks, hardlinks and escaping paths are refused on every app), its own git and a baseline commit (using `history.GIT_CFG` so hooks and missing global `user.name`/`user.email` never fail it).
+   `code_folder` (step 42; here it is built and tested by itself). It is v1's `setup_item` from `work.mkdir()` on: `app\` with an empty baseline commit, or `repo\` from `git archive HEAD` (P035: tracked files only, unpacked with `tarfile.extractall(..., filter="data")`, which refuses paths and links that lead outside), its own git and a baseline commit (using `history.GIT_CFG` so hooks and missing global `user.name`/`user.email` never fail it).
+   **A link in the archive refuses the whole folder, for every app** (`issym()` or `islnk()` of any member, looked at before anything is unpacked): `filter="data"` lets a link that stays inside through, and on Windows Python unpacks it as a second copy of the file, under a name that no
+   deny rule knows (tried on Python 3.13, 2026-12-26).
    It is made under a temporary name and renamed at the end, so a half-made one is never taken for whole. The source is `copies\<app>\` when it is there, else the app's folder, which `git archive` only reads. Neither, an unreadable `projects.toml` (`apps.projects_problem`) or `rules.RulesUnreadable`, or a strict app's
    folder that `rules.holds_data` finds data in once unpacked: the half-made folder goes, and `ValueError` says why, naming the app but no file.
    What v1 also did there comes with its own step: the picked look (53), the audits (58).
@@ -339,6 +342,7 @@ next check.` *A folder `projects\<name>\` without `app.json`?* The name counts a
 - Take it back leaves `ideas\` byte for byte as it was, and no `projects\<name>\`; it is refused once the plan has started;
 - a pass between the approval and Take it back changes nothing for it (`finish` finds nothing to do);
 - the code folder of a proposal about an app has the tracked files only, its own git, and the user's folder unchanged (`git status` and the file list before and after);
+- a link in the repository's history: no code folder, nothing left behind, and a reason that names no file;
 - a revision that drops a line of the user's notes gets it back.
 
 ---
@@ -521,7 +525,7 @@ def drop_project_value(ctx: Context, name: str, key: str) -> bool               
 
 1. **Two places, one format.** The app's rules and a work's rules are both `{"rules": {...}, "history": [...]}`: `projects\<app>\rules.json` and `projects\<app>\work\<work>\rules.json`. One exception, v1's: for an app with an entry in `projects.toml`, the keys `privacy`,
    `commands`, `internet`, `sites`, `tools`, `allow_gemini`, `gemini_checks` (and later `mad_scientist`) stand **there** (`apps.set_project_value`, and `apps.drop_project_value` on `reset`), and `rules.json` keeps their history and the words. An app without an entry has them all in its `rules.json`. `settings_of` hides the difference;
-   `engine\queue.py`'s `_project` (which gives it `ctx.projects`) and `rules._section` use it. A key in the wrong one of the two is ignored, but `privacy: strict` counts wherever it stands (`rules.strict_app` checks `projects.toml`, `projects\<app>\rules.json` and every work's `rules.json`, failing closed to `True` when any of them is unreadable). (SPEC 8.2 put an app's switches into its current work's `rules.json`; the next piece of work would then have started without them. SPEC is changed with this brief.)
+   `engine\queue.py`'s `_project` (which gives it `ctx.projects`) and `rules._section` use it. A key in the wrong one of the two is ignored, but `privacy: strict` counts wherever it stands (`rules.strict_app` checks `projects.toml`, `projects\<app>\rules.json` and every work's `rules.json`, failing closed to `True` when any of them is unreadable, or says anything but `normal` or `strict`, in any case). (SPEC 8.2 put an app's switches into its current work's `rules.json`; the next piece of work would then have started without them. SPEC is changed with this brief.)
 2. **Layers:** the defaults, the app's, the work's; the later one wins where it says something of the right shape (v1's `sane`). Two kinds only add up, and a work can't take away from the app: `never_read` and `words`. `never_read` for the whole app may be set in `rules.json` for an app **without** a
    folder; with one it is refused, as in v1 (X034's words).
 3. **The internet is `packages` by default** (E58), so X001's and X041's cases change in that one point, and so does the word "default" in `INTERNET_WORDS`. `open` is only ever the user's: a setting in one of the two places. `network(eff, extra)` adds `extra` when the internet is `packages`.
@@ -534,14 +538,15 @@ def drop_project_value(ctx: Context, name: str, key: str) -> bool               
 7. The prompt files `commands.md`, `rules_exec.md` and `rules_request.md` say "lab" nowhere; if one does, change that word only.
 
 **Silent questions:** *A `rules.json` that is there but broken?* `effective` raises `RulesUnreadable`, and no run of that app starts: v1 counted it as "no changes" (S001), which would drop a strict rule. A value of the wrong shape inside a file that can be read is ignored, except `privacy` (including an unknown string value like `"strcit"`) and `never_read`: those raise `RulesUnreadable`.
-*`internet: open` in `projects.toml` with strict?* Clamped, with v1's note. *Two pages open?* The second change is checked against the rules as they are then. *`words` with the same text twice?* Once. *A work folder without `rules.json`?* The app's rules.
+*An unknown word for `privacy` in `projects.toml`?* The app is strict, and its runs go on as a strict app's: a slip there must never make it less private. *`internet: open` in `projects.toml` with strict?* Clamped, with v1's note. *Two pages open?* The second change is checked against the rules as they are then. *`words` with the same text twice?* Once. *A work folder without `rules.json`?* The app's rules.
 
 ### Tests of step 38
 
 - v1's cases of the layers, limits, changes, words and prompts, with the changes named above, each in a comment;
 - strict in one work's file makes every other work strict, and its open internet becomes packages;
 - the same rule changed for an app with and without a folder reads back the same through `effective`, and `projects.toml` differs in that line only;
-- a rule in words stands in the prompt of a build step and of a request, once.
+- a rule in words stands in the prompt of a build step and of a request, once;
+- `"strcit"` for `privacy`: in either `rules.json` no run starts, in `projects.toml` the app is strict; `strict_app` is true in all three.
 
 ---
 
@@ -564,6 +569,7 @@ def guard(ctx: Context, spec: RunSpec) -> str | None          # why this run may
    - `cwd`, a folder of `add_dirs`, or a path in `writable`/`wrap_up_writable` is the user's own folder of a registered app (`_claude` apart), or lies in it or above it (compared by resolved whole path parts);
    - the spec's `deny` lacks a rule that `run_deny` gives for the spec's folders that belong to `app` (`copies\<app>`, `projects\<app>`, or inside them — not `ideas\` or `state\reply\...`; commands: when `Bash` is one of its tools);
    - the app is strict and `spec.meta.get("player")` is missing or isn't `"claude"`, without `allow_gemini` (or, for check phases `plan_check`/`brief_check`/`final_check`, `gemini_checks`: step 40);
+   - the app is strict and `spec.network` allows any site (`"*"` in its `allowedDomains`);
    - the app's `app.json` has `refresh_copy: true` (step 40: "The app's copy is being made again under its new privacy.").
    Add `"player": "claude"` to `reply.spec`'s `meta` (missing before this step). `guard` is one of `Hooks.env_checks` (E48: `(ctx, spec) -> str | None`, which the pass asks before every run and whose no isn't a try), put there by `registry.hooks`; `reply._run_claude` asks the same list, that of the `hooks` given to `reply.run`, which hands them on. Without any, `run` now takes `registry.hooks()`, not empty ones: a reply that nobody gave checks would start without them.
    A no there is a reply that failed (`_fail`), before Claude is started. A refusal names the app and the reason, never a file.
@@ -575,7 +581,7 @@ def guard(ctx: Context, spec: RunSpec) -> str | None          # why this run may
 ### Tests of step 39
 
 - for each kind of run there is so far (propose, revise, guess, reply, suggestion, taste, learn) the real spec is made on a strict fixture app, and neither its folders nor its prompt lead to the app's data file (its content is a word that is searched for);
-- `guard` says no to each of the four, one at a time, and yes to the spec the flow really makes;
+- `guard` says no to each of these, one at a time, and yes to the spec the flow really makes;
 - `reply_reads`' tests pass through both names. Two lines of `test_reply.py` change with the move: the `mock.patch.object(rules, "FEW_RULES", 10)` in `test_a_folder_full_of_links_is_denied_whole` and `test_a_copy_full_of_links` patch `reads` instead.
 
 ---
@@ -611,6 +617,8 @@ def checks_allowed(settings: Mapping[str, Any] | None, privacy: str) -> bool
    Turning `allow_gemini` or `gemini_checks` off is tightening.
 5. **While a run is going on that app** (`api.now_running(ctx)`'s `current_run.json`/`current_reply.json`, `state.lock_holder`, or `lanes.busy(ctx, now)` == `"answering"` — not `"asks"`, which waits for the user) loosening is refused (`Busy`, the page's 409). Tightening is **not** refused: it is written at once, and any live run on `app` is stopped, since it started with the looser rules. (SPEC 8.2 says 409 for both; making something
    private must never have to wait. SPEC is changed with this brief.) **Stop mechanism:** add `stop_reason: str | None = None` to `watch.kill_reason`/`watch.tick` (returning `"kill"` -> `"killed: <reason>"`, which `runs.try_verdict` treats as `"keep"` so it costs no try); in `claude.run` and `agy.run`'s poll loop, read `rf.folder / "stop"` when present and pass its text as `stop_reason`; when tightening, `privacy.py` writes `state\run-files\<run_id>\stop` for every live run on `app` whose `run-files\<run_id>\` exists.
+   **A run that is just starting** has passed `guard` but can't be seen yet, so the switch would miss it. `claude.run` and `agy.run` therefore get `still: Callable[[], str | None] | None = None`, asked once, right after `runs.write_current` and before the prompt is given: a reason ends the run as `killed: <reason>`, with the
+   prompt never sent. The pass and `reply._run_claude` fill it with the same `hooks.env_checks` they asked before (`trigger._environment`'s last loop, as a function of its own). So the switch either finds the run or the run finds the switch. The order in `privacy.py` matters for this: the setting is written first, then the live runs are looked for.
 6. **`refresh_copy`** means: no run on this app before step 55's refresh has cleared it. `guard` (step 39) says no meanwhile: "The app's copy is being made again under its new privacy." Until step 55 exists, nothing clears it, and no app of the user's is in v2's data.
 7. **Checks of a strict app** (E41): `checks_allowed` is true for a normal app; for a strict one it is `settings["gemini_checks"] is True`. `queue._assign_check` and `_assign_final_check` ask it instead of `gemini_allowed` (update the two existing strict-check tests in `v2\tests\test_queue.py` to set `gemini_checks: True` and check that `allow_gemini: True` alone still skips checks); building still asks `gemini_allowed`. A new app that is approved strict gets `gemini_checks = true` in step 43's guide approval (not in `set_switch("strict", True)`, which turns it off); a registered one has no key, so off.
    `gemini_checks = "never"` is for an app under a rule about the code itself: `checks_allowed` is false, the skip's reason is "a rule about this app's code keeps the other family out", and `set_switch` refuses to turn it on; only the text in `projects.toml` does.
@@ -625,6 +633,7 @@ stricter first, the looser one last; so a half-done change is on the strict side
 - a message's rule is in the next run's rules after the press, for the whole app, with its history; before the press it isn't;
 - v1's cases of the card, with X029's last case changed;
 - each switch in both directions, with and without the yes, with an old `h`, and with a run going;
+- a run that is just starting is asked once more and never gets its prompt; one that works is ended by the file (`claude.run` in the acceptance test; the same for `agy.run` in the builder's own);
 - an error injected after each write of `strict` on and off leaves an app that is strict;
 - a strict app's check goes to Gemini only with `gemini_checks`, and its build steps never.
 
@@ -672,4 +681,18 @@ What SPEC and the recipe left open, or what this brief changes in them. Please l
 ## Questions for the user
 
 none
+
+---
+
+## Claude's review of Gemini's check (2026-12-26)
+
+Every change was read against the code and tried on the throwaway version, which was brought up to it. Kept as it is, but for these:
+
+1. **Step 36, links in a repository:** `filter="data"` doesn't refuse a link that stays inside the folder. Tried: on Windows it becomes a second copy of the file. Now any link refuses the folder, with a test.
+2. **Step 38, an unknown word for `privacy`:** the check covered the `rules.json` files, not `projects.toml`, and no test had such a word. Both are there now.
+3. **Step 40, a run that is just starting:** between `guard` and `current_run.json` a run could miss the new stop file and go on with the looser rules. `still` closes that, with a test that runs a pretend `claude`.
+4. **Step 39, found on the way:** an app without a copy has no `refresh_copy`, so `guard` would have let a run with the open internet start on an app that had just become strict. `guard` looks at `spec.network` now, with a test.
+5. **Steps 109, 110 and 36:** the order of the locks, and that the second look comes before the first write.
+
+Each of these four tests, and Gemini's two new ones (35, 40), fails when its part is taken out of the throwaway version; all ten files pass on it. The ten files are sealed.
 
