@@ -143,6 +143,11 @@ class Render(Fixture):
         self.assertIn(f"- The propose task for \"a.md\" failed {self.cfg['runs']['max_attempts']} times and is skipped", text)
         self.assertNotIn("b.md", text)
 
+    def test_guesses_that_failed_are_not_named(self) -> None:
+        """E77: an idea whose guesses used up their tries goes on without them, so no line says it is skipped."""
+        runs.set_tries(self.ctx, "wishes:idea-0123456789", self.cfg["runs"]["max_attempts"])
+        self.assertNotIn("idea-0123456789", self.page())
+
     def test_the_flows_parts_are_added_as_they_are(self) -> None:
         """Z06: each section the flows give follows the engine's parts, blank line between."""
         text = self.page(sections=["## Approved work\n\n- one\n", "## Inbox\n\nnone"])

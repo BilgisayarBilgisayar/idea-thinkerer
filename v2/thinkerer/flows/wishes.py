@@ -284,11 +284,16 @@ def _decided(p: Point) -> Point:
     return replace(p, state="settled", source="decided", answer={"option": option})
 
 
+def _unasked(p: Point) -> Point:
+    """An open point the user won't be asked now: one of `ALWAYS_ASKED` waits for the guide book, any other is
+    decided."""
+    return replace(p, state="later") if p.kind in ALWAYS_ASKED else _decided(p)
+
+
 def _capped(points: Sequence[Point]) -> list[Point]:
-    """What doesn't fit among the asked: a point of `ALWAYS_ASKED` waits for the guide book, any other is decided."""
+    """The points with those that don't fit among the asked dealt with."""
     kept = {p.id for p in asked(Wishes("", (), tuple(points), (), False, 0.0))}
-    return [p if p.state != "open" or p.id in kept
-            else replace(p, state="later") if p.kind in ALWAYS_ASKED else _decided(p) for p in points]
+    return [p if p.state != "open" or p.id in kept else _unasked(p) for p in points]
 
 
 def _used_up(ctx: Context, kind: str, cfg: Mapping[str, Any], *, line: str = "", key: str = "") -> bool:
@@ -297,14 +302,14 @@ def _used_up(ctx: Context, kind: str, cfg: Mapping[str, Any], *, line: str = "",
 
 def _waits_for(ctx: Context, key: str, line: str, cfg: Mapping[str, Any]) -> str | None:
     """What the idea waits for before it is written up: "guess" or "lineup" (a run), "answers" (the user), or None:
-    nothing. An idea that names an app, one whose runs used up their tries and one with no guesses wanted wait for
-    nothing, as in v1."""
-    if not cfg["wishes"]["guesses"] or proposal.apps_named(ctx, line) or _used_up(ctx, "wishes", cfg, key=key):
+    nothing. An idea that names an app and one with no guesses wanted wait for nothing, as in v1. Used-up tries stop the
+    runs only: before the line-up the idea is written as in v1, after it its questions still wait."""
+    if not cfg["wishes"]["guesses"] or proposal.apps_named(ctx, line):
         return None
     w = load(ctx, key)
     run = next_run(w, cfg)
     if run in ("guess", "lineup"):
-        return run
+        return None if _used_up(ctx, "wishes", cfg, key=key) else run
     # the pretend user's run comes with step 110; until then its points are asked without it
     return "answers" if w is not None and asked(w) else None
 
@@ -359,8 +364,8 @@ def _words(p: Point) -> str:
 
 
 def points_text(w: Wishes | None) -> str:
-    """For propose.md's {{points}}: what the user said, what was settled, what v2 decided and what is still to be asked,
-    each marked; "" when there is nothing."""
+    """For propose.md's {{points}}: what the user said, what was settled, what v2 decided and what is still the user's
+    to decide, each marked; "" when there is nothing."""
     if w is None:
         return ""
     groups = (
@@ -368,9 +373,10 @@ def points_text(w: Wishes | None) -> str:
         ("v2 knew from their earlier answers:", [p for p in w.points if p.source == "knew"]),
         ("Settled (every guess had it):", [p for p in w.points if p.state == "settled" and p.source is None]),
         ("v2 decided, the user didn't:", [p for p in w.points if p.source == "decided"]),
-        ("The user's to decide, not asked yet (don't decide these):", [p for p in w.points if p.state == "later"]))
+        ("The user's to decide, not asked yet (don't decide these):",
+         [p for p in w.points if p.state in ("later", "open")]))
     body = "\n\n".join(
-        title + "".join(f"\n- {p.text}" + ("" if p.state == "later" else f" -> {_words(p)}") for p in found)
+        title + "".join(f"\n- {p.text}" + (f" -> {_words(p)}" if p.state == "settled" else "") for p in found)
         for title, found in groups if found)
     if not body:
         return ""
@@ -528,7 +534,8 @@ def answer(ctx: Context, key: str, given: Mapping[str, Mapping[str, str]]) -> in
 
 
 def just_write(ctx: Context, key: str) -> int:
-    """Skip the questions: what was answered stays, what was open is decided. It works before there is a file."""
+    """Skip the questions: what was answered stays; what was open is decided, but for `ALWAYS_ASKED`, which waits for
+    the guide book. It works before there is a file."""
     line = _line(ctx, key)
 
     def change(w: Wishes | None) -> tuple[Wishes, str]:
@@ -536,9 +543,10 @@ def just_write(ctx: Context, key: str) -> int:
             if line is None:
                 raise ValueError("there is no such idea")
             w = _new(ctx, line)
-        points = tuple(_decided(p) if p.state == "open" else p for p in w.points)
-        decided = [_in_words(new) for new, old in zip(points, w.points) if old.state == "open"]
-        return replace(w, points=points, skipped=True), "\n\n".join(["Just write it.", *decided])
+        points = tuple(_unasked(p) if p.state == "open" else p for p in w.points)
+        words = [f"Asked again before it is built: {new.text}" if new.state == "later" else _in_words(new)
+                 for new, old in zip(points, w.points) if old.state == "open"]
+        return replace(w, points=points, skipped=True), "\n\n".join(["Just write it.", *words])
 
     return _by_the_user(ctx, key, f"Just write it: {(line or 'an idea')[:TITLE_CHARS]}", change)
 

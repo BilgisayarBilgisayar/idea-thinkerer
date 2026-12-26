@@ -122,7 +122,7 @@ class Problems:
             add(f"data-{copy.app}-{copy.where}", "data_in_copy", copy.app, app=copy.app, where=copy.where,
                 files=files)
         for key, n in runs.attempts(ctx).items():                                              # E16
-            if n >= ctx.config["runs"]["max_attempts"]:
+            if n >= ctx.config["runs"]["max_attempts"] and runs.holds_up(key):
                 kind, _, what = key.partition(":")
                 what = what[:SHOWN_WHAT]
                 add(f"failed-{key}", "failed_twice", what, kind=kind, what=what, n=str(n))

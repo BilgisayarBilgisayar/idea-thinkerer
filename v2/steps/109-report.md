@@ -1,7 +1,7 @@
 # Step 109 report: Guesses and open points
 
 ## Built
-- `flows\wishes.py` (new, 600 lines against the brief's "about 330"): the dataclasses and `load`, `parse_guess`,
+- `flows\wishes.py` (new, 608 lines against the brief's "about 330"): the dataclasses and `load`, `parse_guess`,
   `parse_lineup`, `next_run`, `asked`, the phases `guess` and `lineup` (registered at import), `answer`, `just_write`,
   `points_text`, `known`, and the flow "wishes" with its stage `idea_points`.
 - `prompts\guess.md` and `lineup.md` (new). `propose.md` has `{{points}}`; `proposal_template.md`'s "Before you decide"
@@ -14,6 +14,8 @@
 - Tests: `v2\tests\test_wishes.py` (new). Existing tests changed because the rule they test changed: `test_main.py` and
   `test_api.py` (15 kinds, was 14), `test_config.py` (GOOD and BAD for `count_to_9`), `test_phases.py`
   (`points=""`), `test_proposal.py` (`guesses = 0` in its setup). The brief names all but `test_api.py`.
+- After the step (the conductor's rulings): `flows\wishes.py` as under Calls; `store\runs.py` has `holds_up`, which
+  `flows\needs.py` and `engine\status.py` ask; new tests in `test_wishes.py`, `test_needs.py` and `test_status.py`.
 
 ## Calls I made
 - An idea holds one of the `max_open_proposals` places from its line-up (with points) until it is written, so also
@@ -27,21 +29,23 @@
 - "You decide" stores the option v2 takes (pretend user's, else most guesses, else first), source `decided`.
 - The points reach `propose` in a code block, with a sentence saying they are about the app only.
 - A point with one option that not every guess gave (4 of 5) is open, and is asked with that one option.
+- Settled by the conductor after the step: Just write it never decides an open point of `ALWAYS_ASKED`. It becomes
+  `later` and the guide book asks it; the timeline says "Asked again before it is built: ..." for each. "You decide" on
+  such a point stays, as the user's own press.
+- Settled by the conductor after the step: `points_text` also lists points still `open`, as the user's to decide, so
+  none is lost silently.
+- Settled by the conductor after the step: used-up tries of an idea's runs stop the guessing only. After the line-up its
+  questions still wait for answers; before it, it is written as in v1. Step 110 makes no `pretend` task once they are
+  used up.
+- Settled by the conductor after the step: used-up `wishes:` tries aren't listed as skipped, in Needs you or in
+  STATUS.md. The run records and the log show the failure.
+- Settled by the conductor after the step, without a change: an edit of an idea removes its answers (the web step whose
+  action records an edit declares the wishes paths); Do it now on such an idea, a hold on `propose:*` and the guesses not
+  seeing attachments go to later briefs or the group check.
 
 ## Doubts
-- safety: Just write it decides open money, privacy, deleting, installing, reach and irreversible points too, as item 7
-  of the brief says ("what was open is `decided`"). E77 says such points are never auto-decided. It is the user's press,
-  and the proposal is told to name them; if they should become `later` instead, it is one line in `just_write`.
-- safety: an edit of an idea removes its answers, as the brief says. They stay in `ideas\`'s git history once
-  committed. The web step that makes the edit an action must declare the wishes paths, or Take it back restores the
-  line without them.
-- A guess or line-up that failed twice leaves `wishes:<key>` in `attempts.json`. Needs you then says the task "is
-  skipped until someone looks at it", though the idea is written the old way, and the line never goes by itself.
-- "Do it now" for a new-app idea that still needs guesses has to start kind `wishes`; `--only propose` finds no task.
-  A hold on `propose:*` does not hold the guesses.
-- The guesses don't see the idea's attachments (item 4 doesn't give them), so a point may ask what one of them answers.
 - Not looked up (RECIPE 20.4): whether Claude Code loads `CLAUDE.md` or memory into a run in `state\wishes\`. The
-  guesses would get the same extra text each, not each other's answers.
+  guesses would get the same extra text each, not each other's answers. The conductor noted it for the first real runs.
 
 ## Caught before green
 - My own test of `points_text` looked for "v2 decided" and found it in the introducing sentence first: a test bug.
@@ -49,6 +53,7 @@
 - 15 tests of `test_proposal.py` failed as the brief foresaw: new-app ideas now wait for guesses. Its setup sets 0.
 - `test_api.py` counted 14 kinds. Only the whole suite found it; the brief's list of tests to change did not have it.
 - The report gate failed on this report's stub (expected).
+- After the step: none unexpected. The six new or changed tests of the rulings failed before the change, as meant.
 
 ## Not tested
 - A real guess or line-up: whether the models keep to the bullet and JSON forms, and what they cost (0.5 and 1 are the

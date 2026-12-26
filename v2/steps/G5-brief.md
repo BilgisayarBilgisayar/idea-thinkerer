@@ -180,7 +180,7 @@ FLOW = ...                              # name "wishes"; the stage "idea_points"
    a strict app's idea be guessed). Guessing follows `next_idea`'s order, one idea at a time, and stops while proposals waiting for a decision **plus ideas waiting for answers** have
    reached `[runs] max_open_proposals`: ten new ideas must not become seventy questions.
 2. **The path is read from the file, never from a state kept beside it** (`next_run`). `skipped`, `[wishes] guesses = 0`, or a run of this idea that has used up its tries: None, and the
-   proposal is written as in v1. Fewer guesses than asked for: `guess`. `not w.lined_up`: `lineup` (using `lined_up` rather than "no points", so a lineup where every point became a
+   proposal is written as in v1. (Used up after the line-up, which only step 110's `pretend` can do: its points are asked without it.) Fewer guesses than asked for: `guess`. `not w.lined_up`: `lineup` (using `lined_up` rather than "no points", so a lineup where every point became a
    suggestion never loops, and `Noted` points added during play in step 110 never skip `lineup`). An open point without `pretend`: `pretend` (step 110; until then no task is made for it
    and the points are asked without it). `proposal.waits_for_answers` is true while `next_run` gives something or `asked` isn't empty. If `wishes\<key>.json` exists and is unreadable
    JSON, `load` returns `None` without writing; every writer (`settle`, `answer`, `just_write`, `change_answer`) runs under `ctx.lock(f"wishes-{key}")` and calls `files.set_aside`
@@ -209,7 +209,7 @@ FLOW = ...                              # name "wishes"; the stage "idea_points"
    answers in words). `given` is `{"p2": {"option": "a"}}`, `{"option": "decide"}` for "You decide", or `{"text": "..."}` in the user's own words (1 to 500 non-blank characters).
    Empty `given`, a point that isn't open, or an id, option or text that isn't valid: ValueError, and nothing is written. Points may be answered a few at a time. "You decide" gives
    `source` `decided`. **Just write it** (`just_write`) works even before `wishes\<key>.json` exists (creating it with `skipped=True` and `line` from the inbox), in one journal action
-   returning `seq`; it keeps what was answered, and what was open is `decided`.
+   returning `seq`; it keeps what was answered, and what was open is `decided`, but for `ALWAYS_ASKED`: those become `later` (changed after the step was built, from its builder's safety doubt).
 8. **The stage** `idea_points` (URGENCY place 5) while `asked` isn't empty and nothing is left to run: `"{title}": {count} before it is written up.`, with `{count}` "1 question" or "3 questions", at
    `/idea/{idea}#points`.
 9. **`propose` gets the points** in `{{points}}` (a new placeholder; empty for v1's way): what the user said, what was settled, what v2 decided, each marked. The template's
@@ -271,6 +271,7 @@ WAYS: dict[str, Way]                    # "play" is put in by wishes; a message 
 3. **What counts.** Only points whose `kind` is in `KINDS` (never `ALWAYS_ASKED`, RECIPE 20.7) are recorded in `known.json`. The user's own choice of an option: right when it is the pretend user's. The user's own words: wrong. "You decide", Just write it, a point settled alone, and one answered by playing: nothing.
    `change_answer` refuses an unknown point/option, bad text, or a point that isn't settled with `ValueError`. On a `knew` point it adds one wrong, once per point, and `source` becomes `said`. `known.json` keeps the last `KEPT` of a kind. It is written in the same journal action as the answer, so Take it back undoes both.
    Only `answer` and `change_answer` write it, under `ctx.lock("known")`.
+   **`pretend` fails twice?** The open points are asked without it, the overflow is capped as in step 109's line-up, and nothing is recorded for them in `known.json`.
 4. **Playing** (SPEC 5.14; the name on the button isn't settled). A message with `way: "play"` in its timeline entry, sent with `reply.send(..., way="play")`, in the reply lane with all its gates, limits and tries. `reply` answers in the way of `WAYS`
    only when **every** message it answers has the **same** `way` in `WAYS` (and for `"play"`, only while the idea has no proposal: once one exists it falls back to an ordinary reply); one ordinary message among them makes it an ordinary reply, so that a wish is never lost.
    In `_run_claude`, `way.read` checks the reply's structure (raising `BadReply` if `What you see:` is missing/empty), `way.settle` parses answers against the current `open_points` under `ctx.lock(f"wishes-{key}")`, and `_run_claude` skips `Reply`-only fields (`outcome`, `do_now`) when a `Way` ran.
@@ -666,6 +667,15 @@ What SPEC and the recipe left open, or what this brief changes in them. Please l
 15. **`privacy: strict` in a message's rule or a card is the whole Strict switch,** not only that one setting, so it can't leave Gemini on or the copy as it was.
 16. **What the user attached doesn't stop a strict app's runs.** `guard` looks for data in the code folders; an attachment that the rules mark as data is denied by name, as `reply_reads` does it now.
 17. **Without `hooks`, a reply takes the registry's** (`reply.run`), so there is no way to start one without the last look.
+
+---
+
+## Notes for later briefs (from the reports of G5)
+
+- **The web step that records an edit of an idea (its journal action):** `ideas\wishes\<key>.json` and `ideas\wishes\<key>\` are among its paths, or Take it back brings back the line without its answers (step 109).
+- **Step 70 (Do it now):** on an idea that still needs its guesses the button starts `wishes`, not `propose`. A hold on `propose:*` should say whether it holds the guesses too.
+- **The group check of G5:** the guesses don't see what is attached to an idea, so a point can ask what an attachment answers. Is naming the files in `guess.md` enough?
+- **The first real runs of `guess`** (they are cheap): do the models keep to the form, what does one cost, and does Claude Code read a `CLAUDE.md` of a folder above `state\wishes\` into them?
 
 ---
 

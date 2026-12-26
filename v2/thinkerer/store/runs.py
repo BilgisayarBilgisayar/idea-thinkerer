@@ -401,6 +401,12 @@ def set_tries(ctx: Context, key: str, n: int) -> None:
         files.write_json(_attempts_path(ctx), counts)
 
 
+def holds_up(key: str) -> bool:
+    """Whether a task whose tries are used up stays undone, so the user is told. An idea's guesses don't (`wishes:`): the
+    idea goes on without them."""
+    return not key.startswith("wishes:")
+
+
 def exhausted(ctx: Context, key: str, max_attempts: int) -> bool:
     """True when the key has used all its tries: the queue stops planning it and Needs you says so."""
     return attempts(ctx).get(key, 0) >= max_attempts

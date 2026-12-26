@@ -877,14 +877,16 @@ Propose this on (proposals about an existing app go straight to `propose`, since
   3.3, the rest wait for the guide book's 3.2). Up to `[wishes] drawings_max` (3) visual points get up to four drawings — plain sketches of what
   is on the screen and where, in grey, never a look (looks come last: 8.3) — generated in **one** lightweight run and rendered to PNGs via
   `shots` into `ideas\wishes\<key>\` (served as PNGs only, never raw HTML: 8.1, 8.4). (Built in step 53, with `shots`; until then such a point is
-  asked in words.) The proposal waits for the answers; "Just write it" skips them.
+  asked in words.) The proposal waits for the answers; "Just write it" skips them (a 3.3 point then waits for the guide
+  book).
 - **Play it in words** (a name proposed, not confirmed): a run in the reply lane (5.6, with its no-shell, untrusted-data, strict-app, and
   window/past-pace limits) answers as the app would and writes only its temp reply file. `settle` extracts structured points into
   `wishes\<key>.json` as `said`.
 - `propose` gets the points. The guide run tags every promise `[said]`, `[knew: <from>]`, or `[decided]` (covering plan-added promises such as
   E81/E70 and ideas written without `wishes.json`), and a program sends back a guide with an untagged promise or a `said`/`knew` tag that
   disagrees with `wishes.json` when present (E79).
-- With `guesses = 0`, when the user clicks "Just write it", or when `guess`/`lineup`/`pretend` fails twice (E21), the proposal is written as in v1.
+- With `guesses = 0`, when the user clicks "Just write it", or when `guess`/`lineup` fails twice (E21), the proposal is written as in v1. When `pretend`
+  fails twice, its points are asked without it.
 
 **The pretend user at the final check** (5.5, in `flows\wishes.py` called by `build.py`): beside (never replacing) the other family's final
 check, light or full, a run uses the finished app in Ubuntu's sandbox with the **internet off** (only `localhost` for a page/emulator), on the work copy and

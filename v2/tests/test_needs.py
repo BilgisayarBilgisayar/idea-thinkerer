@@ -132,6 +132,11 @@ class ProblemTests(Ctx):
                          "rules if they aren't data; then the app makes a fresh copy.")
         self.assertEqual(needs.waiting(self.ctx, [problems(copy_data=lambda c: [])]), [])
 
+    def test_guesses_that_failed_are_not_listed(self):
+        """E77: an idea whose guesses used up their tries goes on without them, so nothing of it waits for a look."""
+        runs.set_tries(self.ctx, "wishes:idea-0123456789", 3)
+        self.assertEqual(needs.waiting(self.ctx, [problems()]), [])
+
     def test_failed_tasks(self):
         """E16: a change that failed twice; a long name is cut at 80 characters."""
         runs.set_tries(self.ctx, "execute:" + "n" * 200, 3)

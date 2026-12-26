@@ -296,7 +296,53 @@ class Answering(Base):
         wishes.answer(self.ctx, KEY, {ids[OPENS["text"]]: {"text": "my pieces"}})
         wishes.just_write(self.ctx, KEY)
         points = {p.text: p.source for p in self.stored().points}
-        self.assertEqual(points, {OPENS["text"]: "said", SAVES["text"]: None, COSTS["text"]: "decided"})
+        self.assertEqual(points, {OPENS["text"]: "said", SAVES["text"]: None, COSTS["text"]: None})
+
+    def test_just_write_never_decides_what_is_always_asked(self):
+        """E77: such a point waits for the guide book, and the words say so; "You decide" on it is the user's own."""
+        always = [point(kind, f"{kind}?", ("no", [1, 2]), ("yes", [3, 4, 5])) for kind in wishes.ALWAYS_ASKED]
+        ids = self.lined_up(SAVES, OPENS, *always)
+        wishes.answer(self.ctx, KEY, {ids["money?"]: {"option": "decide"}, ids["privacy?"]: {"text": "nothing leaves"}})
+        seq = wishes.just_write(self.ctx, KEY)
+        waiting = ("deleting?", "installing?", "reach?", "irreversible?")
+        points = {p.text: (p.state, p.source) for p in self.stored().points}
+        self.assertEqual(points, {
+            SAVES["text"]: ("settled", None), OPENS["text"]: ("settled", "decided"), "money?": ("settled", "decided"),
+            "privacy?": ("settled", "said"), **{text: ("later", None) for text in waiting}})
+        self.assertFalse([p for p in self.stored().points if p.state == "later" and p.answer is not None])
+        words = next(e["text"] for e in timeline.read(self.ctx, idea=KEY) if e["seq"] == seq)
+        for text in waiting:
+            self.assertIn(f"Asked again before it is built: {text}", words)
+        self.assertEqual(words.count("Asked again before it is built"), len(waiting))
+        told = wishes.points_text(self.stored())
+        for text in waiting:
+            self.assertGreater(told.index(text), told.index("not asked yet"))
+
+    def test_a_point_still_open_is_not_lost(self):
+        """E77: a proposal written while a point is open is told it is the user's to decide."""
+        self.lined_up()
+        told = wishes.points_text(self.stored())
+        for text in (OPENS["text"], COSTS["text"]):
+            self.assertGreater(told.index(text), told.index("not asked yet"))
+            self.assertNotIn(f"{text} ->", told)
+
+    def test_used_up_tries_stop_the_guessing_only(self):
+        """E77: after the line-up the questions still wait for answers; before it, the idea is written as in v1."""
+        def use_up():
+            runs.set_tries(self.ctx, f"wishes:{KEY}", self.ctx.config["runs"]["max_attempts"])
+
+        def stages():
+            return [wishes.FLOW.stage(self.ctx, t).name for t in wishes.FLOW.things(self.ctx)]
+
+        self.guessed()
+        use_up()                                                        # before the line-up
+        self.assertEqual((self.tasks(), stages(), self.proposing()), ([], [], [PIANO]))
+        runs.set_tries(self.ctx, f"wishes:{KEY}", 0)
+        self.assertTrue(self.settle(self.tasks()[0], block(OPENS, SAVES)).ok)
+        use_up()                                                        # after it
+        self.assertEqual((self.tasks(), stages(), self.proposing()), ([], ["idea_points"], []))
+        wishes.answer(self.ctx, KEY, {"p1": {"option": "a"}})
+        self.assertEqual((stages(), self.proposing()), ([], [PIANO]))
 
     def test_the_proposal_gets_them(self):
         """E77: what the user said, what was settled, what v2 decided and what is still the user's, each marked."""
