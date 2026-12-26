@@ -49,11 +49,23 @@ class PageTests(unittest.TestCase):
         """S047, S048: what you type stays through a refusal, a lost connection and another press."""
         self.ran("app: a sent box is emptied although the new page has another hash", "app: words typed while they are sent stay",
                  "app: words typed for one app never land in another's box", "app: refused, failing or gone",
-                 "app: pressed twice, sent once", "app: words written on words that changed meanwhile are said once, not sent")
+                 "app: pressed twice, sent once", "app: words written on words that changed meanwhile are said once, not sent",
+                 "app: a Windows text that was drawn again under your words is saved once, and stays the new one",
+                 "app: a choice made on an older choice is said once, not sent",
+                 "app: saved while the page is on its way, the box never shows the words from before",
+                 "app: saved, but the page can't be had: the words stay until it can",
+                 "app: words added while another's change came in are still said of when the answer isn't drawn",
+                 "your words: a box is held against what it shows, not against what it was given",
+                 "your words: half a number or date stays, and is told of like any other",
+                 "your words: a select whose options say what is chosen",
+                 "your words: a radio you ticked stays when the page ticks another one")
 
     def test_live(self):
         """Z33, U028, U030: the page follows the server, and drawing again changes only what is different."""
         self.ran("app: a live refresh stops no go and draws over none", "app: no connection, and it comes back",
+                 "app: an island's move is no new page, for the poll, an action, Back and Forward",
+                 "app: an island that moves while the page is on its way stays where it went",
+                 "app: Back to where an island was, once the island is gone, is a page again",
                  "app: started without a connection, the page comes when the server does",
                  "drawing again: what you type stays, the box in hand is not moved, another box starts empty",
                  "drawing again: a box follows the page until you type, and again once you agree with it")
@@ -93,6 +105,7 @@ class PageTests(unittest.TestCase):
                  "board: the data that came while you held a part is drawn when you let go",
                  "board: a mouse let go outside the map before the drag began holds nothing when it comes back",
                  "board: a click on the wall closes the card, and the click after a drag opens none",
+                 "board: a remembered place that is no finite number is none",
                  "board: going inside and out again with motion ends on the board asked for")
 
 

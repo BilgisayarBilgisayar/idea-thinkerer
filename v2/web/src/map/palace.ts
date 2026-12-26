@@ -653,7 +653,9 @@ export function palace(api: LookApi): Look {
       if (!built || (cur.part !== "" && !api.model.has(cur.part)) || (cur.at !== "" && !api.model.has(cur.at))) return;
       const other = sync();
       mark();
-      if (other) glide(400);
+      if (!other) return;
+      if (drag !== null && dragged) run();             // what you hold stays in your hand; the web settles around it
+      else glide(400);
     },
     close: () => {
       closed = true;

@@ -23,6 +23,8 @@ export class FNode {
     this.childNodes.splice(ref === null ? this.childNodes.length : this.childNodes.indexOf(ref), 0, node);
     node.parentNode = this;
     this.doc.moves++;
+    // a ticked radio that comes in unticks the others of its form
+    if (node instanceof FElement) for (const r of [node, ...all(node)]) if (r.type === "radio" && r.checked) r.checked = true;
     return node;
   }
   appendChild(node: FNode): FNode {
@@ -42,6 +44,14 @@ export class FNode {
   }
 }
 
+/** What a real box makes of a value: no "\r", a number or a date or nothing, one line. */
+function shows(tag: string, type: string, value: string): string {
+  if (tag === "TEXTAREA") return value.replace(/\r\n?/g, "\n");
+  if (type === "number") return /^-?\d+(\.\d+)?$/.test(value) ? value : "";
+  if (type === "date") return /^\d{4}-\d\d-\d\d$/.test(value) ? value : "";
+  return ["hidden", "checkbox", "radio"].includes(type) ? value : value.replace(/[\r\n]/g, "");
+}
+
 export class FElement extends FNode {
   readonly tagName: string;
   readonly namespaceURI: string;
@@ -50,6 +60,8 @@ export class FElement extends FNode {
   readonly styles = new Map<string, string>();
   typed: string | null = null;
   ticked: boolean | null = null;
+  picked: FElement | null | undefined = undefined;           // a select's option; undefined: as the attributes say
+  readonly validity = { badInput: false };                   // set by a test: a number or date only half typed
   readonly style = {
     setProperty: (name: string, value: string): void => void this.styles.set(name, value),
     removeProperty: (name: string): void => void this.styles.delete(name),
@@ -79,15 +91,29 @@ export class FElement extends FNode {
     this.listeners.get(type)?.delete(fn);
   }
   get value(): string {
-    return this.typed ?? (this.tagName === "TEXTAREA" ? this.textContent : this.getAttribute("value") ?? "");
+    if (this.tagName === "SELECT") {
+      const options = byTag(this, "option");
+      if (this.picked === null) return "";
+      const by = this.picked !== undefined && options.includes(this.picked) ? this.picked
+        : options.filter((o) => this.picked === undefined && o.hasAttribute("selected")).at(-1) ?? options.find((o) => !o.disabled);
+      return by === undefined ? "" : by.getAttribute("value") ?? by.textContent;
+    }
+    return shows(this.tagName, this.type, this.typed ?? (this.tagName === "TEXTAREA" ? this.textContent : this.getAttribute("value") ?? ""));
   }
   set value(v: string) {
-    this.typed = v;
+    this.validity.badInput = false;
+    if (this.tagName === "SELECT") this.picked = byTag(this, "option").find((o) => (o.getAttribute("value") ?? o.textContent) === v) ?? null;
+    else this.typed = v;
   }
   get checked(): boolean {
     return this.ticked ?? this.hasAttribute("checked");
   }
   set checked(v: boolean) {
+    if (v && this.type === "radio") {
+      let top: FNode = this;
+      while (top.parentNode !== null && (top as FElement).tagName !== "FORM") top = top.parentNode;
+      for (const other of all(top)) if (other.type === "radio" && other.name === this.name) other.ticked = false;
+    }
     this.ticked = v;
   }
   get open(): boolean {
@@ -121,6 +147,7 @@ export class FElement extends FNode {
       if (box.type !== "hidden") {
         box.typed = null;
         box.ticked = null;
+        box.picked = undefined;
       }
     }
   }

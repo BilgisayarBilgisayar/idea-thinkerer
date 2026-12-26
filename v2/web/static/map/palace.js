@@ -624,7 +624,11 @@ export function palace(api) {
                 return;
             const other = sync();
             mark();
-            if (other)
+            if (!other)
+                return;
+            if (drag !== null && dragged)
+                run(); // what you hold stays in your hand; the web settles around it
+            else
                 glide(400);
         },
         close: () => {

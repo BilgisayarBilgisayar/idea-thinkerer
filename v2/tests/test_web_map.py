@@ -54,6 +54,8 @@ class Data(unittest.TestCase):
         self.assertEqual((d["draft"]["after"], d["draft"]["busy"]), (mapview.AFTER_PROJECT, False))
         self.assertEqual(mapview.map_data(changed, None, target="G", kind="build", current="prose")["draft"]["changes"], [])
         self.assertIsNone(mapview.map_data(MAP, None, target="G", kind="build", current=MAP.replace("\n", "\r"))["draft"])
+        named = mapview.map_data(MAP.replace("Map: Garden", "Map: Yard"), None, target="G", kind="build", current=MAP)
+        self.assertEqual(named["draft"]["changes"], ['renamed the map "Garden" to "Yard"'])
 
     def test_too_deep_or_too_long(self):
         """M019: a map deeper than 20 levels or longer than a million characters is its problem, not a crash."""

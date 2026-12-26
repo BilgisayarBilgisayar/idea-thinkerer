@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createApp, type App, type Env, type Page, type Reply } from "../src/app.ts";
-import { el } from "../src/dom.ts";
+import { el, type Child } from "../src/dom.ts";
 import { byName, byTag, fire, newPage, settle, type FElement } from "./dom-fake.ts";
 
 type Answers = (path: URL, init: RequestInit | undefined) => [number, unknown] | null;
@@ -214,6 +214,193 @@ test("app: words written on words that changed meanwhile are said once, not sent
   await fire(form(w), "submit");
   assert.equal((w.posts.at(-1)?.["fields"] as Record<string, unknown>)["line"], "refused");
   assert.equal(w.notice.textContent, "Saved.");
+});
+
+/** A page with one form whose text the server keeps: an action saves what it was sent, as Windows does. */
+async function editing(draw: (saved: string) => Child, first: string): Promise<World & { saved: string }> {
+  let live = 1;
+  const page: Page<{ saved: string; h: string }> = { title: () => "", draw: (v) => el("form", { act: { action: "edit", target: "", fields: {} } },
+    el("input", { type: "hidden", name: "h", value: v.h }), draw(v.saved)) };
+  const w = await open("/activity", { activity: page }) as World & { saved: string };
+  w.saved = first;
+  const answer = (notice: string | null): unknown => ({ page: "activity", view: { saved: w.saved, h: `h${live}` }, side: null, live: String(live),
+    theme: "day", token: "t1", notice, go: null });
+  w.reply = (at, init) => {
+    if (at.pathname.startsWith("/api/view/")) return [200, answer(null)];
+    if (at.pathname !== "/api/act") return null;
+    w.saved = ((JSON.parse(String(init?.body)) as { fields: { text: string } }).fields.text).replaceAll("\n", "\r\n");
+    w.live = String(++live);
+    return [200, answer("Saved.")];
+  };
+  await w.app.go("/activity");
+  return w;
+}
+
+test("app: a Windows text that was drawn again under your words is saved once, and stays the new one", async () => {
+  const w = await editing((saved) => el("textarea", { name: "text", value: saved }), "line 1\r\nline 2\r\n");
+  assert.equal(box(w).value, "line 1\nline 2\n");
+  box(w).value = "line 1\nline 2\nline 3";
+  w.live = "again";
+  await w.tick();
+  await fire(form(w), "submit");
+  assert.deepEqual([w.notice.textContent, box(w).value], ["Saved.", "line 1\nline 2\nline 3"]);
+  await fire(form(w), "submit");
+  assert.deepEqual(w.posts.map((p) => (p["fields"] as Record<string, unknown>)["text"]), ["line 1\nline 2\nline 3", "line 1\nline 2\nline 3"]);
+});
+
+test("app: a choice made on an older choice is said once, not sent", async () => {
+  const w = await editing((saved) => el("select", { name: "text" }, ["x", "y", "z"].map((o) => el("option", { value: o, selected: o === saved }, o))), "x");
+  box(w).value = "z";
+  w.saved = "y";
+  w.live = "again";
+  await w.tick();
+  await fire(form(w), "submit");
+  assert.equal(w.posts.length, 0);
+  assert.ok(w.notice.textContent.startsWith("This changed while you were writing"));
+  await fire(form(w), "submit");
+  assert.deepEqual([w.saved, box(w).value, w.notice.textContent], ["z", "z", "Saved."]);
+});
+
+/** `editing`, with the requests that were made, on a page with an island. */
+async function withIsland(): Promise<World & { saved: string; asked: string[] }> {
+  const w = await editing((saved) => [el("input", { type: "text", name: "text", value: saved }), el("div", { island: "map" })], "old line") as World & { saved: string; asked: string[] };
+  w.asked = [];
+  w.hold = (u) => (w.asked.push(u), null);
+  return w;
+}
+const withPlace = { activity: { title: () => "", draw: () => el("div", { island: "map" }), islands: { map: () => ({ update: () => undefined, close: () => undefined }) } } };
+
+test("app: an island's move is no new page, for the poll, an action, Back and Forward", async () => {
+  const w = await open("/activity?tab=map", withPlace);
+  const asked: string[] = [];
+  w.hold = (u) => (asked.push(u), null);
+  w.app.moved("/activity?tab=map&part=a");
+  w.app.moved("/activity?tab=map&part=b");
+  assert.deepEqual(w.history, ["push /activity?tab=map&part=a", "push /activity?tab=map&part=b"]);
+  await w.tick();
+  assert.deepEqual(asked, ["/api/live"]);
+  for (const url of ["/activity?tab=map&part=a", "/activity?tab=map", "/activity?tab=map&part=b"]) {
+    w.url = url;
+    await w.back();
+    await w.tick();
+    await w.app.act("look", "", {});
+    assert.equal(w.posts.at(-1)?.["at"], url);
+  }
+  assert.ok(asked.every((u) => !u.startsWith("/api/view/")), asked.join(" "));
+  w.live = "2";
+  await w.tick();
+  assert.deepEqual(asked.filter((u) => u.startsWith("/api/view/")), ["/api/view/activity?tab=map&part=b"]);
+  await w.app.go("/apps");
+  asked.length = 0;
+  w.url = "/activity?tab=map&part=a";
+  await w.back();                                                // from another page it is a page again
+  assert.deepEqual(asked, ["/api/view/activity?tab=map&part=a"]);
+  w.app.moved("/apps");                                          // and an island that leads elsewhere leads there
+  await settle();
+  assert.equal(w.page.textContent, "All apps");
+});
+
+test("app: an island that moves while the page is on its way stays where it went", async () => {
+  const w = await open("/activity?tab=map", withPlace);
+  for (const start of [() => void (w.live += "1"), () => void (w.url = "/activity?tab=map&in=x")]) {
+    start();
+    const held = gate();
+    w.hold = (u) => (u.startsWith("/api/view/") ? held.wait : null);
+    void w.tick();
+    await settle();
+    w.app.moved("/activity?tab=map&part=a");
+    w.hold = null;
+    held.free();
+    await settle();
+    const asked: string[] = [];
+    w.hold = (u) => (asked.push(u), null);
+    await w.tick();
+    await w.app.act("look", "", {});
+    assert.deepEqual([asked, w.posts.at(-1)?.["at"]], [["/api/live", "/api/act"], "/activity?tab=map&part=a"]);
+    w.url = "/activity?tab=map";
+    await w.back();
+  }
+});
+
+test("app: saved while the page is on its way, the box never shows the words from before", async () => {
+  const w = await withIsland();
+  const seen = (): string[] => [w.notice.textContent, box(w).value];
+  const slow = gate();
+  const old = [200, { page: "activity", view: { saved: "old line", h: "h1" }, side: null, live: "1", theme: "day", token: "t1", notice: null, go: null }] as [number, unknown];
+  const reply = w.reply as Answers;
+  let late = true;                                              // the first view was read before the action, and comes after it
+  w.hold = (u) => (late && u.startsWith("/api/view/") ? slow.wait : null);
+  w.reply = (at, init) => (late && at.pathname.startsWith("/api/view/") ? (late = false, old) : reply(at, init));
+  box(w).value = "new line";
+  w.url = "/activity?tab=map";
+  void w.tick();
+  await settle();
+  await fire(form(w), "submit");
+  assert.deepEqual(seen(), ["Saved.", "new line"]);
+  slow.free();
+  await settle();
+  assert.deepEqual([...seen(), byName(w.page, "h").value], ["Saved.", "new line", "h2"]);
+  await fire(form(w), "submit");
+  assert.equal((w.posts.at(-1)?.["fields"] as Record<string, unknown>)["text"], "new line");
+});
+
+test("app: saved, but the page can't be had: the words stay until it can", async () => {
+  const w = await withIsland();
+  const reply = w.reply as Answers;
+  let failing = true;
+  w.reply = (at, init) => {
+    const said = reply(at, init);
+    if (at.pathname === "/api/act") (said?.[1] as { view: unknown }).view = null;
+    return failing && at.pathname.startsWith("/api/view/") ? [500, { error: "Broken.", why: "failed" }] : said;
+  };
+  box(w).value = "new line";
+  await fire(form(w), "submit");
+  await w.tick();
+  assert.deepEqual([w.notice.textContent, box(w).value, byName(w.page, "h").value], ["Saved.", "new line", "h1"]);
+  failing = false;
+  w.live = "1";                                                 // also when nothing else says that the page is an old one
+  await w.tick();
+  assert.deepEqual([box(w).value, byName(w.page, "h").value], ["new line", "h2"]);
+  w.saved = "theirs";
+  w.live = "later";
+  await w.tick();
+  assert.equal(box(w).value, "theirs");                         // it follows the page again
+});
+
+test("app: words added while another's change came in are still said of when the answer isn't drawn", async () => {
+  const w = await withIsland();
+  const reply = w.reply as Answers;
+  const held = gate();
+  w.hold = (u) => (u === "/api/act" ? held.wait : null);
+  box(w).value = "mine";
+  void fire(form(w), "submit");
+  await settle();
+  box(w).value = "mine and more";
+  w.saved = "theirs";
+  w.live = "later";
+  await w.tick();
+  w.reply = (at, init) => (at.pathname.startsWith("/api/view/") ? [500, { error: "Broken.", why: "failed" }] : at.pathname !== "/api/act" ? null
+    : [200, { ...(reply(at, init)?.[1] as object), view: null }]);
+  held.free();
+  await settle();
+  assert.deepEqual([w.notice.textContent, box(w).value], ["Saved.", "mine and more"]);
+  await fire(form(w), "submit");
+  assert.equal(w.posts.length, 1);
+  assert.ok(w.notice.textContent.startsWith("This changed while you were writing"));
+});
+
+test("app: Back to where an island was, once the island is gone, is a page again", async () => {
+  let there = true;
+  const w = await open("/activity?tab=map", { activity: { ...withPlace.activity, draw: () => (there ? el("div", { island: "map" }) : "no map") } });
+  w.app.moved("/activity?tab=map&part=a");
+  there = false;
+  w.live = "2";
+  await w.tick();
+  const asked: string[] = [];
+  w.hold = (u) => (asked.push(u), null);
+  w.url = "/activity?tab=map";
+  await w.back();
+  assert.deepEqual(asked, ["/api/view/activity?tab=map"]);
 });
 
 test("app: refused, failing or gone", async () => {

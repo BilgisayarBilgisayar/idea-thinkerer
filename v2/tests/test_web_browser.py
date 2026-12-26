@@ -97,6 +97,78 @@ drive().catch((e) => { saw.error = String(e); }).finally(() => {
 });
 """
 
+# One form with every kind of box, most of them given a value that the browser cleans or that isn't there.
+WORDS_PAGES = r"""
+import { el } from "./dom.js";
+const button = (id, fields) => el("button", { id, type: "button", act: { action: "theirs", target: "", fields } }, id);
+export const pages = { app: { title: () => "", draw: (v) => [el("p", { id: "count" }, String(v.count)), button("again", {}),
+  button("choice", { one: "y" }), button("radio", { pick: "c" }), button("empty", { number: "" }),
+  el("form", { id: "f", act: { action: "save", target: "", fields: {} } }, el("input", { type: "hidden", name: "h", value: v.h }),
+    el("textarea", { name: "text", value: v.text }), el("input", { type: "text", name: "line", value: v.line }),
+    el("input", { type: "number", name: "number", value: v.number }), el("input", { type: "date", name: "date", value: v.date }),
+    el("select", { name: "one" }, ["x", "y", "z"].map((o) => el("option", { value: o, selected: v.one === o }, o))),
+    el("select", { name: "gone", value: v.gone }, ["x", "y", "z"].map((o) => el("option", { value: o }, o))),
+    ["a", "b", "c"].map((r) => el("p", { key: r }, el("input", { type: "radio", name: "pick", value: r, checked: v.pick === r }))),
+    el("button", { id: "save", type: "submit" }, "Save"))] } };
+export const side = null;
+
+const $ = (id) => document.getElementById(id);
+const saw = {};
+const until = async (what, true_) => {
+  for (let i = 0; i < 400; i++) { if (true_()) return; await new Promise((r) => setTimeout(r, 5)); }
+  throw new Error("waited in vain for: " + what);
+};
+const box = (name) => $("f").elements.namedItem(name);
+const boxes = () => Object.fromEntries(["text", "line", "number", "date", "one", "gone", "pick"].map((n) => [n, box(n).value]));
+let count = 0;
+const press = async (id) => {
+  $(id).click();
+  count++;
+  await until(`${id} ${count}`, () => $("count").textContent === String(count));
+  await new Promise((r) => setTimeout(r, 20));
+};
+const refused = () => { $("save").click(); return $("notice").textContent; };
+
+async function drive() {
+  await until("the page", () => $("count") !== null);
+  saw.first = boxes();
+  box("text").focus();
+  box("text").setSelectionRange(99, 99);
+  document.execCommand("insertText", false, "line 3");
+  box("line").value = "mine"; box("number").value = "7"; box("date").value = "2026-02-02"; box("one").value = "z"; box("gone").value = "y";
+  $("f").querySelector("[value=b]").click();
+  saw.mine = boxes();
+  await press("again");
+  saw.again = boxes();
+  await press("save");
+  saw.saved = boxes();
+  saw.notice = $("notice").textContent;
+  await press("save");
+  saw.twice = boxes();
+
+  box("one").value = "x";
+  await press("choice");
+  saw.choice = [box("one").value, refused()];
+  box("one").value = "y";
+  await press("again");
+  $("f").querySelector("[value=a]").click();
+  await press("radio");
+  saw.radio = [box("pick").value, refused()];
+  await press("empty");
+  box("number").focus();
+  document.execCommand("insertText", false, "-");
+  saw.half = [box("number").validity.badInput];
+  await press("again");
+  saw.half.push(box("number").validity.badInput);
+}
+drive().catch((e) => { saw.error = String(e?.stack ?? e); }).finally(() => {
+  const out = document.createElement("pre");
+  out.id = "saw";
+  out.textContent = JSON.stringify(saw);
+  document.body.appendChild(out);
+});
+"""
+
 MAP = ("# Map: Films\n\n## Parts\n- lib: Library | your films\n- dl: Downloads | gets each file\n  - engine: Engine | resumes\n"
        "  - rules: Rules | quiet hours\n\n## Connections\n- lib -> engine: sends what to get\n")
 
@@ -274,6 +346,26 @@ async function drive() {
     click($(`[data-look-pick="${look}"]`));
     await until(look, () => $(`.mp-stage.look-${look} ${part}`) !== null);
     saw.looks.push([look, document.querySelectorAll(`.mp-stage ${part}`).length, $(".mp-stage").classList.contains("plain")]);
+    if (look !== "palace") continue;
+    // and a part comes while a card is in your hand; Edge without a window draws no frames of its own
+    const real = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = (fn) => setTimeout(() => fn(performance.now()), 16);
+    const held = () => $('.mcard[data-id="lib"]');
+    mouse(held(), "pointerdown", 300, 300);
+    mouse(held(), "pointermove", 340, 330);
+    const at = () => { const r = held().getBoundingClientRect(); return [r.left, r.top]; };
+    mouse(held(), "pointermove", 500, 380);
+    const early = $('.mcard[data-id="late"]') === null;
+    await until("the new part", () => $('.mcard[data-id="late"]') !== null);
+    saw.held = [early];
+    for (let i = 1; i < 6; i++) {
+      const was = at();
+      mouse(held(), "pointermove", 500 + 20 * i, 380);
+      await new Promise((r) => setTimeout(r, 40));
+      saw.held.push(i === 1 || Math.abs(at()[0] - was[0] - 20) < 2);       // it goes where your hand goes
+    }
+    mouse(held(), "pointerup", 700, 480);
+    globalThis.requestAnimationFrame = real;
   }
   done();
 }
@@ -341,11 +433,65 @@ class InEdge(unittest.TestCase):
         self.assertNotIn("Content Security Policy", said)
         self.assertNotRegex(said, r"CONSOLE.*(Uncaught|SyntaxError|TypeError)")
 
+    def test_words_on_a_page_drawn_again(self):
+        """S047, U028: in a real browser, what you typed over a text with Windows' line ends (or any value the browser cleans)
+        is saved and stays, and a choice made on an older one is said, not sent."""
+        now = {"count": 0, "text": "line 1\r\nline 2\r\n", "line": "a\r\nb", "number": "about 5", "date": "2026-1-5", "one": "x", "gone": "none",
+               "pick": "a"}
+        posted = []
+
+        def theirs(ctx, target, fields):
+            now.update(fields, count=now["count"] + 1)
+            return site.Done("")
+
+        def save(ctx, target, fields):
+            posted.append({k: v for k, v in fields.items() if k != "h"})
+            now.update(posted[-1], text=fields["text"].replace("\n", "\r\n"), count=now["count"] + 1)
+            return site.Done("Saved.")
+
+        made = site.Site(views={"app": lambda ctx, query: {**now, "h": f"h{now['count']}"}}, actions={"theirs": theirs, "save": save},
+                         attach={}, live=lambda ctx: "1")
+        with support.temp_root() as root:
+            for name in ("ideas", "projects/Demo", "state"):
+                (root / "data" / name).mkdir(parents=True)
+            (root / "data" / "projects" / "Demo" / "app.json").write_text(
+                json.dumps({"name": "Demo", "title": "Demo", "kind": "built_here"}), encoding="utf-8")
+            shutil.copytree(STATIC, root / "static")
+            (root / "static" / "pages.js").write_text(WORDS_PAGES, encoding="utf-8")
+            running = server.make_server(lambda: Context.load(str(root / "data"), env={}), port=0, site=made, static=root / "static")
+            thread = threading.Thread(target=running.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+            thread.start()
+            try:
+                page, said = in_edge(f"http://127.0.0.1:{running.server_address[1]}/app/Demo")
+            finally:
+                running.shutdown()
+                running.server_close()
+                thread.join(5)
+        found = re.search(r'<pre id="saw">(.*?)</pre>', page, re.S)
+        self.assertIsNotNone(found, page[-1500:] + said[-1500:])
+        saw = json.loads(unescape(found[1]))
+        self.assertNotIn("error", saw)
+        self.assertEqual(saw["first"], {"text": "line 1\nline 2\n", "line": "ab", "number": "", "date": "", "one": "x", "gone": "", "pick": "a"})
+        mine = {"text": "line 1\nline 2\nline 3", "line": "mine", "number": "7", "date": "2026-02-02", "one": "z", "gone": "y", "pick": "b"}
+        self.assertEqual([saw[k] for k in ("mine", "again", "saved", "twice")], [mine] * 4)
+        self.assertEqual((saw["notice"], posted), ("Saved.", [mine, mine]))
+        for what, choice in (("choice", "x"), ("radio", "a")):
+            self.assertEqual(saw[what][0], choice)
+            self.assertTrue(saw[what][1].startswith("This changed while you were writing"), saw[what])
+        self.assertEqual(saw["half"], [True, True])
+        self.assertNotIn("Content Security Policy", said)
+        self.assertNotRegex(said, r"CONSOLE.*(Uncaught|SyntaxError|TypeError)")
+
     def test_a_map_in_use(self):
         """M023, M024, U028: in a real browser the map is dragged and zoomed, goes into a part and back without a reload,
         closes its card with Escape, and keeps what you type while its data comes again."""
         version = [0]
         posted = []
+        asked = []
+
+        def app(ctx, query):
+            asked.append(dict(query))
+            return {"map": data()}
 
         def data():
             text = MAP.replace("Rules |", f"Manners {version[0]} |" if version[0] else "Rules |")
@@ -360,7 +506,7 @@ class InEdge(unittest.TestCase):
             posted.append(("edit", dict(fields)))
             return site.Done("Kept.")
 
-        made = site.Site(views={"app": lambda ctx, query: {"map": data()}}, actions={"map.look": look, "map.edit": edit}, attach={},
+        made = site.Site(views={"app": app}, actions={"map.look": look, "map.edit": edit}, attach={},
                          live=lambda ctx: "1")
         first = data()["h"]
         with support.temp_root() as root:
@@ -393,6 +539,11 @@ class InEdge(unittest.TestCase):
         self.assertEqual(saw["typed"], {"value": "my words", "same": True, "focus": True, "renamed": True, "newHash": True, "open": True})
         self.assertEqual(saw["big"], "fixed")
         self.assertEqual([name for name, _ in posted], ["look", "look", "edit"])
+        # Each action is sent from where you are on the map. (Two on their way at once are followed by one more look.)
+        self.assertEqual({(q["name"], q["tab"]) for q in asked}, {("Demo", "map")})
+        parts = [q.get("part") for q in asked]
+        self.assertEqual(parts, sorted(parts, key=bool))
+        self.assertEqual((parts[0], parts[-2:]), (None, ["engine", "engine"]))
         self.assertEqual({k: posted[2][1][k] for k in ("part", "line")}, {"part": "engine", "line": "my words"})
         self.assertNotEqual(posted[2][1]["h"], first)
         self.assertNotIn("Content Security Policy", said)
@@ -401,10 +552,17 @@ class InEdge(unittest.TestCase):
     def test_the_board_in_use(self):
         """E26, M024: in a real browser a part is dragged, its arrows follow and it stays there after a reload; Enter opens
         it, Go inside opens a board, and each look is picked in turn without a word from the policy."""
-        def app(ctx, query):
-            return {"map": mapview.map_data(BOARD, None, target="Demo", kind="project", look="board")}
+        text = [BOARD]
 
-        made = site.Site(views={"app": app}, actions={"map.look": lambda ctx, target, fields: site.Done("")}, attach={},
+        def app(ctx, query):
+            return {"map": mapview.map_data(text[0], None, target="Demo", kind="project", look="board")}
+
+        def look(ctx, target, fields):
+            if fields["look"] == "palace":
+                text[0] = BOARD.replace("- log:", "- late: Late | came while you held one\n- log:")
+            return site.Done("")
+
+        made = site.Site(views={"app": app}, actions={"map.look": look}, attach={},
                          live=lambda ctx: "1")
         with support.temp_root() as root:
             for name in ("ideas", "projects/Demo", "state"):
@@ -432,6 +590,7 @@ class InEdge(unittest.TestCase):
         self.assertEqual(saw["inside"]["url"], "?tab=map&in=dl")
         self.assertIn("Outside this board, in Films", saw["inside"]["ghost"])
         self.assertEqual([(look, plain) for look, _, plain in saw["looks"]], [("calm", False), ("palace", False), ("board", False)])
+        self.assertEqual(saw["held"], [True] * 6)
         self.assertTrue(all(count >= 4 for _, count, _ in saw["looks"]), saw["looks"])
         self.assertNotIn("Content Security Policy", said)
         self.assertNotRegex(said, r"CONSOLE.*(Uncaught|SyntaxError|TypeError)")

@@ -25,7 +25,7 @@ function browser(app: App, host: Element): Tools {
     doc: app.env.doc,
     reduced: matchMedia("(prefers-reduced-motion: reduce)").matches,
     here: app.env.here,
-    push: app.env.push,
+    push: app.moved,
     onBack: (fn) => listen(window, "popstate", fn),
     onKey: (fn) => listen<KeyboardEvent>(document, "keydown", fn),
     onSize: (fn) => {

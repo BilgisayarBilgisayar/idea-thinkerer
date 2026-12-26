@@ -79,8 +79,15 @@ def back(url: object) -> str:
 
 # ---- what there is ------------------------------------------------------------------------------
 
+def _apps(ctx: Context) -> dict[str, apps.App]:
+    """The apps by name. One that is being approved is there from the moment all is copied into it (`flows/approval.py`):
+    before that its privacy and its files may be missing, and the idea keeps its own page."""
+    return {a.name: a for a in apps.apps(ctx, sync=False)
+            if a.approving is None or a.approving.get("copied") is True}
+
+
 def _app_names(ctx: Context) -> set[str]:
-    return {a.name for a in apps.apps(ctx, sync=False)}
+    return set(_apps(ctx))
 
 
 def _app_page(name: str) -> str:
@@ -96,8 +103,10 @@ def _is_idea(ctx: Context, key: str) -> bool:
 
 def _app_of_idea(ctx: Context, key: str) -> str | None:
     """The app an idea became (by its link, its proposal's folder, or an app's `from`), or None. A proposal about an
-    app names that app and lies in its folder while it still waits, so what isn't approved has moved nowhere."""
-    known = {a.name: a for a in apps.apps(ctx, sync=False)}
+    app names that app and lies in its folder while it still waits, so what isn't approved has moved nowhere. An
+    approval that stopped after the copies still has its link to write and the original, which says PROPOSED, to
+    remove: there the app's own mark says it."""
+    known = _apps(ctx)
     stems = {key}
     linked: str | None = None
     for line, entry in ideas.links(ctx).items():
@@ -111,6 +120,9 @@ def _app_of_idea(ctx: Context, key: str) -> str | None:
             linked = app
         if stem:
             stems.add(stem)
+    for name, a in known.items():
+        if a.approving is not None and (a.approving.get("proposal") in stems or a.approving.get("idea_key") == key):
+            return name
     proposals = [p for p in ideas.load_proposals(ctx) if p.stem in stems]
     if any(p.status != "APPROVED" for p in proposals):
         return None

@@ -495,3 +495,14 @@ The four files are sealed with this commit.
 - **Cost, for PROCESS** (builders, one Sonnet each, no retry): step 62: 220,000 tokens, 8 minutes; 72: 304,000, 17; 77: 51,000 as reported, 15; 78: 365,000, 20. The trial before: 553,000.
 - **What the conductor found after a green step, for CATCHES:** 72: a form outside the page kept its words, a new page didn't start at its top; 77: Save could put an old text over a newer one, what you hadn't saved stood under the map; 78: the two above. All by reading or in pictures and real Edge, none by the sealed tests.
 - **Seen once:** `test_claude.Ends` (step 24) failed in one whole run, as Windows still held a temp folder while the test deleted it.
+
+## After G5's group check (2026-12-26)
+
+The check is `G5-check-C.md`, with the answers at its end. Where a rule above says otherwise, this holds:
+- **Step 62, rules 2 and 4:** an app that is being approved is there from the moment its `approving` says `copied`; until then the idea keeps its page, and from then on it leads to the app, also while the original still says PROPOSED.
+- **Step 62, rule 13:** a link or junction at any part of a path below `static\` is a 404.
+- **Step 72, rule 5:** "what was drawn last" is what the box shows, not what the page gave it. Half a number or date counts as typed, the radios of a form go together, and a choice whose option is gone leaves the select empty and is said.
+- **Step 72, rule 7:** `App` also has `moved(url)`. A form is emptied right before the page is drawn as it is after the action; when it can't be drawn, the page is asked for again and the words stay.
+- **Step 77, rule 1:** `draft` says a changed title too. There is no more request after a move.
+- **For steps 63 and 66:** a list of apps leaves out one that is still being copied (`routes`' rule, not `apps.apps` alone). **For step 73 and later:** no `select multiple` without building its guard first.
+  **For step 75 and later:** an island that changes the address calls `app.moved`, not `env.push`, and follows Back to those places itself.

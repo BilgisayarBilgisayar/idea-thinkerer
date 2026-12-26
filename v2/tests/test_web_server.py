@@ -5,7 +5,9 @@ import contextlib
 import http.client
 import io
 import json
+import os
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -45,9 +47,9 @@ class Served(unittest.TestCase):
             raise RuntimeError("no context")
         return Context.load(str(self.root), env={})
 
-    def serve(self, views=None, actions=None, attach=None) -> None:
+    def serve(self, views=None, actions=None, attach=None, static=None) -> None:
         tables = site.Site(views=views or {}, actions=actions or {}, attach=attach or {}, live=lambda ctx: "7")
-        self.server = server.make_server(self.make, port=0, site=tables, token=TOKEN, static=self.root)
+        self.server = server.make_server(self.make, port=0, site=tables, token=TOKEN, static=static or self.root)
         self.port = self.server.server_address[1]
         thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
         thread.start()
@@ -153,6 +155,59 @@ class Refusals(Served):
         self.assertEqual((status, json.loads(body)["error"]), (404, "This page isn't built yet."))
         self.assertEqual(self.act("note")[0], 404)
         self.assertEqual(self.ask("POST", "/api/attach/app/Piano", b"", "multipart/form-data; boundary=b")[0], 404)
+
+
+    def test_a_header_sent_twice(self):
+        """S044, S045, S047: two Origins or two tokens are refused, in either order: which one counts must never be a question."""
+        ran: list = []
+        self.serve(actions={"a": lambda ctx, target, fields: ran.append(1) or site.Done("x")})
+        own, body = f"http://127.0.0.1:{self.port}", b'{"action": "a"}'
+
+        def ask(origins, tokens) -> tuple[int, str | None]:
+            lines = ["POST /api/act HTTP/1.1", f"Host: 127.0.0.1:{self.port}", "Content-Type: application/json",
+                     f"Content-Length: {len(body)}", *(f"Origin: {o}" for o in origins), *(f"X-Token: {t}" for t in tokens)]
+            with socket.create_connection(("127.0.0.1", self.port), timeout=10) as s:
+                s.sendall("\r\n".join(lines).encode() + b"\r\n\r\n" + body)
+                answer = http.client.HTTPResponse(s)
+                answer.begin()
+                return answer.status, json.loads(answer.read()).get("why")
+
+        self.assertEqual(ask([own], [TOKEN])[0], 200)
+        self.assertEqual(len(ran), 1)
+        for origins in ([own, "http://evil.example"], ["http://evil.example", own], [own, own], []):
+            with self.subTest(origins=origins):
+                self.assertEqual(ask(origins, [TOKEN]), (403, "origin"))
+        for tokens in ([TOKEN, "x"], ["x", TOKEN], [TOKEN, TOKEN], []):
+            with self.subTest(tokens=tokens):
+                self.assertEqual(ask([own], tokens), (403, "token"))
+        self.assertEqual(len(ran), 1)
+
+    def test_no_link_in_static_is_followed(self):
+        """S049, S043: a junction or symlink among the scripts leads nowhere, at any part of the path."""
+        put(self.root / "outside" / "sub" / "leak.js", "leak()")
+        put(self.root / "static" / "map" / "own.js", "own()")
+        links = []
+
+        def linked(name: str, make) -> None:
+            with contextlib.suppress(OSError, subprocess.CalledProcessError):
+                make(self.root / "static" / name)
+                links.append(name)
+
+        if os.name == "nt":
+            for name, to in (("junction", "outside"), ("map/junction", "outside/sub")):
+                linked(name, lambda link, to=to: subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(self.root / to)],
+                                                                check=True, capture_output=True))
+                self.addCleanup(lambda link=self.root / "static" / name: os.path.isjunction(link) and os.rmdir(link))
+        linked("folder", lambda link: link.symlink_to(self.root / "outside", target_is_directory=True))
+        linked("leak.js", lambda link: link.symlink_to(self.root / "outside" / "sub" / "leak.js"))
+        if not links:
+            self.skipTest("this PC lets neither a symlink nor a junction be made: nothing to check")
+        self.serve(static=self.root / "static")
+        self.assertEqual(self.ask("GET", "/static/map/own.js")[0], 200)
+        for name in links:
+            for path in (name, f"{name}/leak.js", f"{name}/sub/leak.js"):
+                with self.subTest(path=path):
+                    self.assertEqual(self.ask("GET", f"/static/{path}")[0], 404)
 
 
 class ErrorLog(Served):

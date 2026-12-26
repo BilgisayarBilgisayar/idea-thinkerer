@@ -2,11 +2,15 @@
 import support  # noqa: F401
 
 import json
+import os
+import subprocess
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from thinkerer.context import Context
-from thinkerer.store import ideas
+from thinkerer.flows import approval
+from thinkerer.store import files, ideas
 from thinkerer.web import routes
 
 LINE = "A chess clock"
@@ -88,6 +92,72 @@ class Moved(Data):
             self.assertIsNone(self.moved(ideas.idea_key(LINE)))
 
 
+class HalfApproved(Data):
+    """An approval that stops where a crash could stop it: at each write and removal, one after the other."""
+
+    def stops_at(self, nth: int) -> bool:
+        """Approve the proposal, but the `nth` write or removal fails, and all after it; False when it didn't get that far."""
+        count = 0
+
+        def counted(real):
+            def one(*args, **kwargs):
+                nonlocal count
+                count += 1
+                if count >= nth:
+                    raise OSError("the disk is gone")
+                return real(*args, **kwargs)
+            return one
+
+        with mock.patch.object(files, "write_bytes", counted(files.write_bytes)), \
+                mock.patch.object(files, "unlink", counted(files.unlink)):
+            try:
+                approval.approve(self.ctx, "clock")
+            except (OSError, files.Locked, ideas.IdeaError):
+                pass
+        return count >= nth
+
+    def test_one_page_at_every_point(self):
+        """U025, S054: while an approval is half done, the idea has its page and the app none, until all is copied into
+        the app; from then on it is the other way round, also with the original still there."""
+        put(self.root / "ideas" / "proposals" / "clock.md", f"# Clock\nStatus: PROPOSED\nInbox-line: {LINE}\n")
+        put(self.root / "ideas" / "inbox.json", json.dumps({LINE: {"proposal": "clock.md", "at": 1}}))
+        put(self.root / "ideas" / "attachments" / "clock" / "a.txt")
+        before = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+        folder = self.root / "projects" / "clock"
+        seen = set()
+        for nth in range(1, 200):
+            got_there = self.stops_at(nth)
+            found = files.read_json(folder / "app.json", {})
+            mark = found.get("approving")
+            state = "none" if not found else "done" if mark is None else "copied" if mark["copied"] else "copying"
+            seen.add(state)
+            if state != "none":
+                self.assertEqual(found["name"], "clock")
+            ready = state in ("copied", "done")
+            for name in (ideas.idea_key(LINE), "clock"):
+                with self.subTest(nth=nth, state=state, name=name):
+                    self.assertEqual(self.moved(name), "/app/clock" if ready else None)
+                    if not ready:
+                        self.assertTrue(routes.there(self.ctx, routes.Address("idea", {"key": name})))
+            with self.subTest(nth=nth, state=state):
+                self.assertEqual(routes.there(self.ctx, routes.Address("app", {"name": "clock"})), ready)
+                self.assertEqual(routes.old(self.ctx, "/project/clock", {}), "/app/clock" if ready else None)
+                self.assertEqual(routes.old(self.ctx, "/work/clock", {}), "/app/clock?tab=work" if ready else "/idea/clock")
+                self.assertEqual(routes.file_of(self.ctx, "/idea/clock/file/attachments/a.txt") is None, ready)
+                self.assertEqual(routes.file_of(self.ctx, "/app/clock/file/attachments/a.txt") is not None, ready)
+            if not got_there:
+                break
+            for path in sorted(self.root.rglob("*"), reverse=True):         # as it was, for the next point
+                if path.is_file() and path not in before:
+                    path.unlink()
+                elif path.is_dir() and not any(path.iterdir()):
+                    path.rmdir()
+            for path, data in before.items():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+        self.assertEqual(seen, {"none", "copying", "copied", "done"})
+
+
 class OldAddresses(Data):
     def test_a_piece_of_works_tabs(self):
         """S054: an old page of a piece of work leads to its app's Work tab, but for the map and About tabs."""
@@ -130,6 +200,34 @@ class MayGoOut(Data):
         put(self.root / "projects" / "thinkerer" / "MANUAL.html", "its own")
         found = routes.manual_of(self.ctx, "/manual/thinkerer")
         self.assertEqual(found.parent.name if found else None, "thinkerer")
+
+    def test_a_manual_that_is_a_link(self):
+        """S049, W021: a manual reached through a link isn't served, whichever part of its path the link is."""
+        put(self.root / "ideas" / "about-me.md", "private")
+        put(self.root / "elsewhere" / "MANUAL.html", "not an app's")
+        put(self.root / "projects.toml", "[projects.Films]\npath = 'C:/made-up'\n")          # an app by this alone
+        put(self.root / "projects" / "Piano" / "MANUAL.html", "its own")
+        self.assertIsNotNone(routes.manual_of(self.ctx, "/manual/Piano"))
+        tried = 0
+        if os.name == "nt":                             # a junction needs no rights; a link to a file does
+            link = self.root / "projects" / "Films"
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(self.root / "elsewhere")],
+                           check=True, capture_output=True)
+            self.addCleanup(lambda: os.path.isjunction(link) and os.rmdir(link))
+            self.assertIn("Films", routes._app_names(self.ctx))
+            self.assertIsNone(routes.manual_of(self.ctx, "/manual/Films"))
+            tried += 1
+        manual = self.root / "projects" / "Piano" / "MANUAL.html"
+        manual.unlink()
+        try:
+            manual.symlink_to(self.root / "ideas" / "about-me.md")
+        except OSError:
+            pass                                        # this PC lets no link to a file be made
+        else:
+            self.assertIsNone(routes.manual_of(self.ctx, "/manual/Piano"))
+            tried += 1
+        if not tried:
+            self.skipTest("this PC lets neither a symlink nor a junction be made: nothing to check")
 
 
 if __name__ == "__main__":

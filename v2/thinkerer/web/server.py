@@ -332,17 +332,18 @@ class Handler(BaseHTTPRequestHandler):
         return answer
 
     def static_file(self, rel: str) -> None:
-        """A script or style of the static folder, by exactly its name (found in the folder's own list)."""
+        """A script or style of the static folder, by exactly its name (found in the folder's own list); no link is
+        followed, at any part of the way."""
         here = self.server.static
         for part in rel.split("/"):
             try:
-                if part not in os.listdir(here):
-                    self.not_found()
-                    return
+                named = part in os.listdir(here)
             except OSError:
+                named = False
+            here = here / part
+            if not named or here.is_symlink() or here.is_junction():
                 self.not_found()
                 return
-            here = here / part
         ctype = TYPES.get(here.suffix)
         if ctype is None or not here.is_file():
             self.not_found()

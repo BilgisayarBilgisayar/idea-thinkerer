@@ -158,7 +158,9 @@ def _draft(current: str, text: str, m: maps.Map | None, kind: Kind, busy: bool) 
     changes: list[str] = []
     if m is not None:
         try:
-            changes = [c["text"] for c in maps.compare(maps.parse(current), m)] or [ONLY_ORDER]
+            old = maps.parse(current)
+            changes = [f"renamed the map \"{old.title}\" to \"{m.title}\""] if old.title != m.title else []
+            changes = changes + [c["text"] for c in maps.compare(old, m)] or [ONLY_ORDER]
         except maps.MapError:
             changes = []
     return {"changes": changes, "after": AFTER_PROJECT if kind == "project" else AFTER_WORK, "busy": busy}

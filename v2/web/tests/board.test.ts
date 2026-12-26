@@ -154,3 +154,12 @@ test("board: going inside and out again with motion ends on the board asked for"
   await settle();
   assert.ok(b.card("b") !== undefined && b.card("c") === undefined);
 });
+
+test("board: a remembered place that is no finite number is none", async () => {
+  const view = map([part("a"), part("b")], []);
+  const plain = await open(view);
+  for (const kept of ['{"a": {"x": 1e999, "y": 0}}', '{"a": {"x": 0, "y": -1e999}}', '{"a": {"x": null, "y": 0}}', '{"a": null}']) {
+    const b = await open(view, { stored: new Map([["map-board:Made:", kept]]) });
+    assert.equal(b.left("a"), plain.left("a"), kept);
+  }
+});

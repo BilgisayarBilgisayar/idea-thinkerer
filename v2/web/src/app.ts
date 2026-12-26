@@ -51,6 +51,7 @@ export interface Env {
 export interface App {
   start(): Promise<void>;
   go(url: string): Promise<void>;
+  moved(url: string): void;                                 // an island shows another place of its page already: its address
   act(action: string, target: string, fields: Fields): Promise<boolean>;
   readonly env: Env;
 }
@@ -64,6 +65,12 @@ const NOT_READ = "The answer couldn't be read. Look at the page before you press
 
 /** What came back: an answer, words why not, or nothing at all. */
 type Came<T> = { kind: "ok"; value: T } | { kind: "no"; words: string; status: number } | { kind: "silent" };
+
+/** An action that was done, while the page doesn't show it yet: its form's words are still in their boxes. */
+interface Sent {
+  readonly form: Element | null;
+  readonly before: readonly Typed[];
+}
 
 // a new entry in the history, the one that is there, or the one that is there under the new address
 type How = "push" | "stay" | "replace";
@@ -125,6 +132,9 @@ export function createApp(env: Env, pages: Partial<Record<string, Page>>, side: 
   let applied = 0;
   let version: string | null = null;  // the live version of what is drawn
   let shown: { at: Address; url: string } | null = null;
+  let moves = 0;                      // how often an island moved
+  const places = new Set<string>();   // where the islands of this page have been: they follow Back there themselves
+  let owed: Sent[] = [];              // done, but the page is still from before
   let polling = false;
   const sending = new Set<string>();
   const islands = new Map<Element, Island | null>();
@@ -171,6 +181,7 @@ export function createApp(env: Env, pages: Partial<Record<string, Page>>, side: 
     for (const [host, island] of islands) {
       if (keep.has(host)) continue;
       islands.delete(host);
+      places.clear();
       try {
         island?.close();
       } catch { /* a page's own code */ }
@@ -250,6 +261,25 @@ export function createApp(env: Env, pages: Partial<Record<string, Page>>, side: 
     if (names.length > 0) await Promise.all(names.map(style));
   }
 
+  const onPage = (element: Element): boolean => upTo(element, env.body).some((n) => n.parentNode === env.body);
+
+  /** Right before the page is drawn as it is after an action: sent words leave their box, unless you changed something
+   *  in it meanwhile. Never earlier, or the box would show the words from before the action again. */
+  function clean({ form, before }: Sent): void {
+    if (form !== null && onPage(form) && !changed(form, before)) forget(form);
+  }
+
+  /** What the page asked for now will show: all that was done before. `giveBack` when it wasn't drawn after all. */
+  function takeOwed(): Sent[] {
+    const due = owed;
+    owed = [];
+    return due;
+  }
+
+  function giveBack(due: readonly Sent[]): void {
+    owed = [...due, ...owed];
+  }
+
   // ---- going somewhere --------------------------------------------------------------------------
 
   /** A wish: the newest one wins. `how`: what the history does when the page is there. */
@@ -257,6 +287,8 @@ export function createApp(env: Env, pages: Partial<Record<string, Page>>, side: 
     const at = address(url);
     if (at === null) return;
     const mine = ++wish;
+    const from = moves;
+    const due = takeOwed();
     let target = url;
     let where = at;
     let hops = 0;
@@ -270,12 +302,11 @@ export function createApp(env: Env, pages: Partial<Record<string, Page>>, side: 
       hops++;
       came = await view(where);
     }
-    if (mine !== wish) return;
-    if (came.kind === "ok") await styles(where);
-    if (mine !== wish) return;
+    if (mine === wish && came.kind === "ok") await styles(where);
+    if (mine !== wish) return giveBack(due);
     settled = mine;
     const first = shown === null;
-    if (came.kind === "silent") return;                      // what is shown stays; the poll tries again
+    if (came.kind === "silent") return giveBack(due);        // what is shown stays; the poll tries again
     const seq = ++asked;
     applied = seq;
     if (how === "push") {
@@ -287,10 +318,18 @@ export function createApp(env: Env, pages: Partial<Record<string, Page>>, side: 
     } else if (hops > 0 || how === "replace") {
       env.replace(target);
     }
+    if (how === "stay" && hops === 0 && moves !== from && shown !== null) {
+      where = shown.at;                                      // an island has moved on meanwhile
+      target = shown.url;
+    } else {
+      places.clear();
+    }
     if (came.kind === "ok") {
+      due.forEach(clean);
       draw(where, target, came.value);
     } else {
       problem(came.words);
+      giveBack(due.filter(({ form }) => form !== null && onPage(form)));
       shown = { at: where, url: target };
       version = null;
       generation++;
@@ -298,35 +337,38 @@ export function createApp(env: Env, pages: Partial<Record<string, Page>>, side: 
     const mark = target.indexOf("#");
     const id = mark < 0 ? "" : segment(target.slice(mark + 1)) ?? "";
     if (how === "push" || (first && id !== "")) env.arrived?.(id);
+    if (owed.length > 0) await refresh();                    // done while this was on its way, so it may not show it
   }
 
   /** The same page again, in place. No wish: it stops nothing, and is dropped when you went elsewhere since. */
   async function refresh(): Promise<void> {
     if (shown === null || settled !== wish) return;
-    const { at, url } = shown;
     const seq = ++asked;
     const then = { wish, generation };
+    const due = takeOwed();
     const still = (): boolean => wish === then.wish && generation === then.generation && seq > applied;
-    const came = await view(at);
-    if (!still() || came.kind === "silent") return;
+    const came = await view(shown.at);
+    if (still() && came.kind === "ok" && came.value.go === null) await styles(shown.at);
+    if (!still() || came.kind === "silent") return giveBack(due);
     if (came.kind === "no") {
       // Gone: its words take the page's place. Anything else leaves the page and your words, and is asked again.
-      if (came.status !== 404) return;
+      if (came.status !== 404) return giveBack(due);
       applied = seq;
       problem(came.words);
+      giveBack(due.filter(({ form }) => form !== null && onPage(form)));
       version = null;
       return;
     }
     if (came.value.go !== null) {
+      giveBack(due);
       await load(came.value.go, "replace");                 // load looks at it, and does nothing if it is no address
       return;
     }
-    await styles(at);
-    if (!still()) return;
     applied = seq;
+    due.forEach(clean);
     // The same place drawn again is no new one: an action on its way still finds it.
     const before = generation;
-    draw(at, url, came.value);
+    draw(shown.at, shown.url, came.value);                  // `shown` is where an island is by now
     generation = before;
   }
 
@@ -341,7 +383,7 @@ export function createApp(env: Env, pages: Partial<Record<string, Page>>, side: 
       if (shown === null) await load(env.here(), "stay");
       else if (address(env.here()) !== null && viewUrl(address(env.here()) as Address) !== viewUrl(shown.at)) await load(env.here(), "stay");
       else if (version === null) version = came.value.live;
-      else if (version !== came.value.live) await refresh();
+      else if (version !== came.value.live || owed.length > 0) await refresh();
     } finally {
       polling = false;
     }
@@ -359,9 +401,9 @@ export function createApp(env: Env, pages: Partial<Record<string, Page>>, side: 
       return false;
     }
     sending.add(press);
-    let heard = false;
+    let told = false;
+    const sent: Sent = { form, before: form === null ? [] : typed(form) };
     try {
-      const before: Typed[] = form === null ? [] : typed(form);
       const then = { wish, generation, settled: settled === wish };
       const seq = ++asked;
       say("");
@@ -374,7 +416,7 @@ export function createApp(env: Env, pages: Partial<Record<string, Page>>, side: 
         say(NOT_SENT);
         return false;
       }
-      heard = true;
+      told = true;
       if (came.kind === "no") {
         say(came.words);
         await refresh();                      // a fresh hash and token; what you typed stays
@@ -383,23 +425,22 @@ export function createApp(env: Env, pages: Partial<Record<string, Page>>, side: 
       const answer = came.value;
       token = answer.token;
       if (answer.notice !== null) say(answer.notice);
-      // Sent words leave their box, unless you changed something in it meanwhile.
-      if (form !== null && upTo(form, env.body).some((n) => n.parentNode === env.body) && !changed(form, before)) forget(form);
-      if (!then.settled || wish !== then.wish || generation !== then.generation || shown === null) return true;
-      if (answer.go !== null) {
-        if (address(answer.go) !== null) await load(answer.go, "push");
-      } else if (answer.view === null || seq < applied) {
-        await refresh();
-      } else {
-        const { at, url } = shown;
-        await styles(at);
-        if (wish !== then.wish || generation !== then.generation) return true;
+      const here = (): boolean => then.settled && wish === then.wish && generation === then.generation;
+      const drawable = (): boolean => here() && answer.go === null && answer.view !== null && seq > applied;
+      if (shown !== null && drawable()) await styles(shown.at);
+      if (shown !== null && drawable()) {
         applied = seq;
-        draw(at, url, answer);
+        clean(sent);
+        draw(shown.at, shown.url, answer);
+        return true;
       }
+      owed.push(sent);
+      if (shown !== null && here() && answer.go !== null && address(answer.go) !== null) await load(answer.go, "push");
+      else await refresh();
+      told = !owed.includes(sent);
       return true;
     } finally {
-      if (heard && form !== null) uncross(form);       // its own answer changed it, or the refusal has said so
+      if (told && form !== null) uncross(form);        // its own answer changed it, or the refusal has said so
       sending.delete(press);
     }
   }
@@ -443,7 +484,10 @@ export function createApp(env: Env, pages: Partial<Record<string, Page>>, side: 
   function back(): void {
     const at = address(env.here());
     if (at === null) return;
-    if (settled === wish && shown !== null && viewUrl(at) === viewUrl(shown.at)) return;       // only the "#..." changed
+    if (settled === wish && shown !== null && (viewUrl(at) === viewUrl(shown.at) || places.has(viewUrl(at)))) {
+      shown = { at, url: env.here() };                       // only the "#..." changed, or the island goes there itself
+      return;
+    }
     say("");
     void load(env.here(), "stay");
   }
@@ -455,6 +499,18 @@ export function createApp(env: Env, pages: Partial<Record<string, Page>>, side: 
       if (address(url) === null) return;
       say("");
       await load(url, "push");
+    },
+    moved(url: string): void {
+      const at = address(url);
+      if (at === null) return;
+      if (shown === null || identity(at) !== identity(shown.at)) {
+        void load(url, "push");                              // another page after all
+        return;
+      }
+      places.add(viewUrl(shown.at)).add(viewUrl(at));
+      moves++;
+      env.push(url);
+      shown = { at, url };
     },
     async start(): Promise<void> {
       env.body.addEventListener("click", (e) => click(e as MouseEvent));

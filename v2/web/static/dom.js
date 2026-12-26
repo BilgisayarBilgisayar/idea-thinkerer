@@ -103,6 +103,7 @@ export function el(tag, attrs, ...children) {
     made.add(tree);
     return tree;
 }
+const half = (node) => node.validity?.badInput === true;
 const drawn = new WeakMap();
 function attrOf(tree, name) {
     for (const [k, v] of Object.entries(tree.attrs))
@@ -119,7 +120,7 @@ function signature(tree) {
     return JSON.stringify([tree.tag, tree.key, ...same]);
 }
 const INPUT_WITHOUT_WORDS = new Set(["checkbox", "radio", "file", "button", "submit", "reset", "image"]);
-/** The value the tree gives a box, or null when the box's value is not ours to set. */
+/** The value the tree gives a box, or null when it gives none: what a select then shows, its options decide. */
 function wantedValue(tree) {
     const tag = tree.tag.toLowerCase();
     const value = attrOf(tree, "value");
@@ -133,12 +134,13 @@ function wantedValue(tree) {
         return null;
     return value === undefined ? "" : textOf(value);
 }
+const typeOf = (tree) => (tree.tag.toLowerCase() === "input" ? String(attrOf(tree, "type") ?? "").toLowerCase() : "");
+/** A box whose one value is watched: words, a number, a date, a choice. */
 function isBox(tree) {
     const tag = tree.tag.toLowerCase();
-    return tag === "input" || tag === "textarea" || tag === "select";
-}
-function isTick(tree) {
-    return tree.tag.toLowerCase() === "input" && ["checkbox", "radio"].includes(String(attrOf(tree, "type") ?? "").toLowerCase());
+    if (tag === "select")
+        return attrOf(tree, "multiple") === undefined; // several choices are no one value
+    return tag === "textarea" || (tag === "input" && !INPUT_WITHOUT_WORDS.has(typeOf(tree)));
 }
 function children(tree) {
     if (tree.tag.toLowerCase() !== "textarea")
@@ -146,48 +148,101 @@ function children(tree) {
     const value = wantedValue(tree) ?? "";
     return value === "" ? [] : [value];
 }
+/** What a new box of this tree shows. An element cleans what it is given (line ends, a number, a date, a choice that
+ *  isn't there), so only an element can say it; the one in the page holds your words, so another one is asked. */
+function shownBy(tree, doc) {
+    const aside = doc.createElement(tree.tag);
+    update(aside, tree, true, doc, []);
+    return aside.value;
+}
+function drawBox(node, record, tree, before, doc) {
+    const want = wantedValue(tree);
+    if (before === null) {
+        if (want !== null)
+            node.value = want;
+        record.value = node.value;
+        record.given = want ?? record.value;
+        return;
+    }
+    const yours = typeOf(tree) !== "hidden" && (before.value !== record.value || before.half);
+    const shown = yours || want === null ? shownBy(tree, doc) : "";
+    const given = want ?? shown;
+    if (!yours || (before.value === shown && !before.half)) {
+        node.value = given;
+        record.value = node.value;
+        record.crossed = false;
+    }
+    else {
+        // a changed `selected` of an option may have moved your choice; one whose option is gone can't be kept
+        if (tree.tag.toLowerCase() === "select" && node.value !== before.value)
+            node.value = before.value;
+        record.crossed ||= given !== record.given || node.value !== before.value;
+        record.value = shown;
+    }
+    record.given = given;
+}
 /** Value, tick and open: set as properties, and only while they still are what was drawn last. */
-function properties(node, record, tree, fresh, before) {
-    if (isTick(tree)) {
-        const want = attrOf(tree, "checked") !== undefined;
-        const follows = fresh || before?.checked === record.checked || before?.checked === want;
+function properties(node, record, tree, before, doc, radios) {
+    const want = attrOf(tree, "checked") !== undefined;
+    if (typeOf(tree) === "radio") {
+        if (before === null)
+            node.checked = false; // or it would untick yours as it comes into the page
+        radios.push({ node, record, want, was: before === null ? null : before.checked });
+    }
+    else if (typeOf(tree) === "checkbox") {
+        const follows = before === null || before.checked === record.checked || before.checked === want;
         if (follows)
             node.checked = want;
         record.crossed = !follows && (record.crossed || want !== record.checked);
         record.checked = want;
     }
-    if (isBox(tree)) {
-        const want = wantedValue(tree);
-        const hidden = String(attrOf(tree, "type") ?? "").toLowerCase() === "hidden";
-        const follows = fresh || hidden || before?.value === record.value || before?.value === want;
-        if (want !== null) {
-            if (follows)
-                node.value = want;
-            record.crossed = !follows && (record.crossed || want !== record.given);
-            record.given = want;
-            record.value = follows ? node.value : want;
-        }
-        else if (tree.tag.toLowerCase() === "select" && follows) {
-            record.value = node.value;
-        }
-        // a changed `selected` of an option may have moved your choice
-        if (!follows && before !== null && tree.tag.toLowerCase() === "select" && node.value !== before.value)
-            node.value = before.value;
-    }
+    if (isBox(tree))
+        drawBox(node, record, tree, before, doc);
     if (tree.tag.toLowerCase() === "details" || record.open !== null || attrOf(tree, "open") !== undefined) {
-        const want = attrOf(tree, "open") !== undefined;
-        if (fresh || before?.open === record.open || before?.open === want)
-            node.open = want;
-        record.open = want;
+        const open = attrOf(tree, "open") !== undefined;
+        if (before === null || before.open === record.open || before.open === open)
+            node.open = open;
+        record.open = open;
+    }
+}
+/** Set the radios of one drawing, group by group: your choice stays, and is crossed when the page chose anew. */
+function choose(radios) {
+    const groups = new Map();
+    for (const radio of radios) {
+        let form = radio.node;
+        while (form.parentNode !== null && form.tagName !== "FORM")
+            form = form.parentNode;
+        const names = groups.get(form) ?? new Map();
+        const name = radio.node.getAttribute("name") ?? "";
+        groups.set(form, names.set(name, [...names.get(name) ?? [], radio]));
+    }
+    for (const group of [...groups.values()].flatMap((names) => [...names.values()])) {
+        const yours = group.find((r) => r.was === true && r.record.checked === false);
+        const drawnBefore = group.find((r) => r.record.checked === true);
+        const wanted = group.find((r) => r.want);
+        const gone = yours === undefined && drawnBefore?.was === false; // you chose another one, which is no more
+        const follows = yours === undefined ? !gone : yours === wanted;
+        const crossed = !follows && (gone || wanted !== drawnBefore || group.some((r) => r.record.crossed));
+        for (const r of group) {
+            if (follows)
+                r.node.checked = r.want;
+            r.record.checked = r.want;
+            r.record.crossed = false;
+        }
+        if (!follows && yours !== undefined)
+            yours.node.checked = true;
+        const teller = yours ?? group[0];
+        if (teller !== undefined)
+            teller.record.crossed = crossed;
     }
 }
 const AS_PROPERTY = new Set(["open"]);
-function update(node, tree, fresh, doc) {
+function update(node, tree, fresh, doc, radios) {
     const record = drawn.get(node) ?? { tree, value: null, given: null, crossed: false, checked: null, open: null, listeners: new Map() };
     drawn.set(node, record);
     const old = fresh ? null : record.tree;
     const control = node;
-    const before = old === null ? null : { value: control.value, checked: control.checked, open: control.open };
+    const before = old === null ? null : { value: control.value, half: half(control), checked: control.checked, open: control.open };
     for (const name of Object.keys(old?.attrs ?? {}))
         if (!(name in tree.attrs) && !AS_PROPERTY.has(name))
             node.removeAttribute(name);
@@ -219,8 +274,8 @@ function update(node, tree, fresh, doc) {
     }
     record.tree = tree;
     if (attrOf(tree, "data-island") === undefined)
-        reconcile(node, children(tree), doc); // an island's children are its own
-    properties(control, record, tree, fresh, before);
+        reconcile(node, children(tree), doc, radios); // an island's children are its own
+    properties(control, record, tree, before, doc, radios);
 }
 function create(tree, parent, doc) {
     const above = parent;
@@ -249,7 +304,7 @@ function arrange(parent, wanted, doc) {
     place(wanted.slice(0, at), parent.firstChild);
     place(wanted.slice(at + 1), held.nextSibling);
 }
-function reconcile(parent, wanted, doc) {
+function reconcile(parent, wanted, doc, radios) {
     const elements = new Map();
     const texts = [];
     const old = Array.from(parent.childNodes);
@@ -286,7 +341,7 @@ function reconcile(parent, wanted, doc) {
             return found;
         }
         const node = found ?? create(child, parent, doc);
-        update(node, child, found === undefined, doc);
+        update(node, child, found === undefined, doc, radios);
         return node;
     });
     arrange(parent, nodes, doc);
@@ -295,7 +350,9 @@ function reconcile(parent, wanted, doc) {
 export function mount(host, tree, doc) {
     const wanted = [];
     flatten([tree], wanted); // throws before anything is touched
-    reconcile(host, wanted, doc);
+    const radios = [];
+    reconcile(host, wanted, doc, radios);
+    choose(radios);
 }
 function boxes(form) {
     return Array.from(form.elements);
@@ -303,7 +360,7 @@ function boxes(form) {
 /** The boxes of a form as they are now, hidden ones left out. */
 export function typed(form) {
     return boxes(form).filter((b) => b.type !== "hidden")
-        .map((b) => ({ box: b, value: b.value, checked: b.checked }));
+        .map((b) => ({ box: b, value: b.value, half: half(b), checked: b.checked }));
 }
 /** You changed a box since `before` was taken, and not only back to what the page itself shows. */
 export function changed(form, before) {
@@ -313,7 +370,7 @@ export function changed(form, before) {
         const record = drawn.get(now.box);
         if (was === undefined)
             return false;
-        return (now.value !== was.value && now.value !== record?.value) || (now.checked !== was.checked && now.checked !== record?.checked);
+        return (now.value !== was.value && now.value !== record?.value) || (now.half && !was.half) || (now.checked !== was.checked && now.checked !== record?.checked);
     });
 }
 /** The page has other words now for a box you changed: yours were written on the old ones. */
@@ -332,9 +389,15 @@ export function uncross(form) {
 export function forget(form) {
     form.reset();
     const all = boxes(form).map((box) => ({ box, record: drawn.get(box) }));
-    for (const { box, record } of all)
-        if (record !== undefined && record.value !== null)
-            box.value = record.value;
+    for (const { box, record } of all) {
+        if (record === undefined)
+            continue;
+        record.crossed = false;
+        if (record.value === null)
+            continue;
+        box.value = record.value;
+        record.value = box.value;
+    }
     for (const on of [false, true]) { // every tick off before the drawn ones go on: radios untick each other
         for (const { box, record } of all)
             if (record?.checked === on)

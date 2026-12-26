@@ -187,3 +187,116 @@ Checked by **Gemini Neon** (2026-12-26) under E38, `v2\RECIPE.md` (version 1.4) 
 ## Questions for the user
 
 none
+
+---
+
+## Claude's answers (2026-12-26)
+
+By Claude Opus 5.6 (the fixer). M1 to M3 and S1 to S4 are **fixed**, so are N3 and N4; N1 and N2 stay as they are. Each new test was seen to
+fail: on the code before the fix, or with the one line taken out in a throwaway copy. The whole suite after the last change:
+2,662 tests, none bad, 3 skips.
+
+### M1: fixed
+- **What changed** (`dom.ts`, `drawBox` and `shownBy`): your words are held against what the box *shows*, never against what the page gave it.
+  Only an element can say what it makes of a value, so when a box holds your words a second, unseen one is drawn from the same tree and
+  asked. That covers every box that cleans its value: a textarea's line ends (a lone `\r` too), one-line boxes, numbers, dates, and a
+  select whose wanted choice has no option. `forget` also takes over what the box shows after it was set, and ends `crossed`.
+- **Near relatives found:**
+  - **Half a number or date** (`-`, a date without its year) has the value `""`, so it looked untouched and the next drawing wiped it. It counts as
+    your words now (`validity.badInput`).
+  - **Radios:** when the page ticked another one, the browser unticked yours, without a word. The radios of a form are now set together at the end of
+    a drawing (`choose`): yours stays, and the next press says that the page changed.
+- **Tests:** in real Edge with CRLF text, `test_web_browser.py`, `test_words_on_a_page_drawn_again`; in Node, `app.test.ts` "a Windows text that was
+  drawn again under your words is saved once, and stays the new one", and `dom.test.ts` "a box is held against what it shows, not against what it
+  was given", "half a number or date stays, and is told of like any other" and "a radio you ticked stays when the page ticks another one".
+- **Seen to fail:** all of them on the old code. In Edge the box went back to `line 1\nline 2\n` under "Saved.", as the finding says; so did the
+  one-line box, the number, the date and the select without its option.
+
+### M2: fixed
+- **What changed** (`dom.ts`, `drawBox`): a select without a `value` is watched like any other box: what its options choose is what an unseen one
+  drawn from the same tree shows. When the option you chose is gone, the select stays empty (nobody chooses for you) and the next press says so.
+- **Tests:** `app.test.ts` "a choice made on an older choice is said once, not sent", `dom.test.ts` "a select whose options say what is chosen", and the
+  Edge test of M1.
+- **Seen to fail:** all three on the old code: it sent "x" over "y" without a word.
+
+### M3: fixed
+- **What changed:**
+  - **`app.ts`, `App.moved(url)`, new:** an island says that it shows another place of its page. It pushes the address and `shown` knows it, so the poll
+    asks for nothing and an action sends the real `at`. `pages\app.ts` gives it to the stage as its `push`. An address of another page is a real
+    change of page and loads.
+  - **`back`:** Back and Forward to where an island has been on this page only move `shown` (the stage follows them itself). Every other address loads, also once
+    the island is gone or another page was between.
+  - **`refresh` and `load`** draw for the place where the island is by the time the answer comes.
+  - **`send`:** the box is emptied right before the page is drawn as it is after the action, never earlier (`clean`). When the answer can't be drawn, the page is asked
+    for again: at once, or when the load on its way ends, or at the next poll (`owed`). Until then the box keeps your words.
+- **Tests** (`app.test.ts`): "an island's move is no new page, for the poll, an action, Back and Forward", "an island that moves while the page is on its way
+  stays where it went", "Back to where an island was, once the island is gone, is a page again", "saved while the page is on its way, the box never
+  shows the words from before", "saved, but the page can't be had: the words stay until it can", "words added while another's change came in are still
+  said of when the answer isn't drawn". In Edge, `test_a_map_in_use` now looks at the place each action was sent from.
+- **Seen to fail:** the two about saving on the old code, the Edge test too (no `part` in what was asked for). The others with one line out each: `shown` not set,
+  `places` not looked at or not cleared, the older place drawn, no refresh after the load, no poll of what is owed, `uncross` in any case.
+
+### S1: fixed
+- **What changed** (`routes.py`, `_apps`, `_app_of_idea`): an app with `approving` is there only once that says `copied`. From then on its idea leads to it, by the mark
+  itself: the link isn't written yet then, and the original still says PROPOSED. (Without this second half both pages would have stood after `copied`.)
+- **Test:** `test_web_routes.py`, `test_one_page_at_every_point`: a real approval that stops at each of its writes and removals in turn; every time exactly one of the two pages is
+  there, with its files.
+- **Seen to fail:** without the filter, without the mark, and with an app that is there only when all is done.
+
+### S2: fixed
+- **What changed** (`server.py`, `static_file`): a symlink or junction at any part of the path below `static\` is a 404.
+- **Test:** `test_web_server.py`, `test_no_link_in_static_is_followed` (a junction at the top and one inside a folder; symlinks where the PC lets them be made; this one
+  doesn't). **Seen to fail:** without the check.
+
+### S3: fixed, with tests only
+- `test_web_routes.py`, `test_a_manual_that_is_a_link` (an app's folder that is a junction; a linked `MANUAL.html` where the PC lets one be made), and `test_web_server.py`,
+  `test_a_header_sent_twice` (two Origins, two tokens, in both orders, alike, and none).
+- **Seen to fail:** with each of the three rules taken out; for Origin also with the last one counting.
+
+### S4: fixed, with a test only
+- `board.test.ts`, "a remembered place that is no finite number is none" (`1e999`, `-1e999`, `null`). **Seen to fail:** with `typeof … === "number"`.
+
+### N1: not changed
+- `after` runs only when the raw path was exactly `/api/act` or began with `/api/attach/`, and for those `self.path` is the same text.
+
+### N2: not a problem
+- The button says with `aria-pressed` whether it is on, so its name must stay the same: "Back into the page, pressed" would say the opposite. The title is for the mouse.
+
+### N3: fixed for the title
+- `views\map.py`, `_draft`: a changed title is a line of its own (`renamed the map "Garden" to "Yard"`). Test: `test_web_map.py`, `test_drafts`. Seen to fail without it. A draft that differs
+  in empty lines only still says "Only the order of parts changed"; that nothing else changes is true.
+
+### N4: fixed
+- `palace.ts`, `update`: while you hold a card, the web settles around it (`run`) and no glide moves the card. Test: `test_web_browser.py`, `test_the_board_in_use`. Seen to fail on the old code: the
+  card didn't follow the hand for the 400 ms of the glide.
+
+### Doubts
+- **`safety`:** a `select multiple` isn't watched: a choice made on an older one would go out without a word, and only its first choice is sent anyway. No page has one; step 73 or later must not add one
+  without building both.
+- **`safety`:** `static_file` doesn't refuse a `static\` that is itself a link, since the program's own folder may lie behind one. Whoever can replace that folder can replace the program.
+- **`safety`:** "This changed while you were writing" can be said once too often: when the text changed only in what the box doesn't show (line ends, say), or when your own save couldn't be drawn and you had
+  typed on. Nothing is lost by it; one more press sends.
+- While the page can't be fetched after a save, the box keeps the sent words under "Saved.". Pressing again sends them again: an edit is refused or saves the same, a message would be there twice.
+- When an action's answer isn't drawn (you went elsewhere, or two were on their way), there is one more request.
+- Mind palace's frames were tested in Edge with a timer in place of the browser's frames, which it doesn't draw without a window.
+
+### Unit tests that changed
+- No rule of an old test ended. Three tests ask for more than before: `test_a_map_in_use` (the place of each action), `test_the_board_in_use` (a part that comes while you hold a card, N4) and `test_drafts` (the
+  title, N3). `test_web_build.py` names the new page tests.
+- `dom-fake.ts`, the small page of the tests, now cleans values, chooses options and unticks radios as Edge does; the Edge test of M1 holds it to that.
+
+### Sentences these fixes make untrue (for the conductor)
+- **S2-brief, step 62, rule 2:** "the app is one of `apps.apps(ctx, sync=False)` with exactly this name": and not one whose `approving` doesn't say `copied` yet.
+- **S2-brief, step 62, rule 4:** add: an app whose `approving` says `copied` has its idea already, also while the original still says PROPOSED; before `copied` the idea keeps its page.
+- **S2-brief, step 62, rule 13:** add: a link or junction at any part of the path is a 404.
+- **S2-brief, step 72, rule 5:** "only while they still are what was drawn last": as the box shows it, not as the page gave it; half a number or date counts as typed; the radios of a form go together; a choice whose
+  option is gone leaves the select empty and is said.
+- **S2-brief, step 72, rule 7:** `App` also has `moved(url)`. "The form resets to what the new view gives": right before that view is drawn; until then it keeps the words, and a page that couldn't be drawn is asked
+  for again. "A slow page or action never draws over the one you went to since" still holds: it asks for the page you are on.
+- **S2-brief, step 77, rule 1:** `draft` has a line for a changed title before `maps.compare`'s.
+- **S2-brief, "Settled after each step", step 77:** "one more request after a move" is no longer so.
+
+### For the conductor
+- **Steps 63 and 66:** a list of apps made with `apps.apps` alone would show an app that is still being copied, with a link that is a 404. Use `routes`' rule there too.
+- **Step 75 and later:** an island that changes the address itself calls `app.moved`, not `env.push`, and must follow Back to those places itself.
+- Nothing here needs the user.
