@@ -151,12 +151,20 @@ class Damage(Bed):
         r = v1.V1(self.root)
         self.assertEqual([(p.name, p.strict) for p in r.projects()], [("old-app", True)])
         self.assertEqual([p.path for p in r.problems], ["projects.toml"])
-        self.put("projects.toml", "[projects]\nodd = 3\n[projects.a]\nprivacy = 1\n[projects.b]\nprivacy = \" STRICT \"\n"
-                                  "[projects.c]\nprivacy = \"normal\"\n[projects.d]\npath = 4\n")
+        self.put("projects.toml", "projects = 3\n")
+        r = v1.V1(self.root)
+        self.assertEqual([(p.name, p.strict) for p in r.projects()], [("old-app", True)])
+        self.assertEqual([p.path for p in r.problems], ["projects.toml"])
+        self.put("projects.toml", "\ufeff[projects]\nodd = 3\n[projects.a]\nprivacy = 1\n[projects.b]\nprivacy = \" STRICT \"\n"
+                                  "[projects.c]\nprivacy = \"normal\"\n[projects.d]\npath = 4\n[projects.Old-App]\nprivacy = \"strict\"\n")
         r = v1.V1(self.root)
         self.assertEqual({p.name: p.strict for p in r.projects()},
-                         {"odd": True, "a": True, "b": True, "c": False, "d": False, "old-app": False})
+                         {"odd": True, "a": True, "b": True, "c": False, "d": False, "Old-App": True})
         self.assertEqual({p.path for p in r.problems}, {"projects.toml"})
+        self.put("state/keep_going.json", '{"x": NaN}')
+        r = v1.V1(self.root)
+        self.assertEqual(r.json("state/keep_going.json", {}), {})
+        self.assertIn("state/keep_going.json", [p.path for p in r.problems])
 
     def test_links_arent_followed(self):
         """A link inside the folder is a problem said; what it leads to isn't read."""
@@ -231,6 +239,7 @@ class TheFixture(unittest.TestCase):
         self.assertTrue(any(p.name.startswith("idea-") for p in folders))           # and an idea that has no proposal yet
         for folder in folders:
             names = {e["name"] for e in json.loads((folder / "index.json").read_text(encoding="utf-8"))}
+            self.assertGreaterEqual(len(names), 1, folder.name)
             self.assertEqual(names, {p.name for p in folder.iterdir()} - {"index.json", "NOTES.md"})
 
     def test_case_5_a_strict_project(self):
@@ -266,7 +275,7 @@ class TheFixture(unittest.TestCase):
         self.assertTrue((self.root / "state" / "council.json").is_file())
         self.assertIn("base_session", self.js("lab/rain-watcher/item.json"))
         links = self.js("state/inbox.json")
-        gemini = self.raw("ideas/inbox.md").decode("utf-8").split("## Gemini's suggestions\n")[1].split("\n")
+        gemini = self.raw("ideas/inbox.md").decode("utf-8").replace("\r\n", "\n").split("## Gemini's suggestions\n")[1].split("\n")
         self.assertTrue([x for x in gemini if x.startswith("- ") and x[2:] not in links])
         self.assertTrue([x for x in gemini if x.startswith("- ") and x[2:] in links])
         for name in ("MAP.md", "GUIDE.md"):
@@ -300,7 +309,7 @@ class TheFixture(unittest.TestCase):
             self.assertGreater(len(first), 50)
         for path in self.base.rglob("*"):
             if path.is_file() and ".git" not in path.parts:
-                text = (path.relative_to(self.base).as_posix() + path.read_text(encoding="utf-8")).lower()
+                text = (path.relative_to(self.base).as_posix() + path.read_text(encoding="utf-8", errors="replace")).lower()
                 self.assertEqual([n for n in REAL if n in text], [], path)
 
 

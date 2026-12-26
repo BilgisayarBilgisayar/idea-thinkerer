@@ -78,7 +78,7 @@ class Synced: reached: bool; sent: int; heard: int; problems: list[str]
 
 def valid_device(name: str) -> bool                     # DEVICE, and no name Windows reserves (con, prn, aux, nul, com1-9, lpt1-9)
 def new_device(kind: str) -> str                        # "phone-7f3a2c1b"; ValueError when the kind can't start a device name
-def new_id(seconds: float) -> str                       # a ULID: 48 bits of milliseconds, 80 random bits (secrets)
+def new_id(seconds: float) -> str                       # a ULID: 48 bits of milliseconds (clamped to [0, 2**48 - 1]), 80 random bits (secrets); ValueError when not finite
 def stamp(seconds: float) -> str                        # "2027-01-15T08:00:00Z", kept between 1970 and 9999; ValueError when not finite
 def line_of(event: Event) -> str                        # one line without its end; BadEvent when it can't be one
 def parse(line: str, device: str) -> Event              # BadEvent when it isn't an event of that device
@@ -108,7 +108,7 @@ class Replica:
    meeting place at all.
 2. The meeting place has `<meeting>\<app>\devices\<device>.jsonl`, one file per device, which only that device writes. `app` follows the rule for device names; a bad one is a
    ValueError when a meeting place is given.
-3. The meeting folder itself is never made: a drive that isn't there must not become an empty folder. `<app>` and `devices` inside it are made, one level at a time.
+3. The meeting folder itself is never made: a drive that isn't there must not become an empty folder. `<app>` and `devices` inside it are made, one level at a time, and are refused (`reached=False` or a problem, never followed) if either exists as a link, a Windows junction or a non-directory.
 
 **A line**
 
@@ -118,7 +118,7 @@ class Replica:
    `seq` a whole number, not a bool, from 1 to `MAX_SEQ`; `type` 1 to 100 printable characters; `data` an object (missing: `{}`). NaN, Infinity, a number too large for a float (`1e999`)
    and half a character (`"\ud800"`) are refused, wherever they stand. So is nesting too deep to read.
 6. A line counts only when it ends in `\n`. What stands after the last `\n` isn't there yet: no event and no problem. A BOM at the start, `\r\n` and empty lines are fine.
-7. A whole line that is broken is left out and named: `line 7 of phone-1.jsonl is left out: it isn't JSON`. The reason never quotes the line. The lines around it count.
+7. Raw bytes are split on `b"\n"` and each whole line is decoded as UTF-8 on its own, so a non-UTF-8 line is one broken line and never loses the lines around it. A whole line that is broken is left out and named: `line 7 of phone-1.jsonl is left out: it isn't JSON`. The reason never quotes the line. The lines around it count.
 
 **Writing**
 
@@ -127,20 +127,15 @@ class Replica:
    device. So what is written after hearing something sorts after it, whatever the clocks say. At the last second of 9999 it stays there.
 10. An event that others couldn't read (rule 5, or an extra field with a core field's name) is a BadEvent and leaves nothing behind. A disk that refuses is a JournalError, and
     a journal at home that would pass `MAX_FILE` is one too. After a failed write the next call reads the home journals again, so what is in memory never differs from the disk.
-11. A home journal whose last line has no end (a crash) is mended when it is opened and before it is added to: a last line that is a whole event gets its `\n`, any other is cut
-    off. Only the file's last byte is read to know whether that is needed.
-12. A home journal that is there and can't be read, is a link or is too large is a JournalError at opening: going on would give out numbers twice.
+11. A home journal (this device's or another's) whose last line has no end (a crash) is mended when it is opened and before it is added to — **after** rule 12 has verified it is a regular file, not a link/junction, and within `MAX_FILE`: a last line that decodes as UTF-8 and parses as a whole event (ignoring a trailing `\r` or a BOM on the first line) gets its `\n`, any other is cut off, then flushed and `fsync`ed. Only the file's last byte is read to know whether that is needed.
+12. A home journal (or `home\devices` itself) that is there and can't be read, is a link/junction or a folder, or is over `MAX_FILE` is a JournalError at opening: going on would give out numbers twice. Non-`.jsonl` files in `home\devices\` are ignored; a `*.jsonl` whose name isn't a device name goes in `Journal.problems`.
 
 **Syncing**
 
-13. `sync` hears first, then sends. Without a meeting place, or when its folder isn't there or can't be listed: `reached=False`, nothing else.
-14. **Hears:** for every `*.jsonl` in the folder, its own too (the home folder may have been lost), the raw lines of events that aren't at home yet are added to the
-    home journal of that device. `heard` counts them. **Nothing is ever forgotten** because the meeting copy got shorter.
-15. **Sends:** when the meeting copy of its own journal lacks an event, the whole home journal is written to `<device>.jsonl.tmp` beside it and put in its place with `os.replace`
-    (tried 5 times, 50 ms apart, when Windows refuses). `sent` is the number of events the copy lacked. A failure takes the `.tmp` away and is a problem, not an exception.
-    A copy of its own that can't be opened or is a link isn't written over this time.
-16. Not read, but named in `problems`: a `*.jsonl` whose name isn't a device name (a sync program's conflict copy: rule below), a link, a folder, a file over `MAX_FILE`, a file
-    that can't be opened. The others go on. Names without `.jsonl` at the end are ignored in silence.
+13. `sync` hears first, then sends. Without a meeting place, or when its folder isn't there, isn't a directory or can't be listed: `reached=False`, nothing else.
+14. **Hears:** for every `*.jsonl` in the folder, its own too (the home folder may have been lost), the raw lines of events that aren't at home yet — with any leading BOM from line 1 dropped and `\r\n` normalised to `\n` — are added to the home journal of that device (mending a cut tail first, flushed and `fsync`ed). Before appending, check that the home journal won't pass `MAX_FILE`: a line that would pass it is left out with a problem in `Synced.problems` so the home journal never becomes unreadable at next opening. An `OSError` while writing at home is a problem (not an exception) and marks memory to re-read from disk on the next call. `heard` counts the events added. **Nothing is ever forgotten** because the meeting copy got shorter.
+15. **Sends:** when the meeting copy of its own journal lacks an event, the whole home journal is written to `<device>.jsonl.tmp` beside it, flushed and `fsync`ed, and put in its place with `os.replace` (tried 5 times, 50 ms apart, when Windows refuses). `sent` is the number of events the copy lacked. A failure takes the `.tmp` away and is a problem, not an exception. A copy of its own that couldn't be read in Hears (link/junction, folder, over `MAX_FILE`, or couldn't be opened) isn't written over this time.
+16. Not read, but named in `problems`: a `*.jsonl` whose name isn't a device name (a sync program's conflict copy: rule below), a link or junction, a folder, a file over `MAX_FILE`, a file that can't be opened. The others go on. Names without `.jsonl` at the end are ignored in silence.
 17. One lock (a `threading.RLock`) guards every method, so a page's thread and a timer may share a Journal. Two programs must not use the same device name at once; the docstring says so.
 
 What Syncthing does, from https://docs.syncthing.net/users/syncing.html (read 2026-12-26): on a conflict "one of the files will be renamed to
@@ -153,10 +148,10 @@ other sync programs do is **not known: take the safer reading**, which rules 6, 
 
 18. `in_order` keeps, of two events with one id, the one that sorts first, so every device ends with the same.
 19. `Replica.apply` takes any events, in any order, known ones too. When every new one sorts after all it had, they are folded onto the state; otherwise the state is
-    folded again from `start`. `start` is copied and never changed.
+    folded again from `start`. `start` is deep-copied and never changed.
 20. A reducer that raises, or gives back something that isn't a dict, leaves the state as it was for that event, and `problems` names it: `event <id> (<type>) is left out: KeyError`. After
     folding anew, `problems` holds that folding's only.
-21. `last_writer`: `"set"` with `{"thing": "<id>", "fields": {...}}` puts each field on the thing (null is a value); `"remove"` with `{"thing": "<id>"}` takes the thing out. Any other type
+21. `last_writer`: `"set"` with `{"thing": "<id>", "fields": {...}}` puts each field on the thing (null is a value; if the previous value of `thing` in `state` isn't a mapping, start from `{}` without crashing); `"remove"` with `{"thing": "<id>"}` takes the thing out. Any other type
     or shape leaves the state as it is.
 
 **The shared cases.** `tests\cases.json` is read by the Python tests and by the Android side, so both are held to the same answers:
@@ -192,7 +187,7 @@ line (cut the file at each length) never loses an earlier event or gives a probl
 Pins: none. Files: `v2\blocks\phone-sync\README.md`, `prompt.md`, `kotlin-notes.md`; checks for them go into `v2\tests\test_phone_sync.py`. Read: SPEC 11, RECIPE 19.6 (an app that works on its own), 20.4, FEATURES E08, E44, E70;
 step 81's code and report.
 
-**A block's text for a prompt is `v2\blocks\<name>\prompt.md`.** Step 42 and 44 read it by the block's name and give it to `phases.render_prompt` as a value, which is never rendered again. It has no `{{`.
+**A block's text for a prompt is `v2\blocks\<name>\prompt.md`.** Steps 42, 43 and 44 read it by the block's name and give it to `phases.render_prompt` as a value, which is never rendered again. It has no `{{`.
 
 1. **`prompt.md`** is written for the runs of an app that uses the block: at most 8,000 characters, title `# The phone-sync block`, and these sections in this order:
    - `## What it is`: three or four sentences: each device writes what the user does into a journal of its own, they meet in a folder both reach, any order of arrival gives the same state. The Python side is `reference\`, used as
@@ -204,21 +199,21 @@ step 81's code and report.
      **cloud folder** the user has already: it holds what was sent, so they never have to be on together, and its company can read it. Say what works with the PC off, and what shows as waiting.
    - `## For the briefs`: the acceptance tests of an app with the block: the phone's main tasks on the emulator with the meeting place out of reach (an acceptance test for the promise), `tests\cases.json` run on both sides, and what the
      app's own reducer does when two devices change the same thing. The builder of the phone's side reads `kotlin-notes.md`.
-   - `## For each build step`: copy `reference\` and `tests\cases.json` into the app and don't change them (a wrong one is a finding, not an edit); never write another device's file; never put a password or key into an event or the meeting place;
+   - `## For each build step`: copy `reference\` and `tests\cases.json` into the app and don't change them (a wrong one is a finding, not an edit); follow `kotlin-notes.md` for the Android side; never write another device's file; never put a password or key into an event or the meeting place;
      data from the meeting place is outside input.
 2. **`kotlin-notes.md`** is for the builder of the Android side. Sections: `## The same on both sides` (a table `| What | Value | Why |` with these six rows and the reference's own values in backticks: `Device name`, `Event id`, `Time`, `Longest line (bytes)`,
    `Largest file (bytes)`, `Largest seq`), `## Files`, `## Ids`, `## Times and order`, `## Writing`, `## Reading`, `## Folding`, `## The shared cases` (names every key of `cases.json` in backticks), `## On Android`. Each says the same as step 81's rules,
    shorter. What needs saying besides:
    - The home journal is in the app's own storage, where a file can be put in place by a rename. In a folder the user picked, whether a rename may replace a file is **not known: take the safer reading**: write the file whole, in place.
      A reader that comes in between sees a cut last line, forgets nothing (rule 14), and hears the rest the next time.
-   - JSON numbers are compared as values, not as text. A whole number over `MAX_SEQ` in an app's own `data` goes as text.
+   - `seq` (up to `2^53 - 1`) and ULID's 48-bit millisecond timestamp use 64-bit `Long`, never 32-bit `Int`. JSON numbers are compared as values, not as text. A whole number over `MAX_SEQ` in an app's own `data` goes as text.
    - Capitals: `lowercase()`, never `toLowerCase()`. Kotlin's page says `lowercase()` works by "Unicode mapping rules of the invariant locale"
      (https://kotlinlang.org/api/core/kotlin-stdlib/kotlin.text/lowercase.html, read 2026-12-26), so a phone set to Turkish does the same.
 3. **`## On Android`** quotes these, each with its page and the day (all read 2026-12-26), and nothing about Android from memory:
    - https://developer.android.com/training/data-storage/shared/documents-files : `ACTION_OPEN_DOCUMENT_TREE` "allows users to select a specific directory, granting your app access to all of the files" in it. Of the grant for a file the page
      says it "lasts until the user's device restarts", and that the app can "take" the "persistable URI permission grant that the system offers", with `contentResolver.takePersistableUriPermission(uri, takeFlags)`. Whether a folder's grant differs
-     is not known: take it every time. From Android 11 on "you cannot use the
-     `ACTION_OPEN_DOCUMENT_TREE` intent action to request access to" "The root directory of the internal storage volume.", the root of an SD card, and "The `Download` directory.". So the user picks or makes a folder of its own for the meeting place.
+     is not known: take it every time. The page also cautions: "Even after calling `takePersistableUriPermission()`, your app doesn't retain access to the URI if the associated document is moved or deleted. In those cases, you need to ask permission again to regain access to the URI." From Android 11 on "you cannot use the
+     `ACTION_OPEN_DOCUMENT_TREE` intent action to request access to" "The root directory of the internal storage volume.", the root of an SD card, and "The `Download` directory.". So the user picks or makes a folder of its own for the meeting place, and the app asks again if access is lost.
    - https://developer.android.com/reference/androidx/work/PeriodicWorkRequest : "Periodic work has a minimum interval of 15 minutes.", and "execution may be delayed because `WorkManager` is subject to OS battery
      optimizations, such as doze mode." So the app syncs when it is opened and after each write, and the 15 minutes are a second net.
    - Syncthing on Android, https://github.com/syncthing/syncthing-android : "This app is discontinued. The last release on Github and F-Droid will happen with the December 2024 Syncthing version." The fork's page,
@@ -227,10 +222,9 @@ step 81's code and report.
    `## Snapshots`, `## What it can't do`, `## What is here` (a table `| File | What it is |` with every file but `README.md` and `__init__.py`, in backticks; none that isn't there).
    - **Snapshots** gives the format for an app that needs a quicker start: `snapshots\<device>.json` = `{"device", "at": {"<device>": <seq>}, "state"}`, a help only: a journal is never cut because of one. The reference doesn't write them.
    - **What it can't do:** a journal ends at 100 MB (about 500,000 events of 200 bytes); then the app takes a new device name. A clock years ahead pulls everyone's times ahead, since later must sort later: an app that shows a time to the
-     user keeps the phone's own time in `data`. Whoever reaches the meeting place can write into it: an app that acts on what it hears checks a signature (SPEC 11.1's `sig`, which stays in `extra`). A conflict copy can be deleted: its
-     device sends its whole journal again.
+     user keeps the phone's own time in `data`. Whoever reaches the meeting place can write into it: an app that acts on what it hears checks a signature (SPEC 11.1's `sig`, which stays in `extra`). Once its device has synced again (and still has its home journal), a conflict copy can be deleted: that device sends its whole journal from home.
 
-**Silent questions:** *Stored formats?* The notes and the reference change together: `test_step82` compares their numbers. *Language?* The prompt tells what to ask the user, in English; the app's own language is the plan's. *Privacy?* The guide book says who can read the
+**Silent questions:** *Limits?* `prompt.md` is at most 8,000 characters. *Stored formats?* The notes and the reference change together: `test_step82` compares their numbers. *Language?* The prompt tells what to ask the user, in English; the app's own language is the plan's; Kotlin uses `lowercase()`. *Offline?* `prompt.md` requires the "works with the PC off" promise and acceptance test. *Keys?* `prompt.md` forbids putting passwords or keys in events or the meeting place. *Privacy?* The guide book says who can read the
 meeting place. The rest: n/a, since these are texts.
 
 ### Tests of step 82
@@ -276,7 +270,7 @@ def shown_at(m, pid, inside="") -> str ; def code_units(code, scopes) -> list[st
 1. A BOM is dropped. Lines end at `\n`, `\r\n` or a lone `\r` and at nothing else (v1's `splitlines` also cut at characters such as U+2028, so its line numbers could differ from an editor's).
 2. **The user's own text stays.** v1 dropped what isn't a part or a connection as soon as the map was written back. Now `intro` and `other` keep it, blank lines inside included, ends trimmed. `render` writes the title, `intro`, Parts, Connections, `other`, each
    with one blank line between. `parse(render(m)) == m` for every map that `parse` gave.
-3. `# Map` alone is a map without a title (v1 read the title "Map"). `# Map of things` is titled "Map of things".
+3. `# Map` alone is a map without a title (v1 read the title "Map"). `# Map of things` is titled "Map of things". Only the first `# ` heading before the first `## ` section is the title (track a `saw_title` flag, not `not m.title`), so a `# ` line after `# Map` stays in `intro` and `parse(render(m)) == m` holds.
 4. More than `MAX_TEXT` characters: one problem, `the map is longer than 1,000,000 characters`, and nothing else is read. A part deeper than `MAX_DEPTH` levels: `line 24: the parts go deeper than 20 levels`, said once for the file.
 5. `make_id` folds letters to their plain form first (NFKD without the marks, and `ı` to `i`): `Çalışma Işığı` gives `calisma-isigi`, where v1 gave `al-ma-i`. Existing ids are never made anew.
 6. `rough_text` puts the title through `clean`.
@@ -297,9 +291,9 @@ def shown_at(m, pid, inside="") -> str ; def code_units(code, scopes) -> list[st
 **Merging** (`ours` is the app's own map, "the project's" in the words; `theirs` the idea's)
 
 13. None of the three maps that are given is changed. The parts merge as in v1, field by field, with v1's words.
-14. **A part that has to move is said.** Its holder is gone: it goes to the top, `"New" (new) is at the top now, since the part that held it is gone`. Both sides' moves would put it inside itself: the first such part in the map's order goes to the top, `"A" (a) would be inside itself, so it is at the
-    top` (as in v1, the other part then stays where the project has it). Deeper than `MAX_DEPTH`: `"Q8" (q8) is at the top now, since it was more than 20 levels deep`. v1 did the first two in silence.
-15. **Connections merge by the same rules as parts, and clashes are said** (v1 kept the project's in silence), told apart as in rule 10:
+14. **A part that has to move is said.** Its holder is gone: it goes to the top, `"New" (new) is at the top now, since the part that held it is gone`. Both sides' moves would put it inside itself: the first part actually in the cycle in the map's order (i.e. walking `parent` returns to `pid` itself, never detaching a child outside the cycle) goes to the top, `"A" (a) would be inside itself, so it is at the
+    top` (as in v1, the other part then stays where the project has it). Deeper than `MAX_DEPTH` (checked top-down after building the tree): `"Q8" (q8) is at the top now, since it was more than 20 levels deep`. v1 did the first two in silence.
+15. **Connections merge by the same rules as parts, and clashes are said** (v1 kept the project's in silence; use `<->` for two-way connections, as `compare` does), told apart as in rule 10:
     - `the connection "A" -> "B" changed on both sides; the project's stays`
     - `the connection "A" -> "B" was added on both sides; the project's version stays` (only when they differ)
     - `the connection "A" -> "B" was removed from the project's map, so the idea's changes to it were left out`
@@ -310,11 +304,11 @@ def shown_at(m, pid, inside="") -> str ; def code_units(code, scopes) -> list[st
 
 **The rest**
 
-18. `code_units` compares without regard to capitals, reads `\` as `/` and drops a leading `./`. The units come back as they were given; `scopes` may be any iterable.
+18. `code_units` compares without regard to capitals, reads `\` as `/`, drops a leading `./`, and ignores empty code strings. The units come back as they were given; `scopes` may be any iterable.
 19. `flows\registry.py`: `NOT_FLOWS` gets `"maps": "the map of an app as data; its runs and draft come with step 50"`. `test_the_folder` in `test_registry.py` lists the names: `maps` is added there.
 
-**Silent questions:** *Broken input?* `problems` and MapError with every fault, each with its line. *Huge?* Rule 4. *Twice?* Every reading function gives the same again; `add_part` twice makes two parts (`-2`). *At once?* n/a: no shared state; step 50 holds the lock
-around the draft. *Time?* None. *Windows?* The caller keeps the file's line ends (`files.read_doc` / `write_doc`). *Language?* Rules 5 and 18. *Stored formats?* Every MAP.md v1 reads, this reads the same, but for rules 1 to 4. *Failure?* Rule 7. *Privacy?* A problem quotes at most 60
+**Silent questions:** *Broken input?* `problems` and MapError with every fault, each with its line. *Huge?* Rule 4. *Limits?* At most `MAX_TEXT` characters, at most `MAX_DEPTH` levels, `clean` widths at most 80/200/400 characters. *Twice?* Every reading function gives the same again; `add_part` twice makes two parts (`-2`). *At once?* n/a: no shared state; step 50 holds the lock
+around the draft. *Time?* None. *Windows?* The caller keeps the file's line ends (`files.read_doc` / `write_doc`). *Language?* Rules 5 and 18. *Stored formats?* Every MAP.md v1 reads, this reads the same, but for rules 1 to 4. *Offline, Packages, Keys?* n/a (pure data, standard library only). *Failure?* Rule 7. *Privacy?* A problem quotes at most 60
 characters of the user's own map, on their own page.
 
 **For step 50's brief:** "Leave it out" can be made of `merge` with the maps the other way round, but the sentences then say "the idea" for the wrong side; it needs its own words.
@@ -362,17 +356,17 @@ class V1:
 ```
 
 1. **Read only.** Nothing is written, no lock is taken, no git or other program is started, no file is opened for writing.
-2. **NotV1:** not a folder; no `ideas\` folder in it; or an `app.json` in a folder of `projects\` (that is v2's data).
-3. **A missing file is normal** and gives nothing. **A file that is there and can't be read is a Problem**, once, however often it is asked for: it can't be opened, it isn't UTF-8, it isn't JSON, it isn't the kind asked for. The rest is read. What the migration does about them is step 85's (see "Changes other files need").
-4. **Paths** go through `files.safe`. A link inside the root isn't followed: a Problem with the link's own path. The root may be reached through a link. A file is read with `files._read_bytes`, which waits out the instant in which v1 replaces it.
+2. **NotV1:** not a folder; no real `ideas\` folder in it (a symlink or junction at `ideas\` is refused too); or an `app.json` in a real (non-link) folder of `projects\` (that is v2's data).
+3. **A missing file is normal** and gives nothing. **A file that is there and can't be read is a Problem**, once, however often it is asked for: it can't be opened, it isn't UTF-8, it isn't JSON (or contains non-standard `NaN`/`Infinity` constants), it isn't the kind asked for. A leading UTF-8 BOM is accepted in JSON files and `projects.toml` (`text` keeps the BOM verbatim). The rest is read. What the migration does about them is step 85's (see "Changes other files need").
+4. **Paths** go through `files.safe`. `data`, `text`, `json` and `names` never raise `UnsafePath`: a path `files.safe` refuses isn't read and returns `None`, `default` or `[]` (recording a Problem for a link/junction at the link's own path; `names` also checks `is_symlink() or is_junction()` on each entry it lists and records a Problem if the folder itself isn't a directory or can't be listed). The root may be reached through a link. A file is read with `files._read_bytes`, which waits out the instant in which v1 replaces it.
 5. **Ideas:** v1's `parse_inbox`: `- ` lines under `## Your ideas`, then those under `## Gemini's suggestions`, each stripped; a BOM is dropped. `link` is None when there is no entry or the entry isn't an object.
-6. **Proposals:** `ideas\proposals\*.md`, by name. `head` is `ideas.parse_proposal(name, text)`.
-7. **Projects:** the tables of `projects.toml` in its order, then each folder of `projects\` that has none (not registered; names with a dot in front aren't projects). `folder` is the `path` as it stands, "" when there is none. `itself`: the name is `_claude`, or the path is the root.
-   **`strict` errs on the safe side:** it is False only for `privacy = "normal"` (spaces and capitals aside) or no `privacy`. Any other value is strict. A project that isn't a table is strict, with a Problem. **When `projects.toml` is there and can't be read, every project is strict**, with one Problem.
-8. **Items:** each folder of `lab\`. `item` is `item.json` whole, unknown fields too. No `item.json`, a broken one or an empty one: one Problem at `lab/<slug>/item.json`, and the folder isn't an item. `progress` is `work.parse_progress` of `PROGRESS.md`, or None. `finished`: its state is DONE. `requests`: `item["requests"]` is exactly true. `project` and
+6. **Proposals:** `ideas\proposals\*.md`, by name. `head` is `ideas.parse_proposal(name, text)`, and `where` is `where_it_lives(text, ...)` over the registered projects in `projects.toml`'s order.
+7. **Projects:** the tables of `projects.toml` in its order, then each folder of `projects\` whose name isn't already in `projects.toml` ignoring case (not registered; names with a dot in front aren't projects). `folder` is the `path` as it stands, "" when missing or not text. `itself`: the name is `_claude` (ignoring case), or `folder` matches the root (case and slashes normalised against `root` and `root.resolve()`).
+   **`strict` errs on the safe side:** it is False only for `privacy = "normal"` (spaces and capitals aside) or no `privacy`. Any other value is strict. A project that isn't a table is strict, with a Problem. **When `projects.toml` is there and can't be read (or its `projects` key isn't a table), every project is strict**, with one Problem.
+8. **Items:** each folder of `lab\`. `item` is `item.json` whole, unknown fields too. No `item.json`, a broken one or an empty one (empty file or `{}`): one Problem at `lab/<slug>/item.json`, and the folder isn't an item. `progress` is `work.parse_progress` of `PROGRESS.md`, or None. `finished`: its state is DONE. `requests`: `item["requests"]` is exactly true. `project` and
    `home` are None when missing, empty or not text.
 9. **Runs:** the objects of `state\runs.json`; how many entries weren't objects is one Problem.
-10. **Old shapes** (SPEC 9.4's case 8), sorted by kind and path:
+10. **Old shapes** (SPEC 9.4's case 8), sorted by kind and path (`cost_title` and `gemini_suggestions` only when `count > 0`; links never followed):
 
     | Kind | Where |
     |---|---|
@@ -385,23 +379,23 @@ class V1:
     | `gemini_suggestions` | `ideas/inbox.md`; count: Gemini's lines without a link |
 
 **The made-up folder.** `v1_data.build(base: Path, *, with_git: bool = True) -> Path` makes `base\v1` (what it returns) and `base\folders\<name>` (the user's folders). The times written in it are fixed, and two builds give the same bytes, but for the places that hold the folder's own path. With git: the three folders and copies are real repositories (the strict one's copy a sparse checkout made as v1's `copies.make` does it: `sparse-checkout set
---no-cone /* !readings/`), and `ideas\` and `projects\` have a `.git`. Git's user is `Test`, `test@example.com`, its dates are fixed, nothing asks for a signature. The names below are what the acceptance tests and steps 84 to 87 look for:
+--no-cone /* !readings/`), and `ideas\` and `projects\` have a `.git`. With `with_git=False`, the same files are written under `base\v1` without `.git\` or `copies\`. Git's user is `Test`, `test@example.com`, its dates are fixed, nothing asks for a signature. The names below are what the acceptance tests and steps 84 to 87 look for:
 
 | Case of SPEC 9.4 | What is there |
 |---|---|
-| 1 finished app and more work on it | `lab\film-shelf-for-my-evenings\` (kind app, project null, `home` = the `path` of `[projects.film-shelf]`, DONE) and `lab\a-new-look-for-film-shelf\` (project film-shelf, with `.guide\design.json` and a `pick`) |
-| 2 a registered project | `[projects.note-keeper]`, `lab\sort-notes-by-place\` (steps left), `ideas\proposals\audit-setup-note-keeper.md`, and in `projects\note-keeper\`: `MAP.md`, `requests.json`, `results.json`, `units.json` |
+| 1 finished app and more work on it | `lab\film-shelf-for-my-evenings\` (kind app, project null, `home` = the `path` of `[projects.film-shelf]`, DONE) and `lab\a-new-look-for-film-shelf\` (project film-shelf, with `.guide\design.json` and a `pick`), with their approved proposals in `ideas\proposals\` |
+| 2 a registered project | `[projects.note-keeper]`, `lab\sort-notes-by-place\` (steps left), `ideas\proposals\sort-notes-by-place.md` (`## Where it lives` naming `note-keeper`), `ideas\proposals\audit-setup-note-keeper.md`, and in `projects\note-keeper\`: `MAP.md`, `requests.json`, `results.json`, `units.json` |
 | 3 approved, not registered | `lab\rain-watcher\` (kind app, no project, no home) and its APPROVED proposal |
-| 4 waiting, with attachments | `ideas\proposals\quiet-timer.md` (PROPOSED), `ideas\attachments\quiet-timer\`, and `ideas\attachments\idea-<hash>\` of an idea without a proposal, each with `index.json` and `NOTES.md` |
-| 5 strict | `[projects.lab-notes]` with `privacy = "strict"` and one `extra_deny`; its folder's `.claude_audits\config.json` has `"never_read": ["readings/"]` and there is a file in `readings\`; `copies\lab-notes\` is sparse |
+| 4 waiting, with attachments | `ideas\proposals\quiet-timer.md` (PROPOSED), `ideas\attachments\quiet-timer\`, and `ideas\attachments\idea-<hash>\` of an idea without a proposal, each with `index.json`, `NOTES.md`, and at least one attached file listed in `index.json` |
+| 5 strict | `[projects.lab-notes]` with `privacy = "strict"` and one `extra_deny`; its folder has `main.py`, `.claude_audits\config.json` with `"never_read": ["readings/"]`, and a file in `readings\`; `copies\lab-notes\` is sparse (has `main.py`, no `readings\`) |
 | 6 itself | `[projects._claude]`, whose path is `base\v1` |
 | 7 requests | `lab\note-keeper-requests\` (`"requests": true`) |
 | 8 older shapes | all kinds of the table above: the guide ones in `lab\sort-notes-by-place\`, whose `MAP.md` and `GUIDE.md` have `\r\n`; `base_session` in rain-watcher; `ideas\looks\a-new-look-for-film-shelf\pick.json` while `projects\film-shelf\looks\` isn't there; `runs.json` with the three old titles and `write the plan`; an empty `state\council.json`; one Gemini line with a link and one without |
 
-Also there, since facts are read from them (9.4): `state\` `proposals.json`, `decisions.json`, `attempts.json`, `settings.json`, `keep_going.json`, `hold.json`, `meta.json`; `ideas\` `about-me.md` (made up), `taste.json`, `learned.md`; `logs\`; `PAUSE`. Each piece of work has `item.json`, `PROPOSAL.md`, `PLAN.md`, `PROGRESS.md`, `MAP.md` and `GUIDE.md` in the shape v1's code writes.
+Also there, since facts are read from them (9.4): `state\` `proposals.json`, `decisions.json`, `attempts.json`, `settings.json`, `keep_going.json`, `hold.json`, `meta.json`; `ideas\` `about-me.md` (made up), `taste.json`, `learned.md`; `logs\` (with at least one dated log file); `PAUSE`. Each piece of work has `item.json`, `PROPOSAL.md`, `PLAN.md`, `PROGRESS.md`, `MAP.md` and `GUIDE.md` in the shape v1's code writes.
 
-**Silent questions:** *Broken input?* Rules 3, 7, 8. *Huge?* The user's own files: read whole, no limit. *Twice?* The same answer, read again from the disk; problems don't pile up. *At once?* The migration runs with v1 paused (SPEC 9.2); rule 4 covers the rest. *Time?* None read. *Windows?* Bytes stay as they are; `path` uses `/`. *Language?* Slugs and names
-as they stand; section names of the inbox without regard to capitals, as v1. *Stored formats?* That is the step. *Failure?* Nothing to leave behind. *Privacy?* Problems quote no content, and the module prints and logs nothing.
+**Silent questions:** *Broken input?* Rules 3, 7, 8 (`NaN`/`Infinity` in JSON refused as a Problem; BOM accepted in JSON and `projects.toml`; broken files never overwritten). *Outside input / Huge?* Paths go through `files.safe` (links, junctions, `..`, reserved names refused without raising); the user's own files are read whole, no size limit. *Limits?* None (n/a). *Twice?* The same answer, read again from the disk; problems don't pile up. *At once?* The migration runs with v1 paused (SPEC 9.2); rule 4 covers the rest. *Time?* None read. *Windows?* Bytes stay as they are; `path` uses `/`; `projects\` and `itself` compare ignoring case. *Language?* Slugs and names
+as they stand; section names of the inbox without regard to capitals, as v1. *Stored formats?* That is the step. *Offline, Packages, Keys?* n/a (local disk, standard library only, no secrets read or logged). *Failure?* Nothing to leave behind. *Privacy?* Problems quote no content, and the module prints and logs nothing.
 
 ### Tests of step 83
 
@@ -415,7 +409,7 @@ name of SPEC 9.2 is in it.
 What SPEC and PLAN left open, or what this brief changes in them. Please look at each one.
 
 1. **Each device has a full home copy** of every journal, and the meeting place is only where they are handed over. SPEC 11 has the journals in the meeting place. Without this the phone couldn't work with the meeting place out of reach, and a sync program that empties a folder would lose the user's data.
-2. **`at` runs ahead of a slow clock** (rule 9 of step 81). SPEC 11 orders by (`at`, `device`, `seq`) and says nothing of clocks that differ; with the plain clock, an answer given on a phone an hour behind would lose to what it answered. The price: a clock years ahead pulls every time after it ahead.
+2. **`at` runs ahead of a slow clock** (rule 9 of step 81), and **`id` is the 4th tie-breaker in the sort key** `(at, device, seq, id)`. SPEC 11 orders by (`at`, `device`, `seq`) and says nothing of clocks that differ; with the plain clock, an answer given on a phone an hour behind would lose to what it answered, and adding `id` makes the order strictly total. The price: a clock years ahead pulls every time after it ahead.
 3. **Device names are lower case only.** SPEC 11.1 allows letters, digits, `-` and `_`.
 4. **Snapshots are described, not built.** SPEC 11 calls them optional; the journal of a normal app is a few thousand lines, read whole each time.
 5. **A block is a folder under `v2\blocks\`, and its text for prompts is `prompt.md`.** PLAN says only "a plan prompt can include it by name".
@@ -435,10 +429,11 @@ What SPEC and PLAN left open, or what this brief changes in them. Please look at
 | PLAN, step 49's IDs | without M044, M053, M054 |
 | PLAN, step 50's IDs | with M053, M054; add to its text: "Leave it out needs its own words, not `merge`'s" |
 | PLAN, step 78's IDs | with M044 |
-| PLAN, step 42 | a plan names each block it uses under `## Blocks`: `- phone-sync: <why>`; the plan prompt gets the `prompt.md` of the blocks it may use |
+| PLAN, step 42 | a plan names each block it uses under `## Blocks`: `- phone-sync: <why>`; the plan prompt gets the `prompt.md` of the blocks it may use; add `"blocks"` to `engine\phases.py:PLACEHOLDERS` |
+| PLAN, step 43 | the guide prompt of an app with a block gets that block's `prompt.md` (so it sees `## For the guide book`) |
 | PLAN, step 44 | the brief and step prompts of an app with a block get that block's `prompt.md`, and the runs may read `v2\blocks\<name>\` |
 | PLAN, step 82 | its test in words: "a prompt gets the block's text by its name, and the Kotlin notes' numbers are the reference's" |
-| SPEC 11 | "each device keeps a copy of every journal at home; the meeting place is where they are handed over"; the rule for `at` (call 2); device names in lower case, in 11.1 too; snapshots aren't written by the reference |
+| SPEC 11 | "each device keeps a copy of every journal at home; the meeting place is where they are handed over"; the rule for `at` and the 4-tuple sort key `(at, device, seq, id)` (call 2); device names in lower case, in 11.1 too; snapshots aren't written by the reference |
 | SPEC 11, Syncthing | nothing: "the maintained fork (Syncthing-Fork)" is still right. It is kept at github.com/researchxxl/syncthing-android now (seen 2026-12-26) |
 | SPEC 8.5 or the map's section | the map keeps text outside its two sections; a merge says every clash, connections included |
 | SPEC 9.2, step 1 | "and `v1.py` reports no problem, or the user has said yes to each" |
@@ -463,3 +458,43 @@ What SPEC and PLAN left open, or what this brief changes in them. Please look at
 | 2026-12-26 | 83 | The privacy gate refuses the made-up git address in a fixture | Claude (Opus, the throwaway) | the gate, in the trial | a line in the brief |
 
 **PROCESS.md, cost:** the rows for the four builders come here after each step.
+
+---
+
+## Checked by Gemini (Gemini Neon, 2026-12-26)
+
+### Findings
+
+- **must (`safety`) — Step 81 (`S1-brief.md` rules 3, 11–12, 14–16; `test_step81.py`), sync data loss, home-journal overflow, and link/junction order:**
+  1. Rule 15 refused to overwrite this device's own meeting copy only when it couldn't be opened or was a link, missing an oversized (> `MAX_FILE`) or directory copy: because Hears skips files over `MAX_FILE` (rule 16), Sends saw 0 events and would overwrite the oversized meeting copy, losing any events home didn't have. Fixed rule 15 so Sends skips overwriting whenever Hears couldn't read the copy (link/junction, folder, over `MAX_FILE`, or open error), and explicitly requires `flush` + `fsync` on `<device>.jsonl.tmp` before `os.replace`.
+  2. Rule 14 appended heard raw lines to `home\devices\<device>.jsonl` without capping home size at `MAX_FILE`, without stripping a line-1 BOM or `\r`, and without mending a cut tail or `fsync`/error handling: a meeting file pushing home over `MAX_FILE` would trigger rule 12 (`JournalError`) on next opening and lock the app out, and a mid-file BOM would break parsing. Fixed rule 14 to mend first, strip a leading BOM and normalise `\r\n`, refuse appends that would pass `MAX_FILE` (recording a problem in `Synced.problems`), `flush` + `fsync`, and turn `OSError` into a problem + reload on next call.
+  3. Opening must run rule 12 (regular file, not link/junction, within `MAX_FILE`) **before** rule 11 (mend/truncate) so a symlinked home journal is never truncated outside `home`; rule 3 also refuses symlinked/junctioned `<app>` or `devices` folders in the meeting place, and rules 12/16 cover Windows junctions (`is_junction()`).
+  4. Added tests in `test_step81.py` for invalid `app` names (`"../escape"`, `"App"`, `"con"`), oversized meeting copies not read or overwritten, oversized home journals raising `JournalError`, and hearing capped at `MAX_FILE`.
+- **must — Step 81 (`S1-brief.md` rules 7, 19, 21, `new_id`; `test_step81.py`), per-line UTF-8 decoding, `new_id` bounds, and missing acceptance coverage:** `test_step81.py:test_line_ends` requires `b"\xff\xfe\n"` on line 1 to leave line 2 readable, which needs splitting raw bytes on `b"\n"` and decoding per line, unstated in rule 7; `new_id(seconds)` didn't clamp timestamps to ULID's 48-bit ms range `[0, 2**48 - 1]` or reject non-finite floats (producing an invalid ULID on negative or > year-10889 clocks). Fixed rule 7, `new_id`, rule 19 (`start` deep-copied), and rule 21 (non-mapping `state[thing]` guard). Added acceptance tests in `test_step81.py` for deep JSON nesting, `MAX_LINE` in `read`, non-finite/out-of-range `stamp`/`new_id`, `in_order` keeping the lower key on duplicate `id`, `Replica` clearing `problems` on refold and preserving `start`, and switched `test_the_shared_cases` from `seen.update` to `journal.in_order`.
+- **must — Step 82 (`S1-brief.md` rule 1, "Changes other files need"; `test_step82.py`), brief-vs-test mismatch and missing step 43 prompt wiring:** `test_step82.py:test_it_speaks_to_each_run` required `kotlin-notes.md` inside `## For each build step`, where the brief omitted it; and `prompt.md` has `## For the guide book` while the brief and "Changes other files need" wired only steps 42 and 44 (missing step 43's guide prompt and `"blocks"` in `engine\phases.py:PLACEHOLDERS`). Fixed the brief, "Changes other files need", and `test_step82.py` (docstring, asserting both Syncthing URLs and `shown is not None`).
+- **must (`safety`) — Step 83 (`S1-brief.md` rules 2–4, 7, fixture table; `test_step83.py`), `UnsafePath` contract, case-insensitive strict safety, and fixture brief-vs-test mismatches:**
+  1. `test_links_arent_followed` asserts `r.text("../outside/item.json") is None`, whereas rule 4 didn't state that `data`/`text`/`json`/`names` catch `UnsafePath` rather than raising. Fixed rule 4 (`UnsafePath` caught, `names` skips links/junctions with a Problem) and rule 2 (`NotV1` refuses symlink/junction `ideas\` and skips links in `projects\`).
+  2. Matching unregistered `projects\` folders against `projects.toml` case-sensitively on Windows could emit a duplicate non-strict `Project` for a strict project differing only in case, and a non-table `projects` key (`projects = 3`) in `projects.toml` wasn't required to mark all projects strict. Fixed rule 7 (case-insensitive matching, non-table `projects` -> all strict, normalised `itself` root path comparison) and added tests in `test_step83.py`.
+  3. `test_step83.py` asserted `ideas\proposals\sort-notes-by-place.md` (`where == "note-keeper"`) and `copies\lab-notes\main.py`, neither of which the brief's fixture table named; `test_case_4` didn't verify each attachment folder has at least one file, `test_case_8` split `inbox.md` on `\n` only, and `test_it_is_made_up_and_the_same_every_time` decoded files without `errors="replace"`. Fixed the fixture table and `test_step83.py`.
+- **must — Step 49 (`S1-brief.md` rules 3, 14; `test_step49.py`), `# Map` title-steal and cycle-descendant detachment:** Copying v1's `not m.title` check with rule 3 (`# Map` -> `title == ""`) steals a `# ` line in `intro` as the title and breaks `parse(render(m)) == m`; copying v1's `if up in seen:` cycle check detaches children of a cycled pair that appear earlier in map order. Fixed rule 3 (`saw_title` flag), rule 14 (`up == pid`, top-down depth pruning), and added tests in `test_step49.py` (including `intro` + `other` clash giving one line).
+- **should — Step 83 (`S1-brief.md` rules 3, 6–8, 10, silent questions; `test_step83.py`), BOM in JSON/TOML, `NaN`/`Infinity` (RECIPE 8.1), and rule clarifications:** Stated that `V1.json` rejects `NaN`/`Infinity` as a Problem (answering RECIPE 8.1) and strips leading BOMs on JSON and `projects.toml` (tested in `test_step83.py`), clarified `proposals().where` uses registered projects in `projects.toml` order, `folder == ""` on non-text `path`, empty `{}` `item.json`, `count > 0` for `cost_title`/`gemini_suggestions`, and `with_git=False`.
+- **should — Step 82 (`S1-brief.md` rules 2–4), Kotlin `Long`, Android moved/deleted folder caution, and conflict-copy wording:** Specified 64-bit `Long` for `seq` and 48-bit ms timestamps in `kotlin-notes.md`; quoted the Android `documents-files` `Caution:` on re-asking permission if the directory is moved or deleted; qualified README's conflict-copy deletion advice ("once its device has synced again and still has its home journal").
+- **should — Step 81 (`S1-brief.md` rule 12, Call 2, "Changes other files need"):** Documented the 4th sort-key field `id` in Call 2 and SPEC 11's change row, and specified handling of non-`.jsonl` / invalid-name `*.jsonl` files in `home\devices\`.
+- **nit — RECIPE 8 silent questions and Step 49 rules 15/18:** Filled in the omitted silent-question labels in Steps 82, 49 and 83, noted `<->` in Step 49 rule 15 conflict text, and noted ignoring empty code strings in `code_units`.
+
+### Checked and found right
+
+- **All 6 quoted pages (RECIPE 20.4):** Opened all six live URLs (`docs.syncthing.net/users/syncing.html`, `kotlinlang.org/.../lowercase.html`, `developer.android.com/.../documents-files`, `developer.android.com/.../PeriodicWorkRequest`, `github.com/syncthing/syncthing-android`, `github.com/researchxxl/syncthing-android`) and verified every quoted sentence verbatim.
+- **All 13 calls in "Calls made in this brief":** Every call is sound, respects SPEC/FEATURES/the user's decisions, and improves safety (full home copy, HLC monotonicity, lowercase Windows-safe device names, keeping `MAP.md` text and reporting merge clashes, fail-closed `strict` on v1, M044/M053/M054 reassignment, keeping v1's M004 behaviour, high effort).
+- **Step 49 against v1 (`runner\maps.py`, `test_maps.py`, `test_projectwork.py`, `idle_runner.py:settle_brief_map`), `store\work.py`, and `flows\registry.py`:** All signatures, error strings, comparison/merge texts, `MAX_DEPTH` arithmetic (`chain(20)` / `q8`), `settle_code_lines` deletion fix, `NOT_FLOWS` + `test_registry.py` wiring, and FEATURES pins (`A027`, `F006`, `M001–M004`, `M007–M017`, `M037`, `W009`) match.
+- **Step 83 against v1 (`lab.py`, `tasks.py`, `attachments.py`, `projectwork.py`, `idle_runner.py:cost_key`, `copies.py:make`) and v2 (`store\ideas.py`, `store\work.py`, `store\files.py`, `migrate\copy_data.py`):** All v1 file shapes, `where_it_lives`, `parse_inbox`, the three old `cost_key` titles, sparse-checkout syntax, `NotV1`, read-only guarantees, and SPEC 9.4's 8 cases match.
+- **Step 81 core design:** ULID format, JSON key order, `at` monotonicity, `seq` recovery after home wipe, conflict-copy isolation (Syncthing, Dropbox, Google Drive, OneDrive), and `test_privacy.py` (`example.com`/`example.org`) all hold.
+
+### What couldn't be checked
+
+- **Acceptance tests against a real implementation:** None of steps 81, 82, 49 or 83 is built yet, so the four modified acceptance test files were verified by static review, `py_compile`, and running the existing suite (`run_all.py`, where they stay skipped until their reports exist); the conductor's throwaway re-run (RECIPE 20.5) will run the updated tests before sealing `MANIFEST.json`.
+- **Android SAF / WorkManager and Syncthing-Fork on a real device/emulator:** Checked only against the official documentation pages quoted in Step 82, not live on Android.
+
+## Questions for the user
+
+none

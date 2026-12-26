@@ -133,6 +133,8 @@ class TwoDevices(Bed):
             self.assertFalse(journal.valid_device(name), name)
             with self.assertRaises(ValueError):
                 journal.Journal(self.root / "bad", name)
+            with self.assertRaises(ValueError):
+                journal.Journal(self.root / "bad-app", "phone-1", meeting=self.meeting, app=name)
         self.assertRegex(journal.new_device("phone"), r"\Aphone-[0-9a-f]{8}\Z")
 
 
@@ -202,6 +204,16 @@ class Order(Bed):
         self.assertEqual(pc.write("set", {}).at, "9999-12-31T23:59:59Z")
         ids = [journal.new_id(NOW + n) for n in range(3)]
         self.assertEqual((ids, len(set(ids))), (sorted(ids), 3))
+        for bad in (float("nan"), float("inf"), float("-inf")):
+            with self.assertRaises(ValueError):
+                journal.stamp(bad)
+            with self.assertRaises(ValueError):
+                journal.new_id(bad)
+        self.assertRegex(journal.new_id(-5), r"\A[0-7][0-9A-HJKMNP-TV-Z]{25}\Z")
+        self.assertRegex(journal.new_id(1e15), r"\A[0-7][0-9A-HJKMNP-TV-Z]{25}\Z")
+        early = journal.Event(uid(1), "phone-1", 1, "2027-01-15T07:00:00Z", "set", {"v": 1})
+        late = journal.Event(uid(1), "phone-1", 1, "2027-01-15T08:00:00Z", "set", {"v": 2})
+        self.assertEqual(journal.in_order([late, early]), [early])
 
 
 class Damage(Bed):
@@ -240,7 +252,10 @@ class Damage(Bed):
         bad = ["{secret", "[1]", line(2, "tablet-1", 2, at), line(3, "phone-1", 0, at), line(3, "phone-1", True, at),
                line(4, "phone-1", 4, "2027-02-30T07:00:00Z"), line(4, "phone-1", 4, "2027-01-15T07:00:00+01:00"),
                line(5, "phone-1", 5, at).replace(uid(5), "secret"), line(6, "phone-1", 6, at, value=float("nan")),
-               line(7, "phone-1", 7, at, value="\ud800"), line(8, "phone-1", 8, at).replace('"fields": {"v": 8}', '"v": 1e999')]
+               line(7, "phone-1", 7, at, value="\ud800"), line(8, "phone-1", 8, at).replace('"fields": {"v": 8}', '"v": 1e999'),
+               line(10, "phone-1", 10, at, value="x" * (journal.MAX_LINE + 1)),
+               '{"id":"' + uid(11) + '","device":"phone-1","seq":11,"at":"' + at + '","type":"set","data":{"a":'
+               + "[" * 2000 + "]" * 2000 + "}}"]
         text = "\n".join([good, *bad, last]) + "\n"
         self.there("phone-1", text)
         pc = self.device("pc-1")
@@ -306,6 +321,36 @@ class Damage(Bed):
         pc.sync()
         self.assertEqual(len(pc.events()), 4)
 
+    def test_size_limits_protect_home_and_meeting(self):
+        """E08: oversized files aren't read or overwritten, and hearing never pushes a home journal over MAX_FILE."""
+        from unittest import mock
+        phone = self.device("phone-1")
+        phone.write("set", {"thing": "a", "fields": {"v": 1}})
+        big = (line(1, "phone-1", 1, "2027-01-15T07:00:00Z") + "\n") * 5
+        self.there("phone-1", big)
+        with mock.patch.object(journal, "MAX_FILE", len(big) - 1):
+            got = phone.sync()
+            self.assertEqual((got.sent, got.heard), (0, 0))
+            self.assertEqual(len(got.problems), 1)
+            self.assertEqual((self.devices / "phone-1.jsonl").read_bytes(), big.encode("utf-8"))
+        home = self.root / "home" / "pc-1" / "devices" / "pc-1.jsonl"
+        home.parent.mkdir(parents=True, exist_ok=True)
+        home.write_bytes(big.encode("utf-8"))
+        with mock.patch.object(journal, "MAX_FILE", len(big) - 1):
+            with self.assertRaises(journal.JournalError):
+                self.device("pc-1")
+        pc = self.device("pc-2")
+        one = line(1, "phone-1", 1, "2027-01-15T07:00:00Z") + "\n"
+        two = line(2, "phone-1", 2, "2027-01-15T07:00:01Z") + "\n"
+        self.there("phone-1", one)
+        self.assertEqual(pc.sync().heard, 1)
+        self.there("phone-1", two)
+        with mock.patch.object(journal, "MAX_FILE", len(one) + len(two) - 1):
+            got = pc.sync()
+            self.assertEqual(got.heard, 0)
+            self.assertTrue(got.problems)
+        self.assertEqual(len(self.device("pc-2").events()), 1)
+
     def test_a_write_that_fails(self):
         """E08: when the disk refuses, the event isn't there, the caller hears of it, and the next write works."""
         phone = self.device("phone-1")
@@ -353,6 +398,14 @@ class Folding(Bed):
         self.assertEqual(len(r.problems), 2)
         self.assertIn(uid(2), r.problems[0])
         self.assertNotIn("secret", " ".join(r.problems))
+        earlier = journal.Event(uid(0), "pc-1", 1, "2027-01-15T06:00:00Z", "set", {"v": 0})
+        r.apply([earlier])
+        self.assertEqual(r.state, {uid(0): 0, uid(1): 1, uid(4): 4})
+        self.assertEqual(len(r.problems), 2)                        # refolding replaced problems, never doubled them
+        start = {"seed": {"k": 1}}
+        r2 = reducer.Replica(reducer.last_writer, start=start)
+        r2.apply([journal.Event(uid(5), "pc-1", 1, "2027-01-15T07:00:00Z", "set", {"thing": "seed", "fields": {"k": 2}})])
+        self.assertEqual(start, {"seed": {"k": 1}})                 # start is never changed
 
 
 class TheBlock(Bed):
@@ -362,7 +415,7 @@ class TheBlock(Bed):
         self.assertEqual(set(CASES) - {c["name"] for c in data["cases"]}, set())
         for case in data["cases"]:
             with self.subTest(case["name"]):
-                r, seen, problems = reducer.Replica(reducer.last_writer), {}, 0
+                r, seen, problems = reducer.Replica(reducer.last_writer), [], 0
                 for k, reading in enumerate(case["readings"]):
                     problems = 0
                     for device, text in reading.items():
@@ -371,9 +424,9 @@ class TheBlock(Bed):
                         path.write_bytes(text.encode("utf-8"))
                         found = journal.read(path)
                         problems += len(found.problems)
-                        seen.update((e.id, e) for e in found.events)
+                        seen.extend(found.events)
                         r.apply(found.events)
-                self.assertEqual([e.id for e in sorted(seen.values(), key=lambda e: e.key)], case["order"])
+                self.assertEqual([e.id for e in journal.in_order(seen)], case["order"])
                 self.assertEqual((r.state, problems), (case["state"], case["problems"]))
         self.assertGreaterEqual(len(data["writes"]), 3)
         for k, case in enumerate(data["writes"]):

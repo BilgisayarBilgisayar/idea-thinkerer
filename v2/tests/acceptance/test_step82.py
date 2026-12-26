@@ -64,7 +64,7 @@ class PromptTests(unittest.TestCase):
         self.assertTrue(block.startswith("# The phone-sync block\n"))
 
     def test_it_is_short(self):
-        """A plan, a brief and a step each carry it, so it is at most 8,000 characters."""
+        """A plan, a guide, a brief and a step each carry it, so it is at most 8,000 characters."""
         self.assertLessEqual(len(text("prompt.md")), 8000)
 
     def test_it_speaks_to_each_run(self):
@@ -110,7 +110,9 @@ class NotesTests(unittest.TestCase):
         """Each fact about Android stands with the page it is from and the day it was read (RECIPE 20.4)."""
         android = section(text("kotlin-notes.md"), "On Android")
         for page in ("https://developer.android.com/training/data-storage/shared/documents-files",
-                     "https://developer.android.com/reference/androidx/work/PeriodicWorkRequest"):
+                     "https://developer.android.com/reference/androidx/work/PeriodicWorkRequest",
+                     "https://github.com/syncthing/syncthing-android",
+                     "https://github.com/researchxxl/syncthing-android"):
             self.assertIn(page, android)
         self.assertRegex(android, r"2026-\d\d-\d\d")
         self.assertIn("takePersistableUriPermission", android)
@@ -133,6 +135,7 @@ class ReadmeTests(unittest.TestCase):
                        "Snapshots", "What it can't do", "What is here"):
             self.assertIn(wanted, headings(doc))
         shown = re.search(r"^\{.*\}$", section(doc, "An event"), re.MULTILINE)
+        self.assertIsNotNone(shown)
         journal = reference()
         event = json.loads(shown.group())
         self.assertEqual(journal.parse(shown.group(), event["device"]).seq, event["seq"])     # the example is a real event

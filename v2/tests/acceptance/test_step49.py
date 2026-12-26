@@ -59,6 +59,9 @@ class Reading(unittest.TestCase):
         self.assertEqual(maps.parse(maps.render(m)), m)
         plain = maps.parse("# Map\n\n## Parts\n- a: A\n")
         self.assertEqual((plain.title, maps.render(plain)), ("", "# Map\n\n## Parts\n- a: A\n"))
+        plain_intro = maps.parse("# Map\n\n# Note heading\n\n## Parts\n- a: A\n")
+        self.assertEqual((plain_intro.title, plain_intro.intro), ("", "# Note heading"))
+        self.assertEqual(maps.parse(maps.render(plain_intro)), plain_intro)
         self.assertEqual(maps.parse("# Map of things\n## Parts\n- a: A\n").title, "Map of things")
 
     def test_line_ends(self):
@@ -203,6 +206,11 @@ class Merging(unittest.TestCase):
                                   "# Map\n\n## Parts\n- b: B\n  - a: A\n")
         self.assertEqual(([p.id for p in m.parts], m.index["b"].parent), (["a"], "a"))        # the project's own move stays
         self.assertEqual(conflicts, ["\"A\" (a) would be inside itself, so it is at the top"])
+        m, conflicts = self.merge("# Map\n\n## Parts\n- c: C\n- a: A\n- b: B\n",
+                                  "# Map\n\n## Parts\n- c: C\n- a: A\n  - b: B\n",
+                                  "# Map\n\n## Parts\n- b: B\n  - a: A\n  - c: C\n")
+        self.assertEqual((m.index["a"].parent, m.index["b"].parent, m.index["c"].parent), ("", "a", "b"))
+        self.assertEqual(conflicts, ["\"A\" (a) would be inside itself, so it is at the top"])
 
     def test_a_part_whose_holder_is_gone(self):
         """M003: a part the project put into a part the idea removed isn't lost: it goes to the top, and that is said."""
@@ -265,8 +273,12 @@ class Merging(unittest.TestCase):
         self.assertEqual(self.merge(THREE, mine, THREE)[0].other, "## Notes\nmine")
         self.assertEqual(self.merge(THREE, THREE, theirs)[0].other, "## Notes\ntheirs")
         m, conflicts = self.merge(THREE, mine, theirs)
-        self.assertEqual((m.other, conflicts), ("## Notes\nmine", ["the text around the parts and connections changed on both "
-                                                                   "sides; the project's stays"]))
+        clash = "the text around the parts and connections changed on both sides; the project's stays"
+        self.assertEqual((m.other, conflicts), ("## Notes\nmine", [clash]))
+        intro_mine = mine.replace("## Parts", "mine intro\n\n## Parts")
+        intro_theirs = theirs.replace("## Parts", "their intro\n\n## Parts")
+        m, conflicts = self.merge(THREE, intro_mine, intro_theirs)
+        self.assertEqual((m.intro, m.other, conflicts), ("mine intro", "## Notes\nmine", [clash]))
 
     def test_nothing_left(self):
         """M004: two maps that take out each other's last parts are refused, not made empty."""
