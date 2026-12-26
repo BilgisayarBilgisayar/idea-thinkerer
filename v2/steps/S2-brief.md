@@ -1,0 +1,395 @@
+# Brief S2: the web base, built beside the main chat (steps 62, 72, 77 and 78)
+
+**Written 2026-12-26. No step starts before Gemini has checked the whole brief and its acceptance tests (RECIPE 4.2e).**
+
+Written for the builder of each step (Claude Sonnet; Opus on a retry) and for Gemini, who checks this brief and its acceptance tests before any step starts. It follows **build recipe version 1.4**
+(`v2\RECIPE.md`), `v2\PLAN.md` G9 and G10 and `v2\SPEC.md` sections 2, 4.5, 8.1, 8.4 and 8.5. Where this brief and SPEC.md disagree, SPEC.md wins and the step's report says so; what the brief settles where
+SPEC leaves it open is in "Calls made in this brief" at the end.
+
+**What S2 makes:** the server v2's pages come from, the TypeScript every page stands on, and the map. None of it needs a flow of G5 to G8. It is built on the branch `v2-web`, which the main chat merges.
+
+| Step | What | Effort | Starts |
+|---|---|---|---|
+| 62 | The server | high | once this brief is sealed |
+| 72 | The TypeScript build and base | medium | after 62 |
+| 77 | The map stage | high | once step 49 is on `v2-side` and merged here |
+| 78 | The map's look | medium | after 77 |
+
+## Rules for every step of S2
+
+The "Rules for every step" of `G1-brief.md` to `G5-brief.md` hold unchanged (the report's eight sections and `## Tools`, the whole suite, no edits of acceptance tests, manifest or gates). In addition:
+
+- **Work only in this worktree** (`C:\Projects\idea-thinkerer-v2-web`). PLAN, SPEC, RECIPE, FEATURES, PROCESS and CATCHES aren't edited here: what they need is listed at the end of this file, and a report adds to it under Doubts.
+- **Nothing is installed.** Node 26.14 and TypeScript 7.0.2 are in Ubuntu already (the compiler is the one v1 uses). No package, no download, no `npm`.
+- **Ubuntu runs script files or stdin, never an inline command** (CLAUDE.md): `wsl.exe -d Ubuntu-24.04 -e bash <file>`, or `engine.wsl.bash`.
+- **TypeScript is as strict as the Python:** no `any`, no `@ts-ignore`, no `innerHTML`, `eval` or `document.write`; words from data reach the page as text only. `test_step72.Build.test_strict` looks for them.
+- **All tests use made-up data.** No test reads `ideas\`, `projects\` or `state\` of the real data folder.
+- **An id of FEATURES.md stands in the docstring of a Python test.** A test in TypeScript has no docstring, so `test_web_build.py` (step 72) carries the ids of what the page tests check.
+- **What other programs do** (RECIPE 20.4; looked up 2026-12-26, and tried in this PC's Ubuntu and Edge):
+  - MDN, `style-src`: "styles properties that are set directly on the element's style property will not be blocked", while setting the `style` attribute in a script is. So colours and places are set with `style.setProperty`, and the policy needs no `'unsafe-inline'`.
+  - MDN, `Origin`: browsers add it "to same-origin POST, OPTIONS, PUT, PATCH, and DELETE requests". So a post without one isn't from a page.
+  - MDN, `Cross-Origin-Resource-Policy: same-origin`: "Resources can only be loaded from the same origin."
+  - nodejs.org, TypeScript: "By default Node.js will execute TypeScript files that contain only erasable TypeScript syntax", "file extensions are mandatory in `import` statements and `import()` expressions", and "Node.js ignores `tsconfig.json` files". So sources import `./dom.ts`, enums are out, and `tsc` turns `.ts` into `.js` in what it writes (`rewriteRelativeImportExtensions`; tried with 7.0.2, dynamic imports too).
+  - Python's `http.server` turns a path that starts with `//` into one with a single `/` before your code sees it: the path is read from the request line.
+  - Edge started from Git Bash ends at once and says nothing, because of the variable `__COMPAT_LAYER`; and its helpers hold the profile folder for a moment after it ended. `in_edge` (test_step72) takes care of both: use it, don't start Edge yourself.
+
+---
+
+## Step 62: The server (about 8%)
+
+Pins: **S043–S056** without S042, **U002, U025, U028 and U030** (their server half), **Z23, Z31**, and **E07** (its server half). Modules: `v2\thinkerer\web\__init__.py` (empty), `web\site.py` (about 120 lines), `web\routes.py` (about 200),
+`web\server.py` (about 450), and `__main__.py`'s `web`. Tests: `v2\tests\test_web_server.py`, `test_web_routes.py`. Read: SPEC 8.1 and 8.4; v1 `runner\webui.py` 6275–6365 (requests, headers, bodies), 6968–7054 (starting), 815–840 (`parse_multipart`),
+5980–5996 (`raw_file`), 1464–1470 (`theme`), and its `CSP` and `MANUAL_CSP`; v2 `store\files.py` (`safe`, `append_line`), `store\apps.py`, `store\ideas.py`, `store\work.py`, `store\attachments.py` (`folder`, `IMAGES`, `MAX_UPLOAD`), `context.py`.
+
+**This step is the mechanism.** What a page shows and what a button does come from a `Site`: tables of functions that later steps fill, one line each. Until then a page answers "This page isn't built yet."
+
+```python
+# web\site.py: what the server asks of pages, actions and uploads
+Query = Mapping[str, str]; Fields = Mapping[str, object]
+class Refused(Exception): status: int; text: str; why: str        # Refused(status, text, why="refused")
+@dataclass(frozen=True)
+class Done:  notice: str; go: str | None = None                   # go: the app's address to move to
+@dataclass(frozen=True)
+class UploadedFile:  field: str; name: str; data: bytes
+@dataclass(frozen=True)
+class Upload:  fields: Mapping[str, str]; files: tuple[UploadedFile, ...]
+View = Callable[[Context, Query], Mapping[str, object]]
+Action = Callable[[Context, str, Fields], Done]
+Attach = Callable[[Context, str, Upload], Done]
+@dataclass(frozen=True)
+class Site:
+    views: Mapping[str, View]; actions: Mapping[str, Action]; attach: Mapping[str, Attach]
+    live: Callable[[Context], str]                                # step 63: from the files' times; until then always "0"
+    side: View | None = None                                      # step 63
+class Answer(TypedDict): page: str; view: object; side: object; live: str; theme: Literal["day", "night"]; token: str; notice: str | None; go: str | None
+class Live(TypedDict): live: str; theme: Literal["day", "night"]
+class Problem(TypedDict): error: str; why: str
+def site() -> Site                                                # the real tables: empty until step 63
+def text_hash(text: str) -> str                                   # 12 hex of sha256, line ends read as "\n"
+def same(shown: object, now: str) -> None                         # Refused(409, ..., "stale") unless `shown` is text_hash(now)
+
+# web\routes.py: addresses
+@dataclass(frozen=True)
+class Address:  page: str; query: Query
+def address(url: object) -> Address | None                        # one of the app's own pages, or None
+def back(url: object) -> str                                      # url if it is one, else "/"
+def moved(ctx: Context, at: Address) -> str | None                # where an idea's page leads once it is an app
+def there(ctx: Context, at: Address) -> bool                      # the app or idea it names exists
+def old(ctx: Context, path: str, query: Query) -> str | None      # v1's /work/<slug>, /project/<name>, /idea/<slug>
+def file_of(ctx: Context, path: str) -> Path | None               # /app/<name>/file/<path>, /idea/<key>/file/<path>
+def manual_of(ctx: Context, path: str) -> Path | None             # /manual/<app>, /manual/thinkerer
+
+# web\server.py
+CSP; MANUAL_CSP; MAX_BODY = attachments.MAX_UPLOAD + 2 * 1024 * 1024; MAX_FIELDS = 256_000; IDLE_EXIT = 3 * 3600; APP = "idea-thinkerer-v2"
+def theme(ctx: Context, now: float) -> str
+def parse_multipart(body: bytes, ctype: str) -> tuple[dict[str, str], list[tuple[str, str, bytes]]]      # v1's
+class Server(ThreadingHTTPServer): token: str; started: str; last_request: float
+def make_server(make: Callable[[], Context], *, port: int, site: Site | None = None, token: str | None = None, static: Path | None = None) -> Server
+def main(make: Callable[[], Context], *, port: int, browser: bool, open_browser: Callable[[str], object] = webbrowser.open, idle: float = IDLE_EXIT) -> int
+```
+
+1. **The pages' addresses** (`address`): `/`, `/ideas`, `/apps`, `/settings`, `/activity`, `/app/<name>`, `/idea/<key>`, exactly so (no slash at the end). Their pages are `home`, `ideas`, `apps`, `settings`, `activity`, `app`, `idea`. The name is one
+   segment, percent-decoded strictly as UTF-8: a `%` without two hex digits, bytes that aren't UTF-8, a `/`, `\` or control character in it, `.` and `..` make it no address. The same holds for a text that doesn't start with exactly one `/`,
+   holds a backslash or control character anywhere, or is longer than 2,000 characters. What follows `#` is left out. The query is a table of the first value of each key (`+` is a space, an empty value stays), and the path's name goes in as `name` or `key` over
+   one of the same name. `web\fixtures\ROUTES.json` holds the cases, `[{"url", "page", "query"}]`: exactly those of `test_step62.Addresses.CASES`, in their order. Both languages are tested on it.
+2. **`GET` of a page** answers the shell, the same for each page. `there` decides 404: the app is one of `apps.apps(ctx, sync=False)` with exactly this name; the idea is the key of a line in the inbox, or the stem of a proposal in `ideas\proposals\`.
+   The shell is this text, with only the theme and the token filled in (both escaped). No other script, no style in it, no `http-equiv`:
+
+   ```html
+   <!doctype html>
+   <html lang="en" class="day"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Idea thinkerer</title>
+   <meta name="token" content="…"><link rel="icon" href="data:,"><link rel="stylesheet" href="/static/base.css"><script type="module" src="/static/main.js"></script></head>
+   <body><div class="frame"><aside id="side"></aside><main id="page" tabindex="-1"></main></div><p id="offline" role="status" hidden>Not connected. This page tries again every 10 seconds.</p>
+   <div id="notice" role="status" aria-live="polite"></div><noscript><p>These pages are drawn by the app's own script: they need JavaScript on.</p></noscript></body></html>
+   ```
+
+   A 404 is a small page of its own ("Nothing here." and a link to Home): no script, no token.
+3. **`GET /api/view/<page>?...`** answers an `Answer` as JSON: the view's data, the side panel's (`null` without one), the live version, the theme and the token; `notice` and `go` are `null`. The query is the address's own (`/api/view/app?name=Piano&tab=map`),
+   read as in rule 1. A page nobody has built, one that doesn't exist and a name that isn't there are 404 `Problem`s. When `moved` says the idea became an app, `view` and `side` are `null` and `go` is the app's address.
+4. **An idea's page after the approval** (`moved`): its line's link in `inbox.json` names an app that exists (by the line's key, or by the link's `proposal`), or its proposal is in `projects\<app>\proposals\`, or an app's `from` holds the stem. The page answers 303 to `/app/<app>`.
+5. **v1's addresses** (`old`), each a 303, tried when rule 1 finds no address or the app or idea it names isn't there: `/project/<name>` to `/app/<name>`; `/work/<slug>` and `/idea/<slug>` of a piece of work to its app's Work tab; `/work/<stem>` of a proposal to `/idea/<stem>`, or to its app (rule 4).
+   Their `tab` becomes: `map` stays `map` and keeps `in` and `part`, encoded anew; `requests`, `audits` and `rules` become `about`; `proposal`, `guide` and `progress` become `work`; `conversation` and any other, no tab (for a piece of work: `work`).
+   `done`, `err` and every other word go. The place is always built from names that exist, never from the request's text.
+6. **Live** (`GET /api/live`): `{"live", "theme"}`. `live` is `<started>-<site.live(ctx)>`, and `started` is random for each server, so an open page fetches its view (and the new token) after a restart too. The theme is `settings["appearance"]` when that is `day` or `night`,
+   else `quota.period_at(ctx.settings, now)`.
+7. **`POST /api/act`:** a JSON object `{action: str, target: str = "", fields: {} , at: str}`. The answer is the action's `notice`, and the page of `at` as rule 3 has it, or `go` with `view` and `side` `null`. `at` and `go` pass `back`: what isn't this app's address is `/`.
+   `Refused` becomes its status and a `Problem`. **When the action is done and the page then fails, the answer still is 200 with the notice** and `view` `null`; the page's error is logged.
+8. **`POST /api/attach/<kind>/<target>`:** multipart; the target is what follows the kind, each segment decoded as in rule 1 and joined by `/`. The page's address is the field `at`, which the handler doesn't get as a file. No `<target>`, or a kind nobody has built: 404. Handlers come with steps 65, 68 and 70.
+9. **Order of the checks, for every request:** the Host is exactly `127.0.0.1:<port>` or `localhost:<port>`, else 400 and nothing more. For a post, from its headers and in this order: the length is one plain number, else 411 (`bad`) at once; the address (404 `missing`); the Origin, exactly `http://<one of the two hosts>` (403 `origin`);
+   the token, in the header `X-Token`, compared with `secrets.compare_digest` on bytes (403 `token`); the content type (415 `bad`); the size, at most `MAX_FIELDS` for `/api/act` and `MAX_BODY` for an upload (413 `too_big`, with the limit in MB for an upload). **Only a post that passes all of these is kept in memory.** The body of any other is read in pieces and thrown away
+   before the refusal is sent (Windows breaks a connection closed with unread bytes). Then: a body shorter than its length (400 `bad`), the JSON (400 `bad`; a nesting too deep for Python's reader too), and the action's name (404 `missing`). Only then anything runs. No other address takes a post, and no other method is answered (405).
+10. **Every answer** has the strict policy (`default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'`), `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` (with
+    `no-referrer` v1's Approve button posted `Origin: null`), `Cache-Control: no-store` and `Cross-Origin-Resource-Policy: same-origin`; redirects and errors too, also those Python's server makes itself (`send_error`). No `Access-Control-` header ever.
+11. **Files.** `/app/<name>/file/<path>` and `/idea/<key>/file/<path>`: every segment is decoded by itself (rule 1), then the path is one of these, checked with `files.safe`, and a real file:
+    - of an app: `attachments\...` and `work\<id>\attachments\...`: a picture (`attachments.IMAGES`) inline with its own type, anything else as `application/octet-stream` with `Content-Disposition: attachment; filename*=UTF-8''<name>`. HTML and SVG are "anything else".
+    - of an app: `looks\<id>\...` and `work\<id>\design\...`: only `.png`.
+    - of an idea: `attachments\...` (in `ideas\attachments\<key>\`), and `wishes\...` (in `ideas\wishes\<key>\`), only `.png`. The key is the one in the address; the idea must exist and not have moved.
+
+    Everything else is 404: a folder, any other file of the data folder, a name with `:`, a link or junction on the way, a reserved name.
+12. **Manuals** (`/manual/<app>`, `/manual/thinkerer`): `projects\<app>\MANUAL.html` as it is, under v1's `MANUAL_CSP`, copied whole, in place of the page's policy. `thinkerer` is the idea thinkerer's own (`projects\_claude\`), unless an app has exactly that name.
+13. **Static files:** `.js` and `.css` files of `v2\web\static\` whose path is exactly the one asked for, capitals too, found by comparing with the folder's own list. No decoding: a `%` is no name.
+14. **Errors** (Z31): whatever a view, action or handler raises (but `Refused`) is a 500 `Problem` (`failed`): "Something went wrong. The details are in logs\webui-errors.log." The log gets one JSON line, `{"at", "where", "error"}`, with the method and path but not the query, which can hold the user's words.
+    An error the same as the last one written (method, path and exception) isn't written again, or a page that polls would fill the disk. A browser that hangs up is no error. The log is on this PC only; an exception's own words may stand in it.
+15. **A Context for each request** (`make()`), as `context.py` says. Requests run side by side; what an action must keep to itself it locks (`ctx.lock`). A socket waits at most 60 seconds for its client.
+16. **Starting** (Z23): bound to 127.0.0.1 only, with `SO_EXCLUSIVEADDRUSE` and without address reuse, as v1. The port is taken: `/health` there answers `{"app": APP, "data": <12 hex of the data root's path>}` with this data folder's: it runs already, so open its page and end with 0. Anything else: say so, end with 1. It is asked with `http.client`: no proxy, and `test_files` takes any `.open(` for writing a file.
+    Under `pythonw` there is no console, so a message goes in a message box (v1's `tell`). It stops after `idle` seconds without a request; an open page asks every 10 seconds, so only a closed one counts. `python -m thinkerer web` without a data folder: `web: <reason>` on stderr and 1. `Context.load` accepts a `--data` that isn't there, so `web` looks itself.
+    `web` leaves `BUILT_IN_STEP`, and `test_main.py`'s `NotBuiltTests.CASES` loses its line.
+
+**Silent questions:** *Broken input?* Rules 1, 9 and 14; a broken `settings.json` or `inbox.json` reads as empty (their stores do that). *Hostile?* That is this step: rules 1, 9, 10, 11, 12, 13. *Limits?* All "at most": 2,000 characters of address, 256,000 bytes of fields, 32 MB of upload. *Twice?* The same post
+twice runs twice; the hash (`same`) and each action guard against it. *At once?* Rule 15; the last logged error is behind a lock. *Time?* `ctx.clock` for the theme; the real, monotonic clock for idling. *Windows?* Rules 9, 11, 13 and 16. *Language?* UTF-8 everywhere; names in headers with `filename*`. *Stored formats?* None of its own. *Failure
+halfway?* Rule 7. *Privacy?* The token only in the shell and in answers to a right Host; no query in the log; nothing leaves the PC. *Old data?* Rule 5. *Undo?* n/a: actions bring their own journal (step 71). *Cost?* None: no run is started here. *Accessibility?* The shell's landmarks and live regions; the pages come later.
+
+### Tests of step 62
+
+- v1's security cases (S043–S056) on a real server, each refusal with its code and with nothing run;
+- every address of the table in both directions, v1's three addresses, an idea before and after its approval;
+- pictures, downloads, and 40 ways to ask for something else; a junction in an attachments folder;
+- a post that broke off, one too big from somewhere else, and the same one whole;
+- started twice, on a taken port, with another data folder, idle, without a data folder.
+
+---
+
+## Step 72: The TypeScript build and base (about 7%)
+
+Pins: **E07, Z33, S040, S041, U013–U015** (these five are the Markdown renderer, which SPEC 8.4 has in TypeScript; PLAN has them at 62) and the page half of **S047, S048, U028, U030**. Files: `v2\web\build.sh`, `tsconfig.json`, `src\{address,dom,markdown,parts,app,pages,main,views}.ts`, `src\styles\base.css`, `static\` (compiled, committed),
+`tests\*.test.ts` and `tests\shapes.ts`, `fixtures\`; `v2\tests\webfixtures.py`, `test_web_build.py`, `test_web_shapes.py`, `webpreview.py`. Read: SPEC 2 and 8.4; v1 `webui.py` 136–335 (Markdown), its `LIVE_JS` and base CSS, `mapstage.moon`.
+
+**Pages are data.** A page is a function from a view to plain trees; `dom.ts` alone touches the document. So a page is tested by looking at its tree, without a browser.
+
+```ts
+// dom.ts
+export interface Tree { readonly tag: string; readonly key: string | null; readonly attrs: Readonly<Record<string, string | number | boolean>>; readonly css: Readonly<Record<string, string>>;
+                        readonly on: Readonly<Record<string, (e: Event) => void>>; readonly children: readonly (Tree | string)[] }
+export type Child = Tree | string | number | null | undefined | false | readonly Child[]
+export interface Act { readonly action: string; readonly target: string; readonly fields: Readonly<Record<string, unknown>> }
+export function el(tag: string, attrs?: Attrs | null, ...children: Child[]): Tree       // attrs: names and values, and key, on, css, act, island
+export function mount(host: Element, tree: Child, doc: Document): void                  // the first time draws, later changes what is different
+// address.ts
+export function address(url: string): Address | null; export function viewUrl(a: Address): string
+// markdown.ts
+export function markdown(text: string): readonly Tree[]; export function inline(text: string): readonly (Tree | string)[]
+export function splitHead(text: string): { title: string; fields: Record<string, string>; body: string }
+// parts.ts
+export function moon(f: number | null, r: number, cls?: string): Tree                   // v1's mapstage.moon
+export function cover(a: { name: string; title: string; hue: string }): Tree
+export function messageBox(b: { act: Act; label: string; hint: string; send: string }): Tree
+// app.ts
+export interface Page { styles?: readonly string[]; title(view: V): string; draw(view: V, app: App): Child; islands?: Record<string, (host: Element, view: V, app: App) => Island> }
+export interface Island { update(view: V): void; close(): void }
+export function createApp(env: Env, pages: Partial<Record<string, Page>>, side: { draw(side: unknown): Child } | null): App
+export interface App { start(): Promise<void>; go(url: string): Promise<void>; act(action: string, target: string, fields: Fields): Promise<boolean>; readonly env: Env }
+```
+
+1. **`build.sh`** (LF line ends, run with `bash`): without arguments it type-checks (`src\` and `tests\`; the few names of `node:test` and `node:assert` the tests use are declared in `tests\node.d.ts`, since `@types/node` isn't installed), compiles into a temporary folder, copies `src\styles\*.css` beside it, puts the result in `static\` (what is no longer made goes), and runs `node --test` with the TAP reporter.
+   `--check` does the same but only compares with `static\` (line ends aside: git gives Windows its own) and changes nothing. `--tsc` prints the compiler's path. The first thing that fails ends it with a code that isn't 0. The compiler: `$THINKERER_TSC`, else `web\node_modules\`, else v1's `runner\web\node_modules\` in the main checkout, which the worktree's `.git` file names
+   (`gitdir: C:/…/.git/worktrees/…`; git in Ubuntu can't follow a Windows path). None: say so, code 1.
+2. **`tsconfig.json`:** `strict` and what `test_strict` names, `target` and `lib` ES2023 with the DOM, `module` `esnext`, `moduleResolution` `bundler`, no `types`, `newLine` `lf`. No source maps, no bundler: the browser loads the modules as they are.
+3. **`el` can't make anything unsafe**, whoever calls it. It throws on a tag that isn't letters and digits or is one of `script style object embed base meta link animate set`, and on an attribute that isn't a plain name of letters, digits and `-` (so no `xlink:href`), starts with `on`, or is `style`, `srcdoc`, `innerHTML` or `outerHTML`. It leaves out:
+   an `href` that isn't one of the app's own addresses starting with one `/` (no backslash and no control character: a browser drops tabs and line ends), `#…`, or `http(s)://…`; a `src` that isn't `/…` or a `data:image/` PNG, JPEG, GIF or WebP; an `iframe`'s `src` that isn't `/manual/<one segment>`; `action` and `formaction`. A web link gets
+   `target="_blank" rel="noopener noreferrer"`, an `iframe` `sandbox="allow-popups allow-popups-to-escape-sandbox"`. `null`, `undefined` and `false` are no attribute, `true` is an empty one; children that are nothing are dropped, lists are flattened, numbers become words. `act` becomes `data-act`, `data-target` and `data-fields` (JSON); `island` becomes `data-island`.
+   **Only `el` makes trees:** it remembers those it made (a `WeakSet`), and `el` and `mount` throw on any other object, so data that looks like a tree never becomes an element.
+4. **What `dom.ts` and `app.ts` may use of the document** (the tests' small page has just these): `createElement`, `createElementNS`, `createTextNode`; `nodeType`, `parentNode`, `childNodes`, `firstChild`, `nextSibling`, `insertBefore`, `appendChild`, `removeChild`, `replaceChild`, `textContent`; `tagName`, `namespaceURI`, `getAttribute`, `setAttribute`, `hasAttribute`, `removeAttribute`,
+   `addEventListener`, `removeEventListener`, `style.setProperty`, `style.removeProperty`, `value`, `checked`, `open`, `hidden`, `disabled`, `name`, `type`, `elements`, `reset`, `focus`, and the document's `activeElement`. `svg` and what is inside it is made with `createElementNS`.
+5. **Drawing again** changes only what is different. Children are matched by `key`, the others by tag, in their order; an element is never reused for one with another `type`, `name`, `data-act`, `data-target` or `data-island`, so words typed in one box can't end up in another. Of several alike forms each gets a `key`. An element that stays is never taken out and put back while it holds the focus. `value`, `checked` and `open` are set as properties, and **only while they still are what was drawn last**: what the user typed, ticked or opened stays. The children of an island are its own.
+6. **Markdown** is v1's `md`, `inline` and `split_head`, giving trees, with v1's tests. New: a link's address may hold brackets in pairs (v1 cut `…/a_(b)` at the first `)`). Links: an address of the app stays; `proposals/<stem>.md` (with or without `ideas/`) and `lab/<slug>` with anything after it become `/idea/<stem or slug>` (rule 5 of step 62 leads on); leading `./` and `../` are dropped first; web links stay; anything else, a name starting with `_` or a `..` further on, is its words.
+   No text may take long or run out of stack: deeper than 20 levels, a quote or list is plain text, and 100,000 characters of any kind take under a second or so.
+7. **The app** (`createApp`). `Env` is what `main.ts` takes from the browser: `doc, body, page, side, notice, offline, token, here(), push(url), replace(url), style(name), onBack(fn), every(ms, fn), theme(t), title(t), fetch(url, init)`. `style` links `/static/<name>` once and is done when it is there, or when it didn't come.
+   - `start` fetches the view of `here()`, draws, listens on `body` for `click` and `submit`, and polls `/api/live` every 10,000 ms.
+   - **A click** on a link whose `href` is one of the app's pages is `go`, unless a key or another button is held or it was handled already. Any other link is the browser's. `go` of something that isn't an address does nothing. The address changes when the page is there, just before it is drawn (so a page's code reads its own address with `here()`); Back draws without adding to the history.
+   - **Another page, or another app's or idea's, starts empty:** nothing typed on one is ever in a box of the other. Another tab of the same app keeps what both have.
+   - **An answer's `go`:** from a view, `replace` it (after a clicked link: `push` that link, then `replace` it, so the history gets one entry); from an action, `push` it. Only an answer to the latest wish counts: a slow page or action never draws over the one you went to since. An action's notice still shows.
+   - **An action** is any element with `data-act`: a form on submit, a button on click. It posts `{action, target, fields, at}` with `data-fields`, over which go the form's named elements (a tick box as true or false; the button that was pressed too, when it has a name), and the header `X-Token`. While one is on its way, the same action on the same target with the same
+     `data-fields` isn't sent again. Done: the notice, the page from the answer (fetched, when the answer has neither a page nor a `go`), and the form is cleared, unless what is in it changed meanwhile.
+   - **Refused, stale, an old token or an error:** its words show as the notice, the page is fetched again (so the hash and token are fresh), and **what was typed stays**. Nothing is sent a second time by itself.
+   - **No answer at all:** `offline` shows, what was typed stays, and the notice says it was not sent. The next answer of any kind, an error too, hides it.
+   - **Live:** when the version differs from the page's, the view is fetched and drawn again in place. This is no wish: it never stops a `go` that is on its way, and it is dropped when you went elsewhere since.
+   - **A page that has no code yet or throws** while it is drawn: "This page couldn't be drawn." with a link to Home; the next page works. A 404's words show the same way.
+   - Notices are words, never HTML. `islands`: after drawing, each `data-island` element gets its code once, `update` with every later view, and `close` when it goes.
+8. **`pages.ts`** is the table of pages, empty until step 73, but for the app page's map (step 77). A page's own code is loaded when it is needed (`import()`), so a page without a map never loads the map (S051). The shell links only `base.css`: a page's own styles stand in its `styles` and are there before it is drawn; an island asks `app.env.style` for its own before it measures anything.
+9. **The look of the base** (`base.css`): v1's variables for day and night (`:root` and `:root.day`), type, buttons, cards, chips, the message box, notices, the frame with the side panel. No font, picture or style from outside. A step that needs a new part adds it here or in a file of its own.
+10. **`cover`** shows the first letter, digit or pictograph of each of the first two words of the title (else of the name), in capitals, on the app's colour (`data-hue`; an unknown one is `cobalt`), and the title. The drawings of covers come with step 63 (U017–U022).
+11. **The contract** (SPEC 2). View models are `TypedDict`s in `web\views\*.py` (and `Answer`, `Live`, `Problem` in `site.py`). `v2\tests\webfixtures.py` reads them (`shapes_of(types)`): `str`, `int`/`float`, `bool`, a `Literal` of words, another `TypedDict`, `list[…]`, `dict[str, …]` or `Mapping[str, …]`, `… | None`, `NotRequired[…]` and `object`; anything else is a TypeError. It writes
+    `fixtures\SHAPES.json` (`{type: {field: {"is", "list", "map", "null", "optional", "one_of"}}}`, only what applies), **`src\views.ts`** (the same as TypeScript's types, so a page that uses a field that is gone no longer compiles), and the fixtures `<page>-<case>.json`, from builders with a fixed clock. `python v2\tests\webfixtures.py` writes them all; `stale()` lists what differs from what it would write;
+    `problems(value, type, shapes)` lists what doesn't fit, each as `<place>: <words>`, with places like `many[1].n`. A `Literal` with a name of its own (`Kind`) is written out in place. The first word of a fixture's file name gives its type: `answer` Answer, `live` Live, `problem` Problem, `map` MapView; each later step adds its own. `tests\shapes.ts` has the same `problems`, and `node --test` runs it over every fixture.
+12. **The gate.** `test_web_build.py` runs `build.sh --check`, fails when it fails, and has the ids in its docstrings, each with the names of the page tests that must be among those that passed. Where there is no WSL it is skipped with a message; the conductor's own run may not skip it.
+13. **`webpreview.py`** serves the fixtures through the real server on a free port, with the page `/app/<name>` showing `map-<name>.json`, so that you and the conductor can look at a page before its data exists. It reads and writes no data folder but a temporary one.
+
+**Silent questions:** *Broken input?* An answer that isn't JSON, or of another shape than asked, is an error with words (rule 7). *Hostile?* Rules 3 and 6. *Limits?* 20 levels, 10 seconds. *Twice?* Rule 7. *At once?* The latest wish counts. *Time?* The server's theme, never the browser's clock. *Windows?* Line ends in rule 1. *Language?* Words are never compared but as they are; the title's letters
+by code point, so an emoji stays whole. *Stored formats?* Rule 11. *Failure halfway?* Rule 7. *Privacy?* Nothing from outside is loaded, and `noreferrer` on web links. *Accessibility?* `role="status"`, labels tied to boxes, real links and buttons. *Cost?* A poll of a few bytes every 10 seconds.
+
+### Tests of step 72
+
+- the check passes on what is committed and finds seven kinds of fault in a copy;
+- the same 13 broken values are found in the same places by both languages; every fixture and the real server's answers fit;
+- trees, drawing again while you type, v1's Markdown tests, unsafe links, documents of 100,000 odd characters;
+- the app on a made-up server: links, Back, live, no connection, a refusal, an old token, pressed twice, late answers, words typed before you went to another app;
+- Edge without a window: the shell runs under its own policy, asks, and draws the answer; and Edge does report a page that breaks its policy, so silence means something.
+
+---
+
+## Step 77: The map stage (about 8%)
+
+Pins: **M018–M024, M040, M043, M057**. Starts when step 49 (`flows\maps.py`) is on `v2-side`: merge it first. Files: `v2\thinkerer\web\views\__init__.py`, `views\map.py` (about 250 lines), `src\map\{model,card,edit,camera,looks,plain,stage}.ts`, `src\styles\map.css`, `src\pages\app.ts` (about 60 lines) with its line in `src\pages.ts`. Tests: `v2\tests\test_web_map.py`, `web\tests\map-*.test.ts`, and the
+`map-*` fixtures. Read: SPEC 8.5; v1 `runner\mapstage.py` and its tests, `runner\static\map\map.js` and `map.css`, `webui.py` 4703–5000 (the draft and the forms); `flows\maps.py`.
+
+**The map's data, fixed here** (steps 50, 67 and 70 give and take it):
+
+```python
+# web\views\map.py
+HUES = ("cobalt", "pink", "sun", "mint", "grape", "tangerine", "sky", "lime")          # v1's ORDER; the colours themselves are in map.css
+LOOKS = {"board": "Board colours", "calm": "Rooms colours", "palace": "Mind palace"}; DEFAULT_LOOK = "board"
+Kind = Literal["build", "project", "rough"]     # work with a plan; an app's own map; a proposal's rough one
+class Count(TypedDict): done: int; total: int
+class MapStep(TypedDict): n: int; title: str; optional: bool; done: bool; own: bool; part: str       # part: the part that owns it, "" for none
+class MapExtra(TypedDict): title: str; text: str                                                    # Markdown
+class MapPart(TypedDict): id: str; name: str; line: str; note: str; code: list[str]; parent: str; children: list[str]; depth: int; hue: str; own: str; done: int; total: int; steps: list[MapStep]; extra: list[MapExtra]
+class MapConnection(TypedDict): a: str; b: str; label: str; note: str; both: bool
+class MapDraft(TypedDict): changes: list[str]; after: str; busy: bool
+class MapView(TypedDict): kind: Kind; target: str; title: str; subtitle: str; top: list[str]; parts: list[MapPart]; connections: list[MapConnection]; whole: Count; loose: list[MapStep]
+                          look: Literal["board", "calm", "palace"]; editable: bool; draft: MapDraft | None; text: str; h: str; problems: list[str]
+def step_title(text: str) -> tuple[str, bool]                     # v1's
+def look_of(settings: Mapping[str, Any]) -> str                   # settings["map_look"] if it is one of LOOKS, else DEFAULT_LOOK
+def map_data(text: str, steps: Sequence[Step] | None, *, target: str, kind: Kind, title: str = "", subtitle: str = "", look: str = DEFAULT_LOOK, editable: bool = False,
+             current: str | None = None, busy: bool = False, extra: Mapping[str, Sequence[MapExtra]] | None = None) -> MapView
+```
+
+1. **`map_data` is a pure function of the text shown.** It is v1's `mapstage.data`: parts in map order, a family's `hue`, each part's `own` colour, counts with the inner parts' steps, `whole` over all steps, and new: `loose`, the steps that belong to no part, and `h`, `site.text_hash(text)`. The title is the map's, else `title`, else "Map" (v1 had `title` first).
+   `current` is the saved map when `text` may be a draft: when they differ (line ends aside), `draft` has `maps.compare`'s lines (none: "Only the order of parts changed: saving changes nothing else.") and `after`, v1's words of what Save does (`draft_bar`: one text for `project`, the other for the rest). A map that can't be read has its `problems` and its text, and no parts; `draft` then has no changes, `whole` still counts the steps and `loose` is empty.
+2. **Colours are names.** `map.css` gives each name its colour and ink (v1's `drawings.HUES`), so the two colour sets and day and night are only styles.
+3. **`model.ts`** ports the first part of `map.js` (`kids, path, inside, shown, links, frac, count, opens`) and `board.js`'s `level` (`board(at)`: `nodes`, `inner`, `outer`, `ghosts`), as pure functions: `model(view)`, with `part(id)` (throws on an unknown one), `levels`, `place(query)` and `placeUrl(here, place)`. `opens(id, at, depth)`: the part has parts, and lies fewer than `depth` levels below where you are.
+   **Where you are is in the address**, `in` and `part`; `place` drops ids that aren't there (an id may be called `constructor`: use a Map), and `in` of a part without parts is the part that holds it. `placeUrl` keeps the rest of the address and puts `in` and `part` last.
+4. **`card(m, id, here)`** is v1's `sheet` as a tree, in its order and words: the path, the name, its line, how far (`.prog`), Keep in mind (`.keep`), Inside it, Works with (`.links`, each with `.dir` to, from or with), Built in these steps (`.steps`), Its code; then `extra`, each title with its Markdown. Links have real addresses and `data-in` and `data-part`.
+5. **`camera.ts`** is v1's `Camera` as arithmetic: `fit(box, area, {min, max, pad?, maxK?})`, `zoomAt(cam, point, factor, {min, max})`, `glide(from, to, area, u)`, `toWorld(cam, point)`. Every number stays finite, also for an empty box or area. The pointer, wheel and pinch code of v1 is in `stage.ts` around it: a drag is never also a click.
+6. **A look** registers itself: `register(name, make)`, `make(api) => {hint, show(place, animate), home(), update(model), close()}`. One that isn't known is `board`; one that isn't there or throws, when it is made or shown, is `plain`: every part as a nested list with its moon, line and link. In this step `plain` is the only look. `api` has `model`, the `view` and `world` elements, `go(place)`,
+   `place()`, `depth()`, `hint()` (the hint is read: it goes), `tools`, a `camera` the look may set (`{zoom(factor)}`, for the buttons and keys), and `pan(limits)`, the stage's own pointer camera over `view` that moves `world`: `{cam, area(), set(cam), fly(cam, ms), zoom(factor), moved}`. An element with `data-nopan` keeps the pointer for itself.
+7. **The stage** (`openMap(host, view, tools)`) is a `section.mp-stage.look-<name>` with v1's parts: the bar with where you are (`.where`), the depth slider (only with more than one level; remembered as `map-depth`, 2 at first), the zoom buttons (`data-zoom` out, in, home, big), `.view` with `.world`, the `.panel` with the card, `.hint`, the dock, `.toast`. It answers `{go(place), update(view), close()}`. Under it, still in `host`, stands `div.mp-under` (rule 9).
+   Moving pushes the address and never reloads; Back follows it; Escape closes the card, then goes one level up, then leaves the full window (not while you type). Picking a look switches in place and posts `map.look` once. `tools` is what it needs of the browser (`doc, reduced, here, push, onBack, onKey, onSize, act, load, save, size, area, frame, later`; each `on…` answers the function that ends it), so the tests bring their own; `pages\app.ts` gives the real ones.
+   Another window size (`onSize`; the real one waits until it is still for 120 ms) shows the same place again, without motion.
+   `stage.ts`, `plain.ts` and `board.ts` (step 78) keep to the document's parts of step 72's rule 4, with `setPointerCapture` and `getBoundingClientRect`.
+8. **`update`** (the page's data came again) keeps where you are, the look you picked, the slider, the camera and what you are typing. A part that is gone closes its card and leads to the nearest part around it that is still there.
+   When the address isn't the one the stage last saw (a link elsewhere on the page led to another place on this map), it goes to the place the address names.
+9. **Changing the map** (`edit.ts`), only when `editable`. Under the card: change it, move it, remove it ("Remove it, with the 2 parts inside it"), its connections, connect it. Under the map (`.mp-under`): + Part where you are, and the map as text. With a draft: `.draft` with its changes, `after`, Save and Discard; Save waits (`disabled`) while `busy`. A map that can't be read shows its problems and its text to put right.
+   Each is a form with `data-act`, the `target` of the view, and `h`. These are the actions step 70 takes:
+
+   | Action | Fields beside `h` |
+   |---|---|
+   | `map.add` | `inside`, `name`, `line` |
+   | `map.edit` | `part`, `name`, `line`, `note` |
+   | `map.move` | `part`, `inside` (`""`: at the top) |
+   | `map.remove` | `part` |
+   | `map.connect` | `part`, `b`, `label`, `note`, `both` |
+   | `map.edit_connection`, `map.disconnect` | `k` (its place in the list), and for the first `label`, `note`, `both` |
+   | `map.text` | `text` |
+   | `map.save`, `map.discard` | |
+   | `map.look` (target `""`, no `h`) | `look` |
+
+   Lists of parts leave out the part itself, and for a move the parts inside it. Two forms of different parts have different keys, so words typed for one never land in another.
+10. **The styles** touch only what is inside `.mp-stage` and `.mp-under`: every selector has one of them, and keyframes start with `mp-`. The full window is `.mp-stage.big` (`position: fixed`, `overscroll-behavior: contain` in place of v1's lock on the page's scrolling), with nothing outside changed.
+11. **`pages\app.ts`** shows the map when the app's view has one (`{"map": MapView}`) and the address says `tab=map`, else "This page isn't built yet.": an island that loads `map/stage.ts` with `import()` and `map.css` with `env.style`, and opens the map when both are there (a card is measured, so its styles come first). Step 78 adds the import of its looks and their styles there. Step 75 builds the rest of this page around it.
+12. **Fixtures:** `map-build` (parts inside parts, a plan, a part outside each inner board), `map-project`, `map-rough`, `map-draft`, `map-broken`, `map-one`, `map-deep` (5 levels), `map-wide` (24 parts or more), `map-loop` (a loop of three), `map-long-names`, `map-odd-names` (HTML in names, a right-to-left name, an id `constructor`). All made up.
+
+**Silent questions:** *Broken input?* Rules 1, 3 and 8; a remembered slider or place that isn't one is ignored. *Hostile?* A map is written by runs: its words are words (step 72's rule 3). *Limits?* 20 levels, as `maps.MAX_DEPTH`. *Twice?* Picking the same look again does nothing. *At once?* `h` refuses a change to a map that moved on. *Time?* None. *Windows?* Line ends don't count in `h` and drafts.
+*Language?* Names in any script; right-to-left names have `dir="auto"`. *Stored formats?* The slider's number in `localStorage`; the look in `settings.json` (`map_look`). *Failure halfway?* A refused form keeps its words. *Privacy?* n/a. *Old data?* v1's saved looks `rooms` and `sky` show the default. *Accessibility?* Real links and buttons with names, the card is `aria-live`, `plain` reads as a list, no motion when the system asks for less.
+
+### Tests of step 77
+
+- v1's own cases of `test_mapstage.py`, on the data, the cards, the moons and the stage;
+- where you are: in, out, Back, Escape, addresses that no longer fit; the slider; looks that aren't there or break;
+- every form's fields, for a part, for one that holds parts, for a map that isn't yours to change; words kept when the data comes again;
+- in Edge: the map of a fixture is drawn, with the part of the address open, without a word from the policy.
+
+---
+
+## Step 78: The map's look (about 7%)
+
+Pins: **E26**, with M022 and M024 on the looks. Files: `src\map\{layout,arrows,board,palace}.ts`, `src\styles\{board,palace}.css`, and their imports in `src\pages\app.ts`. Tests: `web\tests\{layout,arrows,board}.test.ts`, more in `test_web_map.py`. Read: SPEC 8.5; v1 `runner\static\map\board.js`, `palace.js`, `rooms.js` (its colours and moons); the pictures `v2\guide\pictures\map-board.png` and `map-rooms.png`.
+
+```ts
+// layout.ts
+export interface Size { readonly id: string; readonly w: number; readonly h: number; readonly ghost: boolean }
+export function place(sizes: readonly Size[], flows: readonly { a: string; b: string }[], moved?: Readonly<Record<string, Spot>>): ReadonlyMap<string, Spot>      // Spot: {x, y}, the top left corner
+// arrows.ts
+export interface Arrow { readonly d: string; readonly head: string; readonly mid: Spot }
+export function arrow(from: Rect, to: Rect, others: readonly Rect[], lane: -1 | 0 | 1, label: { w: number; h: number }): Arrow
+```
+
+1. **The layout** is a pure function: the same sizes and flows give the same places. Columns by flow (v1's `layered`: a loop is cut where it closes): for every connection from a to b that isn't part of a loop, a's right side is left of b's left side. Parts without connections, and columns that would get too long, spread over more columns, and whole columns may stand lower than their neighbours: 4 to 20 equal parts with no more than three connections take neither one row nor one long column. A long chain is a long board, and may be.
+2. **Room:** any two parts of the board have at least 252 (a part's width) between them across, or at least half the height of the taller one up and down. This holds before the scatter and after it.
+3. **The scatter:** each part stands at its own height, moved by an amount that comes from its id only (a small hash, not `Math.random`), and no two parts of a board stand at exactly the same height.
+4. **Parts outside the board** (`ghost`) stand at its edges: on the left those that only send in, on the right the others, at least 24 from anything. What a part on the right sends goes right to left: the one case beside a loop where rule 1 doesn't hold.
+5. **`moved`:** a part the user dragged stands exactly where they put it, also over another; the others stand as if it hadn't been moved. An id that isn't there is ignored. 120 parts take well under a second.
+6. **An arrow** goes from the edge of one part to the edge of the other, on the sides that face each other (left and right when there is room between them across, else top and bottom). `d` is one `M` and one or more `C`, absolute, and smooth where they meet. **It goes through no part**, its own two included, whenever the parts have rule 2's room: free lanes between the columns and above and below the parts are always there.
+   `mid` is a point on the curve where the label's box covers no part. `lane` moves the two arrows of a pair (there and back) apart by more than a label's height. When parts lie on each other there may be no way around: then it is any smooth curve, and never `NaN`. An arrow takes under 2 ms on a board of 40 parts, since a dragged part's arrows are redrawn with each move.
+7. **The board** (`board.ts`) registers `board` and `calm`, the same code: only the stage's class differs. Each part is a `div.mp-card[data-id]` (a button by role, reached with Tab, opened with Enter), with its moon and count, its name and line, a `.mp-block` for each inner part with **its own moon** and "+N inside" when it holds more that isn't shown, as deep as the slider says, and Go inside.
+   A part outside is `.mp-card.ghost`, "Outside this board, in <name>", and leads there. Each connection is a `g.mp-arrow[data-a][data-b]` with the path, the head and a wide unseen path to point at, and its label. The label shows while there are few arrows (at most 12), else when you point at the arrow or its parts, or have one of them open. Its words are cut at 30 characters ("…"; the whole, with the note, in a `title`), and the size given to `arrow` is reckoned from their number.
+   A part nothing builds yet has v1's dashed moon, `moon(null)`.
+8. **A dot** travels along each arrow (`circle` with `animateMotion`), the way things flow; both ways for `both`. With `tools.reduced` there is none.
+9. **Dragging:** the part follows the pointer, and its own arrows are redrawn with each move; the others don't change. The page's data coming again meanwhile is drawn when you let go: what you hold stays in your hand. Dropped, all arrows are drawn once more, so that you see now what you find on the next visit, and its place is remembered (`localStorage`, `map-board:<target>:<at>`), for both colour sets. A memory that isn't numbers is none. A drag is not a click.
+10. **`fit`** shows the whole board when it stays readable (at least 0.62), else its left edge at that size, as v1. `home` fits again. Going inside zooms towards the part, and out of it, as v1's `show`, without motion when the system asks for less.
+11. **The colours:** Board's are the parts' `own` colours with their ink. Rooms' are v1's `rooms.js`: a card tinted with the part's colour (`color-mix`), a coloured edge, serif text. Both in day and night.
+12. **Mind palace** (`palace.ts`) is v1's `palace.js`, looks and movement unchanged, moved to TypeScript, `el` and `mount`, with its styles in `palace.css`. It may use the browser's whole DOM; it is tested in Edge.
+
+**Silent questions:** *Broken input?* Rules 5, 6 and 9. *Limits?* "At least" for every distance. *Twice?* Rule 1. *At once?* One hand drags. *Time?* None in the layout; animation by `tools.frame`. *Language?* Heights are measured, so long names in any script make taller parts, not overlaps. *Stored formats?* Rule 9. *Failure halfway?* A look that throws is `plain` (step 77). *Privacy, Windows, cost?* n/a.
+*Accessibility?* Tab and Enter, moons beside words, reduced motion, and `plain`.
+
+### Tests of step 78
+
+- on every board of every fixture and on 80 made-up ones: the room between parts, left to right, the same places twice, each part at its own height;
+- every arrow of those boards from edge to edge, smooth, through no part, its label clear of the parts;
+- both colour sets give the same tree for every fixture; a moon on every block; the dots; dragging with its arrows; the memory; a saved `rooms` or `sky`;
+- in Edge: all three looks, without a word from the policy. **The conductor looks at pictures** (`webpreview.py` and Edge) of `map-build`, `map-wide` and `map-long-names` in all looks, day and night, before the step is committed, and shows the user one of each.
+
+---
+
+## What waits for G9 (and why)
+
+- **63:** `Site.live` from the files' times, `Site.side`, the covers' drawings, **U004** (Gemini's quota read in the background: its reader is the side panel).
+- **65, 68, 70:** the handlers of `/api/attach/`. **67:** the app view's `map` (guide book, audits and calls go in as `extra`). **69 and 70:** the actions behind **S053** (settings), **S055** (Pause), **S056** (About you) and the saving half of **U030**; this step has the ways they are refused. **70:** the `map.*` actions.
+- **60 or 69:** **U001** (each rule in plain words: `flows\rules.py`, step 38, isn't here). **49–51 or 67:** the manual of a piece of work before its app has one (W007): `/manual/<app>` serves only the app's.
+- **80:** phone width; the base only keeps from breaking on it.
+
+## Calls made in this brief (for the checker)
+
+What SPEC and the recipe left open, or what this brief changes in them. Please look at each one.
+
+1. **Markdown moves from step 62 to 72** (S040, S041, U013–U015): SPEC 8.4 has it in TypeScript.
+2. **The style policy is stricter than v1's:** `style-src 'self'` without `'unsafe-inline'`, and `form-action 'none'`. All colours and places are set by script on `element.style`.
+3. **The token goes in a header** (`X-Token`), for actions and uploads alike, and comes with every view, so that an open page works again after a restart. A page from another address can read neither the shell nor a view.
+4. **A post names the page it was pressed on** (`at`), and the answer brings that page, so an action takes one request.
+5. **Nothing is ever sent again by itself,** not after an old token either: the user presses once more.
+6. **When the action worked and the page didn't, the answer is still "done".**
+7. **The types of the views are written from Python** (`src\views.ts`), beside SPEC's `SHAPES.json`: a page that uses a field that is gone then fails at compile time, not only in a test.
+8. **Pages are plain trees.** SPEC says the page sets text as text; here one function makes every element and refuses the rest.
+9. **The compiler is v1's,** found through the main checkout. When v1's `runner\` goes (step 99 on), v2 needs its own copy: a question for the user then, not now.
+10. **`/health` names the data folder** (as 12 hex of its path), so that a v2 on test data isn't taken for the real one.
+11. **Rooms' colours are called `calm` in the settings.** v1's saved `rooms` was another look; PLAN says it shows the default, and this way it does.
+12. **The spacing rule read exactly:** "at least a part's width across and half its height up and down" is, for each pair, one or the other. Both at once would put parts on a diagonal.
+13. **"Half its height"** is of the taller of the two.
+14. **An arrow's label shows only up to 12 arrows on a board,** as v1 hid them all until you pointed.
+15. **A plain look** (a nested list) stands in when a look breaks, and for the time between steps 77 and 78.
+16. **The acceptance tests of TypeScript are scripts inside the Python test files,** so that the manifest's hash covers them. They run on `src\` with a small page of their own; three tests use Edge without a window, with a profile in a temporary folder.
+17. **`Cross-Origin-Resource-Policy`** is new: another site can't even find out whether a picture exists here.
+18. **Who asks comes before what is sent:** a post is judged by its headers first, and only one from the app's own page is kept in memory.
+19. **Words typed for one app never move to another:** going to another app or idea empties the boxes, and a box is only itself while its action, target and name are the same.
+20. **Changed from v1's map:** the page's scrolling isn't locked in the full window, a part nothing builds has a dashed moon on the board too, and a drop redraws every arrow.
+
+## Changes other files need (for the main chat)
+
+- **PLAN 62:** the line's text stays. Its features (line 351): without U001, U004, U013–U015, S040, S041; U028 and U030 "their server half". **PLAN 72** (line 361): add S040, S041, U013–U015, and U028, S047, S048 "their page half". **PLAN 63:** add U004. **PLAN 60 or 69:** add U001. **PLAN 69 and 70:** S053, S055, S056 and U030's saving. **PLAN 78:** M044's look half.
+- **PLAN 72, "Done when":** "the shapes test passes on both sides, and `src\views.ts` is what Python writes".
+- **SPEC 4.5:** `web\site.py` (what a page, an action and an upload are) and `web\routes.py` (addresses); in `web\src\`: `app.ts`, `address.ts`, `dom.ts`, `markdown.ts`, `pages.ts`, `views.ts` (written by Python).
+- **SPEC 8.4:** the token's header, `at` in `POST /api/act`, `go` in an answer; "headings, lists, emphasis, code and links to the app's own pages" also has tables, quotes, tick boxes, the head's fields and web links (U013, U015).
+- **SPEC 8.5:** "at least a part's width across **or** half its height up and down" (call 12); left to right "but for loops and what a part outside the board both gets and sends"; the saved names `board`, `calm`, `palace`.
+- **CLAUDE.md** (at the switch): the web page's address and what it writes.
+- **Step 49** (side chat): `flows\maps.py` as v1 has it isn't strict-mypy clean (19 places) and needs its line in `NOT_FLOWS`, or `test_types`, `test_reply` and step 31's test fail.
+- **PROCESS and CATCHES:** what the trial and the checks of this brief found, below.
+
+## What the trial found (2026-12-26, for PROCESS and CATCHES)
+
+Two Sonnet helpers wrote a throwaway version outside the repository: steps 62 and 72 in 12 minutes (248,000 tokens), steps 77 and 78 in 14 (305,000). Afterwards the planner brought it in line with this brief by hand. **All four acceptance files pass on it together** (62 in 9 s, 72 in 11 s, 77 in 3 s, 78 in 5 s), from PowerShell and from Git Bash. On stubs that do nothing
+every test fails that looks at the stubbed part; the one that didn't (a post that broke off) got its counter-case.
+
+- **Mistakes in the acceptance tests, put right:** a name used before it was declared (77); "left to right" asked of a part outside the board what the layout's own rule forbids, and the label's place was measured to points on the curve instead of to the curve (78); the browser helper found nothing from Git Bash and left its profile folders behind (72).
+- **Holes in the brief, closed with a rule and a test:** words typed for one app could end up in another app's box; a control character in a link's address (`/<tab>/evil.example`); a manual's frame could show any path below `/manual/`; data shaped like a tree could become an element; a refresh could stop the page you had just gone to; an "it is done" without a page left the old one standing;
+  a post that broke off; 34 MB kept in memory for someone who isn't allowed to send; a second button of the same kind ignored while the first was on its way; a part slipping out of your hand when the page's data came.
+- **Missing from the brief, written in:** how the map's styles arrive, who loads the looks, the stage's camera for the looks, where the things under the map stand, and what happens when the window's size changes.
