@@ -356,12 +356,15 @@ v1 split each of these three ways, across lab.py, idle_runner.py and webui.py.
 
 | Module | What it does | ≈ lines |
 |---|---|---|
-| `server.py` | The HTTP server on 127.0.0.1 (8710; 8711 while side by side), routes, security headers, the Origin and token check, static files | 450 |
+| `server.py` | The HTTP server on 127.0.0.1 (8710; 8711 while side by side), security headers, the Origin and token check, static files | 550 |
+| `site.py` | What a page, an action and an upload are: the server knows nothing of what they show or do | 100 |
+| `routes.py` | The addresses: which there are, where v1's old ones lead, an idea that became an app | 240 |
 | `views\side.py`, `home.py`, `ideas.py`, `apps.py`, `app.py`, `idea.py`, `settings.py`, `activity.py`, `picker.py`, `map.py` | One view model per page (section 8). Each is a pure function of `Context` and returns plain data | ≤ 600 each |
 | `actions.py`, `actions_app.py` | The POST actions: each checks its input, calls one flow or `engine.api`, and returns a notice | ≤ 900 each |
 | `live.py` | The live version number pages poll (8.4) | 150 |
 
-TypeScript, in `v2\web\src\`: `main.ts` (the router, fetching, notices), `side.ts`, `pages\*.ts`
+TypeScript, in `v2\web\src\`: `main.ts` (the start), `app.ts` (fetching, forms, notices), `address.ts`, `dom.ts` (the one function that
+makes elements), `markdown.ts`, `pages.ts` (which page draws what), `views.ts` (the types of the views, written by Python), `side.ts`, `pages\*.ts`
 (one per page), `picker.ts`, `map\` (v1's map stage, rebuilt, with one map look in two colour sets and
 Mind palace: 8.5), `home\tonight.ts` (Home as a showpiece: D4, E28), `parts.ts` (shared bits: covers,
 moons, the message box). Compiled into `v2\web\static\`.
@@ -1114,8 +1117,9 @@ note that asks for a function goes through the change flow before the design run
 
 - `GET /<page>` returns a small HTML shell (the side panel's frame, the token, `main.js`).
   `GET /api/view/<page>?...` returns the view model. `POST /api/act` requires
-  `Content-Type: application/json`, takes `{action, target, fields}` (with stale document hash `h`
-  where v1 returns 409: S048, S056, X060, X069) and returns `{notice, view}` or an error text (a 403
+  `Content-Type: application/json`, takes `{action, target, fields, at}` (with stale document hash `h`
+  where v1 returns 409: S048, S056, X060, X069; `at` is the page it was pressed on) and returns `{notice, view}` for that page, `go` when another
+  page comes next, or an error text (a 403
   stale token keeps what the user typed, S047). File uploads use `POST /api/attach/<kind>/<target>`
   (`multipart/form-data`, capped by `MAX_BODY`: T021).
 - **Live:** every page polls `GET /api/live` every 10 seconds. It returns a version number made
@@ -1124,13 +1128,15 @@ note that asks for a function goes through the change flow before the design run
   view (E22). This one mechanism replaces v1's three.
 - **Security** (kept: FEATURES S lines): the server binds 127.0.0.1 only and accepts Host
   127.0.0.1 or localhost. Posts (`POST /api/act` and `POST /api/attach/...`) need the exact same-port
-  `Origin` (`null` or missing is refused with 403) and the page's token. Pages
-  send `Referrer-Policy: same-origin` and a strict content policy (scripts from the app only).
+  `Origin` (`null` or missing is refused with 403) and the page's token, in the header `X-Token`. Pages
+  send `Referrer-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin` and a strict content policy (scripts and styles from the app
+  only, no inline style, no form that the browser sends itself).
   Every path from a request is checked by `store.files.safe`. Uploads go only to an attachments
   folder, with names cleaned and sizes capped as in v1.
 - **Text from files is data.** View models carry plain text and the page sets it as text, never as
   HTML. Markdown a run wrote (proposals, guides, reports) is rendered by one small Markdown-to-DOM
-  function that allows only headings, lists, emphasis, code and links to the app's own pages.
+  function that allows only headings, lists, tables, quotes, tick boxes, emphasis, code, the fields at a document's head, links to the app's own
+  pages and web links (U013, U015).
 
 ### 8.5 The map's look (O1, E26)
 
@@ -1140,8 +1146,8 @@ The user's decision of 2026-12-17: one way of working, in two colour sets, plus 
   (the board keeps it there), click it to read about it, and press "Go inside" to open its board.
   Parts outside this board that it works with stand at the edges as dashed outlines.
 - **A looser layout, live arrows** (the user, 2026-12-17: Board "looks so rigid and smushed
-  together"). The flow still reads left to right, but parts are not set in a strict grid: each
-  stands at its own height, with generous room between parts (at least a part's width across and
+  together"). The flow still reads left to right (but for loops, and what a part outside the board both gets and sends), but parts are not set in a strict grid: each
+  stands at its own height, with generous room between parts (at least a part's width across or
   half its height up and down), so the board breathes. The scatter is seeded by the part's id, so the
   same map draws the same way on every visit, and a part the user dragged stays where they put it.
   Arrows are curves, not straight rails: each leaves and enters on the sides that face each other,
@@ -1156,7 +1162,7 @@ The user's decision of 2026-12-17: one way of working, in two colour sets, plus 
 - **Mind palace** stays as a third look, carried over unchanged. The user wants to improve it later
   and isn't sure how yet: a request on the idea thinkerer's page, when they are.
 - **Night sky** goes (never used).
-- The default is Board colours; a saved look that went (rooms, sky) shows the default.
+- The default is Board colours; a saved look that went (rooms, sky) shows the default. The saved names are `board`, `calm` and `palace`.
 
 ## 9. The migration
 

@@ -1,10 +1,10 @@
-# The prompts of G5's group check (two parts, side by side)
+# The prompts of G5's group check (three parts, side by side)
 
-Written by the conductor on 2026-12-26. G5 with the four steps built beside it is about 18,000 new lines, so the check is split
-in two (RECIPE 7.2): each part is small enough to be read whole. Each part is one chat with Gemini. They change no code and
+Written by the conductor on 2026-12-26. G5 with the eight steps built beside it in two other chats is about 30,000 new lines, so the check is split
+in three (RECIPE 7.2): each part is small enough to be read whole. Each part is one chat with Gemini. They change no code and
 write to different files, so they can run at the same time.
 
-## For both parts
+## For both parts (and for Part C)
 
 You check a finished group of steps of "idea thinkerer v2" as the other family (RECIPE 7 and 19). The builders were Claude.
 Folder: `C:\Projects\idea-thinkerer-v2`, branch `v2`.
@@ -66,3 +66,21 @@ reports (accepted, should, must, or for a later step); the findings; "Checked an
   6. A crash at each point of an approval: does the next pass finish it or leave it whole, and is anything of the user's lost?
   7. Writing a value into a `projects.toml` with mixed line ends makes them all CRLF (code of step 01). Worth a fix?
   8. Do the merged parts fit the code they were merged into (`maps.py` and the journal, `migrate\v1.py` and `reads`' idea of strict)?
+
+## Part C: the web server, the page's base and the map
+
+- **Steps:** 62, 72, 77, 78, built in a third chat; brief `v2\steps\S2-brief.md` (with "Settled after each step" at its end). They had a brief check and
+  no group check of their own (RECIPE 7.5). **File:** `v2\steps\G5-check-C.md`.
+- **Commits:** `2d37dda` (62), `f36e14d` (72), `5e63539` (77), `8fa176d` (78), `ac1c8b8` (one line in `test_claude.py`), merged in `9858779`.
+- **Code:** `v2\thinkerer\web\` (all of it), `run_web` in `v2\thinkerer\__main__.py`, `v2\web\src\`, `v2\web\build.sh`, `v2\web\tests\`, `v2\tests\test_web_*.py`, `webfixtures.py`,
+  `webpreview.py`. Leave out `v2\web\static\` (made from `src\` by the build) and the fixtures; say whether `static\` is what `src\` gives.
+- **Order:** `server.py`, `routes.py`, `dom.ts`, `markdown.ts`, `app.ts`; then the map.
+- **Tests:** the page tests need Ubuntu's Node through the build script and Edge without a window; both are used by `run_all.py` already. Start the server
+  only on a made-up folder in a temp folder (`--data`), on a port of its own, and stop it.
+- **Asked of you in particular:**
+  1. Can another page in the user's browser, or another program on the PC without the token, read anything or press anything?
+  2. Can text that a run wrote (a proposal, a map, an answer, a file's name) become an element, a script, or a link that leaves the app unseen?
+  3. Can a path in an address reach a file it shouldn't: a private app's data, `state\`, `about-me.md`, a link, an odd spelling?
+  4. Can what the user typed be lost, sent twice, sent to another app, or put an older text over a newer one?
+  5. Does the map hold with odd maps: loops, 120 parts, very long names, a map that can't be read?
+  6. Do these steps fit what G5 changed meanwhile: `maps.py`, a private app (step 40), an app that is being approved (step 36)?

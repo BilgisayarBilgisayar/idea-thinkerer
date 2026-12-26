@@ -860,7 +860,7 @@ class Prompts(Bed):
         self.assertFalse(rules.strict_app(self.ctx, "here"))
 
     def test_each_rule_reads_in_plain_words(self):
-        """X010's page words: each rule in one line."""
+        """U001, X010's page words: each rule in one line."""
         with mock.patch.dict(rules.TOOLS, TOOL):
             self.keys(privacy='"strict"', sites='["a.org"]', tools='["sampletool"]', extra_deny='["Read(x)"]')
             self.own("yours", never_read=["*.csv"], words=["One.", "Two."])

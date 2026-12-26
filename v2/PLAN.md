@@ -198,7 +198,7 @@ Drawn from the view models; tests on the fixtures (SPEC 2).
 
 | Step | What it builds and tests | Done when | Lines | ≈ % |
 |---|---|---|---|---|
-| 72 Build and base | `web\build.sh`, `main.ts` (router, fetch, notices, live), `parts.ts`, the fixture contract test | `node --test` runs in Ubuntu; the shapes test passes on both sides | 2 | 7 |
+| 72 Build and base | `web\build.sh`, `main.ts` (router, fetch, notices, live), `parts.ts`, the fixture contract test | `node --test` runs in Ubuntu; the shapes test passes on both sides, and `src\views.ts` is what Python writes | 2 | 7 |
 | 73 Side panel and Home | `side.ts`, Home as a showpiece in Tonight (D4, E28) | Home draws every fixture | 8 | 8 |
 | 74 Ideas and an idea | `pages\ideas.ts`, `pages\idea.ts`, the open points and Play it in words | the decision buttons post the right actions | 0 | 7 |
 | 75 Apps and the conversation | `pages\apps.ts` (covers, tiles, rows, the filter, the + tile), `pages\app.ts` Conversation (Make this a rule, Take it back, the 📎 with its panel) | the reply's buttons and the message box work on fixtures | 0 | 8 |
@@ -327,7 +327,7 @@ not built.
 | 37 The shelf and taste | E30, L009–L014, L038, S027 |
 | 111 Learning from chats and use | E83 |
 | 112 Suggestions | E82, E84 |
-| 38 Rules | E58, B025–B026, F001, K003, K021, R001, X001–X007, X010–X016, X018–X022, X041, X049, X052, X054, X056 |
+| 38 Rules | E58, B025–B026, F001, K003, K021, R001, U001, X001–X007, X010–X016, X018–X022, X041, X049, X052, X054, X056 |
 | 39 Privacy and data rules | S001–S002, X008–X009, X017, X023–X024, X036, X040, X055 |
 | 40 A rule from the conversation, and the privacy switches | E41, E31, E36, V001–V006, X025–X034, X066, X073 |
 | 41 What it becomes | E60, B001–B010, B041, B070, F013, R002–R005, S003, S031, Z25–Z26 |
@@ -351,17 +351,17 @@ not built.
 | 59 Audits: checks and growth | E73, A001, A003, A008–A011, A013–A015, A030–A031, Q030–Q031, Q042, Z36 |
 | 60 Add a folder | P028–P032, S018–S020, X047–X048 |
 | 61 Costs | E50, E69, K005–K016, X043 |
-| 62 The server | S040–S056, U001–U002, U004, U012–U015, U024–U025, U028, U030, Z23, Z31. Dropped with the user's yes, not built: S042, U012, U024 |
-| 63 Side panel and live | E22, F018, K022, K025, K027, Q072, Q074–Q076, Q082, Q086, Q090, Q096–Q100, U017–U022 |
+| 62 The server | S042–S052, S054, U002, U012, U024–U025, U028, U030, Z23, Z31. Dropped with the user's yes, not built: S042, U012, U024 |
+| 63 Side panel and live | E22, F018, K022, K025, K027, Q072, Q074–Q076, Q082, Q086, Q090, Q096–Q100, S055, U004, U017–U022 |
 | 64 Home | E29, E71, N012, U011, U016, U029 |
 | 65 Ideas and an idea | A032, G041, I013–I025 |
 | 66 Apps and an app: top and conversation | E27, P038–P040, P048, P050, P055–P057, U023, U026–U027, V010–V011 |
 | 67 An app: Work and Map tabs | B062–B069, B071–B072, B074–B079, I026–I029, L026, L028, L032–L035, M038–M039, M041–M042, M047–M048, M055–M056, M058, Q077–Q081, Q087, W019–W027, W030, W032–W033. Dropped with the user's yes, not built: B066 |
 | 68 An app: About tab and the paperclip | A029, A033–A036, T015–T018, T020–T021, T023–T025, X058–X062, X064–X065 |
-| 69 Settings and Activity | E25, G042–G045, I030, K018, K023–K024, K026, K028–K029, Q065–Q066, Q069–Q071, Q073, Q085, Q088–Q089, Q091, Q094–Q095, Q101–Q102, U003, Z32 |
+| 69 Settings and Activity | E25, G042–G045, I030, K018, K023–K024, K026, K028–K029, Q065–Q066, Q069–Q071, Q073, Q085, Q088–Q089, Q091, Q094–Q095, Q101–Q102, S053, S056, U003, Z32 |
 | 70 Actions on an app | C022–C023, C027, C029, M045–M046, M050–M051, P037, P041, P043, P045, P049, P054, P059–P060, R054–R061, X067–X072, X074 |
 | 71 Take it back | — (no v1 line; see the step) |
-| 72 Build and base | E07, Z33 |
+| 72 Build and base | E07, S040–S041, U013–U015, Z33 |
 | 73 Side panel and Home | E28, F005, U005–U010. Dropped with the user's yes, not built: U005, U007 |
 | 74 Ideas and an idea | — (no v1 line; see the step) |
 | 75 Apps and the conversation | — (no v1 line; see the step) |
