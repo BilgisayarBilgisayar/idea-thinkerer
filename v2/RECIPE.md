@@ -1,6 +1,6 @@
 # The build recipe
 
-**Version 1.4 (2026-12-26), in effect from group G5; version 1.5 (one rule, 20.4) from G6, once Gemini has checked it.** The user approved version 1.0 on 2026-12-19, after
+**Version 1.4 (2026-12-26), in effect from group G5; versions 1.5 (one rule, 20.4) and 1.6 (three rules, section 21) from G6, once Gemini has checked them.** The user approved version 1.0 on 2026-12-19, after
 Gemini's check and Claude's review. Version 1.1 added the first two checks that section 11 made from the catch
 log. Version 1.2 adds the process log and the rules that came out of building G3 (section 18); Gemini checked it
 and the user approved it on 2026-12-21, with one change (18.1). Version 1.3 adds real checks, fixed report sections and
@@ -952,6 +952,7 @@ lines, then the G2 group check's findings and what came of them.
 | 2026-12-25 | **Version 1.3:** section 19. The user approved its parts, and Gemini checked it with SPEC.md, PLAN.md and FEATURES.md (E67–E70), which carry it, the same day. In effect from G4 | Claude Opus 5.6's review of v2 on 2026-12-25, and the user's answers to it |
 | 2026-12-25 | **Version 1.4:** section 20, trials (E75, E76) and three rules from G4 (20.4 to 20.6); on 2026-12-26 also finding out what the user wants (20.7) and ideas on the way (20.8). Carried into SPEC.md, PLAN.md and FEATURES.md (E77–E87) that day. Checked by Gemini and approved by the user on 2026-12-26. In effect from G5 | the user's decisions of 2026-12-25 and 2026-12-26; P19, P20, P23, P24 and P25 of the process log |
 | 2026-12-26 | **Version 1.5:** a claim that a safety rule rests on is tried out or quoted, whoever makes it and whatever it is about (20.4). Approved by the user on 2026-12-26, on Claude's recommendation. Carried into SPEC.md 5.11 and FEATURES.md (E85) the same day. In effect from G6, once Gemini has checked it (13.2) | P34 of the process log, after P19 and P25 |
+| 2026-12-26 | **Version 1.6:** section 21: what no one has answered is listed when a session starts, a plan's steps name what they need, and two repeated mistakes become gates. Approved by the user on 2026-12-26, on Claude's recommendation in the summary after G5. Carried into SPEC.md 5.11, PLAN.md (step 42) and FEATURES.md (E88) the same day. In effect from G6, once Gemini has checked it (13.2) | P28, P31, P38 and P40 of the process log |
 
 ---
 
@@ -1308,6 +1309,36 @@ The user's decision of 2026-12-26. While something is built, new ideas come from
   pausing the build: 3.3); saying yes during a build makes it a change, and after a build makes it a request.
 - Each answer is kept, with its reason if the user gave one. A no isn't offered again.
 - Now (building v2): from G5's first step on. The conductor shows them together when a group ends.
+
+---
+
+## 21. Version 1.6: three rules from G5
+
+Approved by the user on 2026-12-26 (13.1). In effect from G6, once Gemini has checked it (13.2). Each is a program, so it costs no tokens.
+
+### 21.1 What no one has answered is listed when a session starts
+
+**Now (building v2):** a program reads the check files of `v2\steps\` and lists every must and should without an answer, every must that a fix check insists on without one, and
+every question for the user without the user's words under it. The conductor runs it first in each session, and before it calls a group closed. A file it can't read this way is
+listed too. **In the app** nothing new is needed: a question stands in Needs you (20.6), and what is unchecked stands at the top of the report (4.7).
+
+**Why:** after G4's fix check two safety musts and three questions lay open for a day, and nobody was told (P28).
+
+### 21.2 A plan's steps name what they need
+
+Each step of a plan says which modules, files or promises of **other steps** it needs, beside what it makes. A program checks that an earlier step makes each of them, or that it is there
+already. A plan that fails goes back to its planner before the plan check. For v2's own plan this holds for the groups that aren't built yet, from the next one on.
+
+**Why:** twice a step was planned before the one that makes what it uses (P31, P38).
+
+### 21.3 Two repeated mistakes are gates (v2's own tests)
+
+- **A file the journal follows is written only under the journal's lock.** While the tests run, any other write to such a file fails the test, whoever makes it.
+- **Everything that Needs you or a notification shows says whether it is private.** A flow that leaves it out fails; "it can't be known" counts as private.
+
+An exception stands in the gate's own list with its reason. A step doesn't add one by itself: it goes to the conductor (5.3).
+
+**Why:** the first was behind two musts of G5 and three relatives, the second behind two musts, a should and a relative (P40). Later flows could make both mistakes again.
 
 ---
 

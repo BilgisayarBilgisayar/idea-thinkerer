@@ -146,7 +146,7 @@ tests not counted; a step whose brief comes to more than 400 is split again ther
 | 41 What it becomes | `flows\form.py`: the forms and their build environments (page, Windows program, Android app), the emulator | v1's buildenv cases pass | 300 | 6 |
 | 113 The gates of an app | `flows\gates.py`: runs an app's gates in the sandbox with the internet off and judges them: the plan's test command, the language's checker, the privacy scan, "it starts", an Android app's permissions; the count of passed tests, skips and silenced checks without a reason (E60) | each kind's start gate passes on a fixture app; a gate that skips fails; a privacy gate without names fails | 350 | 6 |
 | 114 No covered file beside a terminal | in `flows\reads.py` or beside it: a run with a terminal has no covered file in any folder it gets (`state\stash\`, no links, tracked files refused: SPEC 13); the copy check | a covered file is gone while the run is on and back after a crash; one that git tracks refuses the run | 200 | 4 |
-| 42 Form and plan | `flows\build.py`: the form and plan phases, the plan's language line, test command, packages, reach and promise list (E37, E44); the use log as a promise (E81); `## Blocks` with the blocks' `prompt.md` (`"blocks"` in `engine\phases.py:PLACEHOLDERS`); slots and turns | a plan without its language line, test command or promise list is sent back | 350 | 6 |
+| 42 Form and plan | `flows\build.py`: the form and plan phases, the plan's language line, test command, packages, reach and promise list (E37, E44); the use log as a promise (E81); `## Blocks` with the blocks' `prompt.md` (`"blocks"` in `engine\phases.py:PLACEHOLDERS`); slots and turns | a plan without its language line, test command or promise list is sent back, and so is one whose step needs what no earlier step makes (E88) | 350 | 6 |
 | 115 Who checks, and the plan check | `flows\checks.py`: the other family, `## Checked by`, a check that is skipped, waits or is owed, a check's questions for the user (E19, E87); the plan check on it | a Claude plan gets a Gemini check, a strict one gets "skipped" with its reason; a check never goes to the writer's family | 300 | 5 |
 | 43 The guide book | `flows\guide.py`: the guide phase, drafts, parts by the map, approval with the map, rule changes in the guide | an approved guide stays approved after a byte-identical migration | 350 | 6 |
 | 116 What the guide book asks | in `guide.py`: everything asked up front, an owed plan check noted (E43); what a phone side does with the PC off (E70); where each point comes from (E79); the blocks' `prompt.md` | a plan with a phone side but no "works with the PC off" promise is sent back | 150 | 4 |
@@ -354,7 +354,7 @@ not built.
 | 41 What it becomes | B001–B010, B041, B070, F013, R002–R005, S003, S031, Z25–Z26 |
 | 113 The gates of an app | E60 |
 | 114 No covered file beside a terminal | S033 |
-| 42 Form and plan | E37, E44, E81, B031, B033–B036, B040, B042–B045, B057–B058, Q048–Q051, S028 |
+| 42 Form and plan | E37, E44, E81, E88, B031, B033–B036, B040, B042–B045, B057–B058, Q048–Q051, S028 |
 | 115 Who checks, and the plan check | E19, E87, B029, G018–G022, G030–G031, G033, G035–G040, X044–X046, X063 |
 | 43 The guide book | S036, W010–W013, W015–W016, W028–W029, W031. Dropped with the user's yes, not built: W016 |
 | 116 What the guide book asks | E43, E70, E79 |

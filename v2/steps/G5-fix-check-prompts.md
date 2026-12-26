@@ -64,7 +64,8 @@ Look hardest at:
   can be said once too often; after a save whose page can't be fetched, pressing again sends the same message twice.
 
 Then two texts, read against each other (no code):
-- **Recipe 1.5** (`git show b4d8c32`): one rule added to 20.4, with its lines in SPEC 5.11 and FEATURES E85. The user has approved it. Is it clear, can it be
+- **Recipe 1.5** (`git show b4d8c32`: one rule added to 20.4, with its lines in SPEC 5.11 and FEATURES E85) **and 1.6** (section 21: three rules, with SPEC 5.11, FEATURES E88 and
+  PLAN's step 42). The user has approved both. For each rule: is it clear, can it be
   followed, does it contradict another section, and is there a case where it would cost much and bring nothing (13.2)?
 - **G6's split** (`git show a92dcf7`): `v2\PLAN.md` cuts G6 into eighteen steps in two groups, so that no step is over about 400 lines. Is every behaviour of
   FEATURES that stood in G6 still in a step? Does any step need something that is built later? Is one of them still too big?

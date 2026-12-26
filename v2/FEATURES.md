@@ -154,6 +154,7 @@ keep line.
 | E85 | Where a step depends on how another program behaves, the brief quotes that program's documentation, with the page and the day, or says "not known: take the safer reading". The same holds for every claim that a safety rule rests on (data, privacy, security, what can't be undone), also about Python or v2's own code: the brief, check, fix and step prompts ask that it is tried out or quoted | RECIPE 20.4 |
 | E86 | A group's acceptance tests (excluding Look groups) pass once on a sandboxed throwaway version, and fail on the code as it is before the step, before they are sealed; if the brief check changed them, they re-run on that throwaway first (0 tokens) and re-run the fast model only on failure (capped at one planner fix + re-trial before flagging for the check). The throwaway is deleted before step 1 so no builder sees it | RECIPE 20.5 |
 | E87 | Every check ends with its questions for the user, or "none". A missing section is named as a gap, as with a step's report. A question that is the user's (RECIPE 3.3) becomes one in Needs you, with a recommendation | RECIPE 20.6 |
+| E88 | Each step of a plan names what it needs of other steps, and a program checks that an earlier step makes it; a plan that fails goes back to its planner before the plan check | RECIPE 21.2 |
 
 ## Behaviours by area
 
