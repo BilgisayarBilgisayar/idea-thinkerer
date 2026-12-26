@@ -276,7 +276,7 @@ def shown_at(m, pid, inside="") -> str ; def code_units(code, scopes) -> list[st
 
 1. A BOM is dropped. Lines end at `\n`, `\r\n` or a lone `\r` and at nothing else (v1's `splitlines` also cut at characters such as U+2028, so its line numbers could differ from an editor's).
 2. **The user's own text stays.** v1 dropped what isn't a part or a connection as soon as the map was written back. Now `intro` and `other` keep it, blank lines inside included, ends trimmed. `render` writes the title, `intro`, Parts, Connections, `other`, each
-   with one blank line between. `parse(render(m)) == m` for every map that `parse` gave.
+   with one blank line between. `parse(render(m)) == m` for every map that `parse` gave. A second `note:` or `code:` line under one part adds to the first (v1 kept the last one only).
 3. `# Map` alone is a map without a title (v1 read the title "Map"). `# Map of things` is titled "Map of things". Only the first `# ` heading before the first `## ` section is the title (track a `saw_title` flag, not `not m.title`), so a `# ` line after `# Map` stays in `intro` and `parse(render(m)) == m` holds.
 4. More than `MAX_TEXT` characters: one problem, `the map is longer than 1,000,000 characters`, and nothing else is read. A part deeper than `MAX_DEPTH` levels: `line 24: the parts go deeper than 20 levels`, said once for the file.
 5. `make_id` folds letters to their plain form first (NFKD without the marks, and `ı` to `i`): `Çalışma Işığı` gives `calisma-isigi`, where v1 gave `al-ma-i`. Existing ids are never made anew.
@@ -286,7 +286,7 @@ def shown_at(m, pid, inside="") -> str ; def code_units(code, scopes) -> list[st
 
 7. **A refused operation leaves the map as it was.** v1's `remove_part` emptied the map before it refused to. An unknown part is `there is no part "zz"`, also in `edit_part`, `move_part`, `remove_part` and `steps_of` (v1: a KeyError); a number of a connection that isn't there, negative ones too, is
    `there is no such connection`.
-8. `clean` also turns control characters into spaces, and a text cut at its width has no space at its end, so what was typed reads back the same.
+8. `clean` also turns control characters and half characters into spaces, and a text cut at its width has no space at its end, so what was typed reads back the same.
 9. `add_part` and `move_part` refuse to go below `MAX_DEPTH`: `the parts can't go deeper than 20 levels`.
 
 **Comparing**
@@ -300,7 +300,7 @@ def shown_at(m, pid, inside="") -> str ; def code_units(code, scopes) -> list[st
 13. None of the three maps that are given is changed. The parts merge as in v1, field by field, with v1's words.
 14. **A part that has to move is said.** Its holder is gone: it goes to the top, `"New" (new) is at the top now, since the part that held it is gone`. Both sides' moves would put it inside itself: the first part actually in the cycle in the map's order (i.e. walking `parent` returns to `pid` itself, never detaching a child outside the cycle) goes to the top, `"A" (a) would be inside itself, so it is at the
     top` (as in v1, the other part then stays where the project has it). Deeper than `MAX_DEPTH` (checked top-down after building the tree): `"Q8" (q8) is at the top now, since it was more than 20 levels deep`. v1 did the first two in silence.
-15. **Connections merge by the same rules as parts, and clashes are said** (v1 kept the project's in silence; use `<->` for two-way connections, as `compare` does), told apart as in rule 10:
+15. **Connections merge by the same rules as parts (label, note and direction one by one), and clashes are said** (v1 kept the project's in silence; use `<->` for two-way connections, as `compare` does), told apart as in rule 10:
     - `the connection "A" -> "B" changed on both sides; the project's stays`
     - `the connection "A" -> "B" was added on both sides; the project's version stays` (only when they differ)
     - `the connection "A" -> "B" was removed from the project's map, so the idea's changes to it were left out`
@@ -318,7 +318,9 @@ def shown_at(m, pid, inside="") -> str ; def code_units(code, scopes) -> list[st
 around the draft. *Time?* None. *Windows?* The caller keeps the file's line ends (`files.read_doc` / `write_doc`). *Language?* Rules 5 and 18. *Stored formats?* Every MAP.md v1 reads, this reads the same, but for rules 1 to 4. *Offline, Packages, Keys?* n/a (pure data, standard library only). *Failure?* Rule 7. *Privacy?* A problem quotes at most 60
 characters of the user's own map, on their own page.
 
-**For step 50's brief:** "Leave it out" can be made of `merge` with the maps the other way round, but the sentences then say "the idea" for the wrong side; it needs its own words.
+**For step 50's brief:** "Leave it out" can be made of `merge` with the maps the other way round, but the sentences then say "the idea" for the wrong side; it needs its own words. What the idea removed goes without a clash line, the parts inside included: the page shows
+`compare(ours, merged)` beside the clashes, and that names each one. A map whose text would be longer than `MAX_TEXT` isn't saved, since it couldn't be read again. `path`, `children`, `within` and `shown_at` raise KeyError for an unknown part: a page checks an id from
+its address first.
 
 ### Tests of step 49
 
@@ -434,7 +436,7 @@ What SPEC and PLAN left open, or what this brief changes in them. Please look at
 | File | Change |
 |---|---|
 | PLAN, step 49's IDs | without M044, M053, M054 |
-| PLAN, step 50's IDs | with M053, M054; add to its text: "Leave it out needs its own words, not `merge`'s" |
+| PLAN, step 50's IDs | with M053, M054; add to its text: "Leave it out needs its own words, not `merge`'s"; its brief takes the lines "For step 50's brief" at the end of step 49 here |
 | PLAN, step 78's IDs | with M044 |
 | PLAN, step 42 | a plan names each block it uses under `## Blocks`: `- phone-sync: <why>`; the plan prompt gets the `prompt.md` of the blocks it may use; add `"blocks"` to `engine\phases.py:PLACEHOLDERS` |
 | PLAN, step 43 | the guide prompt of an app with a block gets that block's `prompt.md` (so it sees `## For the guide book`) |
@@ -470,6 +472,8 @@ What SPEC and PLAN left open, or what this brief changes in them. Please look at
 
 | 2026-12-26 | 81 | Rule 15 let a device write its shorter journal over its own copy when home couldn't take that in whole; nor did a forged `seq` at the limit leave it able to write (safety) | Claude (Opus, the brief); not seen by the brief check | the builder's report (its doubts) | a line of code each, two tests |
 | 2026-12-26 | 82 | The brief's Android notes said nothing of Android's own backup, which is on by default: the journals would have gone to the user's Google Drive unasked, and the device name to their next phone, where two phones overwrite each other (safety) | Claude (Opus, the brief); not seen by the brief check | the builder's report (its doubts), then the page read by the conductor | a rule in the notes and a line in the other two texts |
+| 2026-12-26 | 49 | Of two `note:` or `code:` lines under one part only the last was kept, and writing the map back lost the other in silence (safety) | v1; not seen by the brief or its check | the builder's report (its doubts) | three lines and a test |
+| 2026-12-26 | 49 | v1's line patterns took quadratic time on a long run of spaces (1.4 s for 20,000, about an hour near the length limit) | v1; not seen by the brief or its check | the builder, timing v1's patterns before writing | none: written the other way from the start |
 
 **PROCESS.md, cost:**
 
@@ -477,6 +481,7 @@ What SPEC and PLAN left open, or what this brief changes in them. Please look at
 |---|---|---|---|---|---|---|---|
 | 81 | Sonnet, high | 198,817 | 33 | 11.9 | 6% | yes | 2 failures before green, both in its own tests. 3 safety doubts: one was a hole in the brief, closed by the builder; one a small fix by the conductor; one settled by a rule |
 | 82 | Sonnet, high | 170,249 | 31 | 8.1 | 3% | yes | 3 safety doubts: one was a gap in the brief (Android's backup), closed by the conductor with the page (one web-fetch agent, 23,085 tokens); one a clearer message; one accepted |
+| 49 | Sonnet, high | 203,448 | 26 | 11.3 | 7% | yes | no failure before green. 2 safety doubts: one a loss v1 had too, closed by the conductor; one passed on to step 50 |
 
 ---
 
@@ -550,3 +555,11 @@ The four files are sealed with this commit.
 - A cloud folder on the phone: untried, and all three texts say so. The first app that wants one tries it on the user's phone before its plan promises it.
 - Rule 18 says now what happens with a tie. Apps copy `kotlin-notes.md` too: accepted.
 - For later: cases of refused lines in `cases.json`, before the first phone side is written.
+
+**Step 49** (its report's doubts):
+
+- `safety`, what the idea removed goes without a clash line: that is what taking an idea in means, and `compare(ours, merged)` names every part and connection that went. Step 50's page shows it (written at the end of step 49).
+- `safety`, a second `note:` or `code:` line: it adds to the first now, so nothing is lost. Rule 2 says so.
+- A map over `MAX_TEXT` after an operation, and an unknown part in a page's address: for step 50, written there too.
+- Half a character: `clean` makes it a space now. The tag pattern is no longer quadratic either, with the same matches as v1's on 200,000 random texts.
+- Accepted: connections merge field by field; a clash between one of two connections from a to b doesn't say which; the other calls in the report.
