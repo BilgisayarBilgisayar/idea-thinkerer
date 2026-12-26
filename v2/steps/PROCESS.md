@@ -57,6 +57,8 @@ quota or a wasted try), *low* (friction).
 | P33 | 2026-12-26 | 4.2, "Groups are built one at a time" | The user asked which groups can be built side by side. The plan doesn't say what a step needs from another, so it had to be worked out by hand: only the phone block (81, 82), the map (49) and reading v1 (83) need nothing that isn't built | The user started a second chat for these four steps, in a folder and branch of its own (`v2-side`), with one brief and one check for all four. An exception for this once; the recipe isn't changed. The same day a third chat started (`v2-web`: 62, 72, 77, 78), since the web steps need only what is built and step 49 | 1 | low | Partly: a step's row in the plan could name what it needs. Watch what the merge costs before proposing it. **The first merge** (`v2-side`, 2026-12-26): three files clashed, each a list both sides had added to; about 10 minutes of the conductor's, most of it for the plan and log changes, and no test failed. **The second** (`v2-web`, the same day): one clash, one line; about 5 minutes, most of it for the plan and log changes, since the other chat had written down each of them, and no test failed. After G5, G6 can go beside steps 55, 58 and 60 |
 | P34 | 2026-12-26 | G5's brief check | The checker wrote what a Python function refuses, without a source or a try, and it was wrong for the case that matters (a link that stays inside the folder). 20.4 asks for the page and the sentence only for outside programs | The conductor tried it with a five-line script, changed the brief and added a test | 3 (P19, P25) | high (a strict app's data under another name) | Partly: a claim that a safety rule rests on is tried or quoted, whoever makes it, also about Python. Proposed for the next recipe version, with the user's yes |
 | P35 | 2026-12-26 | after G5's brief check | The user had to look at each chat to see whether it was done | A hook on this PC shows a Windows notification when a chat is done or needs the user (outside the repository) | 1 | low | Yes: done |
+| P36 | 2026-12-26 | X1 | The trial's row named what is compared, but not from which difference on the recipe would change, as RECIPE 20.2 asks | Judged as "can't tell"; X3's numbers are written down before its first step | 1 | low (a trial that can't be decided) | Yes: a trial without a number in "what would change the recipe" doesn't start |
+| P37 | 2026-12-26 | G5's group fix | The 5-hour window stood at 90% when the fix was to start, with 36 minutes to go | The conductor waited for the reset with a timer and did the logs and trial X1 meanwhile, so that no fixer is cut off halfway | 1 | low | Yes: the app does it already (`decide.py`) |
 
 ## 2. What each part earns
 
@@ -89,6 +91,7 @@ What each part of the pipeline caught, per group. A part that catches nothing fo
 | Trial of the acceptance tests on a throwaway version, before the check (20.5), G5 | 1, ten files | 9 things (P32) | the first time before the check |
 | Brief check (Gemini), G5 | 1 | 9 lines in CATCHES, 5 of them about safety; no question for the user | the brief was 650 lines for ten steps |
 | Conductor's review of G5's brief check, with the same trial | 1 | 4 lines in CATCHES, all about safety; 3 in what the check had added or passed | each new test was seen to fail with its part taken out (9 of 9) |
+| Group check (Gemini), G5 with S1 and S2 | 1, in three parts side by side | 19 must (15 safety), 19 should, 12 nit; no question for the user | the steps built beside G5 had fewer: 81 one must, 72 two, 77 one, the other five none. False alarms: counted after the fix |
 
 ## 3. When the user was needed
 
@@ -194,6 +197,7 @@ boundary):
 | 2026-12-26 17:31 (step 112 being built) | 34% | 40% | |
 | 2026-12-26 18:30 (step 39 being built) | 66% | 45% | since 17:31: the end of step 112, step 38, the merge of `v2-side`, most of step 39, and another chat |
 | 2026-12-26 19:30 (step 40 being built) | 83% | 48% | since 18:30: the end of step 39 with its fix, most of step 40, answers to the user, and another chat |
+| 2026-12-26 20:30 (before G5's group fix) | 90% | 49% | since 19:30: the end of step 40, the merge of `v2-web`, and the start of this session |
 
 The G3 group fix took about 5% of the week and 34% of a 5-hour window, for 7 must and 11 should.
 
@@ -206,9 +210,50 @@ the checks on privacy, deny rules and the user's data. About 70 steps are left, 
 
 | # | What is tried | Where | What is compared | What would change the recipe | State |
 |---|---|---|---|---|---|
-| X1 | The builder's effort: medium and high by turns (RECIPE 19.4) | G4 and G5, 10 steps | green at the first try, findings of the group check per step, tokens | as RECIPE 19.4 says, after G5 | running: 31 medium, 32 high, 33 medium, 34 high. Musts, shoulds and nits of the group check: 31: 0, 1, 1; 33: 1, 3, 0 (medium); 32: 5, 3, 3; 34: 0, 2, 1 (high). Step 32 was by far the largest, so this says little yet |
+| X1 | The builder's effort: medium and high by turns (RECIPE 19.4) | G4 and G5, 10 steps | green at the first try, findings of the group check per step, tokens | as RECIPE 19.4 says, after G5 | **done (2026-12-26): can't tell, so nothing changes** (steps stay at high). The numbers are under "X1, the result" below |
 | X2 | A short brief: the promises, the acceptance tests and the silent questions, without the design | half of the steps left in G7 and G8, chosen before their briefs are written; after X3, not at the same time | the same, and tokens for writing the brief | no more musts in the short half, and clearly fewer tokens: briefs get shorter | to be planned with G7's brief (swapped with X3 by the user, 2026-12-26) |
-| X3 | Smarter reading: a program lists every function and heading with its lines and first sentence (no tokens, never out of date); the brief names functions, not files; after each step a program compares what the builder opened with what it changed or used | half of G6's steps, chosen before its brief is written | tokens and lines read per step, files opened that weren't needed or were missing from the list, green at the first try | clearly fewer tokens with no more findings: it becomes part of each step | to be planned with G6's brief; its program is written before that brief |
+| X3 | Smarter reading: a program lists every function and heading with its lines and first sentence (no tokens, never out of date); the brief names functions, not files; after each step a program compares what the builder opened with what it changed or used | half of G6's steps, chosen before its brief is written | tokens and lines read per step, files opened that weren't needed or were missing from the list, green at the first try | the numbers under "X3, before it starts" below: it becomes part of each step | its program is written (`v2\checks\reading.py`); which steps is chosen with G6's brief |
+
+**X1, the result** (2026-12-26, after G5's group check). Lines are the program's own (`v2\thinkerer`), with the fixes made before the next step.
+
+| | Steps | Lines | Green at the first try | Must | Should | Nit | Must per 1,000 lines | Should per 1,000 lines | Tokens per line | Minutes per 1,000 lines |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Medium | 31, 33, 35, 110, 37, 112, 39 | 3,872 | 7 of 7 | 9 | 13 | 5 | 2.3 | 3.4 | 402 | 17 |
+| High | 32, 34, 109, 36, 111, 38, 40 | 5,960 | 7 of 7 | 12 | 9 | 6 | 2.0 | 1.5 | 325 (without 36, whose count is wrong) | 26 |
+
+By step in G5 (must, should, nit): 35: 3, 2, 1; 110: 1, 3, 1; 37: 1, 2, 1; 112: 0, 1, 1; 39: 3, 1, 0 (medium). 109: 2, 0, 0; 36: 0, 2, 0; 111: 1, 0, 1; 38: 0, 0, 1; 40: 4, 2, 0 (high).
+
+- **What it says:** musts come at the same rate. High had about half the shoulds for its size, and took about half as long again.
+- **Why that isn't enough:** the steps were all different, and high got the larger and harder ones (851 lines a step against 553). Part of what was found in 39 and 40 is
+  the conductor's own code, not the builder's. Two steps make up most of the difference either way. RECIPE 20.2 asks for a large difference on v2's own steps, and this is none.
+- **What stays:** `execute = "high"`, as it was. A cleaner answer needs the same app built both ways: the test apps (step 107).
+- **A fault of the trial itself (P36):** what would count as better was never written as a number. X3 gets its numbers before its first step.
+
+**X3, before it starts** (2026-12-26). The program is `v2\checks\reading.py`, tests in `test_reading.py`; it costs no tokens:
+- `map <files>` lists every function, class and heading with its lines and first sentence; `show rules.effective "SPEC.md#5.11"` prints just those parts.
+- `used <transcript> <before> <after> --named <brief>` compares what a builder opened with what its step changed or used, and with what the brief named. It knows
+  opened text by the text itself, since most of it was opened in the shell (`sed`, `cat`), not with the Read tool.
+
+What G5's ten builders opened (from their transcripts on this PC, so this cost nothing):
+
+| Step | Code lines opened | In parts the step changed or used | Opened again | Document lines | Tokens read the first time | Again from the cache | Written |
+|---|---|---|---|---|---|---|---|
+| 35 | 3,994 | 25% | 176 | 710 | 227k | 3.4M | 63k |
+| 109 | 5,935 | 21% | 352 | 973 | 321k | 10.5M | 103k |
+| 110 | 3,345 | 27% | 19 | 1,258 | 209k | 2.1M | 55k |
+| 36 | 6,622 | 24% | 994 | 1,254 | 689k | 10.3M | 198k |
+| 37 | 5,160 | 13% | 271 | 836 | 239k | 3.4M | 65k |
+| 111 | 3,730 | 22% | 54 | 845 | 337k | 13.9M | 165k |
+| 112 | 4,182 | 28% | 199 | 889 | 216k | 4.3M | 69k |
+| 38 | 3,875 | 31% | 594 | 726 | 405k | 13.2M | 182k |
+| 39 | 5,231 | 37% | 517 | 549 | 292k | 7.5M | 103k |
+| 40 | 6,895 | 36% | 3,285 | 1,238 | 641k | 16.1M | 221k |
+| **On average** | **4,897** | **27%** | 646 | 928 | 358k | 8.5M | 122k |
+
+- **What the numbers can't say:** a part opened only to learn a pattern from, or a sealed test, counts as not used. 35 and 36 hold their later rounds of fixes too. So only the difference
+  between the two halves counts, not the share itself.
+- **What counts as better,** the half with the program against the other half of G6, each per 100 lines of program written: at least **40% fewer code lines opened** and at least **25% fewer
+  tokens read the first time**, every step green within the same number of tries, and no more musts per 1,000 lines than the other half plus one. Less than that: can't tell, and nothing changes.
 
 **Candidates** (2026-12-25, suggested by the conductor after the user asked for more; not chosen yet). At about ten steps a
 trial there is room for three or four more before the switch.
