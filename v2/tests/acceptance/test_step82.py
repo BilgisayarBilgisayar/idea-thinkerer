@@ -93,7 +93,7 @@ class NotesTests(unittest.TestCase):
         self.assertEqual(rows, {
             "Device name": journal.DEVICE.pattern, "Event id": journal.ID.pattern, "Time": journal.AT.pattern,
             "Longest line (bytes)": str(journal.MAX_LINE), "Largest file (bytes)": str(journal.MAX_FILE),
-            "Largest seq": str(journal.MAX_SEQ)})
+            "Largest seq": str(journal.MAX_SEQ), "Deepest nesting": str(journal.MAX_DEPTH)})
 
     def test_the_notes_cover_what_must_match(self):
         """File names, ids, order, times, line ends, writing, reading and the shared cases each have a section."""

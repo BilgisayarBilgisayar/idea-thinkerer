@@ -56,6 +56,8 @@ Pins: **E08**. Files: `v2\blocks\phone-sync\reference\__init__.py` (empty), `jou
 MAX_FILE = 100 * 1024 * 1024            # bytes; a larger journal isn't read
 MAX_LINE = 1024 * 1024                  # bytes, without the line end
 MAX_SEQ = 2 ** 53 - 1                   # what every JSON reader holds exactly
+MAX_DEPTH = 100                         # objects and lists inside one another, the event itself counted
+MAX_NAMED = 20                          # broken lines named for one file; the rest are counted
 DEVICE = re.compile(r"[a-z0-9_-]{1,64}")
 ID = re.compile(r"[0-7][0-9A-HJKMNP-TV-Z]{25}")                                     # a ULID, in capitals
 AT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")          # UTC, whole seconds
@@ -108,7 +110,7 @@ class Replica:
    meeting place at all.
 2. The meeting place has `<meeting>\<app>\devices\<device>.jsonl`, one file per device, which only that device writes. `app` follows the rule for device names; a bad one is a
    ValueError when a meeting place is given.
-3. The meeting folder itself is never made: a drive that isn't there must not become an empty folder. `<app>` and `devices` inside it are made, one level at a time, and are refused (`reached=False` or a problem, never followed) if either exists as a link, a Windows junction or a non-directory.
+3. The meeting folder itself is never made: a drive that isn't there must not become an empty folder. `<app>` and `devices` inside it are made, one level at a time, and when either is there as a link, a Windows junction or not a folder, nothing is read or written: `reached=False`, with one problem that names it.
 
 **A line**
 
@@ -116,9 +118,10 @@ class Replica:
    `\n` alone.
 5. What `parse` asks: at most `MAX_LINE` bytes; an object; `id`, `at` and `device` that match their whole pattern; the device is the one asked for; `at` a real date;
    `seq` a whole number, not a bool, from 1 to `MAX_SEQ`; `type` 1 to 100 printable characters; `data` an object (missing: `{}`). NaN, Infinity, a number too large for a float (`1e999`)
-   and half a character (`"\ud800"`) are refused, wherever they stand. So is nesting too deep to read.
+   and half a character (`"\ud800"`) are refused, wherever they stand. So are objects and lists more than `MAX_DEPTH` deep (Python 3.13 reads 2,000 levels and fails at 5,000, and another reader fails elsewhere, so the limit is a number of our own).
 6. A line counts only when it ends in `\n`. What stands after the last `\n` isn't there yet: no event and no problem. A BOM at the start, `\r\n` and empty lines are fine.
 7. Raw bytes are split on `b"\n"` and each whole line is decoded as UTF-8 on its own, so a non-UTF-8 line is one broken line and never loses the lines around it. A whole line that is broken is left out and named: `line 7 of phone-1.jsonl is left out: it isn't JSON`. The reason never quotes the line. The lines around it count.
+   At most `MAX_NAMED` lines of a file are named; the others are one last problem, `980 more lines of phone-1.jsonl are left out`, so a file of rubbish can't fill the memory.
 
 **Writing**
 
@@ -133,7 +136,7 @@ class Replica:
 **Syncing**
 
 13. `sync` hears first, then sends. Without a meeting place, or when its folder isn't there, isn't a directory or can't be listed: `reached=False`, nothing else.
-14. **Hears:** for every `*.jsonl` in the folder, its own too (the home folder may have been lost), the raw lines of events that aren't at home yet — with any leading BOM from line 1 dropped and `\r\n` normalised to `\n` — are added to the home journal of that device (mending a cut tail first, flushed and `fsync`ed). Before appending, check that the home journal won't pass `MAX_FILE`: a line that would pass it is left out with a problem in `Synced.problems` so the home journal never becomes unreadable at next opening. An `OSError` while writing at home is a problem (not an exception) and marks memory to re-read from disk on the next call. `heard` counts the events added. **Nothing is ever forgotten** because the meeting copy got shorter.
+14. **Hears:** for every `*.jsonl` in the folder, its own too (the home folder may have been lost), the raw lines of events that aren't at home yet — with any leading BOM from line 1 dropped and `\r\n` normalised to `\n` — are added to the home journal of that device (mending a cut tail first, flushed and `fsync`ed). Before appending, check that the home journal won't pass `MAX_FILE`: from the first line that would pass it on, that journal's new lines are left out, with one problem in `Synced.problems` for the journal, so the home journal never becomes unreadable at next opening. An `OSError` while writing at home is a problem (not an exception) and marks memory to re-read from disk on the next call. `heard` counts the events added. **Nothing is ever forgotten** because the meeting copy got shorter.
 15. **Sends:** when the meeting copy of its own journal lacks an event, the whole home journal is written to `<device>.jsonl.tmp` beside it, flushed and `fsync`ed, and put in its place with `os.replace` (tried 5 times, 50 ms apart, when Windows refuses). `sent` is the number of events the copy lacked. A failure takes the `.tmp` away and is a problem, not an exception. A copy of its own that couldn't be read in Hears (link/junction, folder, over `MAX_FILE`, or couldn't be opened) isn't written over this time.
 16. Not read, but named in `problems`: a `*.jsonl` whose name isn't a device name (a sync program's conflict copy: rule below), a link or junction, a folder, a file over `MAX_FILE`, a file that can't be opened. The others go on. Names without `.jsonl` at the end are ignored in silence.
 17. One lock (a `threading.RLock`) guards every method, so a page's thread and a timer may share a Journal. Two programs must not use the same device name at once; the docstring says so.
@@ -201,12 +204,13 @@ step 81's code and report.
      app's own reducer does when two devices change the same thing. The builder of the phone's side reads `kotlin-notes.md`.
    - `## For each build step`: copy `reference\` and `tests\cases.json` into the app and don't change them (a wrong one is a finding, not an edit); follow `kotlin-notes.md` for the Android side; never write another device's file; never put a password or key into an event or the meeting place;
      data from the meeting place is outside input.
-2. **`kotlin-notes.md`** is for the builder of the Android side. Sections: `## The same on both sides` (a table `| What | Value | Why |` with these six rows and the reference's own values in backticks: `Device name`, `Event id`, `Time`, `Longest line (bytes)`,
-   `Largest file (bytes)`, `Largest seq`), `## Files`, `## Ids`, `## Times and order`, `## Writing`, `## Reading`, `## Folding`, `## The shared cases` (names every key of `cases.json` in backticks), `## On Android`. Each says the same as step 81's rules,
+2. **`kotlin-notes.md`** is for the builder of the Android side. Sections: `## The same on both sides` (a table `| What | Value | Why |` with these seven rows and the reference's own values in backticks: `Device name`, `Event id`, `Time`, `Longest line (bytes)`,
+   `Largest file (bytes)`, `Largest seq`, `Deepest nesting`), `## Files`, `## Ids`, `## Times and order`, `## Writing`, `## Reading`, `## Folding`, `## The shared cases` (names every key of `cases.json` in backticks), `## On Android`. Each says the same as step 81's rules,
    shorter. What needs saying besides:
    - The home journal is in the app's own storage, where a file can be put in place by a rename. In a folder the user picked, whether a rename may replace a file is **not known: take the safer reading**: write the file whole, in place.
      A reader that comes in between sees a cut last line, forgets nothing (rule 14), and hears the rest the next time.
    - `seq` (up to `2^53 - 1`) and ULID's 48-bit millisecond timestamp use 64-bit `Long`, never 32-bit `Int`. JSON numbers are compared as values, not as text. A whole number over `MAX_SEQ` in an app's own `data` goes as text.
+   - Whether a JSON reader on the phone survives deep nesting is **not known: take the safer reading**: count the brackets outside of texts, and refuse a line over the limit, before it is read as JSON.
    - Capitals: `lowercase()`, never `toLowerCase()`. Kotlin's page says `lowercase()` works by "Unicode mapping rules of the invariant locale"
      (https://kotlinlang.org/api/core/kotlin-stdlib/kotlin.text/lowercase.html, read 2026-12-26), so a phone set to Turkish does the same.
 3. **`## On Android`** quotes these, each with its page and the day (all read 2026-12-26), and nothing about Android from memory:
@@ -229,7 +233,7 @@ meeting place. The rest: n/a, since these are texts.
 
 ### Tests of step 82
 
-The links in the three texts name files that are there; the six rows equal the reference's constants; every quoted page has a day.
+The links in the three texts name files that are there; the seven rows equal the reference's constants; every quoted page has a day.
 
 ---
 
@@ -358,7 +362,7 @@ class V1:
 1. **Read only.** Nothing is written, no lock is taken, no git or other program is started, no file is opened for writing.
 2. **NotV1:** not a folder; no real `ideas\` folder in it (a symlink or junction at `ideas\` is refused too); or an `app.json` in a real (non-link) folder of `projects\` (that is v2's data).
 3. **A missing file is normal** and gives nothing. **A file that is there and can't be read is a Problem**, once, however often it is asked for: it can't be opened, it isn't UTF-8, it isn't JSON (or contains non-standard `NaN`/`Infinity` constants), it isn't the kind asked for. A leading UTF-8 BOM is accepted in JSON files and `projects.toml` (`text` keeps the BOM verbatim). The rest is read. What the migration does about them is step 85's (see "Changes other files need").
-4. **Paths** go through `files.safe`. `data`, `text`, `json` and `names` never raise `UnsafePath`: a path `files.safe` refuses isn't read and returns `None`, `default` or `[]` (recording a Problem for a link/junction at the link's own path; `names` also checks `is_symlink() or is_junction()` on each entry it lists and records a Problem if the folder itself isn't a directory or can't be listed). The root may be reached through a link. A file is read with `files._read_bytes`, which waits out the instant in which v1 replaces it.
+4. **Paths** go through `files.safe`. `data`, `text`, `json` and `names` never raise `UnsafePath`: a path `files.safe` refuses isn't read and returns `None`, `default` or `[]` (recording a Problem: at the link's own path for a link or junction, at the path asked for otherwise, since a missing file and a refused one must not look alike; `names` also checks `is_symlink() or is_junction()` on each entry it lists and records a Problem if the folder itself isn't a directory or can't be listed). The root may be reached through a link. A file is read with `files._read_bytes`, which waits out the instant in which v1 replaces it.
 5. **Ideas:** v1's `parse_inbox`: `- ` lines under `## Your ideas`, then those under `## Gemini's suggestions`, each stripped; a BOM is dropped. `link` is None when there is no entry or the entry isn't an object.
 6. **Proposals:** `ideas\proposals\*.md`, by name. `head` is `ideas.parse_proposal(name, text)`, and `where` is `where_it_lives(text, ...)` over the registered projects in `projects.toml`'s order.
 7. **Projects:** the tables of `projects.toml` in its order, then each folder of `projects\` whose name isn't already in `projects.toml` ignoring case (not registered; names with a dot in front aren't projects). `folder` is the `path` as it stands, "" when missing or not text. `itself`: the name is `_claude` (ignoring case), or `folder` matches the root (case and slashes normalised against `root` and `root.resolve()`).
@@ -456,6 +460,10 @@ What SPEC and PLAN left open, or what this brief changes in them. Please look at
 | 2026-12-26 | 49 | v1 loses the user's own text in MAP.md, a second connection between two parts, and every clash between connections, all in silence | v1 | the brief (reading v1's code for the port) | rules in the brief |
 | 2026-12-26 | 49 | FEATURES M004 describes a result v1's code doesn't give | Claude (the feature list) | the trial on a throwaway version (20.5) | a line in the brief and in FEATURES |
 | 2026-12-26 | 83 | The privacy gate refuses the made-up git address in a fixture | Claude (Opus, the throwaway) | the gate, in the trial | a line in the brief |
+| 2026-12-26 | 81 | The brief let a device write over its own copy in the meeting place when that was too large to read, let what it hears push its home journal over the limit (the app then couldn't open it), and mended a cut line before looking whether the file was a link (safety) | Claude (Opus, the brief) | the brief check (Gemini) | rules and tests, before any code |
+| 2026-12-26 | 83 | A folder that differs only in capitals from a strict project in `projects.toml` would have counted as a second project that isn't strict (safety) | Claude (Opus, the brief) | the brief check (Gemini) | a rule and a test, before any code |
+| 2026-12-26 | 81 | A test of the brief check asked that 2,000 nested levels be refused, which Python 3.13 reads: no build could have passed it | Gemini (the brief check) | the changed tests, run again on the throwaway version (20.5) | a limit of our own in the brief |
+| 2026-12-26 | 81 | A meeting-place file full of broken lines would have made one message for each, millions in the worst case | Claude (Opus, the brief); not seen by the brief check | the review of the brief check | a rule and a test, before any code |
 
 **PROCESS.md, cost:** the rows for the four builders come here after each step.
 
@@ -498,3 +506,15 @@ What SPEC and PLAN left open, or what this brief changes in them. Please look at
 ## Questions for the user
 
 none
+
+## Reviewed by Claude (Opus 5.6, 2026-12-26)
+
+Every finding is accepted and every change kept. The quoted caution on Android's page was read again and stands there word for word. The changed tests were run on the throwaway version, taught the new rules: all 75 pass (one is
+skipped on this PC and passed in Ubuntu), and none passes on empty modules. Changed or added after the check:
+
+- **A limit for nesting** (`MAX_DEPTH`, 100). The check's test wanted 2,000 levels refused as "too deep to read", but Python 3.13 reads them. A number of our own also holds the phone's side to the same answer.
+- **Broken lines are counted after the first 20** (`MAX_NAMED`), and a full home journal is one problem, not one for each line.
+- **A linked `<app>` or `devices` folder** always gives `reached=False` with one problem (the check left two ways open), and has a test.
+- **A path that `files.safe` refuses is always a Problem** in step 83, a `..` too: "it isn't there" and "it was refused" must not look the same.
+
+The four files are sealed with this commit.

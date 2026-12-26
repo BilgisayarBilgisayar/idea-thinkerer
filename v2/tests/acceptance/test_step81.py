@@ -255,7 +255,7 @@ class Damage(Bed):
                line(7, "phone-1", 7, at, value="\ud800"), line(8, "phone-1", 8, at).replace('"fields": {"v": 8}', '"v": 1e999'),
                line(10, "phone-1", 10, at, value="x" * (journal.MAX_LINE + 1)),
                '{"id":"' + uid(11) + '","device":"phone-1","seq":11,"at":"' + at + '","type":"set","data":{"a":'
-               + "[" * 2000 + "]" * 2000 + "}}"]
+               + "[" * (journal.MAX_DEPTH - 1) + "]" * (journal.MAX_DEPTH - 1) + "}}"]
         text = "\n".join([good, *bad, last]) + "\n"
         self.there("phone-1", text)
         pc = self.device("pc-1")
@@ -265,6 +265,22 @@ class Damage(Bed):
         self.assertTrue(all("phone-1.jsonl" in p for p in got.problems))
         self.assertIn("line 2", got.problems[0])
         self.assertNotIn("secret", " ".join(got.problems))
+
+    def test_how_deep_and_how_many(self):
+        """E08: an event nested to the limit counts and one level more doesn't, written or read; rubbish is counted, not listed."""
+        phone = self.device("phone-1")
+        deep: list = []
+        for _ in range(journal.MAX_DEPTH - 3):
+            deep = [deep]                                    # with the event and its data: exactly the limit
+        self.assertEqual(journal.MAX_DEPTH, 100)
+        self.assertEqual(phone.write("set", {"a": deep}).data, {"a": deep})
+        with self.assertRaises(journal.BadEvent):
+            phone.write("set", {"a": [deep]})
+        self.assertEqual(self.device("phone-1").events(), phone.events())
+        self.there("tablet-1", "rubbish\n" * 1000 + line(1, "tablet-1", 1, "2027-01-15T07:00:00Z") + "\n")
+        got = phone.sync()
+        self.assertEqual((got.heard, len(got.problems)), (1, 21))
+        self.assertIn("980 more", got.problems[-1])
 
     def test_line_ends(self):
         """E08: a mark at the start, Windows line ends, empty lines and a file that isn't UTF-8 stop nothing."""
@@ -301,6 +317,24 @@ class Damage(Bed):
             self.skipTest("this account may not make links")
         pc = self.device("pc-1")
         self.assertEqual((pc.sync().heard, len(pc.sync().problems)), (0, 1))
+
+    def test_a_linked_folder_isnt_used(self):
+        """E08: when the app's folder in the meeting place leads elsewhere, nothing is read there and nothing written."""
+        outside = self.root / "outside"
+        (outside / "devices").mkdir(parents=True)
+        (outside / "devices" / "tablet-1.jsonl").write_text(line(1, "tablet-1", 1, "2027-01-15T07:00:00Z") + "\n", encoding="utf-8")
+        link = self.meeting / "films"
+        try:
+            os.symlink(outside, link, target_is_directory=True)
+        except OSError:
+            if os.name != "nt" or subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(outside)],
+                                                 capture_output=True).returncode:
+                self.skipTest("no links here")
+        phone = self.device("phone-1")
+        phone.write("set", {})
+        got = phone.sync()
+        self.assertEqual((got.reached, got.sent, got.heard, len(got.problems)), (False, 0, 0, 1))
+        self.assertEqual([p.name for p in (outside / "devices").iterdir()], ["tablet-1.jsonl"])
 
     def test_nothing_is_forgotten(self):
         """E08: a meeting place that was emptied, or a home folder that was lost, is filled again."""
@@ -347,8 +381,7 @@ class Damage(Bed):
         self.there("phone-1", two)
         with mock.patch.object(journal, "MAX_FILE", len(one) + len(two) - 1):
             got = pc.sync()
-            self.assertEqual(got.heard, 0)
-            self.assertTrue(got.problems)
+            self.assertEqual((got.heard, len(got.problems)), (0, 1))
         self.assertEqual(len(self.device("pc-2").events()), 1)
 
     def test_a_write_that_fails(self):

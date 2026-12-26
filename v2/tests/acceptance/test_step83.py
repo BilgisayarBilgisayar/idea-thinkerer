@@ -182,7 +182,9 @@ class Damage(Bed):
         self.assertNotIn("elsewhere", [i.slug for i in r.items()])
         self.assertEqual([p.path for p in r.problems], ["lab/elsewhere"])
         self.assertIsNone(r.text("lab/elsewhere/item.json"))
+        self.assertEqual([p.path for p in r.problems], ["lab/elsewhere"])          # the link's own path, once
         self.assertIsNone(r.text("../outside/item.json"))
+        self.assertEqual([p.path for p in r.problems], ["lab/elsewhere", "../outside/item.json"])
 
     def test_nothing_is_written(self):
         """Reading changes no byte and no time of the folder, and starts no program."""
