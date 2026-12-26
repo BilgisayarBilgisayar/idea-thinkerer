@@ -1,0 +1,54 @@
+{
+ "Answer": {
+  "page": {
+   "is": "string"
+  },
+  "view": {
+   "is": "unknown"
+  },
+  "side": {
+   "is": "unknown"
+  },
+  "live": {
+   "is": "string"
+  },
+  "theme": {
+   "is": "string",
+   "one_of": [
+    "day",
+    "night"
+   ]
+  },
+  "token": {
+   "is": "string"
+  },
+  "notice": {
+   "is": "string",
+   "null": true
+  },
+  "go": {
+   "is": "string",
+   "null": true
+  }
+ },
+ "Live": {
+  "live": {
+   "is": "string"
+  },
+  "theme": {
+   "is": "string",
+   "one_of": [
+    "day",
+    "night"
+   ]
+  }
+ },
+ "Problem": {
+  "error": {
+   "is": "string"
+  },
+  "why": {
+   "is": "string"
+  }
+ }
+}

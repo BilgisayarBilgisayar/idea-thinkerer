@@ -1,0 +1,123 @@
+/* The look of the base: v1's "night shift with covers" (chosen 2026-12-07), ported as it is. Night colours on
+   :root, day colours on :root.day; Sitka for headings and what people wrote, Segoe UI Variable for the rest. No font,
+   picture or style from outside. A step that needs a new part adds it here or in a file of its own. */
+:root{--bg:#131D33;--side:#0E1629;--card:#192540;--card2:#1F2C4A;--line:#28375A;--text:#E8ECF4;--mist:#9AA6BE;--dim:#6E7B95;
+--lamp:#F2C46D;--lamptext:#F2C46D;--onlamp:#1D1A12;--tide:#7FCFC6;--bad:#FF968B;--act-bg:#ffffff14;--act-fg:#E8ECF4;
+--dial-track:#1B2742;--dial-night:#34488A;--star:#C9D4F0;--moon-disc:#131D33;--moon-ring:#B9C4DC;--moon-lit:#F4E3B8;
+--used:#7C8AA8;--future:#223050;--dot-on:#F2C46D;--dot-was:#57647F;--dot-off:#26355A;--cover-filter:brightness(.94) saturate(.95);
+--glow:drop-shadow(0 0 9px #f2c46d80);--quilt-base:#AEBBDD;--code:#0F182E;color-scheme:dark}
+:root.day{--bg:#ECEEF4;--side:#FFFFFF;--card:#FFFFFF;--card2:#F4F5F9;--line:#DCE0EA;--text:#181B2A;--mist:#596078;--dim:#858CA2;
+--lamp:#FFC21A;--lamptext:#8A5F00;--onlamp:#181B2A;--tide:#0E8F7E;--bad:#B3261E;--act-bg:#181B2A;--act-fg:#FFFFFF;
+--dial-track:#E8EBF2;--dial-night:#C5CEEE;--star:#5D6B99;--moon-disc:#FFFFFF;--moon-ring:#8F98AE;--moon-lit:#FFC21A;
+--used:#181B2A;--future:#DDE1EA;--dot-on:#2F54EB;--dot-was:#B9C6F8;--dot-off:#E3E6EF;--cover-filter:none;
+--glow:drop-shadow(0 0 7px #ffc21a99);--quilt-base:#F4F5F9;--code:#EEF0F5;color-scheme:light}
+*{box-sizing:border-box}html,body{margin:0}
+body{background:var(--bg);color:var(--text);font:15px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+h1,h2,h3{font-family:"Sitka Heading","Sitka Text",Georgia,serif;font-weight:500}
+h1{font-family:"Sitka Display","Sitka Heading",Georgia,serif;font-size:50px;line-height:1.04;margin:0 0 4px;letter-spacing:-.01em}
+h2{font-size:24px;margin:0 0 10px;line-height:1.15}
+a{color:var(--tide)}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--lamp);outline-offset:3px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* the frame: the side panel, when it has something, beside the page */
+.frame{display:grid;grid-template-columns:292px minmax(0,1fr);min-height:100vh}
+#side{position:sticky;top:0;height:100vh;overflow:auto;padding:14px 0 14px 14px;background:transparent}
+#side:empty{display:none}
+.frame:has(>#side:empty){grid-template-columns:minmax(0,1fr)}
+.sheet{background:var(--side);border-radius:26px;padding:20px 20px 22px;min-height:calc(100vh - 28px)}
+:root:not(.day) .sheet{box-shadow:inset 0 0 0 1px #1f2c4a}
+#page{min-width:0;padding:28px 38px 64px;max-width:1560px}
+#page:focus{outline:none}
+noscript p{padding:0 38px}
+
+/* notices and the lost connection */
+#notice{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);max-width:min(66ch,calc(100vw - 24px));z-index:20;
+background:var(--act-bg);color:var(--act-fg);border-radius:16px;padding:10px 18px;box-shadow:0 8px 24px #0006;overflow-wrap:anywhere}
+:root:not(.day) #notice{background:var(--card2);border:1px solid var(--line)}
+#notice:empty{display:none}
+#offline{position:fixed;top:12px;right:12px;margin:0;z-index:21;border-radius:16px;padding:8px 16px;font-size:13.5px;
+background:color-mix(in srgb,var(--lamp) 22%,var(--card));max-width:calc(100vw - 24px)}
+.problem{max-width:60ch}
+
+/* cards and text */
+.lede{font-family:"Sitka Text",Georgia,serif;font-size:18px;color:var(--mist);margin:6px 0 22px;max-width:66ch}
+.sec{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 12px;margin:30px 0 14px}.sec h2{margin:0}.sec small{color:var(--mist);font-size:14px}
+.card{background:var(--card);border-radius:22px;padding:18px 20px;margin:0 0 16px;overflow-wrap:anywhere}
+.card h2{font-size:21px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:16px;margin-bottom:16px}.grid>.card{margin:0}
+.muted{color:var(--mist)}.small{font-size:13px}
+.banner{border-radius:16px;padding:10px 16px;margin:0 0 14px;background:var(--card2)}
+.banner.ok{background:color-mix(in srgb,var(--tide) 20%,var(--card))}
+.banner.warn{background:color-mix(in srgb,var(--lamp) 22%,var(--card))}
+.banner.bad{background:color-mix(in srgb,var(--bad) 22%,var(--card))}
+.badge{display:inline-block;font:600 12px/1.6 "Segoe UI Variable Text","Segoe UI",sans-serif;border-radius:999px;padding:0 9px;vertical-align:middle;white-space:nowrap;background:var(--card2);color:var(--mist)}
+.s-proposed,.s-active,.s-revise,.s-blocked{background:color-mix(in srgb,var(--lamp) 22%,transparent);color:var(--lamptext)}
+.s-approved,.s-done,.s-ok{background:color-mix(in srgb,var(--tide) 22%,transparent);color:var(--tide)}
+.s-rejected,.s-failed{background:color-mix(in srgb,var(--bad) 20%,transparent);color:var(--bad)}
+.chip{font-size:12px;border-radius:999px;padding:2px 9px;border:1px solid var(--line);color:var(--mist)}
+
+/* Markdown (markdown.ts) */
+.md{line-height:1.6;overflow-wrap:anywhere}.md h1{font-size:30px}.md h2{font-size:22px;margin-top:24px;padding-top:8px;border-top:1px solid var(--line)}.md h3{font-size:18px}
+.md>:first-child{margin-top:0;padding-top:0;border-top:0}
+.table{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mist);font-weight:600}
+.md table{width:auto}.md td,.md th{border:1px solid var(--line)}
+code{background:var(--code);border-radius:6px;padding:1px 5px;font-size:.9em;font-family:"Cascadia Mono",Consolas,monospace}
+pre{background:var(--code);border-radius:12px;padding:10px 12px;overflow:auto;font-size:13px}pre code{background:none;padding:0}
+blockquote{margin:8px 0;padding:2px 14px;border-left:3px solid var(--line);color:var(--mist)}
+li.task{list-style:none;margin-left:-1.4em}li.task input{margin:0 6px 0 0;vertical-align:middle;accent-color:var(--tide)}
+dl.fields{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 14px;margin:6px 0 10px}
+dl.fields div{display:contents} dl.fields dt{color:var(--mist)} dl.fields dd{margin:0}
+
+/* boxes and buttons */
+label{font-weight:600;display:block;margin:10px 0 4px}
+textarea,input[type=text],input[type=number],input[type=time],select{font:inherit;color:var(--text);background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:9px 12px}
+textarea,input[type=text],select{width:100%}
+textarea{min-height:120px;resize:vertical;font-family:"Sitka Text",Georgia,serif;font-size:16px}
+input.narrow{width:90px}
+input[type=file]{font:inherit;max-width:100%}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.buttons{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:8px 17px;border-radius:999px;border:1.5px solid var(--line);
+color:var(--text);text-decoration:none;font-size:14px;font-weight:600;background:transparent;cursor:pointer;transition:background .2s;line-height:1.35}
+.btn:hover{background:var(--card2)}.btn.sm{padding:5px 12px;font-size:13px}
+.btn.main,.btn.ok,.btn.lamp{background:var(--lamp);border-color:var(--lamp);color:var(--onlamp)}.btn.main:hover,.btn.ok:hover,.btn.lamp:hover{filter:brightness(1.06)}
+.btn.warn{border-color:color-mix(in srgb,var(--lamp) 70%,transparent);color:var(--lamptext)}
+.btn.bad{border-color:color-mix(in srgb,var(--bad) 55%,transparent);color:var(--bad)}
+.btn[disabled]{cursor:default;filter:none;opacity:.55}
+label.check{font-weight:400;display:flex;gap:8px;align-items:center;margin:12px 0 2px}label.check input{width:auto;margin:0;accent-color:var(--lamp)}
+
+/* the message box */
+.composer{margin:16px 0;border:1px solid var(--line);border-radius:16px;background:var(--card);padding:6px 8px 8px 14px;max-width:760px;
+display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;align-items:end}
+.composer label{grid-column:1/-1;font-size:13px;color:var(--mist);margin:2px 0 0}
+.composer textarea{field-sizing:content;min-height:38px;max-height:45vh;resize:none;border:0;background:transparent;padding:8px 0;outline:none}
+.composer textarea::placeholder{font-style:italic;color:var(--dim)}
+.composer:focus-within{border-color:var(--lamp)}
+
+/* covers (the drawings come with step 63) */
+.covers{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr));gap:18px}
+.cover{--c:#2F54EB;--f:#fff;position:relative;display:flex;flex-direction:column;justify-content:space-between;aspect-ratio:4/5;border-radius:22px;
+padding:18px;background:var(--c);color:var(--f);text-decoration:none;overflow:hidden;filter:var(--cover-filter)}
+.cover .letters{font-family:"Sitka Display","Sitka Heading",Georgia,serif;font-size:72px;line-height:1;letter-spacing:-.02em}
+.cover h3{font-family:"Sitka Display","Sitka Heading",Georgia,serif;font-weight:700;font-size:27px;line-height:1.02;margin:0;overflow-wrap:anywhere}
+.cover[data-hue=sun]{--c:#FFC21A;--f:#1A1C29}.cover[data-hue=tangerine]{--c:#FF8F1F;--f:#1A1C29}.cover[data-hue=mint]{--c:#14B88A;--f:#fff}
+.cover[data-hue=grape]{--c:#7B4DFF;--f:#fff}.cover[data-hue=pink]{--c:#FF5C9A;--f:#fff}.cover[data-hue=sky]{--c:#2FB0F0;--f:#0D2233}
+.cover[data-hue=lime]{--c:#9ED532;--f:#1A1C29}
+
+/* moons */
+.moon{display:inline-block;vertical-align:middle;flex:none}
+.moon .disc{fill:var(--moon-disc);stroke:var(--moon-ring);stroke-width:1.2}.moon .lit{fill:var(--moon-lit)}
+.moon.none .disc{fill:none;stroke-dasharray:2.5 3}
+
+/* narrow windows: the base only keeps from breaking (step 80 does phones) */
+@media (max-width:860px){
+.frame{grid-template-columns:minmax(0,1fr)}
+#side{position:static;height:auto;padding:10px 10px 0}.sheet{min-height:0;padding:14px;border-radius:22px}
+#page{padding:16px 12px 40px}h1{font-size:38px}
+.covers{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.cover{padding:14px;border-radius:18px}.cover h3{font-size:21px}
+}
