@@ -149,7 +149,7 @@ other sync programs do is **not known: take the safer reading**, which rules 6, 
 
 **Folding**
 
-18. `in_order` keeps, of two events with one id, the one that sorts first, so every device ends with the same.
+18. `in_order` keeps, of two events with one id, the one that sorts first, so every device ends with the same. (Two with the same id, `at`, `device` and `seq` but other data can only be forged or faulty: there the first one heard stays.)
 19. `Replica.apply` takes any events, in any order, known ones too. When every new one sorts after all it had, they are folded onto the state; otherwise the state is
     folded again from `start`. `start` is deep-copied and never changed.
 20. A reducer that raises, or gives back something that isn't a dict, leaves the state as it was for that event, and `problems` names it: `event <id> (<type>) is left out: KeyError`. After
@@ -211,7 +211,8 @@ step 81's code and report.
      A reader that comes in between sees a cut last line, forgets nothing (rule 14), and hears the rest the next time.
    - `seq` (up to `2^53 - 1`) and ULID's 48-bit millisecond timestamp use 64-bit `Long`, never 32-bit `Int`. JSON numbers are compared as values, not as text. A whole number over `MAX_SEQ` in an app's own `data` goes as text.
    - `type`'s 100 characters are Unicode code points, not Kotlin's `length`. What the phone's JSON reader does with one key twice in an object is not known, and no writer of ours makes one: Python takes the last.
-   - The device name is kept beside the home journals, so that an app that lost them takes a new name (rule 15 and `new_device`).
+   - The device name is kept beside the home journals, so that an app that lost them takes a new name (rule 15 and `new_device`). Both are under `getNoBackupFilesDir()`: Android's own backup, on by default, would put them in the user's
+     Google Drive and the name on their next phone (https://developer.android.com/identity/data/autobackup, read 2026-12-26; added after the step).
    - Whether a JSON reader on the phone survives deep nesting is **not known: take the safer reading**: count the brackets outside of texts, and refuse a line over the limit, before it is read as JSON.
    - Capitals: `lowercase()`, never `toLowerCase()`. Kotlin's page says `lowercase()` works by "Unicode mapping rules of the invariant locale"
      (https://kotlinlang.org/api/core/kotlin-stdlib/kotlin.text/lowercase.html, read 2026-12-26), so a phone set to Turkish does the same.
@@ -227,7 +228,7 @@ step 81's code and report.
 4. **`README.md`** is the design, for a person: `## How it works` (with the folder layout), `## An event` (one whole example on one line, which `parse` takes), `## Order`, `## When two devices change the same thing`, `## The meeting place` (the two choices, and who can read it),
    `## Snapshots`, `## What it can't do`, `## What is here` (a table `| File | What it is |` with every file but `README.md` and `__init__.py`, in backticks; none that isn't there).
    - **Snapshots** gives the format for an app that needs a quicker start: `snapshots\<device>.json` = `{"device", "at": {"<device>": <seq>}, "state"}`, a help only: a journal is never cut because of one. The reference doesn't write them.
-   - **What it can't do:** a journal ends at 100 MB (about 500,000 events of 200 bytes); then the app takes a new device name. A clock years ahead pulls everyone's times ahead, since later must sort later: an app that shows a time to the
+   - **What it can't do:** a journal ends at 100 MB (about 500,000 events of 200 bytes); then the app takes a new device name, after a sync under the old one. A clock years ahead pulls everyone's times ahead, since later must sort later: an app that shows a time to the
      user keeps the phone's own time in `data`. Whoever reaches the meeting place can write into it: an app that acts on what it hears checks a signature (SPEC 11.1's `sig`, which stays in `extra`). Once its device has synced again (and still has its home journal), a conflict copy can be deleted: that device sends its whole journal from home.
 
 **Silent questions:** *Limits?* `prompt.md` is at most 8,000 characters. *Stored formats?* The notes and the reference change together: `test_step82` compares their numbers. *Language?* The prompt tells what to ask the user, in English; the app's own language is the plan's; Kotlin uses `lowercase()`. *Offline?* `prompt.md` requires the "works with the PC off" promise and acceptance test. *Keys?* `prompt.md` forbids putting passwords or keys in events or the meeting place. *Privacy?* The guide book says who can read the
@@ -439,7 +440,7 @@ What SPEC and PLAN left open, or what this brief changes in them. Please look at
 | PLAN, step 43 | the guide prompt of an app with a block gets that block's `prompt.md` (so it sees `## For the guide book`) |
 | PLAN, step 44 | the brief and step prompts of an app with a block get that block's `prompt.md`, and the runs may read `v2\blocks\<name>\` |
 | PLAN, step 82 | its test in words: "a prompt gets the block's text by its name, and the Kotlin notes' numbers are the reference's" |
-| SPEC 11 | "a device never writes over its own copy that it couldn't read or take in whole"; "the device name is kept beside the home journals"; "each device keeps a copy of every journal at home; the meeting place is where they are handed over"; the rule for `at` and the 4-tuple sort key `(at, device, seq, id)` (call 2); device names in lower case, in 11.1 too; snapshots aren't written by the reference |
+| SPEC 11 | "a device never writes over its own copy that it couldn't read or take in whole"; "the device name is kept beside the home journals"; "each device keeps a copy of every journal at home; the meeting place is where they are handed over"; the rule for `at` and the 4-tuple sort key `(at, device, seq, id)` (call 2); device names in lower case, in 11.1 too; snapshots aren't written by the reference; a full journal: sync first, then a new device name; on the phone the home journals and the name are kept out of Android's own backup |
 | SPEC 11, Syncthing | nothing: "the maintained fork (Syncthing-Fork)" is still right. It is kept at github.com/researchxxl/syncthing-android now (seen 2026-12-26) |
 | SPEC 8.5 or the map's section | the map keeps text outside its two sections; a merge says every clash, connections included |
 | SPEC 9.2, step 1 | "and `v1.py` reports no problem, or the user has said yes to each" |
@@ -468,12 +469,14 @@ What SPEC and PLAN left open, or what this brief changes in them. Please look at
 | 2026-12-26 | 81 | A meeting-place file full of broken lines would have made one message for each, millions in the worst case | Claude (Opus, the brief); not seen by the brief check | the review of the brief check | a rule and a test, before any code |
 
 | 2026-12-26 | 81 | Rule 15 let a device write its shorter journal over its own copy when home couldn't take that in whole; nor did a forged `seq` at the limit leave it able to write (safety) | Claude (Opus, the brief); not seen by the brief check | the builder's report (its doubts) | a line of code each, two tests |
+| 2026-12-26 | 82 | The brief's Android notes said nothing of Android's own backup, which is on by default: the journals would have gone to the user's Google Drive unasked, and the device name to their next phone, where two phones overwrite each other (safety) | Claude (Opus, the brief); not seen by the brief check | the builder's report (its doubts), then the page read by the conductor | a rule in the notes and a line in the other two texts |
 
 **PROCESS.md, cost:**
 
 | Step (S1) | Builder, effort | Tokens | Tool calls | Minutes | Brief's estimate | Green at the first try | Notes |
 |---|---|---|---|---|---|---|---|
 | 81 | Sonnet, high | 198,817 | 33 | 11.9 | 6% | yes | 2 failures before green, both in its own tests. 3 safety doubts: one was a hole in the brief, closed by the builder; one a small fix by the conductor; one settled by a rule |
+| 82 | Sonnet, high | 170,249 | 31 | 8.1 | 3% | yes | 3 safety doubts: one was a gap in the brief (Android's backup), closed by the conductor with the page (one web-fetch agent, 23,085 tokens); one a clearer message; one accepted |
 
 ---
 
@@ -537,3 +540,13 @@ The four files are sealed with this commit.
 - `safety`, a wiped home and a slow cloud folder: the device name is kept beside the home journals, so both are lost together and the app takes a new name. Its old journal is then heard as another device's.
 - One key twice, and characters against code points: for the Kotlin notes (step 82).
 - Accepted: a line can stay when `fsync` fails and cutting the file back fails too. `journal.py` has about 640 lines, not 380.
+
+**Step 82** (its report's doubts):
+
+- `safety`, Android's backup: looked up. It is on by default and goes to the user's Google Drive, so the home folder with the device name is under `getNoBackupFilesDir()`. The prompt has the guide book say that what a phone hasn't sent is lost
+  with the phone. The three texts say so now.
+- `safety`, a full journal: the message says to sync first, and the notes keep the old name until that sync has gone through. Nothing in the block remembers it: about 500,000 events on one phone is far off for the apps meant here.
+- `safety`, writing in place in a picked folder: accepted. What is lost needs the phone gone in that same moment; whether a rename may replace a file there isn't known.
+- A cloud folder on the phone: untried, and all three texts say so. The first app that wants one tries it on the user's phone before its plan promises it.
+- Rule 18 says now what happens with a tie. Apps copy `kotlin-notes.md` too: accepted.
+- For later: cases of refused lines in `cases.json`, before the first phone side is written.

@@ -513,7 +513,7 @@ class Journal:
             try:
                 path, size = self._home_journal(self._device)
                 if size + len(added) > MAX_FILE:
-                    raise JournalError("this device's journal is full: take a new device name")
+                    raise JournalError("this device's journal is full: sync, then take a new device name")
                 _append(path, added, size)
             except OSError as error:
                 raise JournalError(f"{self._device}.jsonl at home can't be written") from error
