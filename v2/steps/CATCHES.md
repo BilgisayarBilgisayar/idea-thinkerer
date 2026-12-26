@@ -118,6 +118,10 @@ G2 fix review on, planning, checking and fixing run on Opus.
 | 2026-12-26 | design (5.14) | (safety) The plan said that chat excerpts never reach `logs\`, while the engine logs all that a run reads | Gemini, in its check of 5.14 | conductor (reading the check) | the run is marked private (SPEC 5.14, step 111) |
 | 2026-12-26 | design (5.14) | The pretend user looked only at apps with a full final check, though the user wanted it for all | Gemini, in its check of 5.14 | conductor (reading the check) | put back (RECIPE 20.7, SPEC 5.14, E78) |
 | 2026-12-26 | design (5.14) | The use log's test looked for the length of a word in the log, where a time or a count can match it by chance | Gemini, in its check of 5.14 | conductor (reading the check) | the test checks the fields instead |
+| 2026-12-26 | design (SPEC 3.3) | A crash between two steps of an approval left the idea's files in `ideas\` for good: the mark that says "not finished" was cleared before they were removed | Claude, in SPEC | conductor (writing G5's brief) | the mark goes last (SPEC 3.3, step 36) |
+| 2026-12-26 | design (SPEC 8.2) | (safety) The switches of an app without a folder stood in its current work's file, so its next piece of work would have started without Strict | Claude, in SPEC; hardened by Gemini | conductor (writing G5's brief) | the app has a rules file of its own (SPEC 3.5, 8.2, step 38) |
+| 2026-12-26 | design (SPEC 8.2) | (safety) Turning Strict on was refused while a run was going on the app | Gemini, in its check of 8.2 | conductor (writing G5's brief) | tightening never waits, and stops the run (step 40) |
+| 2026-12-26 | plan (109, 110) | Two parts were planned before what they need exists: drawings before the picture program, the pretend user's look at a finished app before the final check | Claude, in the plan; confirmed by Gemini | conductor (writing G5's brief) | moved to steps 53 and 48 |
 
 The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
 

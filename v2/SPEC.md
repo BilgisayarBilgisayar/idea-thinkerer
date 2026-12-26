@@ -168,12 +168,16 @@ TOML; `store.apps` keeps the two in step and treats `projects.toml` as authorita
    suggestions in it: 5.14), and its attachments into `projects\<name>\attachments\`, and sets up
    `work\<stem>\` (v1's `lab.setup_item`),
 4. atomically writes `app` into `ideas\inbox.json`,
-5. atomically clears `approving` from `projects\<name>\app.json`, and
-6. only then removes the original proposal, timeline, wishes (and any `ideas\wishes\<key>\` drawings) and attachments from `ideas\`.
+5. removes the original proposal, wishes (and any `ideas\wishes\<key>\` drawings) and attachments from `ideas\`, and
+6. last, clears `approving` from `projects\<name>\app.json`.
 
-Because nothing in `ideas\` is deleted until the new app is complete and registered, a crash at any
-step leaves a recoverable state: the next pass finishes any `projects\<name>\app.json` still carrying
-`approving` by re-running steps 3–6 idempotently.
+The idea's timeline file stays in `ideas\timelines\`: the journal keeps no copy of a timeline, so Take it back couldn't bring it back. Once
+`inbox.json` names the app, only the app's is written. The code folder in `work\<stem>\` isn't made by the click but just before the
+work's first run, so that Take it back finds the files as the approval left them.
+
+Nothing in `ideas\` is removed until the new app is complete and registered, and `approving` goes only when nothing is left to do, so a crash at
+any step leaves a recoverable state: the next pass finishes any `projects\<name>\app.json` still carrying `approving` by re-running steps 3–6
+idempotently.
 
 **A proposal about an existing app** (an idea line marked `(project name)`, an offer from a change,
 an audit setup) is written straight into `projects\<name>\proposals\`. It never becomes an app of its
@@ -209,7 +213,9 @@ code path re-renders `MAP.md` or `GUIDE.md` unless it means to change them.
 | runs.json entry: `app`, `work`, `phase`, `cost_key`, `lane` | the app and work it ran on, its phase, its cost type, `main` or `reply` | engine.trigger, from the task |
 | runs.json entry: `model_id`, `program` (E67), `past_pace` (E66) | the full id of the model that answered (from the first answer event, falling back to the init event; `model` stays the name that was asked for), the program with its version (`claude 2.1.357`, `agy 1.5.30`), and `past_pace: true` on reply runs that started past the weekly pace line | engine.claude, engine.agy, engine.lanes |
 | `current_run.json`: `app`, `work` | the same, for "Right now" | engine.claude, engine.agy |
-| `ideas\shelf.md` | `- line (from Claude, date)` bullets (D2, E30) | flows.proposal |
+| `ideas\shelf.md` | `- line (from Claude, date)` bullets (D2, E30) | flows.shelf |
+| `projects\<name>\rules.json` | the app's own rules, in the format of a work's `rules.json`: `{"rules": {...}, "history": [...]}`; for an app in `projects.toml`, `privacy`, `commands`, `internet`, `sites`, `tools`, `allow_gemini` and `gemini_checks` stand there, and here their history and the rules in the user's words (E31) | flows.rules |
+| `app.json`: `refresh_copy` | `true` while the app's copy must be made again under new data rules; no run on the app before | flows.privacy; cleared by flows.handover |
 | `state\notified.json` | `{stage key: epoch}`: the waiting stages a notification was shown for (E32) | engine.notify |
 | `state\actions\<id>\` | one folder per user action: `action.json` (who, what, when, the task it queued) and a copy of every file it changed, as it was before (E33) | store.journal |
 | `state\phone\` | the pairing key (`key`, never shown again after pairing) and the last event applied per device (E35) | flows.phone |
@@ -335,7 +341,10 @@ v1 split each of these three ways, across lab.py, idle_runner.py and webui.py.
 | `manual.py`, `taste.py` | The manual of an app; folding picks into the Taste section | 350, 200 |
 | `reply.py` | The reply run (5.6) | 400 |
 | `investigate.py` | Stuck steps, `INVESTIGATE.md`, "Calls I made" and "Reverse this" (D7) | 350 |
-| `rules.py` | Rules per app and per work: commands, internet, sites, tools, never-read, privacy; a rule made from the conversation (E31) | 550 |
+| `rules.py` | Rules per app and per work: commands, internet, sites, tools, never-read, privacy and the user's own words, per work and per app; the rules in prompts | 700 |
+| `reads.py` | Which files a run may read: deny rules, data files, the folders of a reply, and the last look at a run before it starts | 350 |
+| `rule_card.py`, `privacy.py` | A rule change to press Apply on, from the conversation or a message (E31); the switches on About (E36, E41) | 260, 220 |
+| `shelf.py`, `about_me.py`, `pictures.py` | The shelf (E30); the sections of `about-me.md`; the names of the drawings a cover can show | 220, 90, 60 |
 | `trials.py` | Trials: the record, building both ways, the comparison, Mad Scientist (5.13) | 500 |
 | `intake.py` | "Add a folder" (D16): name, checks, copy first, then `projects.toml` | 400 |
 | `costs.py` | API-price cost of runs and chats, per app and per week, never opening strict folders | 400 |
@@ -867,7 +876,8 @@ Propose this on (proposals about an existing app go straight to `propose`, since
   first** and never auto-decided when more than 7 open points exist (overflow beyond 7 drops only non-3.3 points, decided and listed; if >7 are
   3.3, the rest wait for the guide book's 3.2). Up to `[wishes] drawings_max` (3) visual points get up to four drawings — plain sketches of what
   is on the screen and where, in grey, never a look (looks come last: 8.3) — generated in **one** lightweight run and rendered to PNGs via
-  `shots` into `ideas\wishes\<key>\` (served as PNGs only, never raw HTML: 8.1, 8.4). The proposal waits for the answers; "Just write it" skips them.
+  `shots` into `ideas\wishes\<key>\` (served as PNGs only, never raw HTML: 8.1, 8.4). (Built in step 53, with `shots`; until then such a point is
+  asked in words.) The proposal waits for the answers; "Just write it" skips them.
 - **Play it in words** (a name proposed, not confirmed): a run in the reply lane (5.6, with its no-shell, untrusted-data, strict-app, and
   window/past-pace limits) answers as the app would and writes only its temp reply file. `settle` extracts structured points into
   `wishes\<key>.json` as `said`.
@@ -1051,16 +1061,16 @@ trial on that app (5.13), and drops any saved `base_session` on active work (X05
 Making it looser shows a confirmation that names what changes ("Gemini will read this app's plans
 and code", "data files come back into the app's copy") and requires server-verified confirmation
 (`confirmed: true`, stale hash `h`, session token) on `POST /api/act`, never just a browser popup.
-Switching privacy or Gemini is refused (409) while a run is actively running on that app (preventing
-a race with `copies.refresh` or an in-flight Gemini run), is never allowed from the phone (E35), and
+Making it looser is refused (409) while a run is going on that app (preventing a race with the copy's refresh). Making it stricter never
+waits: it is written at once, and a run that is going on the app is stopped, since it started under the looser rules. Neither is ever
+allowed from the phone (E35), and
 "Take it back" (5.10) cannot bypass confirmation to loosen privacy. Only this About switch loosens
 the app: the work rules form and rule-change cards/replies still cannot loosen a strict project
 (X006, X029, X033, X066). Never-read files and the app's deny rules stay as they are either way. An
 app with a folder writes `privacy` and `allow_gemini` in `projects.toml` (one line each, read back,
-through `store.apps`, clearing any `strict` override in current work's `rules.json` when turning
-Strict off so the change takes effect); one without a folder writes `privacy` and `allow_gemini` in
-its current work's `rules.json` (`players.gemini_allowed` checks `rules.json` when there is no
-`projects.toml` entry, and "Put it in a new folder" carries both keys into `projects.toml`). The
+through `store.apps`); one without a folder writes them in `projects\<name>\rules.json`, so that they hold for
+its next piece of work too (`apps.settings_of` reads the right one, and "Put it in a new folder" carries the keys into
+`projects.toml`). Turning Strict off also takes `strict` out of every work's `rules.json`, so the change takes effect. The
 copy is refreshed for the new data rules (X035) before the next run, and the change goes in the
 rules' history and the timeline.
 
@@ -1540,3 +1550,12 @@ side stays Python's standard library only.
   copied, and one that can't go back is reported.
 - Gemini's two questions about learning from chats: the user answered both the same day (`steps\G4-check.md`). No chat is read any more, so the filtered
   excerpt and the private run named above and in Gemini's check are gone from 5.14 and 13; the points wait for Keep.
+
+## Changed with G5's brief (2026-12-26), for Gemini to check with it
+- 3.3: `approving` is cleared last (it was cleared before the originals were removed, so a crash between the two left them for good); the idea's
+  timeline stays; the code folder is made just before the work's first run.
+- 3.5, 4.4, 8.2: an app's own rules have a file, `projects\<name>\rules.json`. The switches of an app without a folder stood in its current work's
+  `rules.json`, so its next piece of work would have started without them. Rules in the user's own words are kept there too (5.6's "always write
+  tests in pytest" had no place).
+- 8.2: making an app stricter never waits for a run that is going, and stops it. Only loosening is refused meanwhile.
+- 5.14: the drawings of open points come with step 53 and the pretend user's final check with step 48, where what they need is built.

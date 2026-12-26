@@ -8,7 +8,7 @@ brief and SPEC.md disagree, SPEC.md wins and the step's report says so; what the
 brief" at the end.
 
 **What G5 makes:** the way from an idea line to an approved app, with the guesses, the pretend user and the questions on the way; the shelf and taste; what
-v2 learns from notes and use; suggestions; and the rules every run follows. About 72% of a 5-hour window.
+v2 learns from notes and use; suggestions; and the rules every run follows. About 73% of a 5-hour window.
 
 The steps are built in this order. The builder's effort goes on by turns from G4 (trial X1):
 
@@ -64,6 +64,7 @@ ORIGIN = "Your ideas"
 def apps_named(ctx: Context, text: str) -> list[str]           # registered apps named in `backticks`, any case (v1's projects_named)
 def app_of(ctx: Context, line: str) -> str | None              # the app of a line marked (project `name`): the last mark counts
 def note_decisions(ctx: Context) -> int                        # upkeep: ideas.detect_decisions on what is there, saved; how many are new
+def link_found(ctx: Context) -> int                            # upkeep: links each proposal whose `Inbox line` is in the inbox without a link
 def open_count(proposals: Sequence[ideas.Proposal]) -> int     # those with status PROPOSED
 def next_idea(ctx: Context, cfg: Config, proposals: Sequence[ideas.Proposal]) -> str | None
 def waits_for_answers(ctx: Context, key: str) -> bool          # step 109 fills it in; False until then
@@ -92,13 +93,13 @@ PROPOSE: phases.Phase                   # registered in phases.REGISTRY when the
 5. **Settling.** It did its job when the file is there and its status is PROPOSED. The name was free when the task was made, so being there is enough. Then, in this order:
    `ideas.link(ctx, line, proposal=<file>)`; the idea's attachments move to the proposal's folder (`attachments.merge(..., move=True)`: I002); the decisions the prompt listed are marked
    learned, but only when `learned.md` names each one's proposal; one history commit. Crashing between two of these leaves a proposal whose link is missing: `next_idea` therefore also skips
-   a line that some proposal already has as its `Inbox line`, and links it.
+   a line that some proposal already has as its `Inbox line`, and `link_found` links it. `next_idea` and `tasks` themselves write nothing: a dry run and the page's queue ask them too.
    A proposal that is there with another status is left as it is, with v1's note `the proposal's status is <status>, not PROPOSED`. Without a file: `the run didn't write the proposal`.
 6. **Its stages.** A proposal with status PROPOSED waits for the user: `proposal` for a new app, at `/idea/{idea}#decide`; `app_proposal` for one about an app, at
    `/app/{app}?tab=work#decide`. `app_proposal` joins `proposal` in `URGENCY` (place 5). The question is `"{title}" is written up: approve it, ask for changes, or say no.` `since` is
    the `since` of `state\proposals.json`. APPROVED, REJECTED and REVISE are `app` or `done` until step 36 says more. An audit setup isn't this flow's (step 49 on), and is skipped here.
 
-7. **Decisions are noticed by a program** (`note_decisions`, in `Hooks.upkeep` through `registry.hooks`): each change of a status by the user is one entry in `state\decisions.json`, as v1's pass did. The dry run runs no upkeep.
+7. **Decisions are noticed by a program** (`note_decisions`, with `link_found` in `Hooks.upkeep` through `registry.hooks`): each change of a status by the user is one entry in `state\decisions.json`, as v1's pass did. The dry run runs no upkeep.
 
 **Silent questions:** *Two ideas with the same text?* The line is the key, so they are one idea (v1). *A line edited while its proposal is being written?* The link is made for the line
 in the task; the edited line counts as a new idea, as in v1. *The user deletes `ideas\proposals\x.md`?* The link stays, so it isn't written again (v1). *A named app's rules can't be read?* The
@@ -172,8 +173,8 @@ FLOW = ...                              # name "wishes"; the stage "idea_points"
    - One guess in all behind a point: it becomes a suggestion (its option's text).
    - All of them behind one option: `settled`. **But never for `ALWAYS_ASKED`**, which stay open even when all agree.
    - Otherwise `open`.
-   - Points get the ids `p1`, `p2`, ... and options `a`, `b`, ... here, whatever the run wrote. BadAnswer for: no block or two, no points, more than 40, an unknown kind, fewer than two options on an
-     open point or more than four, a guess's number that doesn't exist or stands under two options of one point, a text that is empty or over 200 characters.
+   - Points get the ids `p1`, `p2`, ... and options `a`, `b`, ... here, whatever the run wrote. BadAnswer for: no block or two, no points, more than 40, an unknown kind, no option
+     or more than four (one is enough: a point that all agree on has one, and so has a money point that is asked all the same), a guess's number that doesn't exist or stands under two options of one point, a text that is empty or over 200 characters.
 6. **What is asked** (`asked`): the open points of `ALWAYS_ASKED` first, then the others in their order, `ASKED` at most. Of what doesn't fit, a point of `ALWAYS_ASKED` becomes `later` (the guide
    book asks it: step 43), and any other is decided: the pretend user's option, else the one most guesses are behind, else the first; `source` is `decided`.
 7. **Answering** (`answer`) is one journal action (kind `answers`, its task `{"kind": "propose", "target": <key>}`) that writes the file and one timeline entry (`who` you, `kind` answer, the questions and
@@ -198,13 +199,14 @@ the runs have no tools.
 - at most seven are asked, `ALWAYS_ASKED` first; nine money points: seven asked, two `later`, none decided;
 - `guesses = 0`, Just write it and two failed tries each give v1's proposal, with no `{{points}}` text;
 - no guess's prompt holds the text of another; the command line has `--tools` with an empty value;
-- an answer to a point that isn't there writes nothing; Take it back restores the file and the timeline.
+- an answer to a point that isn't there writes nothing; Take it back restores the file and the timeline;
+- step 35's tests still pass: they set `guesses = 0`, since an idea now waits for its guesses first.
 
 ---
 
 ## Step 110: The pretend user, and playing an app in words (about 7%)
 
-Pins: **E78** (its part at the final check is step 47), **E80**. Modules: `flows\wishes.py` (to about 600 lines), `flows\reply.py` (a second kind of answer). Prompts: `pretend.md`, `play.md`. Read:
+Pins: **E78** (its part at the final check is step 48), **E80**. Modules: `flows\wishes.py` (to about 600 lines), `flows\reply.py` (a second kind of answer). Prompts: `pretend.md`, `play.md`. Read:
 RECIPE 20.7, SPEC 5.6 and 5.14; v2 `flows\reply.py` from `spec` to `_in_lane`.
 
 ```python
@@ -267,8 +269,8 @@ def becomes(text: str) -> list[str]                           # the proposal's `
 def approve(ctx: Context, stem: str, *, note: str = "", forms: Sequence[str] | None = None) -> str      # the app's name
 def reject(ctx: Context, stem: str, *, note: str = "") -> None
 def ask_changes(ctx: Context, stem: str, note: str) -> None
-def finish(ctx: Context) -> list[str]                         # half-done approvals and code folders still to make; what it did, in words
-def make_code_folder(ctx: Context, app: str, work: str) -> Path
+def finish(ctx: Context) -> list[str]                         # half-done approvals; what it did, in words
+def code_folder(ctx: Context, app: str, work: str) -> Path    # made when it isn't there; ValueError, in words, when it can't be
 REVISE: phases.Phase
 ```
 
@@ -277,14 +279,15 @@ REVISE: phases.Phase
 2. **Approving a new app** follows SPEC 3.3, in this order (its steps 5 to 7 are changed with this brief: see call 6):
    1. the name (`apps.name_from_title`); 2. `projects\<name>\app.json` with `approving`; 3. copies: the proposal (now APPROVED) into `projects\<name>\proposals\`, the timeline, `wishes.json`, `suggestions.json` from the
    suggestions in it, the attachments, and `work\<stem>\` with `item.json`, `PROPOSAL.md`, `form.json` (`{"chosen": [...]}`, v1's format) and its attachments; 4. `app` in `inbox.json`; 5. the originals in `ideas\` go; 6. `approving` is cleared, **last**.
-   Each part checks whether it is done already, so `finish` can run it again from any point and end in the same files.
+   Each part checks whether it is done already, so `finish` can run it again from any point and end in the same files. `approving` therefore keeps all that the later parts need: the stem, the key, the line, the note, the day and the forms.
+   **`attachments.merge` isn't one of these parts:** it copies first and writes its list after, so a crash in between and a second run leave `a (2).png` (found when these tests were tried). The app's folder is new, so its files are copied under their own names, the list last.
 3. **`suggestions.json`** (step 112 reads it): a list of `{"id": "s1", "text", "source": "guess", "now": null, "later": null, "dearer": false, "rests_on": "one of the five guesses", "state": "open", "reason": null, "at"}`.
-4. **The idea's timeline stays where it is.** The journal keeps no copy of a timeline, so one that was removed couldn't come back. The app's copy keeps the `seq` numbers, and every copied entry is given to `act.appended(seq, app=name)`:
+4. **The idea's timeline stays where it is.** The journal keeps no copy of a timeline, so one that was removed couldn't come back. The app's copy (`timeline.copy_idea(ctx, key, app) -> list[int]`, new in `store\timeline.py`, the only writer of timelines) keeps the `seq` numbers, and every copied entry is given to `act.appended(seq, app=name)`:
    otherwise Take it back would leave the timeline, and with it the app's folder. Once `inbox.json` names the app, only the app's timeline is written.
-5. **The code folder is not made by the click.** Copying a repository takes seconds and the journal would have to hash it. `item.json` gets `"code": "waiting"`, and the next pass makes it (`finish`, as `Hooks.finish_approvals`,
-   before the queue is built). `make_code_folder` is v1's `setup_item` from `work.mkdir()` on: `app\` with an empty baseline commit, or `repo\` from `git archive HEAD` (P035: tracked files only), its own git and a baseline commit.
-   It is made under a temporary name and renamed at the end, so a half-made one is never taken for whole. The source is `copies\<app>\` when it is there, else the app's folder, which `git archive` only reads. Neither:
-   the item says `"code": "missing"`, and a problem line names the app. A strict app whose unpacked folder `rules.holds_data` finds data in: the folder goes, and the same.
+5. **The code folder is not made by the click, nor by the next pass.** Copying a repository takes seconds, the journal would have to hash it, and a folder that appears later is a change that Take it back refuses. It is made just before the work's first run, whose setup calls
+   `code_folder` (step 42; here it is built and tested by itself). It is v1's `setup_item` from `work.mkdir()` on: `app\` with an empty baseline commit, or `repo\` from `git archive HEAD` (P035: tracked files only), its own git and a baseline commit.
+   It is made under a temporary name and renamed at the end, so a half-made one is never taken for whole. The source is `copies\<app>\` when it is there, else the app's folder, which `git archive` only reads. Neither, or a strict app's
+   folder that `rules.holds_data` finds data in once unpacked: the half-made folder goes, and `ValueError` says why, naming the app but no file.
    What v1 also did there comes with its own step: the picked look (53), the audits (58).
 6. **Approving a proposal about an app** makes `work\<stem>\` in that app, no new app; `kind` is `repo` and `project` its name. `forms` doesn't apply.
 7. **What it becomes (E42).** The template gets the line `Becomes: <page, windows or android; more than one with commas>` under `Cost estimate:`, and `propose.md` asks the planner to pick. `approve(forms=...)` is the user's change on the card.
@@ -301,6 +304,7 @@ next check.` *A folder `projects\<name>\` without `app.json`?* The name counts a
 - approving leaves the app, its proposal, conversation, wishes, suggestions and work, and nothing in `ideas\` but the inbox line, its link and the timeline;
 - the same files come out when the approval is stopped after each of its parts in turn and `finish` runs (a loop over all of them, comparing the whole tree);
 - Take it back leaves `ideas\` byte for byte as it was, and no `projects\<name>\`; it is refused once the plan has started;
+- a pass between the approval and Take it back changes nothing for it (`finish` finds nothing to do);
 - the code folder of a proposal about an app has the tracked files only, its own git, and the user's folder unchanged (`git status` and the file list before and after);
 - a revision that drops a line of the user's notes gets it back.
 
@@ -339,8 +343,8 @@ FLOW = ...  # "taste": no stage; the task "taste"
 2. **The suggestion run** writes **three** one-line ideas (300 characters at most) into a file of its own, not a proposal: v1's prompt, with its directions and what to drop, minus the template. It may write nothing else. The settle puts them on the shelf (`by` is Claude). A line that is in the
    inbox, on the shelf or was taken off before (`state\meta`'s list of fingerprints) isn't added. No new line at all: the try failed.
 3. **When it is due** (I011): asked for with Give me ideas (`state\meta` `ideas_asked`, cleared when the run did its job), or by itself, when every idea of the user's has been written up, `claude_suggestions_per_week` allows it, and fewer than 12 offers wait. `last_suggestion` moves only for a
-   run that came by itself. A hold on `suggest:` holds both (Q029), and the page can say why.
-4. **Taste** is v1's, with one change that is stricter: the run may not write `about-me.md` at all. It writes the section's body into a file of its own, and `about_me.put` puts it in place. So S027 (a change outside the section is undone) can't be needed, a change the user makes on the page
+   run that came by itself. The weekly task has no target, so a hold on `suggest:` keeps it back (Q029). One asked for has the target `asked`, which `start_task` needs anyway: a run asked for by hand is never held (Q029), and the button is that.
+4. **Taste** is v1's, with one change that is stricter: the run may not write `about-me.md` at all. It writes the section's body into a file of its own (the setup removes what an earlier try left there), and `about_me.put` puts it in place. So S027 (a change outside the section is undone) can't be needed, a change the user makes on the page
    during the run isn't lost, and the pin's test becomes: whatever the run writes, everything outside `## Taste` stays byte for byte. An empty body, one over 12,000 characters or one with a line that starts with `# ` or `## ` fails the try, and the notes wait.
 5. `about_me.put` adds a missing section just above `## How proposals use this profile`, else at the end (v1's place). A file with CRLF keeps it.
 
@@ -349,7 +353,7 @@ FLOW = ...  # "taste": no stage; the task "taste"
 ### Tests of step 37
 
 - a week's run fills the shelf and makes no proposal; Propose this moves one line and Take it back moves it back;
-- a hold on suggestions holds the weekly run and the asked one; an offer taken off isn't offered again;
+- a hold on suggestions holds the weekly run, not Give me ideas; an offer taken off isn't offered again;
 - v1's taste cases, with the section file; a change to another section made during the run is still there afterwards.
 
 ---
@@ -364,6 +368,7 @@ Read: SPEC 5.14 ("Learning from chats", "The use log"), 13; v2 `engine\activity.
 SECTION = "What your chats show"
 @dataclass(frozen=True)
 class New:  id: str; text: str; source: str; at: float         # source: "Claude", "Gemini" or "another chat"
+def home() -> Path                                                                         # Path.home(); tests\support.py puts one in its place that raises
 def folders(ctx: Context, *, home: Path | None = None) -> tuple[list[Path], str | None]      # the memory folders it may open, and why there are none
 def collect(ctx: Context, now: float, *, home: Path | None = None) -> int                    # upkeep: once a day; how many are new
 def paste(ctx: Context, text: str, source: str) -> tuple[int, int]                           # (added, left out)
@@ -387,13 +392,13 @@ def use_text(ctx: Context, *, app: str | None = None) -> str                    
    **Nothing at all is collected** when `projects.toml` can't be read, or when the user's `settings.json` has `autoMemoryDirectory` or can't be read: with that setting the notes of every project can stand in one folder, a strict one's among them. The page then says why.
 4. **`clean`** takes the bullet, `Note about me:` and spaces off the ends and cuts at 200 characters. Left out: an empty line, a heading, a line with a strict app's name or title (whole word, any case), a path (`C:\`, `\\`, `/mnt/`, `/home/`, `/Users/`, `~/`), an e-mail address, or
    something like a key (24 or more letters and digits in one word with both in it, or `sk-`, `ghp_`, `AIza`, `-----BEGIN`). It is counted, and never logged or shown.
-5. **Points wait** in `state\learn.json` (`{"seen": {"<hash of the note's path>": "<fingerprint>"}, "waiting": [...], "deleted": ["<fingerprint>"], "looked": <time>}`), 60 at most; when it is full, `collect` waits. A fingerprint is the SHA-256 of the text in small letters without signs and
+5. **Points wait** in `state\learn.json` (`{"waiting": [...], "deleted": ["<fingerprint>"]}`), 60 at most; what was seen and when it last looked stand in a file of their own (`state\learn_seen.json`), or the daily look would change the file that Take it back must find as it was; when it is full, `collect` waits. A fingerprint is the SHA-256 of the text in small letters without signs and
    spaces. A note whose description changed is a new point. One that is waiting, deleted, or already in the section isn't offered.
 6. **No run gets a point before Keep.** `known(ctx)` and every prompt read `about-me.md` only. `keep` writes `- <text> (from Claude's notes, 2026-12-26)` at the end of the section (`about_me.put`) in one journal action; so does `delete`, which changes only `state\learn.json`. A point the user changed goes through
    `clean` again, except that their own words may name what they like: only the key and address checks hold.
    This is no stage: a number for Settings (`len(waiting(ctx))`).
-7. **The use log** (E81). `app.json` may have `"use_log": "<path inside the app's folder>"`. `sum_use` reads at most its last 5 MB, line by line, through `files.safe`, never through a link. A line counts when it is an object with only `time`, `screen`, `control` and `typed`, both names match `[a-z0-9_.-]{1,64}`, `typed` is true or false or not there, and the time is finite
-   and not in the future. `use.json` is `{"weeks": {"2026-W52": {"screens": {"list": {"opened": 14, "minutes": 32}}, "controls": {"add": 9}}}, "at"}`: the last 26 weeks, 100 names of each kind a week at most. A stay on a screen ends with the next line, and counts 10 minutes at most. Lines that
+7. **The use log** (E81). `app.json` may have `"use_log": "<path inside the app's folder>"`. `sum_use` reads at most its last 5 MB, line by line, through `files.safe`, never through a link. A line counts when it is an object with only `time`, `screen`, `control` and `typed`, both names match `[a-z0-9_.-]{1,64}`, `typed` is true or false or not there, and `time` is a number of seconds since 1970, finite
+   and not in the future. `use.json` is `{"weeks": {"2026-W52": {"screens": {"list": {"opened": 14, "minutes": 32}}, "controls": {"add": 9}}}, "at"}`: the last 26 weeks, 100 names of each kind a week at most. A stay on a screen ends with the next line that counts, and is 10 minutes at most; `opened` counts how often a screen came after another one. Lines that
    don't count are counted, never quoted. `upkeep` sums each app once a day.
    **A strict app's sum** is written too, for its own runs: `use_text(ctx)` leaves it out, and only `use_text(ctx, app=<that app>)` has it.
 8. `wishes.known(ctx)` gets `use_text(ctx)` from this step on. New config: `[learn] chats = true`, `use = true`, `never = []`.
@@ -411,7 +416,7 @@ def use_text(ctx: Context, *, app: str | None = None) -> str                    
 
 ### Tests of step 111
 
-All with a made-up home folder; a test that would look at the real one fails (`Path.home` is replaced by a function that raises).
+All with a made-up home folder. `tests\support.py` replaces `learn.home` with a function that raises, as it does for the toasts, so no test, a whole pass included, ever looks at the real one.
 - of made-up notes only `user` and `feedback` descriptions come through, with `type` in either place; a `.jsonl` beside them is never opened (its permissions are taken away, and `open` is watched);
 - a strict app's folder is not opened in the Windows, WSL and small-letter spelling, nor as a worktree or an old place with its name in it; with `autoMemoryDirectory` set nothing is;
 - no point is in any prompt before Keep, and after Delete the same note isn't offered again;
@@ -431,7 +436,7 @@ SOURCES = ("guess", "report", "pretend", "use")
 class Suggestion:  id: str; text: str; source: str; now: str | None; later: str | None; dearer: bool; rests_on: str; state: str; reason: str | None; at: float      # state: "open", "yes", "no"
 def load(ctx: Context, app: str) -> list[Suggestion]
 def add(ctx: Context, app: str, found: Sequence[Mapping[str, Any]]) -> int          # how many were new
-def from_report(text: str) -> list[dict[str, Any]]            # a step report's "## Ideas this opened", three at most
+def from_report(text: str) -> list[dict[str, Any]]            # a step report's "## Ideas this opened", three at most: `- <idea> (now: <cost>; later: <cost>)`, or `; much dearer later)`
 def shown(ctx: Context, app: str, when: str) -> list[Suggestion]      # "group": the dearer ones; "try", "report" and "about": all open ones
 def yes(ctx: Context, app: str, id: str, **as_a_message: Any) -> int  # the message's seq
 def no(ctx: Context, app: str, id: str, reason: str = "") -> None
@@ -459,7 +464,7 @@ def no(ctx: Context, app: str, id: str, reason: str = "") -> None
 
 ## Step 38: Rules (about 8%)
 
-Pins: **E58, B025, B026, F001, K003, K021 (its line of text), R001, X001–X007, X010–X016, X018–X022, X041, X054, X056**. Module: `flows\rules.py` (from 400 to about 680 lines; take it out of `NOT_FLOWS`' "only the pattern functions": the reason
+Pins: **E58, B025, B026, F001, K003, K021 (its line of text), R001, X001–X007, X010–X016, X018–X022, X041, X054 (its rule part), X056**; X049 and X052 are there already (steps 20 and 23). Module: `flows\rules.py` (from 400 to about 680 lines; take it out of `NOT_FLOWS`' "only the pattern functions": the reason
 becomes "what the runs may do; the other flows ask it"). Read: SPEC 5.5, 8.2 ("Privacy and Gemini"), 13; RECIPE 14.4; v1 `runner\rules.py` 26–215 and 296–450, `runner\idle_runner.py` 1351–1396.
 
 ```python
@@ -507,23 +512,23 @@ def settings_of(ctx: Context, name: str) -> dict[str, Any]    # the app's own se
 
 ## Step 39: Privacy and data rules (about 5%)
 
-Pins: **S001, X008, X009, X017, X023, X024, X036, X040, X055 (its deny part)**. Module: `flows\reads.py` (new, about 330 lines: `WorkRules`, `work_rules`, `anchored`, `_links`, `_link_rules`, `holds_data` and `reply_reads` move there from `rules.py`, which stays under 700 lines and offers their names as before; `NOT_FLOWS`: "which files a run may read").
+Pins: **S001, S002 (there since step 09), X008, X009, X017, X023, X024, X036, X040, X055 (its deny part)**. Module: `flows\reads.py` (new, about 330 lines: `WorkRules`, `work_rules`, `anchored`, `_links`, `_link_rules`, `holds_data` and `reply_reads` move there from `rules.py`, which stays under 700 lines and offers their names as before; `NOT_FLOWS`: "which files a run may read").
 Read: SPEC 5.6 and 13; `flows\rules.py` 57–400; `engine\patterns.py`; v1 `runner\lab.py` `project_deny_rules`, `data_in_copy`.
 
 ```python
 PUBLISH_DENY: tuple[str, ...]                                  # v1's
 def run_deny(ctx: Context, app: str, work: str | None, *, commands: bool) -> list[str]      # every deny rule of a run on this work
 def data_in(ctx: Context, app: str, folder: Path) -> list[str]        # a strict app's data files in a folder the run gets, 20 names at most
-def guard(ctx: Context, app: str, spec: RunSpec) -> str | None        # why this run may not start, in one sentence, or None
+def guard(ctx: Context, spec: RunSpec) -> str | None          # why this run may not start, in one sentence, or None
 ```
 
 1. **One function gives a run its deny rules:** `run_deny` is the app's own rules as they are and anchored to the folders of the run, the `never_read` of the app and of this work, and with commands v1's publishing commands. `reply_reads` uses the same parts, so a reply and a build step can't differ in what is denied.
-2. **`guard` is the last look before any run on an app**: the settle and the spec of a flow can be wrong, so it looks at the finished `RunSpec`. It says no when:
+2. **`guard` is the last look before any run on an app**: the settle and the spec of a flow can be wrong, so it looks at the finished `RunSpec`. Which apps a run is about it reads from the folders themselves (`copies\<app>`, `projects\<app>`) and from `meta["app"]`. It says no when:
    - the app is strict, and `cwd`, a folder of `add_dirs`, or a file named in `writable` holds or is a data file by the app's rules (`holds_data`; a folder that can't be walked, or holds a link, counts);
    - a folder of the run is the user's own folder of a registered app (`_claude` apart), or lies in it or above it;
    - the spec's `deny` lacks a rule that `run_deny` gives;
    - the app is strict and the player isn't Claude, without `allow_gemini` (or, for a check, `gemini_checks`: step 40).
-   It is called in one place: where a pass and a reply hand the spec to the player (`trigger` through `Hooks.guard`, and `reply._run_claude`). A refusal is a problem line that names the app and the reason, never a file name; the task isn't tried again until the next pass, and its tries aren't counted.
+   It is one of `Hooks.env_checks` (E48: `(ctx, spec) -> str | None`, which the pass asks before every run and whose no isn't a try), put there by `registry.hooks`; `reply._run_claude` asks the same list. The player is `spec.meta["player"]`. A refusal names the app and the reason, never a file.
 3. **`data_in` names files only on the user's page**, never in a log, a prompt or a notification.
 4. What a run with a terminal needs on top (files moved away, `state\stash\`) is step 45's, and the copy check with its page is step 55's: both call `data_in`.
 
@@ -589,14 +594,14 @@ stricter first, the looser one last; so a half-done change is on the strict side
 
 What SPEC and the recipe left open, or what this brief changes in them. Please look at each one.
 
-1. **Two parts move to the step where what they need exists:** the three drawings of an open point go from step 109 to 53 (it builds the picture program), and the pretend user in the final check goes from 110 to 47 (it builds the final check). Until 53, a point that is about how something looks is asked in words.
-2. **The rule card moves from step 38 to 40**, next to the rule from a message, which uses the same parser. Costs: 38 is 8%, 39 is 5%, 40 is 8%. Pins that stood with 38 and 39 only because of their numbers go to the steps that build them: X047 and X048 to 60, X050 and X051 to 53, X053 to 55. X049 and X052 were built in steps 20 and 23.
+1. **Two parts move to the step where what they need exists:** the three drawings of an open point go from step 109 to 53 (it builds the picture program), and the pretend user in the final check goes from 110 to 48, right after the step that builds the final check. Until 53, a point that is about how something looks is asked in words.
+2. **The rule card moves from step 38 to 40**, next to the rule from a message, which uses the same parser. Costs: 38 is 8%, 39 is 5%, 40 is 8%. Pins that stood with 38 and 39 only because of their numbers go to the steps that build them: X047 and X048 to 60, X050 and X051 to 53, X053 to 55. X049, X052 and S002 were built in steps 20, 23 and 09.
 3. **An app's own rules have a place** (`projects\<name>\rules.json`), instead of the current work's file (SPEC 8.2): the next piece of work would have started without them.
 4. **`words` is a new kind of rule.** SPEC 5.6 has "always write tests in pytest" as an example of a rule, and v1's six kinds can't hold it.
 5. **A broken rules file stops the app's runs** (v1's S001 read it as "no changes").
 6. **SPEC 3.3's order had a hole:** `approving` was cleared before the originals were removed, so a crash between the two left them there for good. Now it is cleared last.
 7. **An idea's timeline stays after the approval,** since the journal can't bring one back.
-8. **The code folder is made by the pass, not by the click.** Until it is there, no build step is due.
+8. **The code folder is made just before the work's first run,** not by the click: Take it back would refuse an approval whose files changed since.
 9. **The taste run may not write `about-me.md`.** It writes a section, and the program puts it in.
 10. **Tightening privacy never waits** for a run that is going, and stops it. SPEC 8.2 refused both directions.
 11. **Notes from other AIs:** folders with a strict app's name anywhere in their name are never opened, and nothing is collected when `autoMemoryDirectory` is set. Both lose some notes that would have been fine.

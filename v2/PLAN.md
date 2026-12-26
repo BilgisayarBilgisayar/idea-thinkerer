@@ -113,7 +113,7 @@ Claude on Windows and in Ubuntu (including real stream/`--version` parsing and a
 (including `agy usage --json` and a spaced path), normal-exit/wrap-up/kill cleanup, and a reply beside a run, for real,
 on throwaway folders (RECIPE 19.1; about 5%).
 
-### G5. Ideas and rules (steps 35–40 and 109–112, about 76% of a window)
+### G5. Ideas and rules (steps 35–40 and 109–112, about 73% of a window)
 
 From an idea line to an approved app, knowing the user as well as possible on the way (SPEC 5.14); the rules every run follows. Built in the order
 of the table.
@@ -121,17 +121,17 @@ of the table.
 | Step | What it builds and tests | Done when | Lines | ≈ % |
 |---|---|---|---|---|
 | 35 Propose | `flows\proposal.py`: the propose task and prompt, settle, the inbox link, attachments moved, learning from decisions | a fake propose run writes a proposal that reads as PROPOSED | 6 | 7 |
-| 109 Guesses and open points | `flows\wishes.py`: for new-app ideas (non-strict use sums only), five short no-tool guesses, lineup into fixed kinds (only-one points saved as suggestions in `wishes\<key>.json`), open points as a stage with 3.3 points always first (never auto-decided), lightweight single-run PNG sketches (≤3 visual points) and "You decide", points for `propose` (5.14) | five fake guesses give settled, open and only-one points; at most 7 are asked and no 3.3 point is auto-decided; with no guesses the proposal is written as in v1 | 1 | 9 |
-| 110 The pretend user, and playing an app in words | `flows\wishes.py`: its answer before the user's, hits by fixed kind ("You decide" neither hit nor miss), when it may answer alone, a later change as a miss; Play it in words in the reply lane (5.6 limits, `settle` extracts `said`); the sandboxed final-check pretend-user runner called by `build.py` | below 9 of the last 10 it settles nothing, and never a 3.3 point; playing writes no app file; final-check pretend user runs sandboxed with internet off | 2 | 9 |
+| 109 Guesses and open points | `flows\wishes.py`: for new-app ideas (non-strict use sums only), five short no-tool guesses, lineup into fixed kinds (only-one points saved as suggestions in `wishes\<key>.json`), open points as a stage with 3.3 points always first (never auto-decided) and "You decide", points for `propose` (5.14; its drawings are step 53's) | five fake guesses give settled, open and only-one points; at most 7 are asked and no 3.3 point is auto-decided; with no guesses the proposal is written as in v1 | 1 | 8 |
+| 110 The pretend user, and playing an app in words | `flows\wishes.py`: its answer before the user's, hits by fixed kind ("You decide" neither hit nor miss), when it may answer alone, a later change as a miss; Play it in words in the reply lane (5.6 limits, `settle` extracts `said`); its run at the final check is step 48's | below 9 of the last 10 it settles nothing, and never a 3.3 point; playing writes no app file | 2 | 7 |
 | 36 Decide and approve | `flows\proposal.py`: revise, approve (an idea becomes an app: SPEC 3.3, carrying `wishes.json`, seeding `suggestions.json` from only-one points, and cleaning up `ideas\wishes\<key>\` drawings), reject, ask for changes, proposals about an app; the approval card with what it becomes already picked (E42) | a crash in the middle of an approval is finished by the next pass | 5 | 8 |
-| 37 The shelf and taste | The shelf with Propose this and Give me ideas, filled by the weekly suggestion run (D2, E30), `flows\taste.py` | a week's run fills the shelf; nothing is proposed without Propose this; a hold on suggestions holds it | 9 | 6 |
-| 111 Learning from chats and use | `flows\learn.py`: the notes Claude Code keeps about the user (type `user` and `feedback`, one line each; no chat is read), and the notes pasted from Gemini or another chat, as points that wait for Keep, Change or Delete before they join `about-me.md`; the weekly sums of the use logs (E81's summarizer) and the weekly run on them (E82) | a strict app's, `[learn] never`'s and a run's memory folder is never opened; no prompt holds a point before Keep; a deleted note isn't offered again; an app's log is only ever read by the program, and ids that aren't slugs are dropped | 1 | 9 |
-| 112 Suggestions | `flows\suggestions.py`: the list, its four sources, when it is shown (including group-end "much dearer later" without pausing the build), yes as a change mid-build or request after, no with its reason; suggestions from one non-strict app's use for another | nothing is built without a yes; a no isn't offered again; a strict app's use reaches no other app | 2 | 7 |
-| 38 Rules | `flows\rules.py`: commands, internet, sites, tools, privacy, per work and per app, history, apply to all work, exec rules in prompts; internet while building: the package hosts by default (E58) | v1's rules tests' cases pass; Apply to all work writes the rule once | 50 | 9 |
-| 39 Privacy and data rules | `flows\rules.py`: never-read, extra_deny, data patterns, strict privacy, deny rules for runs | a strict app's data never appears in any run's allowed paths | 14 | 6 |
-| 40 A rule from the conversation, and the privacy switches | the reply's Rule: line, Make this a rule, saving it through `flows\rules.py` with its history (D9, E31); About's Strict and Let Gemini switches (E36): stricter at once, looser only after the confirmation, the copy refreshed for the new data rules; a strict app's own check switch (E41) | a rule made from a message shows under About and in the next run's rules | 3 | 6 |
+| 37 The shelf and taste | The shelf with Propose this and Give me ideas, filled by the weekly suggestion run (D2, E30), `flows\taste.py` | a week's run fills the shelf; nothing is proposed without Propose this; a hold on suggestions holds the weekly run | 9 | 6 |
+| 111 Learning from chats and use | `flows\learn.py`: the notes Claude Code keeps about the user (type `user` and `feedback`, one line each; no chat is read), and the notes pasted from Gemini or another chat, as points that wait for Keep, Change or Delete before they join `about-me.md`; the weekly sums of the use logs (E81's summarizer) | a strict app's, `[learn] never`'s and a run's memory folder is never opened; no prompt holds a point before Keep; a deleted note isn't offered again; an app's log is only ever read by the program, and ids that aren't slugs are dropped | 1 | 8 |
+| 112 Suggestions | `flows\suggestions.py`: the list, its four sources, when it is shown (including group-end "much dearer later" without pausing the build), yes as a change mid-build or request after, no with its reason; the weekly run on the use sums (E82): suggestions from one non-strict app's use for another | nothing is built without a yes; a no isn't offered again; a strict app's use reaches no other app | 2 | 8 |
+| 38 Rules | `flows\rules.py`: commands, internet, sites, tools, privacy and rules in the user's own words, per work and per app, history, exec rules in prompts; internet while building: the package hosts by default (E58) | v1's rules tests' cases pass; a rule made for the app holds for its next piece of work too | 31 | 8 |
+| 39 Privacy and data rules | `flows\reads.py`: never-read, extra_deny, data patterns, strict privacy, deny rules for runs, and the last look before any run | a strict app's data never appears in any run's allowed paths | 10 | 5 |
+| 40 A rule from the conversation, and the privacy switches | `flows\rule_card.py`: v1's rule change card, Apply to all work, the reply's Rule: line, Make this a rule, saved through `flows\rules.py` with its history (D9, E31); `flows\privacy.py`: About's Strict and Let Gemini switches (E36): stricter at once, looser only after the confirmation, the copy refreshed for the new data rules; a strict app's own check switch (E41) | a rule made from a message shows under About and in the next run's rules; Apply to all work writes the rule once; a half-done switch leaves the app strict | 21 | 8 |
 
-### G6. Build (steps 41–48, about 70% of a window)
+### G6. Build (steps 41–48, about 72% of a window)
 
 The phases of a piece of work, form to report.
 
@@ -143,13 +143,13 @@ The phases of a piece of work, form to report.
 | 44 Briefs | `flows\build.py`: the group check of the last group (E38), brief and brief check, groups, efforts, drafts, map code lines; one family per group (E40); the acceptance tests, written, checked and sealed (E45); the silent questions and the recipe version (E56); outside programs quoted (E85); the acceptance tests tried on a throwaway version before they are sealed (E86) | a brief never spans function and Look steps; a second group's brief waits for the group check of the first, a one-group item has none; a brief without its acceptance tests or silent questions is sent back | 10 | 10 |
 | 45 Steps | `flows\build.py`: step (with the shared start), ticks, BLOCKED, `flows\investigate.py` and calls; the runner's own gates after each step, ticking only after them (E46); the report's sections (including "Ideas this opened": RECIPE 20.8) and safety doubts settled before the next step (E68); no covered file in any folder of a run with a terminal (`state\stash\`, no links, tracked files refused: SPEC 13) | a blocked step gets INVESTIGATE.md and a Needs-you stage; a run that says green but isn't is a failed try; a report without a section is named in the group check's prompt | 24 | 10 |
 | 46 Unstuck and audits in work | unstuck by the other family, audits catch-up, the second check before the report; clean retries (E47); plan changes (E49); failures that aren't the step's (E63); leftover-process/skip/privacy gate checks, pre-green catches and brief-fix resealing/same-round rules (E64) | unstuck runs once per stuck step; a retry starts from the last commit, with the failed try's patch named; a gate that fails in old code costs the step no try and none of its work | 5 | 10 |
-| 47 Final check, fix and report | final check (other family), final fix, report, keep-going behaviour; fix answers and the fix check (E51); owed and unread checks (E52); the final check for every finished build (E53); the catch log (E57); the process log and what comes of the two logs (E61, E62); calling `flows\wishes.py`'s pretend user beside the final check and feeding its findings to `final_fix` (5.14) | a Claude-built app's final check goes to Gemini or is skipped, never to Claude; the report names every check that never ran | 9 | 10 |
-| 48 The manual | `flows\manual.py` | v1's manual cases pass | 10 | 5 |
+| 47 Final check, fix and report | final check (other family), final fix, report, keep-going behaviour; fix answers and the fix check (E51); owed and unread checks (E52); the final check for every finished build (E53); the catch log (E57); the process log and what comes of the two logs (E61, E62) | a Claude-built app's final check goes to Gemini or is skipped, never to Claude; the report names every check that never ran | 9 | 10 |
+| 48 The manual, and the pretend user at the final check | `flows\manual.py`; in `flows\wishes.py`, the pretend user's run beside the final check, its findings going to `final_fix` with the other family's (5.14, E78) | v1's manual cases pass; the pretend user runs in the sandbox with the internet off, and never on real data | 10 | 7 |
 
 **Real check R2** follows this group's check: one tiny throwaway app from its proposal to its report, built by v2 itself
 (RECIPE 19.1; about 35%).
 
-### G7. Changes, looks and the map (steps 49–54, about 44% of a window)
+### G7. Changes, looks and the map (steps 49–54, about 45% of a window)
 
 | Step | What it builds and tests | Done when | Lines | ≈ % |
 |---|---|---|---|---|
@@ -157,19 +157,19 @@ The phases of a piece of work, form to report.
 | 50 Map runs and the draft | draft save and discard, map runs for apps, what changed, Leave it out for map changes (E03) | Leave it out takes only that work's map changes out | 17 | 7 |
 | 51 Changes: asking | `flows\change.py`: wishes, options, CHANGE.md, attachments to planned work, the change prompt | a wish while building pauses the build as v1's | 11 | 7 |
 | 52 Changes: settling | one settle for work and apps, undo, snapshots, briefs set aside, bigger change offers, looks outcome, rule changes; a change that adds steps is checked like a group (E54) | v1's settle_change and settle_project_change cases pass through one function | 26 | 8 |
-| 53 Three looks | `flows\looks.py`: the looks run (every screen), settle, pictures (`shots`; it waits for the picture to be written before the page's folder goes, since Edge 159 ends at once and saves it a moment later, where v1 found none; when one browser takes none, the next is tried), app looks | a looks run that writes DESIGN.md early has it removed | 15 | 7 |
+| 53 Three looks | `flows\looks.py`: the looks run (every screen), settle, pictures (`shots`; it waits for the picture to be written before the page's folder goes, since Edge 159 ends at once and saves it a moment later, where v1 found none; when one browser takes none, the next is tried), app looks; the drawings of an idea's open points, up to three points in one run (5.14, E77) | a looks run that writes DESIGN.md early has it removed; a point's drawings show only what is where, in grey | 17 | 8 |
 | 54 The pick and the design | the pick with notes and combining, taste notes, a note that asks for a function goes through the change flow (E18), design, approval, try the app, the picker's data (E05) | a function note adds a function step before Look steps | 13 | 8 |
 
 ### G8. Apps, copies, requests and audits (steps 55–61, about 52% of a window)
 
 | Step | What it builds and tests | Done when | Lines | ≈ % |
 |---|---|---|---|---|
-| 55 The app's copies | `flows\handover.py`: ensure, refresh, view, problems, the strict copy check; changes made outside the app (E74, SPEC 5.12) | v1's copies cases pass; `_claude` is used in place; a changed date alone takes nothing over; a data file is never opened | 8 | 7 |
+| 55 The app's copies | `flows\handover.py`: ensure, refresh, view, problems, the strict copy check; changes made outside the app (E74, SPEC 5.12) | v1's copies cases pass; `_claude` is used in place; a changed date alone takes nothing over; a data file is never opened | 9 | 7 |
 | 56 Hand-over | results, Put it in a new folder (registers a built-here app: E04), Update my folder, Leave it out, delivered results, folder checks by path parts | a sibling folder like `_claude-old` is accepted; one path for every result | 41 | 9 |
 | 57 Requests | `flows\requests.py`: batches, the fresh copy, settle, try again, discard; the request run's diff check and its skip rule (E55) | v1's request cases pass | 10 | 8 |
 | 58 Audits: setup and refresh | `flows\audits.py`: units by rule, setup proposal, setup run, refresh, notes | v1's audits cases pass | 15 | 7 |
 | 59 Audits: checks and growth | verify, the two pins, grown folders (add or leave), Check now, audits in work folders; which part uses which, updating upward, the whole app's audit (E73, SPEC 5.12) | a grown folder can be left and leaves Needs you; an audit that tells others nothing new stops the way up; parts that use each other end | 16 | 9 |
-| 60 Add a folder | `flows\intake.py` (D16): names, checks, the copy first, then projects.toml | v1's intake cases pass, including the '..' and case fixes | 8 | 5 |
+| 60 Add a folder | `flows\intake.py` (D16): names, checks, the copy first, then projects.toml | v1's intake cases pass, including the '..' and case fixes | 10 | 5 |
 | 61 Costs | `flows\costs.py`: API-price cost of runs and chats, per app and per week, never opening strict folders; the cost stop at twice the estimate, and step splits (E50); the estimate with its fixes, worked out again after each group (E69); a model newer than the price table has no price, never an older one's | v1's costs cases pass; strict chats are never opened; a new estimate never moves the stop the user approved | 15 | 7 |
 
 ### G9. Server and view models (steps 62–71, about 73% of a window)
@@ -324,9 +324,9 @@ not built.
 | 37 The shelf and taste | E30, L009–L014, L038, S027 |
 | 111 Learning from chats and use | E83 |
 | 112 Suggestions | E82, E84 |
-| 38 Rules | E58, B025–B026, F001, K003, K021, R001, V001–V006, X002–X007, X010–X016, X018–X022, X025, X028–X034, X041, X047–X052, X054, X056, X066, X073 |
-| 39 Privacy and data rules | S001–S002, X001, X008–X009, X017, X023–X024, X026–X027, X036, X040, X053, X055 |
-| 40 A rule from the conversation, and the privacy switches | E41, E31, E36 |
+| 38 Rules | E58, B025–B026, F001, K003, K021, R001, X001–X007, X010–X016, X018–X022, X041, X049, X052, X054, X056 |
+| 39 Privacy and data rules | S001–S002, X008–X009, X017, X023–X024, X036, X040, X055 |
+| 40 A rule from the conversation, and the privacy switches | E41, E31, E36, V001–V006, X025–X034, X066, X073 |
 | 41 What it becomes | E60, B001–B010, B041, B070, F013, R002–R005, S003, S031, Z25–Z26 |
 | 42 Plan and checks | E81, E87, E44, B023–B024, B029, B031, B033–B036, B038–B040, B042–B045, B047, B049–B053, B057–B058, B073, E19, E37, G018–G022, G030–G031, G033, G035–G040, Q048–Q051, S028, X044–X046, X063 |
 | 43 The guide book | E79, E43, E70, S036, W010–W013, W015–W016, W028–W029, W031. Dropped with the user's yes, not built: W016 |
@@ -339,14 +339,14 @@ not built.
 | 50 Map runs and the draft | E03, M025–M034, M049, M052, P010, S021–S023. Dropped with the user's yes, not built: M033 |
 | 51 Changes: asking | C011–C012, C017, C020–C021, C024–C026, T012–T013, T022 |
 | 52 Changes: settling | E54, C001–C007, C013–C016, C018–C019, C028, I001, M035–M036, P001, Q001–Q002, S038–S039, W017, X042, X057 |
-| 53 Three looks | L001–L008, L016, L018, L021–L025 |
+| 53 Three looks | L001–L008, L016, L018, L021–L025, X050–X051 |
 | 54 The pick and the design | E05, E18, L015, L017, L019–L020, L027, L029–L031, L036–L037, L039 |
-| 55 The app's copies | E74, P013–P016, P021, P061, X035 |
+| 55 The app's copies | E74, P013–P016, P021, P061, X035, X053 |
 | 56 Hand-over | A017, B011, B013–B015, B056, B059–B061, E04, M005–M006, P005, P007, P011, P017–P020, P022–P027, P033–P034, P036, P042, P044, P046–P047, P051–P053, P058, S005–S007, W018, Z27 |
 | 57 Requests | E55, K002, P002–P004, P006, P008–P009, P012, Q003 |
 | 58 Audits: setup and refresh | A002, A004–A007, A012, A016, A018, A022–A026, A028, S009 |
 | 59 Audits: checks and growth | E73, A001, A003, A008–A011, A013–A015, A030–A031, Q030–Q031, Q042, Z36 |
-| 60 Add a folder | P028–P032, S018–S020 |
+| 60 Add a folder | P028–P032, S018–S020, X047–X048 |
 | 61 Costs | E50, E69, K005–K016, X043 |
 | 62 The server | S040–S056, U001–U002, U004, U012–U015, U024–U025, U028, U030, Z23, Z31. Dropped with the user's yes, not built: S042, U012, U024 |
 | 63 Side panel and live | E22, F018, K022, K025, K027, Q072, Q074–Q076, Q082, Q086, Q090, Q096–Q100, U017–U022 |
