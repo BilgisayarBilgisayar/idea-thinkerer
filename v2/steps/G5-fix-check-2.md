@@ -370,7 +370,7 @@ M-C3 had a reason to survive: the fixture wrote `Inbox-line:`, which is no field
   `test_what_the_list_of_attached_files_says` (before: three of its four cases started normal).
 - **The question about `learned.md`: done as both families said.** A strict propose or revise run may not write it any more, and doesn't make it. This is a brief fix:
   the sealed `test_step35.py` asks for it now, and `MANIFEST.json` has its new hash. Test: `test_proposal.py`, `test_a_strict_run_cannot_write_the_notes`.
-- **An approval into an app you have, whose proposal names a strict app:** the app stays as you set it. G6's brief makes the runs on that work strict (step 125).
+- **An approval into an app you have, whose proposal names a strict app:** the app stays as you set it. G6's brief keeps that work on Claude (step 125, rule 4, with a test).
 - **`about-me.md` and `learned.md` in ordinary prompts: accepted,** as for part A. The user can read and change both.
 - **Propose and revise can read the other proposals: accepted while they run on Claude alone.** It is written down for the step that would give them to another player.
 - **The runs of the reply lane have no `privacy`: accepted,** they are always on Claude.

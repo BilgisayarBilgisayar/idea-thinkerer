@@ -1,8 +1,8 @@
 # Idea thinkerer v2: the plan
 
 Written for the builders (Claude builds, Gemini checks each brief) and for the user's approval. It
-puts `SPEC.md` in order: 124 steps in 17 groups. One brief covers each group. A step's number says when it was planned, its
-group when it is built: 109 to 112 belong to G5, 113 to 124 to G6 and G6b. Every step is
+puts `SPEC.md` in order: 125 steps in 17 groups. One brief covers each group. A step's number says when it was planned, its
+group when it is built: 109 to 112 belong to G5, 113 to 125 to G6 and G6b. Every step is
 at most about 10% of a 5-hour window. Migration and the side-by-side run come before the switch;
 G16, the new look (steps 90–96) and G15 come after it.
 
@@ -16,11 +16,11 @@ FEATURES lines its tests name.
 
 | | All of v2 | Still to do after G5 and the eight steps built beside it (2026-12-26) |
 |---|---|---|
-| The steps | 785 | 456 |
+| The steps | 790 | 461 |
 | The 17 briefs, each with its acceptance tests (RECIPE 14.7) | 204 | 144 |
-| The fixes after each group's check: a third of the steps, as G3's took (34 for 102) | 262 | 152 |
+| The fixes after each group's check: a third of the steps, as G3's took (34 for 102) | 263 | 154 |
 | The real checks R1 (twice, one done) and R2 (RECIPE 19.1) | 45 | 40 |
-| **Together** | **1,296 (about 13 full windows)** | **792 (about 7.9 full windows)** |
+| **Together** | **1,302 (about 13 full windows)** | **799 (about 8 full windows)** |
 
 The step estimates follow v1's own (`[costs]`: a step 4–5%, a brief 5–6%). The briefs row (12% per group) includes the
 conductor's brief-time acceptance-test trial (RECIPE 20.5; 20.7's per-idea guesses run in the app, not while building v2).
@@ -134,26 +134,27 @@ of the table.
 | 39 Privacy and data rules | `flows\reads.py`: never-read, extra_deny, data patterns, strict privacy, deny rules for runs, and the last look before any run | a strict app's data never appears in any run's allowed paths | 10 | 5 |
 | 40 A rule from the conversation, and the privacy switches | `flows\rule_card.py`: v1's rule change card, Apply to all work, the reply's Rule: line, Make this a rule, saved through `flows\rules.py` with its history (D9, E31); `flows\privacy.py`: About's Strict and Let Gemini switches (E36): stricter at once, looser only after the confirmation, the copy refreshed for the new data rules; a strict app's own check switch (E41) | a rule made from a message shows under About and in the next run's rules; Apply to all work writes the rule once; a half-done switch leaves the app strict | 21 | 8 |
 
-### G6. Build, first part: from the approved idea to a checked brief (steps 41–44, 113–118 and 123, about 59% of a window)
+### G6. Build, first part: from the approved idea to a checked brief (steps 41–44, 113–118, 123 and 125, about 64% of a window)
 
 Split on 2026-12-26 (the user's rule of that day: a step expected to go over about 400 lines of program is split; G5's steps came to 1.4 to 2.5 times their brief's guess).
-The eight steps of G6 are twenty now, in two groups with a brief and a group check each, so that each check can be read whole. They are built in the order of the
+The eight steps of G6 are twenty-one now (125 was split off from 42 while G6's brief was written), in two groups with a brief and a group check each, so that each check can be read whole. They are built in the order of the
 tables. The files beside `build.py` keep it well under 1,500 lines. "Lines" is what the step is expected to come to,
 tests not counted; a step whose brief comes to more than 400 is split again there.
 
 | Step | What it builds and tests | Done when | Lines | ≈ % |
 |---|---|---|---|---|
-| 41 What it becomes | `flows\form.py`: the forms and their build environments (page, Windows program, Android app), the emulator | v1's buildenv cases pass | 300 | 6 |
-| 113 The gates of an app: its tests and checks | `flows\gates.py`: runs an app's gates in the sandbox with the internet off and judges them: the plan's test command, the language's checker, the privacy scan with strings that look like keys; the count of passed tests, skips and silenced checks without a reason (E60) | a gate that skips fails; a count that drops fails; a privacy gate without names fails | 300 | 5 |
+| 41 What it becomes | `flows\form.py`: the forms and their build environments (page, Windows program, Android app); `engine\emulator.py`: the emulator, in a network of its own unless the app's rule is the open internet; `Hooks.around` in `engine\trigger.py`: what is set up around a run | v1's buildenv cases pass; an emulator that doesn't start stops the run | 400 | 6 |
+| 113 The gates of an app: its tests and checks | `store\plans.py`: the facts of a plan; `flows\gates.py`: runs an app's gates in the sandbox with the internet off and judges them: the plan's test command, the language's checker, the privacy scan with strings that look like keys; the count of passed tests, skips and silenced checks without a reason (E60) | a gate that skips fails; a count that drops fails; a privacy gate without names fails | 300 | 5 |
 | 123 It starts, and what it reaches | `flows\starts.py`: a page answers on its port, an Android app installs and opens on the emulator, a Windows program builds and its tests run in Ubuntu; an Android app's permissions against the plan's list (E60) | each kind's start gate passes on a fixture app and fails on one that doesn't start; a permission outside the list fails | 250 | 5 |
-| 114 No covered file beside a terminal | in `flows\reads.py` or beside it: a run with a terminal has no covered file in any folder it gets (`state\stash\`, no links, tracked files refused: SPEC 13); the copy check | a covered file is gone while the run is on and back after a crash; one that git tracks refuses the run | 200 | 4 |
-| 42 Form and plan | `flows\build.py`: the form and plan phases (its prompt asks for E85's quotes too), the plan's language line, test command, packages, reach and promise list (E37, E44); the use log as a promise (E81); `## Blocks` with the blocks' `prompt.md` (`"blocks"` in `engine\phases.py:PLACEHOLDERS`); slots and turns | a plan without its language line, test command or promise list is sent back, and so is one whose step needs what no earlier step makes (E88) | 300 | 6 |
+| 114 No covered file beside a terminal | `flows\stash.py`: a run with a terminal has no covered file in any folder it gets (`state\stash\`, no links, tracked files refused: SPEC 13); the copy check | a covered file is gone while the run is on and back after a crash; one that git tracks refuses the run | 200 | 4 |
+| 125 The flow of a build | `flows\build.py`: the one flow of a build and its parts in order; slots and turns; `flows\work_runs.py`: what every build run shares (its folders, its rules, its end) | only what the user approved is built; a second work starts only while the first waits; a work that names a strict app stays on Claude | 360 | 5 |
+| 42 Form and plan | `flows\plan.py`: the form and plan phases (its prompt asks for E85's quotes too), the plan's language line, test command, packages, reach and promise list (E37, E44); the use log as a promise (E81); `## Blocks` with the blocks' `prompt.md` (`"blocks"` in `engine\phases.py:PLACEHOLDERS`) | a plan without its language line, test command or promise list is sent back, and so is one whose step needs what no earlier step makes (E88) | 390 | 6 |
 | 115 Who checks, and the plan check | `flows\checks.py`: the other family, `## Checked by`, a check that is skipped, waits or is owed, a check's questions for the user (E19, E87); the plan check on it; a claim that a safety rule rests on is tried out or quoted (E85) | a Claude plan gets a Gemini check, a strict one gets "skipped" with its reason; a check never goes to the writer's family | 300 | 5 |
 | 43 The guide book | `flows\guide.py`: the guide phase, drafts, parts by the map, approval with the map, rule changes in the guide | an approved guide stays approved after a byte-identical migration | 350 | 6 |
 | 116 What the guide book asks | in `guide.py`: everything asked up front, an owed plan check noted (E43); what a phone side does with the PC off (E70); where each point comes from (E79); the blocks' `prompt.md` | a plan with a phone side but no "works with the PC off" promise is sent back | 150 | 4 |
-| 44 Briefs | `build.py`: groups, efforts, drafts, map code lines, the brief and its check; one family per group (E40); the silent questions and the recipe version (E56); outside programs quoted (E85); the blocks' `prompt.md` in brief and step prompts, `v2\blocks\<name>\` readable | a brief never spans function and Look steps; one without its silent questions is sent back | 350 | 6 |
+| 44 Briefs | `flows\briefs.py`: groups, efforts, drafts, map code lines, the brief and its check; one family per group (E40); the silent questions and the recipe version (E56); outside programs quoted (E85); the blocks' `prompt.md` in brief and step prompts, a copy of the block to read | a brief never spans function and Look steps; one without its silent questions is sent back | 350 | 6 |
 | 117 Acceptance tests | `flows\acceptance.py`: written with the brief, tried on a throwaway version, sealed, switched on when their step starts; a brief fix and its check (E45, E86) | a brief without acceptance tests is sent back; the throwaway version is gone before the first step; a changed sealed test refuses the step | 300 | 6 |
-| 118 The group check and its fix | `flows\checks.py`: the group check, the group fix (its prompt asks for E85's quotes too), the answers, the fix check and how a disagreement ends (E38, E51); owed and unread checks (E52's first half; the rest is step 47's) | a second group's brief waits for the first's group check, a one-group item has none; a must nobody answered holds the brief | 300 | 6 |
+| 118 The group check and its fix | `flows\group_checks.py`: the group check, the group fix (its prompt asks for E85's quotes too), the answers, the fix check and how a disagreement ends (E38, E51); owed and unread checks (E52's first half; the rest is step 47's) | a second group's brief waits for the first's group check, a one-group item has none; a must nobody answered holds the brief | 300 | 6 |
 
 ### G6b. Build, second part: from the first step to the report (steps 45–48, 119–122 and 124, about 47% of a window)
 
@@ -357,7 +358,8 @@ not built.
 | 113 The gates of an app: its tests and checks | E60 |
 | 123 It starts, and what it reaches | — (no v1 line; see the step) |
 | 114 No covered file beside a terminal | S033 |
-| 42 Form and plan | E37, E44, E81, E88, B033–B034, B040, B042–B045, B058, Q048–Q051 |
+| 125 The flow of a build | B044–B045, Q048–Q051 |
+| 42 Form and plan | E37, E44, E81, E88, B033–B034, B040, B042–B043 |
 | 115 Who checks, and the plan check | E19, E87, B029, G019–G022, G030–G031, G033, G035–G040, X044–X046, X063 |
 | 43 The guide book | S036, W010–W013, W015–W016, W028–W029, W031. Dropped with the user's yes, not built: W016 |
 | 116 What the guide book asks | E43, E70, E79 |
@@ -380,7 +382,7 @@ not built.
 | 53 Three looks | L001–L008, L016, L018, L021–L025, X050–X051 |
 | 54 The pick and the design | E05, E18, L015, L017, L019–L020, L027, L029–L031, L036–L037, L039 |
 | 55 The app's copies | E74, P013–P016, P021, P061, X035, X053 |
-| 56 Hand-over | A017, B011, B013–B015, B056, B059–B061, E04, M005–M006, P005, P007, P011, P017–P020, P022–P027, P033–P034, P036, P042, P044, P046–P047, P051–P053, P058, S005–S007, W018, Z27 |
+| 56 Hand-over | A017, B011, B013–B015, B056, B058–B061, E04, M005–M006, P005, P007, P011, P017–P020, P022–P027, P033–P034, P036, P042, P044, P046–P047, P051–P053, P058, S005–S007, W018, Z27 |
 | 57 Requests | E55, K002, P002–P004, P006, P008–P009, P012, Q003 |
 | 58 Audits: setup and refresh | A002, A004–A007, A012, A016, A018, A022–A026, A028, S009 |
 | 59 Audits: checks and growth | E73, B023–B024, A001, A003, A008–A011, A013–A015, A030–A031, Q030–Q031, Q042, Z36 |
@@ -447,8 +449,9 @@ need only a step that is built before it, or a module that is there or that such
 | 113 The gates of an app: its tests and checks | 41, `engine.wsl`, `store.work` |
 | 123 It starts, and what it reaches | 41, 113 |
 | 114 No covered file beside a terminal | `flows.reads`, `engine.patterns` |
-| 42 Form and plan | 41, 114, `flows.approval`, `flows.reads`, `engine.phases` |
-| 115 Who checks, and the plan check | 42, `engine.queue`, `flows.privacy` |
+| 125 The flow of a build | 41, 114, `flows.approval`, `flows.reads`, `flows.learn`, `engine.phases`, `engine.queue` |
+| 42 Form and plan | 41, 113, 125, `flows.maps` |
+| 115 Who checks, and the plan check | 42, 125, `engine.queue`, `flows.privacy` |
 | 43 The guide book | 42, 115, `flows.maps`, `flows.rules` |
 | 116 What the guide book asks | 43, 115, `flows.wishes` |
 | 44 Briefs | 43, 115, `flows.maps`, `store.work` |

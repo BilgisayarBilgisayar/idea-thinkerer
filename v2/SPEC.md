@@ -234,8 +234,8 @@ sections, and a merge says every clash, connections included.
 | `projects\<name>\use.json` | the weekly sum of the app's use log: validated slug screens/buttons, counts, minutes; no raw timestamps or event lines (E81) | flows.learn |
 | `state\learn.json`, `state\learn_seen.json` | `learn.json`: `{waiting: [{id, text, source, at, folder_hash}], deleted: [fingerprint]}` (points waiting for Keep/Change/Delete; no chat text); `learn_seen.json`: `{looked, summed, seen: {note: fingerprint}, bar, open}` (when the notes were looked at, and when the use logs were summed; `bar`: one hash of what the strict apps and `[learn] never` bar, `open`: the hashes of the folders that look could open, so a point of an app that turned strict is out of sight at once) kept separate so daily collection doesn't break Take it back on Keep/Delete (E83) | flows.learn |
 | `state\approval.json` | an approval into an existing app that isn't finished yet (3.3); not there otherwise | flows.approval |
-| `state\stash\<run_id>\` | untracked covered files temporarily stashed outside `cwd`/`add_dirs` during a terminal run, restored on end or crash recovery and skipped by `copy-data` (section 13) | flows.build |
-| Work item files of the recipe | `steps\acceptance\` with `MANIFEST.json`, `.tries\`, `catches.json`, `process.json`, and `item.json`'s `family`, `estimate`, `stop_at`, `owed` and `unchecked` (5.11) | flows.build, flows.check |
+| `state\stash\<name>\` | untracked covered files moved out of `cwd`/`add_dirs` while a run with commands goes, with `list.json` (`[{from, to}]`, written before the first move); put back at its end or after a crash, and skipped by `copy-data` (section 13). `<name>` is the run's time and 4 hex digits, since its id isn't known yet | flows.stash |
+| Work item files of the recipe | `steps\acceptance\` with `MANIFEST.json`, `.tries\`, `catches.json`, `process.json`, and `item.json`'s `written_by`, `checks`, `owed`, `unchecked`, `questions`, `gaps`, `problems`, `family`, `recipe`, `estimate`, `stop_at` and `left_out` (5.11) | flows.work_runs, flows.plan, flows.checks, flows.briefs, flows.guide, flows.acceptance, flows.group_checks |
 
 ### 3.6 The two git repositories
 
@@ -298,6 +298,7 @@ Storage knows files and formats, and nothing about flows. It never imports a flo
 | `state.py` | Lock, checks, last decision, `keep_going.json`, `run_now.json`, `hold.json`, `meta.json` alerts, settings | 400 |
 | `history.py` | Commits in `ideas\` and `projects\` after each action and run (3.6, E34) | 150 |
 | `journal.py` | The action journal for "Take it back" (5.10, E33): record, check whether its work started, put back | 300 |
+| `plans.py` | What a plan's text says, reading no file: its facts (language, commands, packages, reach), promises, what each step makes and needs, and what is wrong with it (E37, E44, E88) | 180 |
 
 ### 4.3 Engine (`engine\`)
 
@@ -315,6 +316,7 @@ Storage knows files and formats, and nothing about flows. It never imports a flo
 | `bases.py` | Shared starts (save a base, fork it for a group's steps) and keep-warm pings | 400 |
 | `activity.py` | The user's activity (heartbeat, transcripts, minus the app's own run folders), the internet check, finding `claude.exe` | 300 |
 | `wsl.py` | WSL2 Ubuntu helpers: Windows/Linux path conversion, running script files via `wsl.exe`, stopping Ubuntu runs, transcript root, setup scripts | 300 |
+| `emulator.py` | The Android emulator in Ubuntu: start and stop, in a network of its own unless the app's rule is the open internet (section 13) | 120 |
 | `trigger.py` | One pass: lock, recovery, upkeep, plan, decide, probe, run, chain, STATUS.md (5.1) | 650 |
 | `lanes.py` | The reply lane: its lock, one reply at a time, its limits (5.6) | 250 |
 | `notify.py` | Windows notifications for new waiting stages (5.9, E32) | 200 |
@@ -334,8 +336,11 @@ v1 split each of these three ways, across lab.py, idle_runner.py and webui.py.
 | `wishes.py` | What the user wants from an idea: the guesses, the open points, the pretend user and its hits, playing the app in words, and the final-check pretend-user runner called by `build.py` (5.14) | 1020 |
 | `learn.py` | The sums of the use logs and the weekly run on them; the notes the AIs keep about the user, collected without a model, and Keep, Change and Delete (5.14) | 1120 |
 | `suggestions.py` | An app's list of suggestions: where they come from, when they are shown, yes and no (5.14) | 330 |
-| `build.py` | A work item's phases from form to report, as `Phase` entries | 1,100 |
-| `gates.py`, `starts.py`, `checks.py`, `acceptance.py` | Beside `build.py`: an app's gates and how they are judged (E60, E46); whether it starts, and what it reaches (E60); who checks, the plan, brief, group and final checks with their fixes, owed checks (E19, E38, E51, E52); acceptance tests from writing to sealing (E45, E86) | 300, 250, 600, 300 |
+| `build.py` | The one flow of a build: which works are built and in which order, its parts from form to report, whose turn it is; the step runs (G6b) | 700 |
+| `work_runs.py` | What every run of a build shares: its folders and rules, whether it stays on Claude, its end | 200 |
+| `plan.py`, `briefs.py` | The form and plan phases; the groups, a brief for each, and the one family that builds a group (E40, E56) | 300, 340 |
+| `gates.py`, `starts.py`, `stash.py` | An app's gates and how they are judged (E60, E46); whether it starts, and what it reaches (E60); no covered file beside a terminal (section 13) | 300, 250, 200 |
+| `checks.py`, `group_checks.py`, `acceptance.py` | Who checks, the plan and brief checks and their questions (E19, E87); the group check, its fix and fix check, owed checks (E38, E51, E52); acceptance tests from writing to sealing (E45, E86) | 330, 340, 330 |
 | `form.py` | What an app becomes (page, Windows program, Android app) and its build environment | 350 |
 | `guide.py` | The guide book: state, drafts, approval with the map, the rule-change answer | 450 |
 | `looks.py` | Three looks, the pick (with notes and combining), the design, its approval, project looks, the picker's data, taste notes | 750 |
@@ -537,7 +542,9 @@ choices. **"low" is the default for every writing job** (RECIPE 14.1, E39). The 
 - **The strong model** plans, checks and fixes; the fast model builds steps; none of them runs on low effort.
 - **Strict apps** (E41): building stays on Claude unless "Let Gemini work on it too" is on (X037, E36). Checks
   by the other family have their own switch on About:
-  - a new strict app: on, and its guide book says so;
+  - a new strict app: its guide book asks. "On" is chosen already, but not where the app is strict because of another app's data (`strict_from`): there nothing is chosen, and
+    the guide can't be approved without a choice;
+  - work on an app that isn't strict, whose proposal or attached files name one that is: that work stays on Claude and its checks are skipped;
   - a registered strict app: off until the user turns it on;
   - an app under a rule about the code itself: off (skipped, not owed).
 - **When the checking family can't run:** a 5-hour limit is waited out, as v1 does. A spent week makes the
@@ -1506,14 +1513,15 @@ side stays Python's standard library only.
   unless `allow_gemini = true`, and the copy check), the Ubuntu sandbox with its network rule,
   `IDLE_RUNNER=1` for agy, no questions, wrap-up and kill. **A run with a terminal never has a file in its folder that a
   deny rule or a never-read list covers:** this holds for every folder the run is given (`cwd` and `add_dirs`).
-  A file git doesn't track is moved to `state\stash\<run_id>\` (outside `cwd`/`add_dirs`, skipped by `copy-data`, never following symlinks/junctions)
+  A file git doesn't track is moved to `state\stash\<name>\` (outside `cwd`/`add_dirs`, skipped by `copy-data`, never following symlinks/junctions)
   before the run and put back after (without overwriting a file created since: then it stays in the stash and Needs you says where it is). It is
   moved by renaming, never copied; where that can't be done (another disk) the run doesn't start. `state\` records what was taken out and where it is, so that
   recovery puts it back after a crash. The run doesn't start when git tracks a covered file (`git show` would still show it), unless it works on a
   clean copy made without that file and its history, and nothing is ever taken out of a folder that another run is using. Ubuntu's sandbox hides only the exact spelling of a path, and Windows' disk opens `NOTE.TXT` for `note.txt`, so a
   command could still read it (tried with Claude and Gemini on 2026-12-25; nothing outside the run's folder could be read in
   any spelling). While building, the internet is the package
-  hosts only by default (and, for Android, Google's Maven, Gradle's plugins and `localhost`). The open internet
+  hosts only by default (and, for Android, Google's Maven, Gradle's plugins and `localhost`). The Android emulator runs outside the sandbox, so it gets a network of its own with nothing
+  outside in it, unless the rule is the open internet (tried on 2026-12-26: v1's emulator reached the internet under "packages only"). The open internet
   is used only when the plan says why and the guide book asks (RECIPE 14.4, E58). Every run uses its own per-run gate file
   (never shared across concurrent lanes), and its writable globs come from its phase descriptor as
   absolute paths inside its work folder or app folder.
@@ -1600,3 +1608,5 @@ side stays Python's standard library only.
 - 3.3, 3.5, 5.4, 8.2 (G5's group check, 2026-12-26): `state\approval.json` for an approval that a power cut stops; a no for every run ends the pass;
   strict stops the runs on all of the app's work.
 - 3.5, 9.1 (Gemini's check, 2026-12-26): aligned `wishes\<key>.json` and `suggestions.json` field lists with G5's brief and acceptance tests, split `state\learn_seen.json` (also skipped by `copy-data`) from `state\learn.json`, and added `state\shelf.json` for `taken_off` fingerprints so background writes don't break Take it back.
+- 3.3, 3.5, 4.2 to 4.4, 5.5, 13 (G6's brief, 2026-12-26): the files of a build are one flow and what stands beside it, each small enough to be read whole; the emulator gets a network of
+  its own; whether the other family may check a new strict app is asked in its guide book; work that names a strict app stays on Claude; an approval that was cut short is tried again until it can be finished.
