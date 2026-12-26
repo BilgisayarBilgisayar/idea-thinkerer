@@ -155,6 +155,8 @@ G2 fix review on, planning, checking and fixing run on Opus.
 | 2026-12-26 | 36 | (safety) A private app named without backticks, or only in the idea's conversation, didn't make the new app private | Claude (Opus 5.6, the ruling) | builder (doubt) | any form of the name counts, in the conversation too; tests |
 | 2026-12-26 | 36 | (safety) With a broken `projects.toml` a new app was approved without knowing which apps are private | Claude (Opus 5.6, the brief) | builder (doubt) | it is refused until the file is fixed; tests |
 | 2026-12-26 | 38 | A broken `projects.toml` stopped runs and approvals, and only the log said so: no step had it under Needs you | Claude (the briefs since G2) | conductor (settling a doubt of step 36) | in step 38's brief |
+| 2026-12-26 | 37 | What the user changes inside the Taste section while the taste run is going would have been overwritten (the brief protected only the other sections) | Claude (Opus 5.6, the brief) | builder (its own call) | the section is replaced only if it still reads as the run was given it; a test |
+| 2026-12-26 | 37 | A `---` line in the new Taste section would have left the rest of it outside the section for good | Claude (Opus 5.6, the brief) | builder (its own call) | refused; a test |
 
 The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
 

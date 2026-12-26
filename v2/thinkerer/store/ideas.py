@@ -74,6 +74,14 @@ def idea_key(line: str) -> str:
     return "idea-" + hashlib.sha256(line.strip().encode("utf-8")).hexdigest()[:10]
 
 
+def fingerprint(text: str) -> str:
+    """What makes two one-line texts the same one: the SHA-256 of the text in small letters without signs and spaces
+    (the Turkish dotless i counts as i); "" for a text with no letter or digit."""
+    low = unicodedata.normalize("NFC", text).casefold().replace("\u0131", "i")
+    plain = "".join(c for c in low if c.isalnum())
+    return hashlib.sha256(plain.encode("utf-8", "replace")).hexdigest() if plain else ""
+
+
 def section_bounds(text: str, heading: str) -> tuple[int, int] | None:
     """Start and end of the "## heading" section, heading line included."""
     m = re.search(rf"^## {re.escape(heading)}[^\n]*(\n|$)", text, re.MULTILINE | re.IGNORECASE)

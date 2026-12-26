@@ -2,11 +2,10 @@
 
 Today is {{date}}. You are in the user's `ideas\` folder. `about-me.md` is the user's profile: every
 proposal reads it, so new ideas fit the person. Its `{{section}}` section says what the user likes
-and doesn't, learned from the looks they picked for their apps (the user's request of 2026-12-16: "a
-design preference really mirrors what kind of stuff I like ... information way beyond just design").
+and doesn't, learned from the looks they picked for their apps.
 
-Each pick below lists the three looks drawn for an app (name and description), which the user
-picked or ticked to combine, their note, and what they said they like or don't about each look.
+Each pick below lists the looks drawn for an app (name and description), which the user picked or
+ticked to combine, their note, and what they said they like or don't about each look.
 
 {{notes}}
 
@@ -21,11 +20,13 @@ picked or ticked to combine, their note, and what they said they like or don't a
    say it depends on the app, and how). Never add a point twice.
 4. Write in your own words, short and plain: a summary of what the user likes, never their words
    copied in. Each point names the picks it came from (app and date), so it can be traced.
-5. Edit only the `{{section}}` section. If there is none, add it just above "## How proposals use this
-   profile", in this form:
+5. Write to `{{path}}` the **whole new body** of the `{{section_title}}` section: everything that
+   should stand under its heading, keeping what is there already (the user's own edits included)
+   unless a pick contradicts it. The program puts it in place; `about-me.md` is not yours to write.
+   Don't write the `{{section}}` heading itself, no other line that starts with `# ` or `## `, and
+   no `---` line; `### ` subheadings are fine. At most 12,000 characters. In this form:
 
 ```markdown
-## {{section_title}} (learned from the looks you picked; Claude keeps it)
 What the looks you picked, and what you said about them, show about you. Each point says how sure
 it is and which picks it came from. Edit or delete anything.
 
@@ -36,6 +37,6 @@ it is and which picks it came from. Edit or delete anything.
 - <point> (<how sure>; from <app, date>)
 ```
 
-Change nothing else in `about-me.md` and no other file. Reply with one sentence.
+Reply with one sentence.
 
 {{rules}}

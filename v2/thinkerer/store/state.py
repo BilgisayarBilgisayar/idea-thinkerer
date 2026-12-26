@@ -208,6 +208,18 @@ def meta(ctx: Context) -> dict[str, Any]:
     return _dict(ctx.state / "meta.json")
 
 
+def set_meta(ctx: Context, key: str, value: Any) -> None:
+    """One key of meta.json set (None: removed), the rest kept."""
+    path = ctx.state / "meta.json"
+    with ctx.lock("meta"):
+        data = _dict(path)
+        if value is None:
+            data.pop(key, None)
+        else:
+            data[key] = value
+        files.write_json(path, data)
+
+
 def remember_own_window(ctx: Context, resets_at: float, now: float) -> None:
     """After a probe that started a window: note its reset, so the cap applies to it (week old ones go)."""
     if resets_at <= now:

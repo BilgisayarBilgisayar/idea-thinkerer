@@ -37,6 +37,7 @@ PAGES: Mapping[str, tuple[str, ...]] = {
     "/": (), "/ideas": (), "/idea": (), "/apps": (), "/app": ("conversation", "map", "work", "about"), "/settings": (),
     "/activity": ()}
 NOT_FLOWS: Mapping[str, str] = {
+    "about_me": "sections of about-me.md, for taste and learn",
     "approval": "what the user decides about a proposal; the flow is proposal's",
     "pictures": "the names of the drawings a cover can show",
     "registry": "the registry itself",
