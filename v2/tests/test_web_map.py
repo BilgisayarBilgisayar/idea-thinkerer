@@ -2,6 +2,7 @@
 import support  # noqa: F401
 
 import json
+import re
 import unittest
 
 import webfixtures
@@ -68,6 +69,34 @@ class Data(unittest.TestCase):
         self.assertEqual(garden(look="calm")["look"], "calm")
         for saved in ({"a": 1}, 3, True):
             self.assertEqual(mapview.look_of({"map_look": saved}), "board")
+
+
+class Looks(unittest.TestCase):
+    """The looks as they are built: what `static\\` holds is what the browser loads."""
+    def read(self, name):
+        return (webfixtures.WEB / "static" / name).read_text(encoding="utf-8")
+
+    def test_every_look_is_registered_and_loaded_with_the_map(self):
+        """E26, M024, M044: each look on the dock has its code and its styles, loaded by the app page only for a map;
+        Night sky and the old Rooms are gone."""
+        looks = self.read("map/board.js") + self.read("map/palace.js")
+        self.assertEqual(sorted(re.findall(r'^register\("(\w+)"', looks, re.M)), sorted(mapview.LOOKS))
+        app = self.read("pages/app.js")
+        for name in ("map/board.js", "map/palace.js"):
+            self.assertIn(f'import("../{name}")', app)
+        for name in ("board.css", "palace.css"):
+            self.assertIn(f'style("{name}")', app)
+            self.assertIn(".mp-stage", self.read(name))
+        self.assertFalse(list((webfixtures.WEB / "static" / "map").glob("*sky*")))
+
+    def test_every_moon_can_be_seen(self):
+        """E26, M022: the fixtures hold parts not started, partly built, built and built by nothing, so that a picture of
+        them shows every kind of moon."""
+        view = json.loads((webfixtures.WEB / "fixtures" / "map-build.json").read_text(encoding="utf-8"))
+        states = {(p["done"] > 0, p["done"] == p["total"]) for p in view["parts"] if p["total"]}
+        self.assertEqual(states, {(False, False), (True, False), (True, True)})
+        empty = json.loads((webfixtures.WEB / "fixtures" / "map-loop.json").read_text(encoding="utf-8"))
+        self.assertTrue(all(p["total"] == 0 and not p["code"] for p in empty["parts"]))
 
 
 class Fixtures(unittest.TestCase):

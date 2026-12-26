@@ -64,3 +64,6 @@ export function glide(from: Cam, to: Cam, area: Box, u: number): Cam {
     y: finite(middle.y - (a.y + (b.y - a.y) * eased) * k, to.y),
   };
 }
+
+/** A mouse whose button was let go where nobody heard it: outside the map, before the press had become a drag. */
+export const letGo = (e: PointerEvent): boolean => e.pointerType === "mouse" && e.buttons === 0;

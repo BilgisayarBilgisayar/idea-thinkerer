@@ -3,7 +3,7 @@
 // their own. It never reloads: moving pushes the address, and Back follows it.
 import { address } from "../address.js";
 import { el, mount } from "../dom.js";
-import { glide, zoomAt } from "./camera.js";
+import { glide, letGo, zoomAt } from "./camera.js";
 import { card, placeLink } from "./card.js";
 import { overMap, partForms, underMap } from "./edit.js";
 import { DEFAULT_LOOK, LOOKS, lookNamed } from "./looks.js";
@@ -103,6 +103,8 @@ function pointerCamera(tools, view, world, limits, covered, hint) {
     view.addEventListener("pointermove", (e) => {
         if (!points.has(e.pointerId))
             return;
+        if (letGo(e))
+            return up(e);
         points.set(e.pointerId, { x: e.clientX, y: e.clientY });
         if (points.size === 2) {
             const { far, middle } = apart();

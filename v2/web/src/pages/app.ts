@@ -63,8 +63,9 @@ function mapIsland(host: Element, first: AppView, app: App): Island<AppView> {
   let data = first.map;
   let stage: Stage | null = null;
   let closed = false;
-  // The styles come first: a look measures its cards.
-  void Promise.all([import("../map/stage.ts"), app.env.style("map.css")]).then(([{ openMap }]) => {
+  // The looks register themselves as they load. The styles come first: a look measures its cards.
+  void Promise.all([import("../map/stage.ts"), import("../map/board.ts"), import("../map/palace.ts"),
+    app.env.style("map.css"), app.env.style("board.css"), app.env.style("palace.css")]).then(([{ openMap }]) => {
     if (!closed && data !== undefined) stage = openMap(host, data, browser(app, host));
   }).catch(() => {
     if (!closed) mount(host, el("p", null, "The map couldn't be drawn."), app.env.doc);

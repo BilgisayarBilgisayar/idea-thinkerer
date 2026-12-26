@@ -5,7 +5,7 @@
 import { address } from "../address.ts";
 import { el, mount, type Tree } from "../dom.ts";
 import type { MapView } from "../views.ts";
-import { glide, zoomAt, type Box, type Cam, type Limits, type Point } from "./camera.ts";
+import { glide, letGo, zoomAt, type Box, type Cam, type Limits, type Point } from "./camera.ts";
 import { card, placeLink } from "./card.ts";
 import { overMap, partForms, underMap } from "./edit.ts";
 import { DEFAULT_LOOK, LOOKS, lookNamed, type Key, type Look, type LookApi, type Make, type Pan, type Tools } from "./looks.ts";
@@ -113,6 +113,7 @@ function pointerCamera(tools: Tools, view: HTMLElement, world: HTMLElement, limi
   });
   view.addEventListener("pointermove", (e: PointerEvent) => {
     if (!points.has(e.pointerId)) return;
+    if (letGo(e)) return up(e);
     points.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (points.size === 2) {
       const { far, middle } = apart();

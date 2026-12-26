@@ -1,0 +1,156 @@
+// The board on the small page: words, dots, memory, a drag that the data interrupts, clicks.
+import test from "node:test";
+import assert from "node:assert/strict";
+import "../src/map/board.ts";
+import { openMap, type Stage, type Tools } from "../src/map/stage.ts";
+import type { MapConnection, MapPart, MapView } from "../src/views.ts";
+import { all, newPage, settle, type FElement, type FNode } from "./dom-fake.ts";
+
+const part = (id: string, more: Partial<MapPart> = {}): MapPart => ({
+  id, name: `Part ${id}`, line: "", note: "", code: [], parent: "", children: [], depth: 0, hue: "cobalt", own: "cobalt",
+  done: 0, total: 0, steps: [], extra: [], ...more,
+});
+const to = (a: string, b: string, label: string, both = false): MapConnection => ({ a, b, label, note: "", both });
+const map = (parts: MapPart[], connections: MapConnection[]): MapView => ({
+  kind: "project", target: "Made", title: "Made", subtitle: "", top: parts.filter((p) => p.parent === "").map((p) => p.id), parts,
+  connections, whole: { done: 0, total: 0 }, loose: [], look: "board", editable: false, draft: null, text: "", h: "1", problems: [],
+});
+
+/** An event from the target up, with what a real one has and the small page's own lacks. */
+async function send(target: FElement, type: string, more: Record<string, unknown> = {}): Promise<void> {
+  let stopped = false;
+  const e: Record<string, unknown> = { type, target, currentTarget: target, button: 0, pointerId: 1, clientX: 0, clientY: 0, detail: 1,
+    preventDefault: () => undefined, stopPropagation: () => void (stopped = true), ...more };
+  for (let n: FNode | null = target; n !== null && !stopped; n = n.parentNode) {
+    const element = n as FElement;
+    e["currentTarget"] = element;
+    for (const fn of [...(element.listeners?.get(type) ?? [])]) fn(e as never);
+  }
+  await settle();
+}
+
+async function open(view: MapView, more: { url?: string; reduced?: boolean; stored?: Map<string, string> } = {}) {
+  const { host, dom, element } = newPage();
+  const w = { url: more.url ?? "/app/Made?tab=map", stored: more.stored ?? new Map<string, string>(), pushed: [] as string[] };
+  let clock = 0;
+  const tools: Tools = {
+    doc: dom, reduced: more.reduced ?? true, here: () => w.url, push: (u) => void (w.url = u, w.pushed.push(u)),
+    onBack: () => () => undefined, onKey: () => () => undefined, onSize: () => () => undefined, act: async () => true,
+    load: (k) => w.stored.get(k) ?? null, save: (k, v) => void w.stored.set(k, v),
+    size: () => ({ w: 252, h: 120 }), area: () => ({ w: 1200, h: 800 }), frame: (fn) => (fn(clock += 1000), 0), later: (_ms, fn) => fn(),
+  };
+  const stage: Stage = openMap(element, view, tools);
+  await settle();
+  const having = (cls: string): FElement[] => all(host).filter((n) => (n.getAttribute("class") ?? "").split(" ").includes(cls));
+  const card = (id: string): FElement => having("mp-card").find((n) => n.getAttribute("data-id") === id)!;
+  return { w, stage, host, having, card, left: (id: string): string => card(id).styles.get("left") ?? "" };
+}
+
+test("board: words show only when you point once there are more than twelve arrows", async () => {
+  const parts = Array.from({ length: 15 }, (_, i) => part(`p${i}`));
+  const few = await open(map(parts, parts.slice(1, 13).map((p) => to("p0", p.id, "w"))));
+  assert.equal(few.having("mp-arrow").length, 12);
+  assert.equal(few.having("many").length, 0);
+  const lots = await open(map(parts, parts.slice(1, 14).map((p) => to("p0", p.id, "w"))));
+  assert.equal(lots.having("many").length, 13);
+  await send(lots.card("p3"), "pointerenter");
+  assert.equal(lots.having("hot").length, 1);
+  await send(lots.card("p3"), "pointerleave");
+  assert.equal(lots.having("hot").length, 0);
+  lots.stage.update(map(parts, parts.slice(1, 14).map((p) => to("p0", p.id, "w"))));      // the arrows are drawn again
+  await settle();
+  const first = lots.having("mp-arrow")[0]!;
+  assert.equal(first.listeners.get("pointerenter")!.size, 1);
+  await send(first, "pointerenter");
+  assert.equal(lots.having("hover").length, 1);
+});
+
+test("board: long words are cut at thirty characters, the whole of them in a title", async () => {
+  const words = "a label that goes on far longer than any arrow has room for";
+  const b = await open(map([part("a"), part("b")], [{ a: "a", b: "b", label: words, note: "and why", both: false }]));
+  const arrowed = b.having("mp-arrow")[0]!;
+  const text = all(arrowed).find((n) => n.tagName === "text")!.textContent;
+  assert.ok([...text].length <= 30 && text.endsWith("\u2026"), text);
+  assert.equal(all(arrowed).find((n) => n.tagName === "title")!.textContent, `${words} (and why)`);
+});
+
+test("board: a line that goes both ways has two heads and two dots, one of them running back", async () => {
+  const b = await open(map([part("a"), part("b")], [to("a", "b", "shares", true)]), { reduced: false });
+  const inside = all(b.having("mp-arrow")[0]!);
+  const motions = inside.filter((n) => n.tagName === "animateMotion");
+  assert.deepEqual(motions.map((n) => n.getAttribute("keyPoints")), [null, "1;0"]);
+  assert.ok(motions.every((n) => (n.getAttribute("path") ?? "").startsWith("M")));
+  assert.equal(inside.find((n) => n.getAttribute("class") === "mp-head")!.getAttribute("d")!.split("Z").length, 3);
+});
+
+async function dragBy(b: Awaited<ReturnType<typeof open>>, id: string, dx: number, up = true): Promise<void> {
+  await send(b.card(id), "pointerdown", { clientX: 100, clientY: 100 });
+  await send(b.card(id), "pointermove", { clientX: 100 + dx, clientY: 100 });
+  if (up) await send(b.card(id), "pointerup", { clientX: 100 + dx, clientY: 100 });
+}
+
+test("board: only what you dragged is remembered, and a part outside is not dragged", async () => {
+  const view = map([part("a"), part("b", { children: ["c"] }), part("c", { parent: "b", depth: 1 })], [to("a", "c", "x")]);
+  const b = await open(view);
+  await dragBy(b, "a", 50);
+  assert.deepEqual(Object.keys(JSON.parse(b.w.stored.get("map-board:Made:")!) as object), ["a"]);
+  const inner = await open(view, { url: "/app/Made?tab=map&in=b" });
+  const was = inner.left("a");
+  await dragBy(inner, "a", 50);
+  assert.equal(inner.left("a"), was);
+  assert.equal(inner.w.stored.size, 0);
+});
+
+test("board: the data that came while you held a part is drawn when you let go", async () => {
+  const view = map([part("a"), part("b")], []);
+  const b = await open(view);
+  await dragBy(b, "a", 80, false);
+  const held = b.left("a");
+  b.stage.update(map([part("a"), part("b"), part("new")], []));
+  await settle();
+  assert.equal(b.having("mp-card").length, 2);
+  await send(b.card("a"), "pointerup", { clientX: 180, clientY: 100 });
+  assert.equal(b.having("mp-card").length, 3);
+  assert.equal(b.left("a"), held);
+});
+
+test("board: a mouse let go outside the map before the drag began holds nothing when it comes back", async () => {
+  const b = await open(map([part("a"), part("b")], []));
+  const world = b.having("world")[0]!;
+  const spots = (): string[] => [b.left("a"), world.styles.get("transform") ?? ""];
+  const mouse = (x: number, buttons: number) => ({ pointerType: "mouse", clientX: x, clientY: 100, buttons });
+  const was = spots();
+  for (const on of [b.card("a"), world]) {
+    await send(on, "pointerdown", mouse(100, 1));
+    await send(on, "pointermove", mouse(160, 0));
+    await send(on, "pointermove", mouse(190, 0));
+    assert.deepEqual(spots(), was);
+  }
+  await send(b.card("a"), "pointerdown", mouse(100, 1));
+  await send(b.card("a"), "pointermove", mouse(160, 1));
+  assert.ok(b.left("a") !== was[0]);
+});
+
+test("board: a click on the wall closes the card, and the click after a drag opens none", async () => {
+  const view = map([part("a"), part("b")], []);
+  const b = await open(view);
+  await dragBy(b, "a", 40);
+  await send(b.card("a"), "click");
+  assert.deepEqual(b.w.pushed, []);
+  await send(b.card("a"), "click");
+  assert.deepEqual(b.w.pushed, ["/app/Made?tab=map&part=a"]);
+  assert.ok((b.card("a").getAttribute("class") ?? "").includes("sel"));
+  await send(b.having("world")[0]!, "click");
+  assert.equal(b.w.url, "/app/Made?tab=map");
+});
+
+test("board: going inside and out again with motion ends on the board asked for", async () => {
+  const view = map([part("b", { children: ["c"] }), part("c", { parent: "b", depth: 1 })], []);
+  const b = await open(view, { reduced: false });
+  b.stage.go({ at: "b", part: "" });
+  await settle();
+  assert.ok(b.card("c") !== undefined && b.card("b") === undefined);
+  b.stage.go({ at: "", part: "" });
+  await settle();
+  assert.ok(b.card("b") !== undefined && b.card("c") === undefined);
+});

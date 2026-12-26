@@ -474,3 +474,19 @@ The four files are sealed with this commit.
 - **Seen in real Edge** (`test_web_browser.py`): dragging, the wheel, two fingers, the slider, into a part and back without a reload, Esc, typing while the data comes again, the full window. Pictures of four maps, day and night.
 - **Agreed:** the other calls in `77-report.md`: a look that throws at any time makes way for the plain one; the forms of a card are folded; loose steps stand under the map; one more request after a move.
 - **For step 75:** v1 scrolled to the map when you opened its tab; the page around it decides that. **For step 80:** closing a card leaves the keyboard's place at the top of the page.
+
+### Step 78
+
+- **A mouse let go outside the map** (rule 9): a press that had not become a drag yet stayed in the hand, so the part (or the board) stuck to the pointer when it came back. `letGo` in `camera.ts` ends it, for the parts, the palace's cards and the stage's camera (step 77). A page test has it; without the change it fails.
+- **Where you are, beside an open part, on a window under 1180 wide** (step 77's styles): it shrank to an empty pill. The bar goes on in a second row there. Seen in pictures at 900 and 700 wide.
+- **Seen in Edge:** six fixtures over the three looks, day and night, and with a part open or gone into. A picture of Mind palace shows a pile of cards when Edge has no window: it draws a few frames of the opening and stops. `--force-prefers-reduced-motion` shows the cards at rest.
+- **Agreed:** the calls in `78-report.md`. The room between columns makes long boards, as SPEC 8.5 asks; what doesn't fit is reached by dragging.
+- **Known, and left:** two arrows that go round the same parts can share a stretch, and on `map-wide` one leaves "Front desk" where another arrives. Points of their own along a side would settle both (the builder's idea).
+- **For step 80:** a board wider than the window is cut at the right below a zoom of 0.62 (rule 10, as v1); touch is untested. **For the first run with a window:** the dots, the flights between boards and the palace's opening were seen only as stills.
+
+### After the four steps
+
+- **Owed after the merge:** these four steps have no group check of their own. They are read in the next group check, so its prompt names their commits (RECIPE 7.5), as for S1.
+- **Cost, for PROCESS** (builders, one Sonnet each, no retry): step 62: 220,000 tokens, 8 minutes; 72: 304,000, 17; 77: 51,000 as reported, 15; 78: 365,000, 20. The trial before: 553,000.
+- **What the conductor found after a green step, for CATCHES:** 72: a form outside the page kept its words, a new page didn't start at its top; 77: Save could put an old text over a newer one, what you hadn't saved stood under the map; 78: the two above. All by reading or in pictures and real Edge, none by the sealed tests.
+- **Seen once:** `test_claude.Ends` (step 24) failed in one whole run, as Windows still held a temp folder while the test deleted it.

@@ -38,3 +38,5 @@ export function glide(from, to, area, u) {
         y: finite(middle.y - (a.y + (b.y - a.y) * eased) * k, to.y),
     };
 }
+/** A mouse whose button was let go where nobody heard it: outside the map, before the press had become a drag. */
+export const letGo = (e) => e.pointerType === "mouse" && e.buttons === 0;

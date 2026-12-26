@@ -77,6 +77,24 @@ class PageTests(unittest.TestCase):
                  "map: no two boxes of a page share an id, and every form says which map it changes",
                  "map: a map that can't be read offers no Save, and what you typed in its text stays")
 
+    def test_the_looks(self):
+        """E26, M022, M024, M044: the board's layout, arrows, words, dots and memory, beyond the sealed boards."""
+        self.ran("layout: a column that would get too long goes on beside it",
+                 "layout: parts nothing is tied to fill the columns there are before new ones start",
+                 "layout: outside the board, what only sends in is on the left and the rest on the right",
+                 "layout: an id that is a word of JavaScript is only an id",
+                 "arrows: one curve when nothing is in the way, a way round when a part is",
+                 "arrows: a small step next to an end is straightened", "arrows: the words move off other words and stay off the parts",
+                 "arrows: the head for the way back stands at the start, and a pile of parts still gives numbers",
+                 "board: words show only when you point once there are more than twelve arrows",
+                 "board: long words are cut at thirty characters, the whole of them in a title",
+                 "board: a line that goes both ways has two heads and two dots, one of them running back",
+                 "board: only what you dragged is remembered, and a part outside is not dragged",
+                 "board: the data that came while you held a part is drawn when you let go",
+                 "board: a mouse let go outside the map before the drag began holds nothing when it comes back",
+                 "board: a click on the wall closes the card, and the click after a drag opens none",
+                 "board: going inside and out again with motion ends on the board asked for")
+
 
 if __name__ == "__main__":
     unittest.main()

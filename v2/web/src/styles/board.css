@@ -1,0 +1,74 @@
+/* The board, in both colour sets (step 78). One code draws them; only .look-board and .look-calm differ here.
+   A part's own colour and ink come from data-hue (map.css); day and night come from the base's variables. */
+.mp-stage.look-board .view{background-color:var(--side);background-image:radial-gradient(circle,var(--dot) 1.3px,transparent 1.7px);background-size:26px 26px}
+.mp-stage.look-calm .view{background:radial-gradient(ellipse at 30% 20%,color-mix(in srgb,var(--card) 60%,var(--side)),var(--side) 70%)}
+
+.mp-stage .world .mp-card{position:absolute;width:252px;border-radius:22px;padding:14px 16px 16px;cursor:pointer;overflow:hidden;
+overflow-wrap:anywhere;touch-action:none;user-select:none;transition:box-shadow .25s,translate .25s}
+.mp-stage .world .mp-card:hover{translate:0 -3px}
+.mp-stage .world .mp-card.lift{cursor:grabbing;z-index:3;box-shadow:0 18px 40px #00000059;translate:none}
+.mp-stage .world .mp-card.sel{box-shadow:0 0 0 3px var(--side),0 0 0 6px var(--lamp)}
+.mp-stage .mp-card .mp-crow{position:relative;display:flex;align-items:center;gap:7px;font-size:12px;font-weight:600}
+.mp-stage .mp-card .mp-art{position:absolute;right:-46px;top:-46px;width:150px;height:150px;opacity:.2;pointer-events:none}
+.mp-stage .mp-card .moon.mp-art .disc{fill:none}
+.mp-stage .world .mp-card h3{position:relative;font-family:"Sitka Display","Sitka Heading",Georgia,serif;font-weight:700;font-size:24px;line-height:1.06;margin:10px 0 0}
+.mp-stage .mp-card p{position:relative;font-size:13.5px;line-height:1.36;margin:6px 0 0}
+.mp-stage .mp-card .mp-inner{position:relative;display:flex;flex-direction:column;gap:6px;margin-top:11px}
+.mp-stage .mp-card .mp-block{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:8px;border-radius:12px;
+padding:6px 10px;font-size:13px;line-height:1.25}
+.mp-stage .mp-card .mp-block b{font-weight:650}
+.mp-stage .mp-card .mp-inside{font-size:11.5px;white-space:nowrap;opacity:.85}
+.mp-stage .mp-card .mp-block .mp-inner{grid-column:2/-1;margin-top:5px;gap:4px}
+.mp-stage .mp-card .mp-block .mp-block{padding:4px 8px;font-size:12px;border-radius:9px}
+.mp-stage .mp-card .mp-more{font-size:12.5px;font-weight:600}
+.mp-stage .world .mp-card .mp-open{position:relative;margin-top:12px;border-radius:999px;padding:6px 14px;font-size:13px;font-weight:600;line-height:1.3}
+
+/* Board's colours: a bright cover in the part's own colour */
+.mp-stage.look-board .world .mp-card{background:var(--h);color:var(--h-ink);border:0;filter:var(--cover-filter)}
+.mp-stage.look-board .mp-card .moon .disc{fill:none;stroke:currentColor;stroke-width:1.5}
+.mp-stage.look-board .mp-card .moon .lit{fill:currentColor}
+.mp-stage.look-board .mp-card .mp-block{background:color-mix(in srgb,var(--h-ink) 14%,transparent)}
+.mp-stage.look-board .world .mp-card .mp-open{border:0;background:var(--h-ink);color:var(--h)}
+
+/* Rooms' colours: a calm card tinted with the part's colour, a coloured edge, serif words. No big moon in the
+   corner: on a tinted card it is only a grey smudge, and Rooms never had one. */
+.mp-stage.look-calm .mp-card .mp-art{display:none}
+.mp-stage.look-calm .world .mp-card{background:color-mix(in srgb,var(--h) 13%,var(--card));color:var(--text);
+border:1.5px solid color-mix(in srgb,var(--h) 60%,transparent)}
+.mp-stage.look-calm .mp-card p{font-family:"Sitka Text",Georgia,serif;font-size:14.5px;color:var(--mist)}
+.mp-stage.look-calm .mp-card .mp-crow{color:var(--mist)}
+.mp-stage.look-calm .mp-card .mp-block{font-family:"Sitka Text",Georgia,serif;background:color-mix(in srgb,var(--h) 22%,var(--card2));
+border:1px solid color-mix(in srgb,var(--h) 45%,transparent)}
+.mp-stage.look-calm .mp-card .mp-inside{color:var(--mist)}
+.mp-stage.look-calm .world .mp-card .mp-open{background:none;border:1.5px solid color-mix(in srgb,var(--h) 70%,transparent);color:var(--text)}
+
+/* a part outside this board: a dashed outline, in neither set's colours */
+.mp-stage .world .mp-card.ghost{width:200px;padding:12px 14px;background:var(--side);color:var(--mist);border:1.5px dashed var(--mist);
+filter:none;box-shadow:none}
+.mp-stage .world .mp-card.ghost:hover{border-color:var(--h)}
+.mp-stage .world .mp-card.ghost.sel{box-shadow:0 0 0 3px var(--lamp)}
+.mp-stage .world .mp-card.ghost h3{font-size:19px;margin:0;color:var(--text)}
+.mp-stage .world .mp-card.ghost p{font-size:12.5px;color:var(--mist)}
+
+.mp-stage .mp-title{position:absolute;width:max-content;max-width:640px;pointer-events:none;overflow-wrap:anywhere}
+.mp-stage .world .mp-title h2{font-family:"Sitka Display","Sitka Heading",Georgia,serif;font-size:42px;line-height:1.05;font-weight:600;color:var(--text)}
+.mp-stage .mp-title p{font-family:"Sitka Text",Georgia,serif;font-size:16px;color:var(--mist);margin:8px 0 0}
+
+/* the arrows, their words and the dot that shows which way things go */
+.mp-stage .mp-arrows{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}
+.mp-stage .mp-arrow .mp-line{fill:none;stroke:var(--string);stroke-width:2;transition:stroke .2s}
+.mp-stage .mp-arrow .mp-head{fill:var(--string)}
+.mp-stage .mp-arrow.out .mp-line{stroke-dasharray:6 5}
+.mp-stage .mp-arrow .mp-hit{fill:none;stroke:transparent;stroke-width:16;pointer-events:stroke;cursor:help}
+.mp-stage .mp-arrow .mp-dot{fill:var(--text);opacity:.45}
+.mp-stage .mp-arrow .mp-tag{pointer-events:auto;cursor:help;transition:opacity .2s}
+.mp-stage .mp-arrow .mp-tag rect{fill:var(--card);stroke:var(--line);stroke-width:1}
+.mp-stage .mp-arrow .mp-tag text{fill:var(--text);font-size:12px}
+.mp-stage .mp-arrow.many .mp-tag{opacity:0;pointer-events:none}
+.mp-stage .mp-arrow:is(.hot,.hover) .mp-line{stroke:var(--lamp);stroke-width:2.8}
+.mp-stage .mp-arrow:is(.hot,.hover) .mp-head{fill:var(--lamp)}
+.mp-stage .mp-arrow:is(.hot,.hover) .mp-tag{opacity:1}
+.mp-stage .mp-arrow:is(.hot,.hover) .mp-tag rect{stroke:var(--lamp)}
+
+.mp-stage .mp-board.mp-in{animation:mp-in .45s ease-out both}
+@keyframes mp-in{from{opacity:0}to{opacity:1}}

@@ -1,6 +1,7 @@
 """The base in a real browser (step 72): a made-up page types, sends, is refused and goes Back in Edge, and says what it
 saw. The page tests run on a small page of their own; here are the things in which a real one could differ from it.
-The map is used the same way (step 77): dragged, zoomed, gone into and back, typed into."""
+The map is used the same way (step 77): dragged, zoomed, gone into and back, typed into. The looks of step 78 are used
+as they are: a part dragged, opened and gone into, and one look picked after the other."""
 import support
 
 import json
@@ -99,7 +100,8 @@ drive().catch((e) => { saw.error = String(e); }).finally(() => {
 MAP = ("# Map: Films\n\n## Parts\n- lib: Library | your films\n- dl: Downloads | gets each file\n  - engine: Engine | resumes\n"
        "  - rules: Rules | quiet hours\n\n## Connections\n- lib -> engine: sends what to get\n")
 
-# The real app page and its map, with a look that uses the stage's pointer camera (none does before step 78).
+# The real app page and its map. A made-up look that uses the stage's pointer camera is registered over two of the real
+# ones once the map is there, so that the stage's camera is measured on links at known places.
 MAP_PAGES = r"""
 import { el, mount } from "./dom.js";
 import { register } from "./map/looks.js";
@@ -132,7 +134,7 @@ const mouse = (on, type, x, y, more = {}) => on.dispatchEvent(new (type.startsWi
 const click = (on) => { mouse(on, "pointerdown", 5, 5); mouse(on, "pointerup", 5, 5); mouse(on, "click", 5, 5); };
 
 async function drive() {
-  await until("the map", () => $(".mp-stage .mp-plain") !== null);
+  await until("the map", () => $(".mp-stage .mp-card") !== null);
   register("palace", boxes);
   register("board", boxes);
   click($('[data-look-pick="palace"]'));
@@ -203,6 +205,79 @@ drive().catch((e) => { saw.error = String(e?.stack ?? e); }).finally(() => {
   out.textContent = JSON.stringify(saw);
   document.body.appendChild(out);
 });
+"""
+
+BOARD = ("# Map: Films\n\n## Parts\n- lib: Library | your films\n- dl: Downloads | gets each file\n  - engine: Engine | resumes\n"
+         "  - rules: Rules | quiet hours\n- web: Web | where they come from\n- log: Log | what was got\n\n"
+         "## Connections\n- lib -> engine: sends what to get\n- web -> log: writes down\n")
+
+# The real app page with the looks as they are. It reloads once, to see that a part stays where it was put.
+BOARD_PAGES = r"""
+import { appPage } from "./pages/app.js";
+export const pages = { app: appPage };
+export const side = null;
+
+const saw = JSON.parse(sessionStorage.getItem("saw") ?? "{}");
+const $ = (sel) => document.querySelector(sel);
+const until = async (what, true_) => {
+  for (let i = 0; i < 400; i++) { if (true_()) return; await new Promise((r) => setTimeout(r, 5)); }
+  throw new Error("waited in vain for: " + what);
+};
+const card = (id) => $(`.mp-card[data-id="${id}"]`);
+const spot = (id) => [card(id).style.left, card(id).style.top];
+const arrows = () => Object.fromEntries([...document.querySelectorAll("g.mp-arrow")].map((g) =>
+  [`${g.dataset.a}>${g.dataset.b}`, g.querySelector("path.mp-line").getAttribute("d")]));
+const open = () => $(".panel").classList.contains("open");
+const mouse = (on, type, x, y) => on.dispatchEvent(new (type.startsWith("pointer") ? PointerEvent : MouseEvent)(type,
+  { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, pointerId: 7, detail: 1 }));
+const click = (on) => { mouse(on, "pointerdown", 5, 5); mouse(on, "pointerup", 5, 5); mouse(on, "click", 5, 5); };
+const press = (on, key) => on.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key }));
+const done = () => {
+  const out = document.createElement("pre");
+  out.id = "saw";
+  out.textContent = JSON.stringify(saw);
+  document.body.appendChild(out);
+};
+
+async function drive() {
+  await until("the board", () => card("log") !== null && arrows()["web>log"] !== undefined);
+  if (saw.before === undefined) {
+    const before = { lib: spot("lib"), web: spot("web"), arrows: arrows() };
+    mouse(card("lib"), "pointerdown", 300, 300);
+    mouse(card("lib"), "pointermove", 330, 270);
+    mouse(card("lib"), "pointermove", 360, 220);
+    const during = arrows();
+    mouse(card("lib"), "pointerup", 360, 220);
+    mouse(card("lib"), "click", 360, 220);
+    saw.before = before;
+    saw.drag = { moved: spot("lib").join() !== before.lib.join(), others: spot("web").join() === before.web.join(),
+      follows: during["lib>dl"] !== before.arrows["lib>dl"], still: during["web>log"] === before.arrows["web>log"],
+      card: open(), url: location.search };
+    saw.after = { lib: spot("lib"), arrows: arrows() };
+    sessionStorage.setItem("saw", JSON.stringify(saw));
+    location.reload();
+    return new Promise(() => {});
+  }
+  saw.reloaded = { spot: spot("lib").join() === saw.after.lib.join(), arrows: JSON.stringify(arrows()) === JSON.stringify(saw.after.arrows) };
+  card("lib").focus();
+  press(card("lib"), "Enter");
+  await until("the card", open);
+  saw.enter = { url: location.search, sel: card("lib").classList.contains("sel") };
+  press(document.body, "Escape");
+  click(card("dl").querySelector("button"));
+  await until("inside", () => card("engine") !== null);
+  saw.inside = { url: location.search, ghost: card("lib").textContent };
+  history.back();
+  await until("back", () => card("web") !== null);
+  saw.looks = [];
+  for (const [look, part] of [["calm", ".mp-card"], ["palace", ".mcard"], ["board", ".mp-card"]]) {
+    click($(`[data-look-pick="${look}"]`));
+    await until(look, () => $(`.mp-stage.look-${look} ${part}`) !== null);
+    saw.looks.push([look, document.querySelectorAll(`.mp-stage ${part}`).length, $(".mp-stage").classList.contains("plain")]);
+  }
+  done();
+}
+drive().catch((e) => { saw.error = String(e?.stack ?? e); done(); });
 """
 
 
@@ -320,6 +395,44 @@ class InEdge(unittest.TestCase):
         self.assertEqual([name for name, _ in posted], ["look", "look", "edit"])
         self.assertEqual({k: posted[2][1][k] for k in ("part", "line")}, {"part": "engine", "line": "my words"})
         self.assertNotEqual(posted[2][1]["h"], first)
+        self.assertNotIn("Content Security Policy", said)
+        self.assertNotRegex(said, r"CONSOLE.*(Uncaught|SyntaxError|TypeError)")
+
+    def test_the_board_in_use(self):
+        """E26, M024: in a real browser a part is dragged, its arrows follow and it stays there after a reload; Enter opens
+        it, Go inside opens a board, and each look is picked in turn without a word from the policy."""
+        def app(ctx, query):
+            return {"map": mapview.map_data(BOARD, None, target="Demo", kind="project", look="board")}
+
+        made = site.Site(views={"app": app}, actions={"map.look": lambda ctx, target, fields: site.Done("")}, attach={},
+                         live=lambda ctx: "1")
+        with support.temp_root() as root:
+            for name in ("ideas", "projects/Demo", "state"):
+                (root / "data" / name).mkdir(parents=True)
+            (root / "data" / "projects" / "Demo" / "app.json").write_text(
+                json.dumps({"name": "Demo", "title": "Demo", "kind": "built_here"}), encoding="utf-8")
+            shutil.copytree(STATIC, root / "static")
+            (root / "static" / "pages.js").write_text(BOARD_PAGES, encoding="utf-8")
+            running = server.make_server(lambda: Context.load(str(root / "data"), env={}), port=0, site=made, static=root / "static")
+            thread = threading.Thread(target=running.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+            thread.start()
+            try:
+                page, said = in_edge(f"http://127.0.0.1:{running.server_address[1]}/app/Demo?tab=map")
+            finally:
+                running.shutdown()
+                running.server_close()
+                thread.join(5)
+        found = re.search(r'<pre id="saw">(.*?)</pre>', page, re.S)
+        self.assertIsNotNone(found, page[-1500:] + said[-1500:])
+        saw = json.loads(unescape(found[1]))
+        self.assertNotIn("error", saw)
+        self.assertEqual(saw["drag"], {"moved": True, "others": True, "follows": True, "still": True, "card": False, "url": "?tab=map"})
+        self.assertEqual(saw["reloaded"], {"spot": True, "arrows": True})
+        self.assertEqual(saw["enter"], {"url": "?tab=map&part=lib", "sel": True})
+        self.assertEqual(saw["inside"]["url"], "?tab=map&in=dl")
+        self.assertIn("Outside this board, in Films", saw["inside"]["ghost"])
+        self.assertEqual([(look, plain) for look, _, plain in saw["looks"]], [("calm", False), ("palace", False), ("board", False)])
+        self.assertTrue(all(count >= 4 for _, count, _ in saw["looks"]), saw["looks"])
         self.assertNotIn("Content Security Policy", said)
         self.assertNotRegex(said, r"CONSOLE.*(Uncaught|SyntaxError|TypeError)")
 
