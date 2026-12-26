@@ -323,6 +323,27 @@ def make_link(link: Path, target: Path) -> bool:
 
 
 class Safe(unittest.TestCase):
+    def test_a_file_deleted_while_it_is_looked_up(self):
+        """Windows gives such a file's path as C:\\$Extend\\$Deleted for an instant: looked up again, not refused. A path
+        that leads outside every time still is."""
+        with temp_root() as root:
+            real, asked = Path.resolve, []
+
+            def resolve(path, strict=False):
+                if path.name == "inbox.lock":
+                    asked.append(path)
+                    if len(asked) <= gone:
+                        return Path("C:/$Extend/$Deleted/0001")
+                return real(path, strict)
+
+            with mock.patch.object(Path, "resolve", resolve):
+                gone = 3
+                self.assertEqual(files.safe(root, "inbox.lock"), root / "inbox.lock")
+                self.assertEqual(len(asked), 4)
+                gone = 10_000
+                with self.assertRaises(UnsafePath):
+                    files.safe(root, "inbox.lock")
+
     def check_bad(self, root, rel):
         with self.assertRaises(UnsafePath, msg=repr(rel)):
             files.safe(root, rel)

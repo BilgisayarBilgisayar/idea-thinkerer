@@ -21,6 +21,7 @@ REPO = TESTS.parents[1]
 BY_CLASS = ("test_journal", "test_agy", "test_claude", "test_copy_data", "test_history", "test_reply", "test_trigger")
 IN_PARTS = {"test_journal.TakeBackTests": 4, "test_journal.G2Fixes": 2, "test_claude.Process": 3, "test_history.CommitTests": 3}
 WORKERS = max(2, min(8, (os.cpu_count() or 4) // 2))       # half the processors, so that the PC stays usable
+SKIPPED = "unittest.loader.ModuleSkipped."                 # how the loader names a file that skips itself
 LONGEST = 300                                              # seconds a part may take
 
 
@@ -37,6 +38,8 @@ def parts(found: list[str]) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
     seen: dict[str, int] = {}
     for test in found:
+        if test.startswith(SKIPPED):                       # skipped as a whole when it was imported: nothing to run
+            continue
         module, _, rest = test.partition(".")
         if module == "acceptance":                         # a folder of test files
             module, rest = f"acceptance.{rest.partition('.')[0]}", rest.partition(".")[2]
@@ -73,12 +76,13 @@ def main() -> int:
     with ThreadPoolExecutor(workers) as pool:
         done = list(pool.map(lambda part: run(*part), todo.items()))
     failed = [d for d in done if d[4]]
-    ran = sum(d[1] for d in done)
+    waiting = sum(test.startswith(SKIPPED) for test in found)
+    ran = sum(d[1] for d in done) + waiting
     for name, *_, said in failed:
         print("=" * 20, name, "\n" + said)
     slowest = ", ".join(f"{d[0]} {d[3]:.0f} s" for d in sorted(done, key=lambda d: -d[3])[:4])
     print(f"slowest: {slowest}")
-    print(f"{'FAILED' if failed or ran != len(found) else 'OK'}: {ran} of {len(found)} tests ran, {sum(d[2] for d in done)} skipped, "
+    print(f"{'FAILED' if failed or ran != len(found) else 'OK'}: {ran} of {len(found)} tests ran, {sum(d[2] for d in done) + waiting} skipped, "
           f"{len(failed)} of {len(done)} parts failed, {time.monotonic() - began:.0f} s")
     return 1 if failed or ran != len(found) else 0
 

@@ -211,6 +211,9 @@ def _key(path: Path) -> tuple[str, ...]:
     return tuple(os.path.normcase(part) for part in path.parts)
 
 
+LOOKS = 20      # a file deleted while it is looked up (a lock) is "C:\\$Extend\\$Deleted\\..." to Windows for that instant
+
+
 def safe(root: StrPath, rel: StrPath) -> Path:
     """`root / rel`, or UnsafePath when rel could leave root, hits a link, or is a Windows oddity."""
     text = str(rel)
@@ -240,11 +243,12 @@ def safe(root: StrPath, rel: StrPath) -> Path:
             raise UnsafePath(f"link in path: {part}")
         if not current.exists():
             break
-    target = (root_real / rel_path).resolve()
-    root_key, target_key = _key(root_real), _key(target)
-    if len(target_key) <= len(root_key) or target_key[:len(root_key)] != root_key:
-        raise UnsafePath("path leaves the root")
-    return Path(root) / rel_path
+    root_key = _key(root_real)
+    for _ in range(LOOKS):
+        target_key = _key((root_real / rel_path).resolve())
+        if len(target_key) > len(root_key) and target_key[:len(root_key)] == root_key:
+            return Path(root) / rel_path
+    raise UnsafePath("path leaves the root")
 
 
 # ---- processes and the lock --------------------------------------------------------------------
