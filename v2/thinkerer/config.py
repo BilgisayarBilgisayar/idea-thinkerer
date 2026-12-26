@@ -46,6 +46,8 @@ def _limits() -> dict[tuple[str, str], str]:
     add("runs", "days", "keep_logs_days")
     add("runs", "hours", "base_keep_warm_hours")
     add("runs", "text", "apps_home")
+    add("runs", "minutes", "gate_minutes")
+    add("privacy", "texts", "names")
     add("wishes", "count_to_9", "guesses")
     add("models", "model", "proposal plan brief guide execute execute_retry audit map change manual form "
         "probe check taste looks reply guess lineup pretend learn")

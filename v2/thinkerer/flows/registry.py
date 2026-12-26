@@ -40,6 +40,7 @@ NOT_FLOWS: Mapping[str, str] = {
     "about_me": "sections of about-me.md, for taste and learn",
     "approval": "what the user decides about a proposal; the flow is proposal's",
     "form": "what a new app becomes and how its build runs; the flow of a build asks it",
+    "gates": "the tests and checks of an app, which the program runs after a step of its build",
     "maps": "the map of an app as data; its runs and draft come with step 50",
     "pictures": "the names of the drawings a cover can show",
     "privacy": "the switches on About",

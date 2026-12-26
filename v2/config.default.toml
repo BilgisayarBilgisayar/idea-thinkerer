@@ -42,6 +42,7 @@ max_thinking_tokens = 60000        # a run that thinks this long in one go witho
                                    # Opus thinking tokens is about 7% of a window)
 apps_home = 'C:\Projects'          # a finished new app is copied here, into a folder of its own, with a
                                    # CLAUDE.md for the chat that gets it running ("" = leave it in lab\)
+gate_minutes = 10                  # the longest one gate of an app may take, 1 to 30
 
 [wishes]                           # SPEC 5.14: before a new-app idea is written up, short runs guess what it
 guesses = 5                        # should do and you are asked where they differ (0 to 9; 0: written up at once)
@@ -198,3 +199,7 @@ chats = true                       # collect the one-line notes Claude Code keep
 use = true                         # sum your apps' use logs once a day, and give the sums of apps that aren't
                                    # strict to the runs that guess what you want
 never = []                         # folders whose chats' notes are never read, e.g. ['C:\Work\diary']
+
+[privacy]                          # the gates of an app look for these
+names = []                         # more words the privacy gate looks for, beside this PC's user folder, git name
+                                   # and git email: e.g. ['Jane Doe']; 3 letters or more

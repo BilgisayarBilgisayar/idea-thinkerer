@@ -196,6 +196,7 @@ G6, all Sonnet at high effort, one after another (recipe 1.6; the briefs were ch
 | Step (G6) | Tokens | Tool calls | Minutes | Brief's estimate | Program lines added | Green at the first try | Notes |
 |---|---|---|---|---|---|---|---|
 | 41 | 326,742 | 113 | 10.8 | 6% | 560 | yes | `form.py` 363 lines against the brief's 290: 170 of them are v1's scripts, word for word. One doubt, not about safety, goes to the group check: v1's stop script doesn't name the emulator it stops |
+| 113 | 284,930 | 58 | 17.5 | 5% | 725 | yes | `gates.py` 598 lines against the brief's 300 (448 without comments and blank lines): over the 400 at which a step stops, but the builder finished it and said so. 3 failures before green. The box was tried in the real Ubuntu on made-up folders. One rule was made better than the brief's: a gate file is compared with how the work first got it, else the `mypy.ini` of step 1 would fail every later step |
 
 **Quota readings** (from v1's `state\usage.json`, read with the user's yes of 2026-12-20; from now on at each step
 boundary):
@@ -227,6 +228,7 @@ boundary):
 | 2026-12-26 23:45 (G6's brief tried on a throwaway version) | 84% | 64% | since 23:22: the rest of the brief with its tests and prompts, and the trial: about 2% of the week |
 | 2026-12-27 01:16 (G6's brief check under review) | 91% | 65% | since 23:45: recipe 21.4, X4, the check's review; the window ends at 02:10 |
 | 2026-12-27 02:13 (**step 41 starts: G6's steps begin here**) | 0% (a new window) | 66% | the last reading before it was 98% and 66% at 01:45; the figure for G6 that X4 compares with counts from here, and G6's brief, trial and check before it took from 62% on |
+| 2026-12-27 02:46 (steps 41 and 113 built) | 12% | 68% | since 02:13: two builders and their review |
 
 The G3 group fix took about 5% of the week and 34% of a 5-hour window, for 7 must and 11 should.
 
@@ -285,6 +287,7 @@ What G6's builders open, by the same program, against the program lines each ste
 | Step (X3's half) | Code lines opened | In parts the step changed or used | Opened again | Document lines | Tokens read the first time | Again from the cache | Written | Program lines added | Code lines opened per 100 | First-time tokens per 100 |
 |---|---|---|---|---|---|---|---|---|---|---|
 | 41 (without) | 3,934 | 26% | 200 | 968 | 326k | 6.3M | 74k | 560 | 703 | 58k |
+| 113 (without) | 2,468 | 10% | 34 | 1,123 | 266k | 7.1M | 106k | 725 | 340 | 37k |
 
 - **What the numbers can't say:** a part opened only to learn a pattern from, or a sealed test, counts as not used. 35 and 36 hold their later rounds of fixes too. So only the difference
   between the two halves counts, not the share itself.

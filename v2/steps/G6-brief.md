@@ -780,6 +780,8 @@ places. **Left as it is:** cases that need a run that cheats on purpose, such as
 
 - **Step 45, safety:** `acceptance.activate` before the run, `gates.run_all` after it (it moves the covered files away itself: step 114); the run gets only its own work's folder; a shared start is dropped when the app became strict while it ran (`bases.step_base`). `agy_gate.py` counts a command by its name (G4's check, line 175 then): a build step of Gemini's needs that looked at again.
 - **Steps 45 and 46:** putting the code back after a failed try deletes only files that the run made (step 118, rule 4), never `git clean`.
+- **Step 45, from step 113's report:** each step that passed is committed (a gate file is compared with the first commit that holds it); nothing is committed after a finding "a link" (Windows' git can't add a link made in Ubuntu);
+  `gates.privacy` runs once more right before the commit, since the tests can write files after the scan; the tools of an app (pytest, mypy) are in its own `.venv` or installed for the whole system, since the box has no home folder.
 - **Steps 50 and 51:** add their two sentences to `guide.waits`.
 - **Step 45:** the step prompts (`execute_step.md`, `step_read*.md`, `execute_base.md`) still say `lab\` where step 44 didn't change them.
 - **Steps 119 and 121:** BLOCKED "for the planner" (117, rule 7) against BLOCKED for the user; a plan change sets aside briefs, `family`, `recipe` and the sealed tests of its groups.

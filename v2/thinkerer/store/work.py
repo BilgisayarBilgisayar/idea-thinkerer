@@ -288,6 +288,8 @@ EFFORT_RE = re.compile(r"\(\s*effort\s*:?\s*(low|medium|high|xhigh|max)\s*\)", r
 GROUPS_SECTION_RE = re.compile(r"^## Brief groups\s*\n(.*?)(?=^## |\Z)", re.MULTILINE | re.DOTALL)
 BRIEF_RE = re.compile(r"^(\d+)(?:-(\d+))?-brief\.md$")
 REPORT_RE = re.compile(r"^(\d+)-report\.md$")
+HEADING_RE = re.compile(r"^## +(.*?)\s*$", re.MULTILINE)
+FENCE_RE = re.compile(r"^[ \t]*```.*?^[ \t]*```[^\n]*$", re.MULTILINE | re.DOTALL)      # a closed code fence
 
 
 def parse_groups(plan_text: str) -> tuple[tuple[int, int], ...] | None:
@@ -387,9 +389,13 @@ def steps_of_brief(work_dir: Path, brief: str) -> list[int]:
 
 
 def md_sections(text: str) -> list[tuple[str, str]]:
-    """(heading, body) of each "## " section of a Markdown file, in order."""
-    parts = re.split(r"^## +(.*?)\s*$", _clean(text), flags=re.MULTILINE)
-    return [(parts[i], parts[i + 1].strip()) for i in range(1, len(parts) - 1, 2)]
+    """(heading, body) of each "## " section of a Markdown file, in order. A "## " line inside a closed code fence
+    ("```") is no heading."""
+    text = _clean(text)
+    fences = [m.span() for m in FENCE_RE.finditer(text)]
+    heads = [m for m in HEADING_RE.finditer(text) if not any(a <= m.start() < b for a, b in fences)]
+    ends = [m.start() for m in heads[1:]] + [len(text)]
+    return [(m[1], text[m.end():end].strip()) for m, end in zip(heads, ends)]
 
 
 # ---- the calls a step made on its own ------------------------------------------------------------
