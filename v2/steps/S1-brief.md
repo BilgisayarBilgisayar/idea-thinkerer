@@ -126,7 +126,7 @@ class Replica:
 **Writing**
 
 8. `write` adds the line at home and nothing else. It returns once the line is on the disk (flush and `fsync`). It never syncs; the app calls `sync` when it likes.
-9. `seq` is this device's largest known `seq` plus one. `at` is the largest of: the device's clock; its own last `at`; and one second after the newest `at` it knows from another
+9. `seq` is this device's largest known `seq` plus one; at `MAX_SEQ` it stays there, and `id` tells such events apart. `at` is the largest of: the device's clock; its own last `at`; and one second after the newest `at` it knows from another
    device. So what is written after hearing something sorts after it, whatever the clocks say. At the last second of 9999 it stays there.
 10. An event that others couldn't read (rule 5, or an extra field with a core field's name) is a BadEvent and leaves nothing behind. A disk that refuses is a JournalError, and
     a journal at home that would pass `MAX_FILE` is one too. After a failed write the next call reads the home journals again, so what is in memory never differs from the disk.
@@ -136,8 +136,8 @@ class Replica:
 **Syncing**
 
 13. `sync` hears first, then sends. Without a meeting place, or when its folder isn't there, isn't a directory or can't be listed: `reached=False`, nothing else.
-14. **Hears:** for every `*.jsonl` in the folder, its own too (the home folder may have been lost), the raw lines of events that aren't at home yet — with any leading BOM from line 1 dropped and `\r\n` normalised to `\n` — are added to the home journal of that device (mending a cut tail first, flushed and `fsync`ed). Before appending, check that the home journal won't pass `MAX_FILE`: from the first line that would pass it on, that journal's new lines are left out, with one problem in `Synced.problems` for the journal, so the home journal never becomes unreadable at next opening. An `OSError` while writing at home is a problem (not an exception) and marks memory to re-read from disk on the next call. `heard` counts the events added. **Nothing is ever forgotten** because the meeting copy got shorter.
-15. **Sends:** when the meeting copy of its own journal lacks an event, the whole home journal is written to `<device>.jsonl.tmp` beside it, flushed and `fsync`ed, and put in its place with `os.replace` (tried 5 times, 50 ms apart, when Windows refuses). `sent` is the number of events the copy lacked. A failure takes the `.tmp` away and is a problem, not an exception. A copy of its own that couldn't be read in Hears (link/junction, folder, over `MAX_FILE`, or couldn't be opened) isn't written over this time.
+14. **Hears:** for every `*.jsonl` in the folder, its own too (the home folder may have been lost), the raw lines of events that aren't at home yet (their id isn't, or it is with a later place in the order: rule 18) — with any leading BOM from line 1 dropped and `\r\n` normalised to `\n` — are added to the home journal of that device (mending a cut tail first, flushed and `fsync`ed). Before appending, check that the home journal won't pass `MAX_FILE`: from the first line that would pass it on, that journal's new lines are left out, with one problem in `Synced.problems` for the journal, so the home journal never becomes unreadable at next opening. An `OSError` while writing at home is a problem (not an exception) and marks memory to re-read from disk on the next call. `heard` counts the events added. **Nothing is ever forgotten** because the meeting copy got shorter.
+15. **Sends:** when the meeting copy of its own journal lacks an event, the whole home journal is written to `<device>.jsonl.tmp` beside it, flushed and `fsync`ed, and put in its place with `os.replace` (tried 5 times, 50 ms apart, when Windows refuses). `sent` is the number of events the copy lacked. A failure takes the `.tmp` away and is a problem, not an exception. A copy of its own that couldn't be read in Hears (link/junction, folder, over `MAX_FILE`, or couldn't be opened), or that home couldn't take in whole (its limit, a disk that refuses), isn't written over this time.
 16. Not read, but named in `problems`: a `*.jsonl` whose name isn't a device name (a sync program's conflict copy: rule below), a link or junction, a folder, a file over `MAX_FILE`, a file that can't be opened. The others go on. Names without `.jsonl` at the end are ignored in silence.
 17. One lock (a `threading.RLock`) guards every method, so a page's thread and a timer may share a Journal. Two programs must not use the same device name at once; the docstring says so.
 
@@ -210,6 +210,8 @@ step 81's code and report.
    - The home journal is in the app's own storage, where a file can be put in place by a rename. In a folder the user picked, whether a rename may replace a file is **not known: take the safer reading**: write the file whole, in place.
      A reader that comes in between sees a cut last line, forgets nothing (rule 14), and hears the rest the next time.
    - `seq` (up to `2^53 - 1`) and ULID's 48-bit millisecond timestamp use 64-bit `Long`, never 32-bit `Int`. JSON numbers are compared as values, not as text. A whole number over `MAX_SEQ` in an app's own `data` goes as text.
+   - `type`'s 100 characters are Unicode code points, not Kotlin's `length`. What the phone's JSON reader does with one key twice in an object is not known, and no writer of ours makes one: Python takes the last.
+   - The device name is kept beside the home journals, so that an app that lost them takes a new name (rule 15 and `new_device`).
    - Whether a JSON reader on the phone survives deep nesting is **not known: take the safer reading**: count the brackets outside of texts, and refuse a line over the limit, before it is read as JSON.
    - Capitals: `lowercase()`, never `toLowerCase()`. Kotlin's page says `lowercase()` works by "Unicode mapping rules of the invariant locale"
      (https://kotlinlang.org/api/core/kotlin-stdlib/kotlin.text/lowercase.html, read 2026-12-26), so a phone set to Turkish does the same.
@@ -437,7 +439,7 @@ What SPEC and PLAN left open, or what this brief changes in them. Please look at
 | PLAN, step 43 | the guide prompt of an app with a block gets that block's `prompt.md` (so it sees `## For the guide book`) |
 | PLAN, step 44 | the brief and step prompts of an app with a block get that block's `prompt.md`, and the runs may read `v2\blocks\<name>\` |
 | PLAN, step 82 | its test in words: "a prompt gets the block's text by its name, and the Kotlin notes' numbers are the reference's" |
-| SPEC 11 | "each device keeps a copy of every journal at home; the meeting place is where they are handed over"; the rule for `at` and the 4-tuple sort key `(at, device, seq, id)` (call 2); device names in lower case, in 11.1 too; snapshots aren't written by the reference |
+| SPEC 11 | "a device never writes over its own copy that it couldn't read or take in whole"; "the device name is kept beside the home journals"; "each device keeps a copy of every journal at home; the meeting place is where they are handed over"; the rule for `at` and the 4-tuple sort key `(at, device, seq, id)` (call 2); device names in lower case, in 11.1 too; snapshots aren't written by the reference |
 | SPEC 11, Syncthing | nothing: "the maintained fork (Syncthing-Fork)" is still right. It is kept at github.com/researchxxl/syncthing-android now (seen 2026-12-26) |
 | SPEC 8.5 or the map's section | the map keeps text outside its two sections; a merge says every clash, connections included |
 | SPEC 9.2, step 1 | "and `v1.py` reports no problem, or the user has said yes to each" |
@@ -465,7 +467,13 @@ What SPEC and PLAN left open, or what this brief changes in them. Please look at
 | 2026-12-26 | 81 | A test of the brief check asked that 2,000 nested levels be refused, which Python 3.13 reads: no build could have passed it | Gemini (the brief check) | the changed tests, run again on the throwaway version (20.5) | a limit of our own in the brief |
 | 2026-12-26 | 81 | A meeting-place file full of broken lines would have made one message for each, millions in the worst case | Claude (Opus, the brief); not seen by the brief check | the review of the brief check | a rule and a test, before any code |
 
-**PROCESS.md, cost:** the rows for the four builders come here after each step.
+| 2026-12-26 | 81 | Rule 15 let a device write its shorter journal over its own copy when home couldn't take that in whole; nor did a forged `seq` at the limit leave it able to write (safety) | Claude (Opus, the brief); not seen by the brief check | the builder's report (its doubts) | a line of code each, two tests |
+
+**PROCESS.md, cost:**
+
+| Step (S1) | Builder, effort | Tokens | Tool calls | Minutes | Brief's estimate | Green at the first try | Notes |
+|---|---|---|---|---|---|---|---|
+| 81 | Sonnet, high | 198,817 | 33 | 11.9 | 6% | yes | 2 failures before green, both in its own tests. 3 safety doubts: one was a hole in the brief, closed by the builder; one a small fix by the conductor; one settled by a rule |
 
 ---
 
@@ -518,3 +526,14 @@ skipped on this PC and passed in Ubuntu), and none passes on empty modules. Chan
 - **A path that `files.safe` refuses is always a Problem** in step 83, a `..` too: "it isn't there" and "it was refused" must not look the same.
 
 The four files are sealed with this commit.
+
+## Settled after each step (the conductor)
+
+**Step 81** (its report's doubts):
+
+- `safety`, rule 15: the builder was right. A copy of its own that home couldn't take in whole isn't written over either; the rule says so now.
+- `safety`, forged lines in a device's own copy: a `seq` at the limit no longer ends writing (it stays there; a small fix with its test). A time in 9999 and a filled journal stay possible for whoever can write in the meeting place: the
+  README says so under "What it can't do", and an app that acts on what it hears checks a signature.
+- `safety`, a wiped home and a slow cloud folder: the device name is kept beside the home journals, so both are lost together and the app takes a new name. Its old journal is then heard as another device's.
+- One key twice, and characters against code points: for the Kotlin notes (step 82).
+- Accepted: a line can stay when `fsync` fails and cutting the file back fails too. `journal.py` has about 640 lines, not 380.
