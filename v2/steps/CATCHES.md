@@ -236,6 +236,7 @@ G2 fix review on, planning, checking and fixing run on Opus.
 | 2026-12-26 | 78 | A test in real Edge failed now and then: it measured the left edge of a card that grows a little in the hand, whenever Edge draws a frame | Claude (Sonnet, step S2) | conductor (the suite on part B alone, twice) | it measures the middle; the failure can be made on purpose |
 | 2026-12-26 | 36 | (safety) A new app that names a strict app came out as not private when that app's `app.json` was broken | Claude (Sonnet, the step) | the fixer's doubt, in the group fix | one function for the question; a test |
 | 2026-12-26 | 35 | (safety) A run that reads a strict app's records was also asked to write into `learned.md`, which every run reads | Claude (Sonnet, the step) | the fixer's doubt, in the group fix | it isn't asked; the permission itself goes to the fix check |
+| 2026-12-26 | 55 | SPEC 5.12 keeps data files out of every app's copy; 5.4, X035 and X053 only out of a strict app's | Gemini (a2972f0) | conductor (the check before the push, 18.4h) | marked as open for step 55's brief; the stricter line holds until then |
 
 The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
 

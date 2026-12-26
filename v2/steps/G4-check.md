@@ -813,3 +813,12 @@ Re-tested both fixes directly in Python (Windows `%TEMP%` with `_winapi.CreateJu
   for Keep or Delete, and nothing else waits for it. Their answers go into SPEC 5.14 and E83 before step 111's brief.
 - **The user's answers (2026-12-26):** (1) each AI writes small notes in its own chats and v2 collects those, so no chat is read or sent anywhere; they use
   Gemini on the web, not in Antigravity, so its notes are pasted in. (2) Yes: Keep or Delete first. And yes to version 1.4. All in SPEC 5.14 now.
+
+## Reviewed by Claude (2026-12-26), what a2972f0 changed in SPEC, PLAN and RECIPE
+
+The section above answers that commit's findings and questions; its own edits (about 85 lines) had not been reviewed. Found
+before the push (RECIPE 18.4h).
+- Kept as they are, with one point open. SPEC 5.12 says a file under a data rule is never copied into any app's copy, "strict
+  or not". v1 (`copies.py`, `intake.py`), X035, X053, SPEC 5.4 and `privacy.py` leave such files out of a strict app's copy
+  only, and Strict off promises that they come back. Nothing is built from the line yet (step 55 makes the copies). The
+  stricter line stays until the user has chosen, in step 55's brief.

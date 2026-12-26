@@ -829,7 +829,9 @@ never mutates the copy or `seen.json`:
   one side and edited on the other) isn't taken: the copy is stuck, with its reason (P017). While files are still changing (the
   newest is under 10 minutes old, compared against real `time.time()`), nothing is taken.
 - **A file under a data rule** (or `.mat`/`.gcf`) is compared by size and date only, is never opened, is never copied into any
-  app's copy (strict or not), and never triggers an audit refresh.
+  app's copy (strict or not), and never triggers an audit refresh. **Open until step 55's brief:** 5.4 (Strict off brings the
+  data files back into the copy), X035 and X053 leave them out of a strict app's copy only. Until the user has chosen, this
+  stricter line holds for whatever is built.
 - Secrets (`.env`, private keys: X048), symlinks/junctions (never followed) and build/cache folders are skipped, as when the
   folder was taken in.
 
