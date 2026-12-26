@@ -730,7 +730,7 @@ class CannotStart(Go):
             began = time.time()
             _, r = self.go(root, "begin()\nfinish()\n", ctx=ctx)
             self.assertEqual(r.stop, claude.NO_ID)
-            self.assertGreaterEqual(time.time() - began, 1.5)
+            self.assertGreaterEqual(time.time() - began, 1.0)      # two waits for the next second: 2 s less where in one it began
             self.assertTrue(all(p.exists() for p in made))
             self.assertEqual(sorted(p.name for p in (ctx.state / "run-files").iterdir()),
                              sorted(p.name for p in made if p.is_dir()))

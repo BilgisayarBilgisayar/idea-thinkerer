@@ -387,6 +387,8 @@ What SPEC and the recipe left open, or what this brief changes in them. Please l
 - **SPEC 8.5:** "at least a part's width across **or** half its height up and down" (call 12); left to right "but for loops and what a part outside the board both gets and sends"; the saved names `board`, `calm`, `palace`.
 - **CLAUDE.md** (at the switch): the web page's address and what it writes.
 - **Step 49** (side chat): `flows\maps.py` as v1 has it isn't strict-mypy clean (19 places) and needs its line in `NOT_FLOWS`, or `test_types`, `test_reply` and step 31's test fail.
+- **`tests\test_claude.py`** (step 24, changed here in a commit of its own): `test_three_clashes_are_an_error_not_a_try` asked for 1.5 seconds, but two waits for the next second take 2 less where in one they began, so it failed whenever it started in the second half of a second (shown by starting it at four moments). It asks for 1.0 now.
+- **The merge of `v2-side`** is on this branch already (one conflict, in `MANIFEST.json`: both sides' lines kept). `v2` can take `v2-web` alone, or `v2-side` first.
 - **PROCESS and CATCHES:** what the trial and the checks of this brief found, below.
 
 ## What the trial found (2026-12-26, for PROCESS and CATCHES)
