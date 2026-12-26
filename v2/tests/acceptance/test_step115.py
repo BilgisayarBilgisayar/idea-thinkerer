@@ -107,7 +107,7 @@ class Who(Base):
         self.assertIsNone(self.next())
 
     def test_a_spent_week_leaves_it_owed(self):
-        """RECIPE 7.5: the build goes on from the plan as written, and the check is made up for later."""
+        """RECIPE 7.5: the build goes on from the plan as written, and the check is made up for later (and cleared once done)."""
         task = self.next()
         task.player = "gemini"
         with support.mock.patch.object(queue.quota, "quota_gate", return_value="weekly usage 99% (limit 98%)"):
@@ -117,6 +117,8 @@ class Who(Base):
         self.assertEqual(work_runs.table(item, "checks")["plan"]["by"], "owed")
         self.assertEqual([row["key"] for row in work_runs.rows(item, "owed")], ["plan"])
         self.assertIsNone(self.next())
+        checks.checked(self.ctx, self.work(), "plan", "gemini", "r2")
+        self.assertEqual(work_runs.rows(self.work().item, "owed"), [])
 
 
 class Asking(Base):

@@ -4,9 +4,11 @@ Written by the planner with the brief (RECIPE 6.2); the builder doesn't change t
 """
 import support  # noqa: F401
 
+import argparse
 import contextlib
 import subprocess
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 
 if not (support.CODE / "steps" / "41-report.md").exists():
@@ -15,8 +17,9 @@ if not (support.CODE / "steps" / "41-report.md").exists():
 from thinkerer import config  # noqa: E402
 from thinkerer.context import Context  # noqa: E402
 from thinkerer.engine import emulator, phases, trigger  # noqa: E402
+from thinkerer.engine.decide import Task  # noqa: E402
 from thinkerer.flows import form, registry, rules  # noqa: E402
-from thinkerer.store import files, journal  # noqa: E402
+from thinkerer.store import files, journal, runs  # noqa: E402
 from thinkerer.store import work as work_store  # noqa: E402
 
 
@@ -135,11 +138,63 @@ class Emulator(Base):
 
 class Around(Base):
     def test_what_is_set_up_is_taken_down_in_the_other_order(self):
-        """`Hooks.around`: entered in order, left in reverse, also when the run raises; a CantStart starts no run and is no try."""
+        """`Hooks.around`: entered in order, left in reverse, also when the run raises; a CantStart from around or setup starts no run and is no try."""
         self.assertTrue(issubclass(phases.CantStart, Exception))
-        hooks = trigger.Hooks()
-        self.assertEqual(list(hooks.around), [])
+        self.assertEqual(list(trigger.Hooks().around), [])
         self.assertIn("emulator_for", [getattr(fn, "__name__", "") for fn in registry.hooks([]).around])
+        log = []
+
+        @contextlib.contextmanager
+        def wrap(tag, fail=False):
+            log.append(("enter", tag))
+            if fail:
+                raise phases.CantStart(f"no {tag}")
+            try:
+                yield
+            finally:
+                log.append(("exit", tag))
+
+        def run_with(around, *, setup_fail=False, run_fail=False):
+            reg = phases.Registry()
+            reg.register(phases.Phase(
+                name="demo", flow="test", job=None, role="plan", cost_key="plan",
+                setup=lambda ctx, t: (_ for _ in ()).throw(phases.CantStart("no code")) if setup_fail
+                else phases.RunSetup(cwd=self.work, tools=["Read"]),
+                prompt=lambda ctx, t: "go", writable=lambda ctx, t: [], wrap_up_writable=lambda ctx, t: [],
+                settle=lambda ctx, t, r: phases.Settled(True), tries_key=lambda t: "demo:1"))
+            called = []
+
+            def claude_run(ctx, spec, cfg, **_kw):
+                called.append(1)
+                log.append("run")
+                if run_fail:
+                    raise RuntimeError("boom")
+                return phases.RunResult(run_id="20261227-000001-execute", stop="finished",
+                                        started=support.NOW, ended=support.NOW + 1)
+
+            waits = []
+            task = Task("execute", "Tuner: demo", 1.0, band=9, app="tuner", work="a-tuner", phase="demo")
+            world = trigger.World(find_claude=lambda: Path("claude.exe"), claude_run=claude_run,
+                                  online=lambda: True, last_activity=lambda ctx: None)
+            trigger.run_task(self.ctx, task, argparse.Namespace(), trigger.Hooks(registry=reg, around=around),
+                             world, self.ctx.config, None, support.NOW, waits=waits)
+            return called, waits
+
+        log.clear()
+        called, waits = run_with([lambda c, s: wrap(1), lambda c, s: wrap(2)])
+        self.assertEqual((log, called, waits), ([("enter", 1), ("enter", 2), "run", ("exit", 2), ("exit", 1)], [1], []))
+        log.clear()
+        run_with([lambda c, s: wrap(1), lambda c, s: wrap(2)], run_fail=True)
+        self.assertEqual(log, [("enter", 1), ("enter", 2), "run", ("exit", 2), ("exit", 1)])
+        runs.set_tries(self.ctx, "demo:1", 0)
+        log.clear()
+        called, waits = run_with([lambda c, s: wrap(1), lambda c, s: wrap(2, fail=True)])
+        self.assertEqual((log, called), ([("enter", 1), ("enter", 2), ("exit", 1)], []))
+        self.assertEqual((len(waits), waits[0].one_task, runs.attempts(self.ctx)), (1, True, {}))
+        log.clear()
+        called, waits = run_with([lambda c, s: wrap(1)], setup_fail=True)
+        self.assertEqual((log, called), ([], []))
+        self.assertEqual((len(waits), waits[0].one_task, runs.attempts(self.ctx)), (1, True, {}))
 
     def test_only_a_run_that_wants_it_gets_it(self):
         """`RunSpec.emulator`: false unless a phase's setup says so."""

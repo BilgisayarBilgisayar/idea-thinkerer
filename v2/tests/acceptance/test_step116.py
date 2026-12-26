@@ -14,7 +14,7 @@ from acceptance.test_step42 import PLAN as WHOLE, PROGRESS  # noqa: E402
 from thinkerer import config  # noqa: E402
 from thinkerer.context import Context  # noqa: E402
 from thinkerer.flows import guide  # noqa: E402
-from thinkerer.store import files, plans  # noqa: E402
+from thinkerer.store import files, journal, plans  # noqa: E402
 from thinkerer.store import work as work_store  # noqa: E402
 
 NOW = support.NOW
@@ -84,7 +84,7 @@ class Asking(Base):
         self.assertTrue(guide.missing(self.ctx, self.work(), whole.replace("show me the note I play", "make it purple")))
 
     def test_the_estimate_counts_the_fixes(self):
-        """RECIPE 19.3: the steps, the briefs, the checks and a third of the steps for the fixes; a Look group has no trial."""
+        """RECIPE 19.3: the steps, the briefs, the checks and a third of the steps for the fixes; a Look group has no trial; approving saves estimate and stop_at."""
         cost = self.ctx.config["costs"]
         work = self.work()
         got = guide.estimate(self.ctx.config, work.progress, work_store.parse_groups(WHOLE), forms=["page"])
@@ -92,6 +92,15 @@ class Asking(Base):
         least = steps + steps / 3 + work_store.brief_cost(cost, 2) + work_store.brief_cost(cost, 1)
         self.assertGreater(got, least)
         self.assertLess(got, least + 6 * cost["check"] + 2 * cost["trial"])
+        whole = self.whole()
+        files.write_text(self.folder / "GUIDE.md", whole)
+        files.write_json(self.folder / ".guide" / "state.json", {"approved": False, "agreed": guide.text_hash(whole)})
+        guide.approve(self.ctx, "tuner", "a-tuner", shown=guide.text_hash(whole))
+        item = self.work().item
+        self.assertAlmostEqual(item["estimate"]["approved"], got, places=2)
+        self.assertAlmostEqual(item["stop_at"], 2 * item["estimate"]["approved"], places=2)
+        journal.take_back(self.ctx, journal.actions(self.ctx)[0].id)
+        self.assertNotIn("stop_at", self.work().item)
 
 
 class Phone(Base):

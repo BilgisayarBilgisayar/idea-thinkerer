@@ -15,7 +15,7 @@ from thinkerer.engine import phases, queue  # noqa: E402
 from thinkerer.engine.decide import Task  # noqa: E402
 from thinkerer.engine.phases import RunResult, Settled  # noqa: E402
 from thinkerer.flows import build, registry, work_runs  # noqa: E402
-from thinkerer.store import apps, files, ideas  # noqa: E402
+from thinkerer.store import apps, files, ideas, timeline  # noqa: E402
 
 NOW = support.NOW
 
@@ -60,14 +60,17 @@ class Base(unittest.TestCase):
 
 class Order(Base):
     def test_only_what_the_user_approved(self):
-        """Safety: a word a run wrote into a proposal builds nothing, nor does an app that is still being made."""
+        """Safety: a word a run wrote into a proposal builds nothing, nor does an app that is still being made; a fresh UI or test approval in the timeline does."""
         self.add("tuner", "a-tuner")
+        self.add("demo", "a-demo", by_user=False)
+        timeline.append(self.ctx, {"who": "you", "kind": "decision", "text": 'Approved "a-demo".', "approves": "a-demo"},
+                        app="demo")
         self.add("radio", "a-radio", by_user=False)
         self.add("clock", "a-clock", status="REJECTED")
         self.add("lamp", "a-lamp")
         files.write_json(self.root / "projects" / "lamp" / "app.json", {"name": "lamp", "title": "Lamp", "kind": "built_here",
                                                                         "approving": {"proposal": "a-lamp"}})
-        self.assertEqual(self.names(), ["a-tuner"])
+        self.assertEqual(self.names(), ["a-tuner", "a-demo"])
 
     def test_priority_then_the_time_of_the_yes(self):
         """Q051: the lower number first and none last, then the older yes."""
