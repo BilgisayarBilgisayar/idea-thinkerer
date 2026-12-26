@@ -38,6 +38,7 @@ from .reads import (FEW_LINKS as FEW_LINKS, FEW_RULES as FEW_RULES, PRIVACY, PUB
 
 if TYPE_CHECKING:
     from ..context import Context
+    from ..engine.phases import RunSpec
 
 
 KINDS = ("commands", "internet", "sites", "tools", "never_read", "privacy", "words")
@@ -47,6 +48,10 @@ INTERNET = ("open", "packages", "none")
 DEFAULTS: dict[str, Any] = {"commands": True, "internet": "packages", "sites": [], "tools": [], "never_read": [],
                             "privacy": "normal", "words": []}
 PACKAGE_HOSTS = ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org"]
+# what building some kinds of app downloads from (v1's list, for the `extra` of `network`; step 41 takes them from here):
+# Android and Gradle, .NET, Go. They come with the package downloads only.
+BUILD_HOSTS = ["dl.google.com", "maven.google.com", "repo.maven.apache.org", "repo1.maven.org", "plugins.gradle.org",
+               "plugins-artifacts.gradle.org", "api.nuget.org", "proxy.golang.org", "sum.golang.org"]
 
 # Tools in Ubuntu an app may use: "<key>": {"label": ..., "sites": [...], "about": <for the page>, "use": <for the step
 # prompt>}. None are installed now (v1's FINDINGS, test 9).
@@ -384,10 +389,13 @@ def _save(ctx: Context, found: _Found, own: Mapping[str, Any], kind: str, before
     files.write_json(found.path, {**found.kept, "rules": dict(own), "history": [*history, entry][-MAX_HISTORY:]})
 
 
-def takes_away(kind: str, before: Any, after: Any) -> bool:
-    """Whether a run that started under `before` may do something that `after` forbids. The user's words are no lock."""
+def takes_away(kind: str, before: Any, after: Any, *, internet: str | None = None) -> bool:
+    """Whether a run that started under `before` may do something that `after` forbids. The user's words are no lock, and
+    the extra sites give nothing while the `internet` of the same rules is open (None: not known)."""
     if kind == "never_read":
         return any(item not in before for item in after)
+    if kind == "sites" and internet == "open":
+        return False
     if kind in ("sites", "tools"):
         return any(item not in after for item in before)
     if kind == "internet":
@@ -401,11 +409,12 @@ def _end_looser(ctx: Context, app: str, kind: str, was: Effective, work: str | N
     """After a change: what is running started under the rules before it, so a stricter one ends it (E36), and so does one
     that can't be read back."""
     try:
-        stricter = takes_away(kind, was.values[kind], _to_change(ctx, app, work).eff.values[kind])
+        stricter = takes_away(kind, was.values[kind], _to_change(ctx, app, work).eff.values[kind],
+                              internet=was.values["internet"])
     except (RulesUnreadable, RuleError):
         stricter = True
-    if stricter:
-        runs.stop_live(ctx, app, runs.STRICTER, work)
+    if stricter:                                    # strict anywhere is strict everywhere: every work's runs
+        runs.stop_live(ctx, app, runs.STRICTER, None if kind == "privacy" else work)
 
 
 def change(ctx: Context, app: str, kind: str, value: Any, *, work: str | None = None, by: str = "page") -> bool:
@@ -477,6 +486,27 @@ def network(eff: Effective, extra: Sequence[str] = ()) -> dict[str, Any]:
     for t in v["tools"]:
         hosts += TOOLS[t]["sites"]
     return {"allowedDomains": sorted(set(hosts)), "strictAllowlist": True}
+
+
+def beyond(ctx: Context, spec: RunSpec, app: str, work: str | None) -> str | None:
+    """Why a finished spec asks for more than the rules of the app (and this work) give now, or None: they may have become
+    stricter since it was built. Its commands, and the sites a run can reach: one with commands, or one of the other
+    families, whose own page tool goes by the same list. RulesUnreadable when the rules can't be known."""
+    # the git and status commands of an audit, each a fixed text of ours, are no commands of the app's
+    audit = bool(spec.shell_allow) and not spec.shell and not spec.ubuntu \
+        and all(rule in phases.AUDIT_SHELL_ALLOW for rule in spec.shell_allow)
+    commands = spec.shell or "Bash" in spec.tools
+    sites = spec.network.get("allowedDomains") or []
+    asked = set(sites) - {"localhost"} if commands or spec.meta.get("player") != "claude" else set()
+    if not asked and (audit or not commands):
+        return None
+    eff = _find(ctx, app, work, deny=False).eff
+    if commands and not audit and not eff.values["commands"]:
+        return f"The rules of {app} no longer let a run use commands."
+    allowed = network(eff, BUILD_HOSTS)["allowedDomains"]
+    if asked and "*" not in allowed and asked - set(allowed):
+        return f"The rules of {app} no longer let a run reach every site this one asks for."
+    return None
 
 
 def deny_rules(eff: Effective, commands: bool = False) -> list[str]:

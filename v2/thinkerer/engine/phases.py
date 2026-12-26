@@ -79,6 +79,11 @@ PLACEHOLDERS: frozenset[str] = frozenset({
 _PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
 
 
+class EveryRun(str):
+    """Why no run at all may start now, from a flow's check of one run (`trigger.Hooks.env_checks`): the pass ends there
+    instead of asking about every other task."""
+
+
 @dataclass
 class RunSpec:
     """What one Claude or agy run needs: v1's `claude_run.RunSpec` fields exactly, plus the lane."""

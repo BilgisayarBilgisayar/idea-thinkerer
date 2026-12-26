@@ -12,6 +12,7 @@ import types
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from thinkerer.context import Context
 from thinkerer.store import files, history, journal, runs, timeline
@@ -707,6 +708,24 @@ class OneWay(Base):
         for odd in ("true", 1, None, "no"):
             files.write_json(path, {**kept, "loosens_back": odd})
             self.assertFalse(journal.can_take_back(self.ctx, act.id)[0], odd)
+
+    def test_which_ones_end_what_runs(self) -> None:
+        """Group check S3: a rule that says taking it back forbids nothing leaves the runs; anything else ends them."""
+        for kind, kept, stops in (("rule", False, False), ("rule", True, True), ("rule", None, True), ("rule", "no", True),
+                                  ("rule", "false", True), ("privacy", False, True), ("message", True, False)):
+            with journal.action(self.ctx, kind, "x", [], app="demo", tightens_back=True):
+                pass
+            act = journal.actions(self.ctx)[0]
+            path = self.ctx.state / "actions" / act.id / "action.json"
+            raw = files.read_json(path, {})
+            if kept is None:
+                del raw["tightens_back"]
+            else:
+                raw["tightens_back"] = kept
+            files.write_json(path, raw)
+            with mock.patch.object(runs, "stop_live") as stop:
+                journal.take_back(self.ctx, act.id)
+            self.assertEqual(stop.called, stops, (kind, kept))
 
 
 if __name__ == "__main__":

@@ -126,6 +126,35 @@ class WhatRunsNow(Bed):
         rules.reset(self.ctx, "here", "internet")
         self.assertTrue(stop.exists())
 
+    def test_a_site_less_while_the_internet_is_open_ends_nothing(self):
+        """Group check S3: the sites are not used then; the run could and can reach them all."""
+        rules.change(self.ctx, "here", "internet", "open")
+        rules.change(self.ctx, "here", "sites", ["api.example.org"])
+        stop = self.going()
+        self.assertTrue(rules.change(self.ctx, "here", "sites", []))
+        self.assertFalse(stop.exists())
+        self.assertTrue(rules.takes_away("sites", ["a.org"], []))                  # the internet not known: a stop
+
+    def test_strict_for_one_work_ends_the_runs_of_all(self):
+        """Group check M8: strict anywhere is strict everywhere."""
+        stop = self.going(work="two")
+        self.assertTrue(rules.change(self.ctx, "here", "privacy", "strict", work="one"))
+        self.assertTrue(stop.exists())
+
+    def test_taking_back_what_forbids_nothing_leaves_the_run(self):
+        """Group check S3: rules in words, and a rule that made it stricter; a looser one taken back ends it."""
+        for lines, stopped in ((["internet: none"], False), (["never read: add *.csv"], False),
+                               (["sites: add a.org"], True), (["internet: none", "sites: add b.org"], True)):
+            self.apply("here", *lines)
+            stop = self.going()
+            journal.take_back(self.ctx, journal.actions(self.ctx)[0].id)
+            self.assertEqual(stop.exists(), stopped, lines)
+        seq = self.replied("here", "Write the tests with pytest.")
+        self.assertEqual(rule_card.apply(self.ctx, "here", rule_card.of_reply(self.ctx, "here", seq), work=None), ["words"])
+        stop = self.going()
+        journal.take_back(self.ctx, journal.actions(self.ctx)[0].id)
+        self.assertFalse(stop.exists())
+
     def test_the_card_and_taking_it_back(self):
         """A card's site taken back is a site less; one app's rule leaves a run on another app."""
         stop = self.going()
@@ -334,6 +363,20 @@ class Applying(Bed):
         self.assertNotIn("commands", apps.settings_of(self.ctx, "yours"))
         (act,) = journal.actions(self.ctx)
         self.assertTrue(act.loosens_back)
+
+    def test_a_strict_line_finishes_a_switch_that_stopped_halfway(self):
+        """Group check M7: "it is already so" isn't all of it while the switch left something undone."""
+        real = files.write_bytes
+
+        def write(path, data):
+            if path.name == "rules.json":
+                raise OSError("full")
+            return real(path, data)
+
+        with mock.patch.object(files, "write_bytes", write), self.assertRaises(OSError):
+            self.apply("yours", "privacy: strict")
+        self.assertEqual(self.apply("yours", "privacy: strict"), ["privacy"])
+        self.assertEqual(self.apply("yours", "privacy: strict"), [])
 
     def test_only_privacy_makes_an_action_one_way(self):
         """E31: another tightening can be taken back at once."""

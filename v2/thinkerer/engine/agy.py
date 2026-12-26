@@ -977,6 +977,7 @@ def run(ctx: Context, spec: RunSpec, cfg: Mapping[str, Any], *, before: dict[str
             "model": model, "effort": spec.effort, "pid": proc.pid,
             "player": player, "max_thinking_tokens": lim.max_thinking_tokens, "lane": spec.lane})
         why = still() if still is not None else None
+        why = claude.asked_to_stop(rf) if why is None else why
         if why is None:
             threads.append(threading.Thread(target=claude.feed, args=(proc, prompt), daemon=True))
         else:
@@ -1033,6 +1034,8 @@ def run(ctx: Context, spec: RunSpec, cfg: Mapping[str, Any], *, before: dict[str
         for thread in threads:
             thread.join(timeout=10)
         runs.clear_current(ctx, spec.lane, run_id)
+        with lock:
+            w.stop = claude.stopped_late(rf, w.stop)
     finally:
         if threads[0].ident is None:
             log.close()                             # the reader never started: nobody else will

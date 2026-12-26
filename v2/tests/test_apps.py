@@ -138,6 +138,16 @@ class SetProjectValue(unittest.TestCase):
                 apps.set_project_value(ctx, "odd", "bad key", "red")
             self.assertEqual(toml_file(ctx).read_bytes(), before)
 
+    def test_a_comment_after_a_value_that_holds_a_hash_is_kept(self):
+        """F002 (group check N1): the comment begins at the first `#` with a whole value before it."""
+        with support.temp_root() as root:
+            files.write_text(root / "projects.toml", "[projects.a]\npath = 'C:/c#/x'  # my C# work\n")
+            ctx = Context(data=root, code=support.CODE, config={}, settings={}, projects={}, clock=support.fixed_clock())
+            apps.set_project_value(ctx, "a", "path", "C:/new#/x")
+            text = (root / "projects.toml").read_text(encoding="utf-8")
+            self.assertIn("# my C# work", text)
+            self.assertEqual(apps.read_projects(ctx)["a"], {"path": "C:/new#/x"})
+
     def test_a_comment_after_a_value_that_is_not_one_is_not_kept(self):
         """F002: a `#` inside a string isn't a comment: the line is replaced whole."""
         with support.temp_root() as base:

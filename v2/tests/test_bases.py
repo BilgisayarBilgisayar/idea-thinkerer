@@ -210,6 +210,24 @@ class SharedStart(Fixture):
         self.assertEqual((len(self.specs), base["id"], base["deny"][-1]), (2, sid(2), "Read(old/**)"))
         self.assertFalse(self.has(sid(1)))
 
+    def test_strict_pressed_as_the_run_ends_drops_the_base(self) -> None:
+        """X054: the switch looked for a shared start before this one was saved, so it is dropped here, transcript too."""
+        rules = work_store.work_dir(self.ctx, "demo", "w1").parents[1] / "rules.json"
+        for before, after, kept in ((None, "strict", False), ("normal", "strict", False), ("strict", "strict", True)):
+            with self.subTest(before=before):
+                self.specs.clear()
+                files.write_json(rules, {"rules": {"privacy": before} if before else {}})
+
+                def pressed(spec: RunSpec, after: str = after) -> RunResult:
+                    result = self.fake_run(spec)
+                    files.write_json(rules, {"rules": {"privacy": after}})
+                    return result
+
+                base, record = bases.step_base(self.ctx, self.task(2), self.load(), self.step_spec(), BRIEF, self.cfg,
+                                               run=pressed, now=time.time(), git=self.git, roots=self.roots)
+                self.assertIsNotNone(record)
+                self.assertEqual((base is not None, "base_session" in self.item(), self.has(sid(self.count))), (kept,) * 3)
+
     def test_later_steps_copy_the_same_base(self) -> None:
         """R044: the saved base is reused while its cache lives, with no new run and no record."""
         first, _ = self.step_base()

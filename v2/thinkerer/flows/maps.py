@@ -717,11 +717,11 @@ def _path(text: str) -> str:
 
 def code_units(code: list[str], scopes: Iterable[str]) -> list[str]:
     """The audit units (scopes, "a/b") that cover a part's code paths: a unit inside one of its paths,
-    or one that holds a path."""
+    or one that holds a path (the whole app holds every one)."""
     units = [(s, _path(s)) for s in scopes]
     out: list[str] = []
     for c in (_path(c) for c in code if c):
         for given, s in units:
-            if given not in out and (s == c or s.startswith(c + "/") or c.startswith(s + "/") or not c):
+            if given not in out and (s == c or s.startswith(c + "/") or c.startswith(s + "/") or not c or not s):
                 out.append(given)
     return out

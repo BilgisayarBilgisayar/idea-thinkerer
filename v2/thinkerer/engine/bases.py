@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..config import Config
-from ..store import runs, work as work_store
+from ..store import apps, runs, work as work_store
 from ..store.files import read_text
 from ..store.runs import LATEST, RunRecord
 from ..store.work import Work
@@ -284,6 +284,7 @@ def step_base(ctx: Context, task: Task, work: Work, spec: RunSpec, brief: str, c
         persist=True, resume=None, shell=False, lane="main",
         meta={"title": title, "app": work.app, "work": work.id, "phase": "base", "step": first, "brief": brief,
               "cost_key": "base", "player": "claude"})
+    privacy = apps.settings_of(ctx, work.app).get("privacy")
     res = run(base_spec)
     ok = (res.stop == "finished" and res.exit_code == 0 and bool(res.session_id)
           and bool(activity.saved_transcripts(ctx, res.session_id, roots)))
@@ -298,6 +299,9 @@ def step_base(ctx: Context, task: Task, work: Work, spec: RunSpec, brief: str, c
         if spec.deny:
             base["deny"] = list(spec.deny)
         work_store.update_item(ctx, work.app, work.id, {BASE_KEY: base})
+        if apps.settings_of(ctx, work.app).get("privacy") != privacy:       # Strict on, pressed as the run ended, found none
+            _drop(ctx, work, base, roots)
+            base = None
     elif res.session_id:
         activity.drop_transcript(ctx, res.session_id, roots)
     why = "" if ok else ("cut short; the step waits for the next pass" if not res.stop.startswith("finished")

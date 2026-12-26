@@ -287,6 +287,18 @@ class Guard(Bed):
             why = self.no(self.spec(), "checked")
         self.assertNotIn("secret-name", why)
 
+    def test_which_nos_are_for_every_run(self):
+        """Group check S1: what no run gets past is said once, and a no about one app isn't one of them."""
+        with mock.patch.object(reads, "_your_folders", side_effect=OSError("x")):
+            self.assertIsInstance(reads.guard(self.ctx, self.spec()), phases.EveryRun)
+        self.assertNotIsInstance(reads.guard(self.ctx, self.on(deny=[])), phases.EveryRun)
+        self.assertNotIsInstance(reads.guard(self.ctx, self.spec(cwd=self.data)), phases.EveryRun)
+        kept = files.read_text(self.data / "projects.toml")
+        self.section("odd", "path = 'not-whole'\n")
+        self.assertIsInstance(reads.guard(self.ctx, self.spec()), phases.EveryRun)
+        files.write_text(self.data / "projects.toml", kept + "[projects")
+        self.assertIsInstance(reads.guard(self.ctx, self.spec()), phases.EveryRun)
+
     def test_an_otherwise_right_spec_starts(self):
         """X024: the fixtures below say yes before anything is wrong."""
         self.ok(self.on())
@@ -635,6 +647,175 @@ class Guard(Bed):
         self.file(self.hush / "secret-name.csv")
         for spec in (self.on(), self.spec(cwd=self.yours / "demo" / "secret-name")):
             self.assertNotIn("secret-name", self.no(spec))
+
+
+class GroupCheck(Bed):
+    """M4, M5 and M6 of G5's group check: what `guard` asks beside the folders' data."""
+
+    def normal(self, *deny: str) -> Path:
+        """demo with the rules `deny`, one work with files never read; its records."""
+        files.write_text(self.data / "projects.toml", "")
+        self.section("demo", f"path = '{self.yours / 'demo'}'\nextra_deny = {list(deny)}\n".replace("'Read", '"Read')
+                     .replace(")'", ')"'))
+        self.work("demo", "w1", never_read=["secret.csv"])
+        return self.data / "projects" / "demo"
+
+    def test_the_records_bring_the_rules_of_every_work(self):
+        """M4: the records (or their work folder) given whole: each work's never_read, and the app's anchored rules in the
+        code folders, those still to come too."""
+        records = self.normal("Read(/raw_data/**)")
+        for given in (records, records / "work"):
+            base = claude.rule_path(records)
+            spec = self.on("demo", cwd=self.data / "state" / "run", add_dirs=[given])
+            self.ok(spec)
+            wanted = ["Read(**/secret.csv)", f"Read({base}/work/w1/repo/**/secret.csv)",
+                      f"Read({base}/work/w1/repo/raw_data/**)", f"Read({base}/work/*/app/raw_data/**)",
+                      f"Read({base}/work/requests/raw_data/**)"]
+            for rule in wanted:
+                with self.subTest(rule, given=given.name):
+                    self.assertIn(rule, spec.deny)
+                    self.no(replace(spec, deny=[r for r in spec.deny if r != rule]), "lacks")
+
+    def test_a_folder_of_one_work_brings_its_rules(self):
+        """M4: the path says which work it is, when the run doesn't; a path it may write says it too."""
+        repo = self.normal() / "work" / "w1" / "repo"
+        repo.mkdir()
+        spec = self.on("demo", cwd=repo)
+        self.ok(spec)
+        for rule in ("Read(**/secret.csv)", f"Read({claude.rule_path(repo)}/**/secret.csv)"):
+            self.assertIn(rule, spec.deny)
+            self.no(replace(spec, deny=[r for r in spec.deny if r != rule]), "lacks")
+        writes = self.on("demo", writable=[str(repo / "main.py")])
+        self.no(writes, "lacks")
+        self.ok(replace(writes, deny=reads.run_deny(self.ctx, "demo", "w1", commands=False)))
+
+    def test_a_reply_has_all_of_it(self):
+        """M4: what the guard asks for the records is no more than a reply is given, for a strict app and a normal one."""
+        self.normal("Read(/raw_data/**)", "Read(*.csv)")
+        self.section("hush", 'privacy = "strict"\nextra_deny = ["Read(*.csv)", "Read(/raw/**)"]\n')
+        self.work(never_read=["notes/"])
+        self.file(self.work() / "repo" / "a.csv")
+        if os.name == "nt":
+            junction(self.data / "projects" / "hush" / "shortcut", self.yours / "hush")
+            junction(self.data / "projects" / "hush" / "attachments" / "far", self.root / "away")
+        for app in ("demo", "hush"):
+            given, deny = reads.reply_reads(self.ctx, app)
+            self.assertEqual(len(given), 2)
+            self.ok(self.spec(add_dirs=given, deny=deny, meta={"player": "claude", "app": app}))
+
+    @unittest.skipUnless(os.name == "nt", "junctions are Windows'")
+    def test_a_link_anywhere_in_a_strict_apps_records(self):
+        """M4: also outside the work folders; closed by a rule for it or a folder around it, it is fine without a shell."""
+        records = self.data / "projects" / "hush"
+        link = records / "attachments" / "shortcut"
+        junction(link, self.yours / "hush")
+        spec = self.about(add_dirs=[records])
+        self.no(spec, "a link")
+        for place in (link, link.parent):
+            closed = [*spec.deny, *(f"Read({form}/**)" for form in reads._forms(place)[:1])]
+            self.ok(replace(spec, deny=closed))
+        shell = self.about(add_dirs=[records], tools=["Read", "Bash"])
+        self.no(replace(shell, deny=[*shell.deny, *closed]), "a link")
+        self.no(self.about(add_dirs=[link.parent]), "a link")
+        junction(records / "far", self.root / "elsewhere")
+        self.no(self.about(add_dirs=[records / "far"]), "a link")                       # the folder given is one itself
+        os.rmdir(records / "far")
+        junction(self.data / "projects" / "demo" / "shortcut", self.root / "away")
+        self.ok(self.about("demo", add_dirs=[self.data / "projects" / "demo"]))          # a normal app
+        os.rmdir(link)
+        junction(link, records / "proposals")                 # it stays in the records, where no rule reaches
+        files.write_text(self.data / "projects.toml", "")
+        self.section("hush", 'privacy = "strict"\nextra_deny = ["Read(/raw/**)"]\n')
+        self.ok(self.about(add_dirs=[records]))
+
+    @unittest.skipUnless(os.name == "nt", "junctions are Windows'")
+    def test_a_link_in_what_the_user_attached(self):
+        """M4: the files there don't count, a link does, however deep."""
+        kept = self.data / "ideas" / "attachments" / "an-idea"
+        self.file(kept / "sub" / "a.csv")
+        self.ok(self.about(cwd=self.data / "ideas"))
+        junction(kept / "sub" / "shortcut", self.yours / "hush")
+        self.no(self.about(cwd=self.data / "ideas"), "a link")
+
+    @unittest.skipUnless(os.name == "nt", "junctions are Windows'")
+    def test_a_link_out_of_the_folders_of_another_family(self):
+        """Whether its program follows a link isn't known; Claude Code refuses one that leads out of its folders."""
+        ideas_, link = self.data / "ideas", self.data / "ideas" / "sub" / "shortcut"
+        other = {"player": "gemini"}
+        self.ok(self.spec(cwd=ideas_, meta=other))
+        for target, fine in ((self.data / "projects" / "hush", False), (self.yours / "demo", False),
+                             (self.yours, False), (ideas_ / "proposals", True), (self.root / "elsewhere", True)):
+            with self.subTest(target.name):
+                junction(link, target)
+                spec = self.spec(cwd=ideas_, meta=other)
+                if fine:
+                    self.ok(spec)
+                else:
+                    self.no(spec, "a link")
+                self.ok(self.spec(cwd=ideas_, meta={"player": "claude"}))
+                os.rmdir(link)
+        junction(link, self.ctx.copies / "demo")                                    # to a folder it is given anyway
+        self.ok(self.on("demo", cwd=ideas_, add_dirs=[self.ctx.copies / "demo"], meta={**other, "app": "demo"}))
+        self.no(self.spec(cwd=ideas_, meta=other), "a link")
+
+    def test_the_programs_talks_and_drawings(self):
+        """M6: no data of a strict app where the program keeps them; one of the same kind anywhere else in ideas\\ is."""
+        files.write_text(self.data / "projects.toml", "")
+        self.section("hush", 'privacy = "strict"\nextra_deny = ["Read(*.jsonl)", "Read(*.png)"]\n')
+        ideas_ = self.data / "ideas"
+        self.file(ideas_ / "timelines" / "an-idea.jsonl")
+        self.file(ideas_ / "wishes" / "an-idea" / "a.png")
+        self.ok(self.about(cwd=ideas_))
+        self.ok(self.about(writable=[str(ideas_ / "wishes" / "an-idea" / "b.png")]))
+        for where in ("a.jsonl", "timelines/a.png", "timelines/deep/a.jsonl", "wishes/a.png", "wishes/x/a.jsonl",
+                      "wishes/x/y/a.png", "proposals/a.png"):
+            with self.subTest(where):
+                self.no(self.about(writable=[str(ideas_ / where)]), "data")
+                made = self.file(ideas_ / where)
+                self.no(self.about(cwd=ideas_), "data")
+                made.unlink()
+
+    def test_rules_that_became_stricter_since_the_spec_was_built(self):
+        """M5: commands, the internet and the sites as they are now, for a run with commands."""
+        for kind, value in (("commands", False), ("internet", "none"), ("sites", [])):
+            with self.subTest(kind):
+                for where in (None, "one"):
+                    self.work("demo", "one")
+                    rules.change(self.ctx, "demo", "sites", ["api.example.org"], work=where)
+                    network = rules.network(rules.effective(self.ctx, "demo", "one"), rules.BUILD_HOSTS)
+                    spec = self.on("demo", tools=["Read", "Bash"], shell=True, ubuntu=True, network=network,
+                                   meta={"player": "claude", "app": "demo", "work": "one"})
+                    self.ok(spec)
+                    rules.change(self.ctx, "demo", kind, value, work=where)
+                    self.no(spec, "no longer")
+                    for name in (kind, "sites"):
+                        rules.reset(self.ctx, "demo", name, work=where)
+
+    def test_the_open_internet_taken_away(self):
+        """M5: a run with every site after the app got package downloads only."""
+        rules.change(self.ctx, "demo", "internet", "open")
+        spec = self.on("demo", tools=["Read", "Bash"], network={"allowedDomains": ["*"]})
+        self.ok(spec)
+        rules.change(self.ctx, "demo", "internet", "packages")
+        self.no(spec, "no longer")
+
+    def test_what_an_ordinary_run_has(self):
+        """M5: the hosts of what the app becomes, an address on this PC, an audit's own commands while commands are off,
+        and a family whose page tool goes by the same list."""
+        shell = {"tools": ["Read", "Bash"], "shell": True}
+        packages = rules.network(rules.effective(self.ctx, "demo"), rules.BUILD_HOSTS)
+        self.ok(self.on("demo", network=packages, **shell))
+        self.ok(self.on("demo", network={"allowedDomains": ["localhost"]}, **shell))
+        self.no(self.on("demo", network={"allowedDomains": ["elsewhere.example.org"]}, **shell), "every site")
+        other = {"player": "gemini", "app": "demo"}
+        self.ok(self.on("demo", network=packages, meta=other))
+        self.no(self.on("demo", network={"allowedDomains": ["elsewhere.example.org"]}, meta=other), "every site")
+        rules.change(self.ctx, "demo", "commands", False)
+        audit = {"tools": ["Read", "Bash"], "shell_allow": phases.AUDIT_SHELL_ALLOW}
+        self.ok(self.on("demo", **audit))
+        self.no(self.on("demo", **{**audit, "shell_allow": [*phases.AUDIT_SHELL_ALLOW, "make .*"]}), "commands")
+        self.no(self.on("demo", tools=["Read", "Bash"]), "commands")
+        self.ok(self.on("demo"))
 
 
 class EveryRun(Bed):

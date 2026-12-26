@@ -309,7 +309,7 @@ def _expected(value: Any) -> Any:
 def _read_file(ctx: "Context") -> tuple[str, str, bool]:
     """(text without BOM, its line end, had a BOM); AppError when the file isn't there or isn't UTF-8."""
     try:
-        raw = _toml_path(ctx).read_bytes().decode("utf-8")
+        raw = files.read_bytes(_toml_path(ctx)).decode("utf-8")
     except FileNotFoundError:
         raise AppError("projects.toml isn't there.") from None
     except (OSError, UnicodeDecodeError) as err:
@@ -378,13 +378,8 @@ def _set_line(lines: list[str], start: int, key: str, value: Any) -> None:
                 stop += 1
         old = lines[at]
         comment = ""
-        if stop == at and "#" in old:                      # keep its comment, if it's really one
-            head, _, tail = old.partition("#")
-            try:
-                tomllib.loads(head)
-                comment = " " * max(1, len(head) - len(new)) + "#" + tail
-            except tomllib.TOMLDecodeError:
-                pass
+        if stop == at and (cut := _comment_at(old)) is not None:            # its comment stays
+            comment = " " * max(1, cut - len(new)) + old[cut:]
         lines[at:stop + 1] = [new + comment]
 
 

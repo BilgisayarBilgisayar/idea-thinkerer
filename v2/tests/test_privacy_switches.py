@@ -1,6 +1,7 @@
 """The switches on About (G5 brief, step 40): what each writes, in what order, and what it does to a run that is going."""
 import support  # noqa: F401
 
+import contextlib
 import os
 import subprocess
 import sys
@@ -350,7 +351,92 @@ class On(Bed):
         self.assertEqual(self.settings("here")["privacy"], "strict")
 
 
+    def test_pressed_again_it_finishes_what_stopped_halfway(self):
+        """Group check M7: whichever write or stop failed, the second press does the rest, and the third is nothing."""
+        for app, writes in (("here", 5), ("yours", 6)):
+            for at in range(1, writes + 1):
+                with self.subTest(app=app, at=at):
+                    self.setUp()
+                    self.set(app, "allow_gemini", True)
+                    stop = self.running(app)
+                    with self.failing(at), self.assertRaises(OSError):
+                        self.strict(app)
+                    if stop.is_file():
+                        stop.unlink()
+                    with mock.patch.object(activity, "drop_transcript"):
+                        self.assertIn("privacy", self.strict(app))
+                    own = self.settings(app)
+                    self.assertEqual((own["privacy"], own["allow_gemini"]), ("strict", False))
+                    self.assertEqual(self.json(app, "work", "one", "rules.json")["rules"], {"internet": "packages"})
+                    self.assertNotIn("base_session", self.json(app, "work", "one", "item.json"))
+                    self.assertEqual(self.json(app, "app.json").get("refresh_copy"), True if app == "yours" else None)
+                    self.assertTrue(stop.is_file())
+                    self.assertEqual(self.json(app, "rules.json")["history"][-1]["to"], "strict")
+                    self.assertEqual(self.strict(app), [])
+
+    def test_a_stop_that_failed_is_tried_again(self):
+        """Group check M7: the history says it is done only when every run was asked to stop."""
+        stop = self.running("yours")
+        with mock.patch.object(runs, "stop_live", side_effect=OSError("full")), self.assertRaises(OSError):
+            self.strict("yours")
+        self.assertFalse(stop.is_file())
+        self.assertIn("privacy", self.strict("yours"))
+        self.assertTrue(stop.is_file())
+        self.assertEqual(self.strict("yours"), [])
+
+    def test_two_presses_at_once(self):
+        """Group check S2: the one that waited finds nothing to change: no second action, entry or stop."""
+        for app in ("here", "yours"):
+            real, first = privacy.reads._lock, [True]
+
+            def lock(ctx, name, app=app, real=real, first=first):
+                if first.pop() if first else False:
+                    privacy.set_switch(Context(data=ctx.data, code=ctx.code, config=ctx.config, settings={},
+                                               projects=ctx.projects, clock=ctx.clock), app, "strict", True)
+                    self.running(app)
+                return real(ctx, name)
+
+            with mock.patch.object(privacy.reads, "_lock", lock), \
+                    mock.patch.object(journal, "action", self.unlocked(journal.action)):
+                self.assertEqual(self.strict(app), [], app)
+            self.assertEqual(len([a for a in journal.actions(self.ctx) if a.app == app]), 1, app)
+            self.assertEqual(len(timeline.read(self.ctx, app=app)), 1, app)
+            self.assertFalse((self.ctx.state / "run-files" / "r1" / "stop").exists(), app)
+
+    def unlocked(self, real):
+        """The journal's own lock taken for nobody, so that one press can come between another's two looks."""
+        def action(ctx, *args, **kw):
+            return real(mock.Mock(wraps=ctx, data=ctx.data, state=ctx.state, clock=ctx.clock, log=ctx.log,
+                                  lock=lambda *_a, **_k: contextlib.nullcontext()), *args, **kw)
+
+        return action
+
+
 class Off(Bed):
+    def junction(self, link, target):
+        target.mkdir()
+        if os.name != "nt" or subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)],
+                                             capture_output=True).returncode:
+            self.skipTest("no junctions here")
+
+    def test_a_work_link_that_leads_nowhere_keeps_strict_on(self):
+        """Group check M2: every run of the app is held while it is so (its rules can't be known), and the switch reads it
+        the same way: refused, with nothing written; the link may come back and say strict."""
+        for app, link in (("here", "work/far"), ("yours", "work")):
+            with self.subTest(link):
+                self.strict(app)
+                records = self.root / "projects" / app
+                if link == "work":
+                    (records / "work").rename(records / "worked")
+                self.junction(records / link, self.root / f"gone-{app}")
+                (self.root / f"gone-{app}").rmdir()
+                talk, kept = timeline.read(self.ctx, app=app), self.json(app, "rules.json")
+                with self.assertRaises(rules.RuleError):
+                    self.on(app, "strict", False)
+                self.assertEqual(self.settings(app)["privacy"], "strict")
+                self.assertEqual((timeline.read(self.ctx, app=app), self.json(app, "rules.json")), (talk, kept))
+                os.rmdir(records / link)
+
     def test_every_place_and_the_apps_own_last(self):
         """E36, X033: privacy goes out of the works and out of a registered app's rules.json; the app's own says
         normal."""
@@ -437,6 +523,20 @@ class Gemini(Bed):
                 self.assertTrue(stop.is_file())
                 stop.unlink()
                 runs.current_path(self.ctx, "main").unlink()
+
+    def test_off_pressed_again_asks_the_run_again(self):
+        """The run couldn't be asked to stop: the setting is off by then, and a second press asks it once more."""
+        for switch in ("allow_gemini", "gemini_checks"):
+            self.strict("yours")
+            self.on("yours", switch)
+            stop = self.running("yours", switch)
+            with mock.patch.object(runs, "stop_live", side_effect=OSError("full")), self.assertRaises(OSError):
+                privacy.set_switch(self.ctx, "yours", switch, False)
+            self.assertEqual((self.settings("yours")[switch], stop.is_file()), (False, False))
+            before = len(journal.actions(self.ctx))
+            self.assertEqual(privacy.set_switch(self.ctx, "yours", switch, False), [])
+            self.assertEqual((stop.is_file(), len(journal.actions(self.ctx))), (True, before))
+            runs.current_path(self.ctx, "main").unlink()
 
     def test_off_stops_the_run_even_if_the_history_fails(self):
         """E36: the setting is what counts; what runs is stopped."""
@@ -548,6 +648,22 @@ class History(Bed):
 
 
 class Items(Bed):
+    def test_a_shared_start_saved_after_the_first_look(self):
+        """X054: it was looked for before the app was strict; it is looked for again after that."""
+        folder = self.root / "projects" / "here" / "work" / "one"
+        files.write_json(folder / "item.json", {"id": "one", "app": "here"})
+        real = privacy._set
+
+        def then_saved(ctx, *args, **kw):
+            real(ctx, *args, **kw)
+            work_store.update_item(ctx, "here", "one", {"base_session": {"id": "s"}})
+
+        with mock.patch.object(privacy, "_set", then_saved), \
+                mock.patch.object(privacy.activity, "drop_transcript") as dropped:
+            self.strict("here")
+        self.assertNotIn("base_session", work_store.load_item(folder))
+        self.assertEqual(dropped.call_args.args[1], "s")
+
     def test_an_item_that_cant_be_read_is_left(self):
         """X054: the switch goes on."""
         files.write_text(self.root / "projects" / "here" / "work" / "one" / "item.json", "{broken")

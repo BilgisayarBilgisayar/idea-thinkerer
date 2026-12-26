@@ -9,6 +9,9 @@ ends in the same files. A proposal about an app gets its work in that app, and i
 A new app whose proposal or idea's conversation names a strict app starts strict, before anything is copied into it; no
 new app is approved while `projects.toml` can't be read, since which apps are private isn't known then.
 
+A mark in `state\\` (no run writes there) says that a work is being made; the next pass finishes what a power cut left of
+it, and the next decision about the same proposal takes it away first (`_settle`).
+
 A run never decides: `finish` carries out a `Status: APPROVED` it finds in a file only when the newest decision noted
 for that proposal is the user's approval, and sets any other back to PROPOSED.
 """
@@ -47,6 +50,8 @@ NO_NOTE = "Write what should change: the revision works from your note."
 NAME_TRIES = 5
 SHOWN_IN_LABEL = 60
 STEM = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}")      # what a lock, a timeline and a folder can all be named
+HALF = "approval.json"                         # state\approval.json: the approval into an app that is being written (`_Half`)
+HALF_LEFT = "An approval that was cut short is still being put right; try again in a moment."
 MAKING = "making"                              # state\making\: a code folder until it is whole; no run reads there
 GIT_TIMEOUT = 600.0
 # Installed packages and caches, never part of a work's history (v1's lab.PACKAGE_EXCLUDES, with buildenv.CACHE). What
@@ -79,6 +84,18 @@ class _Marker:
     at: float
     copied: bool = False            # everything is in the app: what is left is the link and the originals
     strict_from: list[str] = field(default_factory=list)        # the strict apps its words name
+
+
+@dataclass(frozen=True)
+class _Half:
+    """`state\\approval.json`: an approval into an app that has begun and hasn't ended, and what was there before it."""
+    app: str
+    stem: str
+    key: str
+    note: str
+    made: bool                      # the work's folder is this approval's own
+    item: bool                      # ... or was there, with its item.json
+    after: int                      # the newest entry of the app's conversation then
 
 
 # ---- small things -----------------------------------------------------------------------------
@@ -448,11 +465,104 @@ def _approve_new(ctx: Context, found: ideas.Proposal, note: str, forms: Sequence
     return name
 
 
-def _into_app(ctx: Context, p: ideas.Proposal, key: str, note: str, act: journal.Action | None) -> list[Path]:
+def _begun(ctx: Context) -> _Half | None:
+    """The approval that was cut short, or None. A mark that can't be read is dropped, with a warning."""
+    path = ctx.state / HALF
+    if not path.exists():
+        return None
+    try:
+        half = _Half(**json.loads(files.read_bytes(path).decode("utf-8")))
+        kinds = {"made": bool, "item": bool, "after": int}
+        if all(type(value) is kinds.get(name, str) for name, value in asdict(half).items()) \
+                and STEM.fullmatch(half.stem) and STEM.fullmatch(half.key):
+            return half
+    except (TypeError, ValueError, RecursionError):
+        pass
+    ctx.log.warning("%s can't be read, so what an approval that was cut short left isn't known", HALF)
+    files.unlink(path)
+    return None
+
+
+def _undo(ctx: Context, half: _Half) -> bool:
+    """Take away what an approval into an app made before its status said so; False, and the mark stays, when not all
+    of it could be."""
+    try:
+        folder = work_store.work_dir(ctx, half.app, half.stem)
+        if half.made:
+            _remove_folder(folder)
+        elif not half.item:
+            files.unlink(folder / work_store.ITEM)
+        seqs = {int(e["seq"]) for e in timeline.read(ctx, app=half.app)
+                if e.get("approves") == half.stem and int(e["seq"]) > half.after}
+        if seqs:
+            timeline.remove(ctx, seqs, app=half.app)
+        files.unlink(ctx.state / HALF)
+    except (OSError, ValueError, apps.AppError, files.Locked) as err:
+        ctx.log.warning("what an approval in %s left was not all removed (%s)", half.app, type(err).__name__)
+        return False
+    return True
+
+
+def _has_all(dest: Path, source: Path) -> bool:
+    """Whether every file attached in `source` is in `dest` too, the same."""
+    if _is_link(source) or not source.is_dir():
+        return True
+    for file in _inside(source)[0]:
+        copy = dest / file.relative_to(source)
+        if file.name not in (attachments.INDEX, attachments.NOTES) \
+                and not (copy.is_file() and copy.read_bytes() == file.read_bytes()):
+            return False
+    return True
+
+
+def _settle(ctx: Context, deciding: str | None = None) -> list[str]:
+    """An approval into an app that a power cut or a kill stopped (its mark is still there): finished, as a new app's is.
+    The user decides about the proposal `deciding` now, so what was begun for that one is taken away instead."""
+    if not (ctx.state / HALF).exists():
+        return []
+    with ctx.lock("journal", timeout=journal.LOCK_TIMEOUT):
+        half = _begun(ctx)
+        if half is None:
+            return []
+        p = next((q for q in ideas.load_proposals(ctx) if q.app == half.app and q.stem == half.stem), None)
+        if p is not None and p.status == "APPROVED":            # only the second copies of the attachments were left
+            folder = work_store.work_dir(ctx, half.app, half.stem)
+            sources = _sources(ctx, half.stem, half.key)
+            if not all(_has_all(folder / attachments.ATTACH, source) for source in sources):
+                ctx.log.warning("%s: what is attached in ideas isn't all in its work, so it stays there", p.name)
+                sources = []
+            written = _drop_sources(ctx, p, sources)
+            files.unlink(ctx.state / HALF)
+        elif p is not None and p.status in APPROVABLE and half.stem != deciding:
+            written = _into_app(ctx, p, half.key, half.note, None, half)
+        else:
+            _undo(ctx, half)
+            return []
+        _commit(ctx, f"Approve: {p.title}", written)
+        return [f"{p.name}: its approval was cut short; it is finished now, in {half.app}"]
+
+
+def _drop_sources(ctx: Context, p: ideas.Proposal, sources: Sequence[Path]) -> list[Path]:
+    """The originals of the attachments an approved work has now; the paths the whole approval wrote."""
+    assert p.app is not None
+    for source in sources:                  # approved: what can't be removed now is only a second copy
+        try:
+            _remove_attachments(ctx, source)
+        except (OSError, files.Locked) as err:
+            ctx.log.warning("the attachments of %s were not removed from ideas (%s)", p.name, type(err).__name__)
+    return [ideas.proposal_path(ctx, p.stem, p.app), work_store.work_dir(ctx, p.app, p.stem),
+            timeline.path(ctx, app=p.app), *sources]
+
+
+def _into_app(ctx: Context, p: ideas.Proposal, key: str, note: str, act: journal.Action | None,
+              begun: _Half | None = None) -> list[Path]:
     """Approve a proposal about an app: its work first, its status last; the paths written. What was made is removed
-    again when it can't be finished. An audit setup gets no work: the audits read its status."""
+    again when it can't be finished. An audit setup gets no work: the audits read its status. `begun`: the mark of an
+    approval that was cut short, to go on from."""
     app, stem = p.app, p.stem
     assert app is not None
+    if begun is None and (ctx.state / HALF).exists():       # another one, which `_settle` couldn't end
+        raise ideas.IdeaError(HALF_LEFT)
     path = ideas.proposal_path(ctx, stem, app)
     day = _day(ctx)
     text, newline = files.read_doc(path)
@@ -460,26 +570,23 @@ def _into_app(ctx: Context, p: ideas.Proposal, key: str, note: str, act: journal
     setup = p.kind == ideas.SETUP_KIND
     sources = [] if setup else _sources(ctx, stem, key)
     folder = work_store.work_dir(ctx, app, stem)
-    made = not folder.exists()
-    seq = None
+    half = begun or _Half(app, stem, key, note, not folder.exists(), (folder / work_store.ITEM).exists(),
+                          max((int(e["seq"]) for e in timeline.read(ctx, app=app)), default=0))
+    files.write_json(ctx.state / HALF, asdict(half))        # before the first write, and gone after the last
     try:
         if not setup:
             _work(ctx, app, stem, approved, newline, "repo", ctx.clock(), None, sources)
-        seq = _entry(ctx, app, stem, p.title, note, act)
+        _entry(ctx, app, stem, p.title, note, act)
         rewrite(ctx, path, lambda t: ideas.decide(t, "APPROVED", note, day))
     except BaseException:
-        with contextlib.suppress(OSError, ValueError, files.Locked):
-            if made:
-                _remove_folder(folder)
-            if seq is not None:
-                timeline.remove(ctx, {seq}, app=app)
+        _undo(ctx, half)
         raise
-    for source in sources:                  # approved: what can't be removed now is only a second copy
-        try:
-            _remove_attachments(ctx, source)
-        except (OSError, files.Locked) as err:
-            ctx.log.warning("the attachments of %s were not removed from ideas (%s)", p.name, type(err).__name__)
-    return [path, folder, timeline.path(ctx, app=app), *sources]
+    written = _drop_sources(ctx, p, sources)
+    try:
+        files.unlink(ctx.state / HALF)
+    except OSError as err:                                  # the next pass finds nothing left to do, and drops it
+        ctx.log.warning("the mark of an approval was not removed (%s)", type(err).__name__)
+    return written
 
 
 def _approve_in_app(ctx: Context, found: ideas.Proposal, note: str) -> str:
@@ -508,6 +615,7 @@ def approve(ctx: Context, stem: str, *, note: str = "", forms: Sequence[str] | N
     if forms is not None and (not forms or any(f not in BECOMES for f in forms)):
         raise ideas.IdeaError("An app becomes a page, a Windows program or an Android app.")
     chosen = None if forms is None else list(dict.fromkeys(forms))
+    _settle(ctx, stem)
     for _ in range(NAME_TRIES):
         found = _waiting(ctx, stem, APPROVABLE)
         if found.app is not None:
@@ -522,6 +630,7 @@ def approve(ctx: Context, stem: str, *, note: str = "", forms: Sequence[str] | N
 def _decide(ctx: Context, stem: str, status: str, note: str, kind: str, task: dict[str, str] | None) -> None:
     """A decision that only changes the proposal: REJECTED or REVISE."""
     note = _note(note)
+    _settle(ctx, stem)
     found = _waiting(ctx, stem, ("PROPOSED",))
     key = _idea_of(ctx, found)[1]
     app, idea = found.app, None if found.app else key
@@ -593,9 +702,13 @@ def _carry_out(ctx: Context, p: ideas.Proposal) -> str:
 
 
 def finish(ctx: Context) -> list[str]:
-    """Finish each half-done approval, and carry out what the user approved by hand; what it did, in words. Each under
+    """Finish each half-done approval, into an app or of a new one, and carry out what the user approved by hand; what it did, in words. Each under
     the journal's lock, so it never meets an approval or a Take it back halfway. One that fails is logged and left."""
     done: list[str] = []
+    try:
+        done += _settle(ctx)
+    except Exception as err:
+        ctx.log.warning("an approval that was cut short was not finished (%s: %s)", type(err).__name__, err)
     for name in _half_done(ctx):
         try:
             with ctx.lock("journal", timeout=journal.LOCK_TIMEOUT):

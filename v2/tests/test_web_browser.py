@@ -353,7 +353,8 @@ async function drive() {
     const held = () => $('.mcard[data-id="lib"]');
     mouse(held(), "pointerdown", 300, 300);
     mouse(held(), "pointermove", 340, 330);
-    const at = () => { const r = held().getBoundingClientRect(); return [r.left, r.top]; };
+    // its middle: a card in the hand grows a little, whenever Edge draws a frame, and its edges move with that
+    const at = () => { const r = held().getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
     mouse(held(), "pointermove", 500, 380);
     const early = $('.mcard[data-id="late"]') === null;
     await until("the new part", () => $('.mcard[data-id="late"]') !== null);

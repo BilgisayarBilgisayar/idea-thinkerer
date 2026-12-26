@@ -49,6 +49,10 @@ class Stale(rules.RuleError):
     """The yes was to something else than what is there now."""
 
 
+class _Nothing(Exception):
+    """Another press did it while this one waited: the journal keeps no action."""
+
+
 @dataclass(frozen=True)
 class Asked:
     loosens: bool          # it gives runs more, so it needs the user's yes
@@ -65,10 +69,11 @@ class _State:
     own: dict[str, Any]                  # and its `rules` table
     works: Works                         # the work that can be read and written
     bases: list[Path]                    # the work folders that hold a shared start
-    unread: bool                         # a work's rules can't be read
+    unread: bool                         # a work's rules can't be read, or a link on the way leads nowhere
     linked_strict: bool                  # a linked work folder says strict: nothing is written through a link
     has_copy: bool
     marked: bool                         # the copy is to be made again already
+    finished: bool                       # the last change of its privacy was Strict on, carried through to its last write
 
 
 def app_name(ctx: Context, app: str) -> str:
@@ -94,6 +99,14 @@ def _own(path: Path, name: str) -> tuple[dict[str, Any], dict[str, Any]] | None:
     return (kept, own) if isinstance(kept.get("history") or [], list) else None
 
 
+def _finished(kept: Mapping[str, Any]) -> bool:
+    """Whether the app's history says, as the last about its privacy, that it was made strict (`_make_strict` writes that
+    last)."""
+    last = next((entry for entry in reversed(kept.get("history") or [])
+                 if isinstance(entry, dict) and entry.get("rule") == "privacy"), {})
+    return str(last.get("to")).casefold() == "strict"
+
+
 def _read(ctx: Context, name: str) -> _State:
     projects = apps.read_projects(ctx)
     found = apps.project_section(projects, name)
@@ -105,11 +118,15 @@ def _read(ctx: Context, name: str) -> _State:
     held: list[Path] = []
     unread = linked_strict = False
     try:
+        reads.work_rules(ctx, name)              # what makes the app count as strict, a link that leads nowhere too
+    except reads.RulesUnreadable:
+        unread = True
+    try:
         folders = sorted((records / "work").iterdir())
     except FileNotFoundError:
         folders = []
     except OSError:
-        folders, unread = [], True
+        folders = []
     for folder in folders:
         try:
             files.safe(ctx.projects_dir, f"{name}/work/{folder.name}")
@@ -122,13 +139,14 @@ def _read(ctx: Context, name: str) -> _State:
         if (work_store.load_item(folder) or {}).get(bases.BASE_KEY) is not None:
             held.append(folder)
         if (there := _own(folder / reads.RULES_FILE, folder.name)) is None:
-            unread = True
+            unread = True                        # also for a history nothing can be added to
         else:
             works.append((folder, *there))
     record = files.read_json(records / "app.json", None)
     return _State(name, found[0] if found else None, dict(found[1]) if found else dict(app[1]) if app else {},
                   app[0] if app else None, app[1] if app else {}, works, held, unread, linked_strict,
-                  (ctx.copies / name).is_dir(), isinstance(record, dict) and record.get("refresh_copy") is True)
+                  (ctx.copies / name).is_dir(), isinstance(record, dict) and record.get("refresh_copy") is True,
+                  app is not None and _finished(app[0]))
 
 
 def _is_on(value: Any) -> bool:
@@ -141,13 +159,13 @@ def _open(own: Mapping[str, Any]) -> bool:
 
 
 def _changes(ctx: Context, st: _State, switch: str, on: bool) -> list[str]:
-    """What the switch would change; [] when there is nothing to do."""
+    """What the switch would change; [] when there is nothing to do. A Strict on that stopped halfway is done again."""
     if switch != "strict":
         differs = st.settings.get(switch) is not True if on else _is_on(st.settings.get(switch))
         return [switch] if differs else []
     if not on:
         return ["privacy"] if reads.strict_app(ctx, st.name) else []
-    if str(st.settings.get("privacy")).casefold() == "strict":
+    if str(st.settings.get("privacy")).casefold() == "strict" and st.finished:
         return []
     opened = _open(st.settings) or any(_open(own) for _folder, _kept, own in st.works)
     return ["privacy", *(key for key in OFF_WHEN_STRICT if _is_on(st.settings.get(key))),
@@ -177,9 +195,9 @@ def _with(ctx: Context, kept: Mapping[str, Any], own: Mapping[str, Any], key: st
     return {**kept, "rules": dict(own), "history": [*earlier, entry][-rules.MAX_HISTORY:]}
 
 
-def _set(ctx: Context, st: _State, values: dict[str, Any], by: str, *, ends: bool = False) -> None:
+def _set(ctx: Context, st: _State, values: dict[str, Any], by: str, *, ends: bool = False, noted: bool = True) -> None:
     """Write switches where the app keeps them, in one write: all of them or none. `ends`: the caller stops what is
-    running on the app also when this fails, and the error says so."""
+    running on the app also when this fails, and the error says so. `noted`: with its history, where that is the same file."""
     if st.spelled is not None:
         try:
             apps.set_project_values(ctx, st.spelled, values)
@@ -189,8 +207,10 @@ def _set(ctx: Context, st: _State, values: dict[str, Any], by: str, *, ends: boo
     if st.kept is None:
         raise rules.RuleError(f"{st.name}'s rules.json can't be read, so it can't be changed." + (ENDED if ends else ""))
     key = "privacy" if "privacy" in values else next(iter(values))
+    own = {**st.own, **values}
     files.write_json(apps.app_dir(ctx, st.name) / reads.RULES_FILE,
-                     _with(ctx, st.kept, {**st.own, **values}, key, st.settings.get(key), values[key], by))
+                     _with(ctx, st.kept, own, key, st.settings.get(key), values[key], by) if noted
+                     else {**st.kept, "rules": own})
 
 
 def _note(ctx: Context, st: _State, key: str, value: Any, by: str) -> None:
@@ -217,7 +237,8 @@ def _mark_copy(ctx: Context, st: _State) -> None:
 
 
 def _make_strict(ctx: Context, st: _State, by: str) -> None:
-    """Strict on. The first write already keeps Gemini out and the internet closed."""
+    """Strict on. The first write already keeps Gemini out and the internet closed; the last is the history's word that
+    all of it is done, and until it is there a second press does the whole again."""
     if st.spelled is None and st.kept is None:     # no place to write it: the app counts as strict as it is
         runs.stop_live(ctx, st.name, runs.PRIVATE)
         raise rules.RuleError(f"{st.name}'s rules.json can't be read, so it can't be changed. The app counts as strict "
@@ -226,22 +247,25 @@ def _make_strict(ctx: Context, st: _State, by: str) -> None:
     if _open(st.settings):
         values["internet"] = "packages"
     try:                                         # whatever fails, what is running ends: it has the looser rules
-        _set(ctx, st, values, by, ends=True)
+        _set(ctx, st, values, by, ends=True, noted=False)
         _mark_copy(ctx, st)
         for folder, kept, own in st.works:
             if _open(own):
                 files.write_json(folder / reads.RULES_FILE,
                                  _with(ctx, kept, {**own, "internet": "packages"}, "internet", "open", "packages", by))
-        for folder in st.bases:                  # X054: the conversation itself goes too, not only its name here
-            held = (work_store.load_item(folder) or {}).get(bases.BASE_KEY)
-            if isinstance(held, dict):
+        for folder in dict.fromkeys([*st.bases, *(folder for folder, _kept, _own in st.works)]):
+            held = (work_store.load_item(folder) or {}).get(bases.BASE_KEY)     # as it is now: one may be saved just now
+            if held is None:
+                continue
+            if isinstance(held, dict):           # X054: the conversation itself goes too, not only its name here
                 activity.drop_transcript(ctx, str(held.get("id")))
             work_store.update_item(ctx, st.name, folder.name, {}, drop=[bases.BASE_KEY])
-        if st.spelled is not None and st.kept is not None:       # "privacy" stays in its own rules: only the history
-            files.write_json(apps.app_dir(ctx, st.name) / reads.RULES_FILE,
-                             _with(ctx, st.kept, st.own, "privacy", st.settings.get("privacy"), "strict", by))
     finally:
         runs.stop_live(ctx, st.name, runs.PRIVATE)
+    if st.kept is not None:                      # "privacy" stays in a registered app's own rules: only the history
+        own = st.own if st.spelled is not None else {**st.own, **values}
+        files.write_json(apps.app_dir(ctx, st.name) / reads.RULES_FILE,
+                         _with(ctx, st.kept, own, "privacy", st.settings.get("privacy"), "strict", by))
 
 
 def _entry(ctx: Context, name: str, text: str) -> int:
@@ -284,7 +308,7 @@ def _lift(ctx: Context, st: _State) -> int:
         raise rules.RuleError(f"A rules file of {st.name} can't be read, or says strict through a link, so Strict stays "
                               "on.")
     if str(st.settings.get("privacy")).casefold() != "strict":   # only a work said so: the app's own holds it first
-        _set(ctx, st, {"privacy": "strict"}, "page")
+        _set(ctx, st, {"privacy": "strict"}, "page", noted=False)
         st = _read(ctx, st.name)
     _mark_copy(ctx, st)
     for folder, kept, own in st.works:
@@ -351,39 +375,50 @@ def set_switch(ctx: Context, app: str, switch: str, on: bool, *, confirmed: bool
     if on and switch != "strict" and str(st.settings.get("gemini_checks")).strip().casefold() == "never":
         raise rules.RuleError(NEVER)
     if not _changes(ctx, st, switch, on):
+        if switch != "strict" and not on:        # off already: a run that couldn't be asked to stop then is asked again
+            runs.stop_live(ctx, name, runs.PRIVATE)
         return []
     loosening = (switch == "strict") != on
     label = f"{name}: {TEXTS[switch, on]}"
     # one-way: a switch that made the app more private is not offered to be taken back
-    with journal.action(ctx, "privacy", label, _paths(ctx, st, switch, on), app=name,
-                        loosens_back=not loosening) as act:
-        with reads._lock(ctx, name):
-            st = _read(ctx, name)                  # again: it may have changed while the locks were waited for
-            changed = _changes(ctx, st, switch, on)
-            if loosening:
-                if not confirmed:
-                    raise NeedsYes("This gives runs on the app more, so it needs your yes.")
-                if h != _hash(st, switch, on):
-                    raise Stale("Something changed since you were asked. Look again.")
-                if _going(ctx, name):
-                    raise Busy("Something is running on this app. Try again when it has ended.")
-            if switch == "strict" and on:
-                _make_strict(ctx, st, "page")
-                seq = _entry(ctx, name, TEXTS[switch, on])
-            elif switch == "strict":
-                seq = _lift(ctx, st)
-            elif on:
-                seq = _allow(ctx, st, switch, True, TEXTS[switch, on])
-            else:
-                try:
-                    _set(ctx, st, {switch: False}, "page", ends=True)
-                    _note(ctx, st, switch, False, "page")
-                    seq = _entry(ctx, name, TEXTS[switch, on])
-                finally:
-                    runs.stop_live(ctx, name, runs.PRIVATE)
-        act.appended(seq, app=name)
+    try:
+        with journal.action(ctx, "privacy", label, _paths(ctx, st, switch, on), app=name,
+                            loosens_back=not loosening) as act:
+            with reads._lock(ctx, name):
+                st = _read(ctx, name)              # again: it may have changed while the locks were waited for
+                changed = _changes(ctx, st, switch, on)
+                seq = _press(ctx, st, switch, on, bool(changed), confirmed, h)
+            act.appended(seq, app=name)
+    except _Nothing:
+        return []
     commit(ctx, label, [*_paths(ctx, st, switch, on), timeline.path(ctx, app=name)])
     return changed
+
+
+def _press(ctx: Context, st: _State, switch: str, on: bool, differs: bool, confirmed: bool, h: str | None) -> int:
+    """What `set_switch` does with the locks held; the seq of its entry in the conversation."""
+    if (switch == "strict") != on:
+        if not confirmed:
+            raise NeedsYes("This gives runs on the app more, so it needs your yes.")
+        if h != _hash(st, switch, on):
+            raise Stale("Something changed since you were asked. Look again.")
+        if _going(ctx, st.name):
+            raise Busy("Something is running on this app. Try again when it has ended.")
+    if not differs:
+        raise _Nothing
+    if switch == "strict" and on:
+        _make_strict(ctx, st, "page")
+        return _entry(ctx, st.name, TEXTS[switch, on])
+    if switch == "strict":
+        return _lift(ctx, st)
+    if on:
+        return _allow(ctx, st, switch, True, TEXTS[switch, on])
+    try:
+        _set(ctx, st, {switch: False}, "page", ends=True)
+        _note(ctx, st, switch, False, "page")
+        return _entry(ctx, st.name, TEXTS[switch, on])
+    finally:
+        runs.stop_live(ctx, st.name, runs.PRIVATE)
 
 
 def commit(ctx: Context, message: str, paths: list[Path]) -> None:
@@ -394,7 +429,7 @@ def commit(ctx: Context, message: str, paths: list[Path]) -> None:
 # ---- for a rule from the conversation (`rule_card.py`), inside the action that is its own ----------------------
 
 def strict_files(ctx: Context, name: str) -> list[Path]:
-    """The files `make_strict` would write; [] when the app's own setting is strict already."""
+    """The files `make_strict` would write; [] when the app's own setting is strict already, with nothing left undone."""
     st = _read(ctx, name)
     return _paths(ctx, st, "strict", True) if _changes(ctx, st, "strict", True) else []
 
@@ -402,4 +437,6 @@ def strict_files(ctx: Context, name: str) -> list[Path]:
 def make_strict(ctx: Context, name: str, by: str) -> None:
     """The whole of Strict on, without its conversation entry."""
     with reads._lock(ctx, name):
-        _make_strict(ctx, _read(ctx, name), by)
+        st = _read(ctx, name)
+        if _changes(ctx, st, "strict", True):
+            _make_strict(ctx, st, by)

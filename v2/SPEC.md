@@ -181,7 +181,9 @@ idempotently.
 
 **A proposal about an existing app** (an idea line marked `(project name)`, an offer from a change,
 an audit setup) is written straight into `projects\<name>\proposals\`. It never becomes an app of its
-own. Approving it sets up `work\<stem>\` in the same app.
+own. Approving it sets up `work\<stem>\` in the same app. Before its first write it leaves `state\approval.json` (the proposal, the
+user's note, what was there before) and takes it away after its last, so after a power cut the next pass finishes the approval, note
+included; if the user answers the same proposal in another way first, what was begun is taken away before that.
 
 ### 3.4 Formats kept as they are
 
@@ -230,6 +232,7 @@ sections, and a merge says every clash, connections included.
 | `projects\<name>\suggestions.json` | `[{id, text, source, now, later, dearer, rests_on, state, reason, at}]`; `at` is when it was offered, for a no when it was said (E82, E84) | flows.suggestions |
 | `projects\<name>\use.json` | the weekly sum of the app's use log: validated slug screens/buttons, counts, minutes; no raw timestamps or event lines (E81) | flows.learn |
 | `state\learn.json`, `state\learn_seen.json` | `learn.json`: `{waiting: [{id, text, source, at, folder_hash}], deleted: [fingerprint]}` (points waiting for Keep/Change/Delete; no chat text); `learn_seen.json`: `{looked, summed, seen: {note: fingerprint}}` (when the notes were looked at, and when the use logs were summed) kept separate so daily collection doesn't break Take it back on Keep/Delete (E83) | flows.learn |
+| `state\approval.json` | an approval into an existing app that isn't finished yet (3.3); not there otherwise | flows.approval |
 | `state\stash\<run_id>\` | untracked covered files temporarily stashed outside `cwd`/`add_dirs` during a terminal run, restored on end or crash recovery and skipped by `copy-data` (section 13) | flows.build |
 | Work item files of the recipe | `steps\acceptance\` with `MANIFEST.json`, `.tries\`, `catches.json`, `process.json`, and `item.json`'s `family`, `estimate`, `stop_at`, `owed` and `unchecked` (5.11) | flows.build, flows.check |
 
@@ -513,7 +516,8 @@ builds, applied to everything. Proposals no longer count a quota cut, as v1 did.
 saved to `.tries\` and its work repo goes back to the last commit before the next try (RECIPE 4.4, E47). A run
 whose environment fails the check before it (the sandbox, Ubuntu, the emulator, a package host) doesn't start
 and isn't a try (E48). When the no is about that one task (a flow's own check, such as the last look of `reads.guard`),
-the pass goes on with the other tasks; a PC that isn't ready ends it. Under RECIPE 18.4a–b (E63), a gate failing in code the step didn't touch saves the step's work as
+the pass goes on with the other tasks; a PC that isn't ready ends it, and so does a no of `reads.guard` that holds for every run
+(`projects.toml` can't be read, or a folder of yours can't be placed). Under RECIPE 18.4a–b (E63), a gate failing in code the step didn't touch saves the step's work as
 a patch, resets the work repo, lets the building family's strong model fix the old code with a test in its own commit
 (capped at two tries), then re-applies the step and re-runs all gates; a lost connection keeps the work on disk,
 continues on the next pass once online, and goes to Needs you only after 24 hours.
@@ -1079,8 +1083,9 @@ and code", "data files come back into the app's copy") and requires server-verif
 (`confirmed: true`, stale hash `h`, session token) on `POST /api/act`, never just a browser popup.
 Making it looser is refused (409) while a run is going on that app (preventing a race with the copy's refresh). Making it stricter never
 waits: it is written at once, and a run that is going on the app is stopped, since it started under the looser rules. The same goes for every other rule made
-stricter (internet, commands, sites, tools, files never read; not the rules in words), from the page, a card or a Take it back; a rule of
-one piece of work leaves runs on other work alone. `gemini_checks = "never"` is a rule about the app's code: Gemini neither checks nor
+stricter (internet, commands, sites, tools, files never read; not the rules in words), from the page, a card or a Take it back that
+forbids something again; a rule of one piece of work leaves runs on other work alone, but for strict, which is always the whole app's.
+Pressing a stricter switch again finishes what a failure left undone, the stop of a run too. `gemini_checks = "never"` is a rule about the app's code: Gemini neither checks nor
 builds that app, strict or not, and only a hand edit of `projects.toml` changes it. Neither direction is ever
 allowed from the phone (E35), and
 "Take it back" (5.10) cannot bypass confirmation to loosen privacy. Only this About switch loosens
@@ -1587,4 +1592,6 @@ side stays Python's standard library only.
   tests in pytest" had no place).
 - 8.2: making an app stricter never waits for a run that is going, and stops it. Only loosening is refused meanwhile. Turning Strict on turns `gemini_checks` off too.
 - 5.14: the drawings of open points come with step 53 and the pretend user's final check with step 48, where what they need is built.
+- 3.3, 3.5, 5.4, 8.2 (G5's group check, 2026-12-26): `state\approval.json` for an approval that a power cut stops; a no for every run ends the pass;
+  strict stops the runs on all of the app's work.
 - 3.5, 9.1 (Gemini's check, 2026-12-26): aligned `wishes\<key>.json` and `suggestions.json` field lists with G5's brief and acceptance tests, split `state\learn_seen.json` (also skipped by `copy-data`) from `state\learn.json`, and added `state\shelf.json` for `taken_off` fingerprints so background writes don't break Take it back.

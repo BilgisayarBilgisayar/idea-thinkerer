@@ -324,13 +324,23 @@ def _for_work(ctx: Context, name: str, work: str, lines: Sequence[Line]) -> list
     return [(work, kind, value) for kind, value in out.items()]
 
 
+def _tightens_back(ctx: Context, name: str, writes: Sequence[Write]) -> bool:
+    """Whether taking the writes back would forbid a run something it may do after them. Asked before they are written."""
+    for where, kind, value in writes:
+        was = _own(ctx, name, where).get(kind) or [] if kind in rules.ADDS else rules.effective(ctx, name, where).values[kind]
+        if rules.takes_away(kind, value, was):
+            return True
+    return False
+
+
 def apply(ctx: Context, app: str, s: Suggestion, *, work: str | None, by: str = "conversation") -> list[str]:
     """The user's Apply: the lines the card can apply go into the rules of `work`, or of the whole app (`work` None).
     The names of the rules changed; [] writes nothing. RuleError, before the first write, when a line no longer fits.
     One entry in the conversation, and one action to take it back with, unless it made the app strict."""
     name = privacy.app_name(ctx, app)
     lines = s.ready()
-    strict = privacy.strict_files(ctx, name) if any(map(_strictly, lines)) else []
+    # a line that is so already counts too: Strict on may have stopped halfway, and is finished then
+    strict = privacy.strict_files(ctx, name) if any(_strictly(x) and not x.error for x in s.lines) else []
     writes = _for_target(ctx, name, work, lines)
     if work is None:
         for other in _works(ctx, name):
@@ -344,7 +354,8 @@ def apply(ctx: Context, app: str, s: Suggestion, *, work: str | None, by: str = 
     said = "; ".join(x.text for x in lines)
     text = f"Made a rule{f' for {work}' if work else ''}: {said}"
     changed: list[str] = []
-    with journal.action(ctx, "rule", f"{name}: {text[:120]}", paths, app=name, loosens_back=bool(strict)) as act:
+    with journal.action(ctx, "rule", f"{name}: {text[:120]}", paths, app=name, loosens_back=bool(strict),
+                        tightens_back=bool(strict) or _tightens_back(ctx, name, writes)) as act:
         if strict:                                  # first: what follows is checked against it
             privacy.make_strict(ctx, name, by)
             changed.append("privacy")

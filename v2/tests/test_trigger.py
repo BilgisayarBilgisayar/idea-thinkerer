@@ -25,7 +25,7 @@ from thinkerer import config
 from thinkerer.context import Context
 from thinkerer.engine import queue, trigger, usage
 from thinkerer.engine.decide import Decision, Task
-from thinkerer.engine.phases import Phase, Registry, RunResult, RunSetup, RunSpec, Settled
+from thinkerer.engine.phases import EveryRun, Phase, Registry, RunResult, RunSetup, RunSpec, Settled
 from thinkerer.engine.usage import Reading, Window
 from thinkerer.store import files, runs, state
 from thinkerer.store import work as work_store
@@ -575,6 +575,31 @@ class NoteEnvironment(Fixture):
         trigger.note_environment(self.ctx, None, NOW + 4, passed=["ubuntu"])
         self.assertFalse((self.ctx.state / "env_checks.json").exists())
 
+    def test_one_problem_of_two_tasks_has_two_days_and_one_alert(self) -> None:
+        """Group check S1: the second task's same words don't take the first's place, so when the second passes, the first's
+        day goes on; Needs you says the words once."""
+        one, two = "flow check 1: step a/x", "flow check 1: step a/y"
+        trigger.note_environment(self.ctx, self.PROBLEM, NOW, check=one)
+        trigger.note_environment(self.ctx, self.PROBLEM, NOW + 10, check=two)
+        self.assertEqual(sorted((e["first"], e["check"]) for e in self.entries().values()), [(NOW, one), (NOW + 10, two)])
+        trigger.note_environment(self.ctx, self.PROBLEM, NOW + 20, check=two)
+        self.assertEqual(len(self.entries()), 2)
+        for check in (one, two):
+            trigger.note_environment(self.ctx, self.PROBLEM, NOW + DAY + 20, check=check)
+        self.assertEqual(len(state.alerts(self.ctx)), 1)
+        trigger.note_environment(self.ctx, None, NOW + DAY + 30, passed=[one])
+        self.assertEqual([(e["first"], e["check"]) for e in self.entries().values()], [(NOW + 10, two)])
+        trigger.note_environment(self.ctx, "something else", NOW + DAY + 40, check=two)
+        self.assertEqual(list(self.entries()), ["something else"])
+
+    def test_only_so_many_are_remembered(self) -> None:
+        """Tasks that are gone never pass: the oldest leave."""
+        for n in range(trigger.MOST_NOTED + 5):
+            files.write_json(self.ctx.state / "env_checks.json",
+                             {**(self.entries() if n else {}), f"p{n}": {"first": NOW + n, "alerted": False}})
+        trigger.note_environment(self.ctx, "p", NOW + 1000)
+        self.assertEqual((len(self.entries()), "p0" in self.entries(), "p" in self.entries()), (trigger.MOST_NOTED, False, True))
+
     def test_a_broken_file_or_entry_reads_as_nothing(self) -> None:
         """E48 (call 2, RECIPE 8.1): the file is a cache: broken JSON, a list, an entry that isn't a dict, and a `first` that
         is NaN, infinite, a bool, text, zero or in the future all start the day afresh, and the next write replaces them."""
@@ -943,6 +968,38 @@ class ThePass(Fixture):
         last = state.last_decision(self.ctx)
         assert last is not None
         self.assertEqual((last["action"], last["reasons"][-2:]), ("skip", ["A: waits, no run on a", "A2: waits, no run on a"]))
+
+    def test_a_no_to_every_run_ends_the_pass(self) -> None:
+        """Group check S1: what holds for every run isn't asked for each task; it keeps one day, and any task the check gets
+        further with clears it."""
+        self.saved()
+        asked: list[Any] = []
+        why: list[str | None] = [EveryRun("no run at all")]
+
+        def check(c: Context, s: Any) -> str | None:
+            asked.append(s.meta.get("app"))
+            return why[0]
+
+        hooks = trigger.Hooks(sources=[Source([t("A", app="a", target="a"), t("B", app="b", target="b")])],
+                              registry=registry(make_phase()), env_checks=[check])
+        p = self.run_pass(hooks, world(claude_run=never))
+        assert p.decision is not None
+        self.assertEqual((asked, p.decision.reasons[-1]), (["a"], "A: waits, no run at all"))
+        entries = json.loads((self.ctx.state / "env_checks.json").read_text(encoding="utf-8"))
+        self.assertEqual(entries, {"no run at all": {"first": NOW, "alerted": False, "check": "flow check 1"}})
+        why[0] = "not this one"
+        self.run_pass(hooks, world(claude_run=never))
+        self.assertNotIn("no run at all", json.loads((self.ctx.state / "env_checks.json").read_text(encoding="utf-8")))
+
+    def test_a_wait_is_not_hidden_by_the_run_after_it(self) -> None:
+        """Group check S1: the pass's last decision is a run, and still says why the refused task waits."""
+        self.saved()
+        others = [t(name, app="b", target=name.lower()) for name in "BCD"]               # as many as one pass runs
+        p, done = self.refused(t("A", app="a", target="a"), *others, no={"a"})
+        last = state.last_decision(self.ctx)
+        assert last is not None and p.decision is not None
+        self.assertEqual((done, last["action"], last["reasons"][-1]), (["B", "C", "D"], "run", "A: waits, no run on a"))
+        self.assertEqual(p.decision.reasons[-1], "A: waits, no run on a")
 
     def test_a_forced_run_that_is_refused_ends_the_pass(self) -> None:
         """E48: Do it now names its task: refused, nothing else runs in its place."""

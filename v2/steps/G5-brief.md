@@ -698,13 +698,14 @@ What SPEC and the recipe left open, or what this brief changes in them. Please l
 - **The steps that fill suggestions (47 the report, 48 the pretend user):** `suggestions.add` takes the journal's lock, so it is called outside a journal action. A list that can't be read (`suggestions.Unreadable`) needs a line on the app's page.
 - **The prompt of G5's group check names four more commits:** steps 81 (`adbca27`), 82 (`409f04d`), 49 (`d955cf4`) and 83 (`d4b969d`) were built beside G5 in a second chat (brief `S1-brief.md`) and had no group check of their own (RECIPE 7.5).
 - **The group check of G5, on every Take it back:** steps 37, 110, 111 and 112 each found that it is refused once a run or a later answer changed the same file, since the journal restores whole files. Is that good enough, or should the lists (`shelf.md`, `learn.json`, `suggestions.json`, `known.json`) take back only their own entry?
-- **Steps 42 and 45 (a build step's folders), safety:** `reads.run_deny` gives no rules for links. A step refuses a link in the folders it hands to a run, or adds `reply_reads`' link rules. The same for any later run that gets an app's records: `guard` looks only at their code folders. With `Bash`, `Read` rules hold nothing back, so step 45 moves the files away.
+- **Steps 42 and 45 (a build step's folders), safety:** `deny` comes from `reads.run_deny` with the folders really given (`folders=`), or `guard` refuses the run. It gives no rules for links: a step refuses a link in the folders it hands to a run, or adds `reply_reads`' link rules (`reads._link_rules`). For a strict app `guard` refuses its records with a link that no rule closes, and with `Bash` any link in them. With `Bash`, `Read` rules hold nothing back, so step 45 moves the files away.
 - **Step 55 (the app's copies), safety:** what arrives in a folder between the last look and the run isn't seen (`still` of step 40 makes that time short), so the refresh never puts a file in while a run is starting or going.
 - **Step 102 (what goes to the phone), safety, also:** a run refused for a day makes an alert that names the app and nothing else.
 - **Step 55 (the app's copies), safety, also:** each copy remembers under which privacy it was made, and is made again when that differs from
-  now: a Strict switch that failed halfway can leave the copy unmarked (`refresh_copy`), and pressing it again changes nothing.
+  now: a Strict switch that failed halfway can leave the copy unmarked (`refresh_copy`) until it is pressed again, which does the rest.
 - **Step 68 (an app's rules on the page), safety:** Strict and the two Gemini switches go through `privacy.set_switch` only; `rules.change` is never
-  called with `privacy` from a page. Its journal actions have the kind `rule`, or Take it back doesn't stop a run that is going. The page says
+  called with `privacy` from a page. Its journal actions have the kind `rule`, or Take it back doesn't stop a run that is going, and
+  `tightens_back` says whether taking it back forbids something again (without it every Take it back stops the runs). The page says
   that a stricter rule stops what runs on the app now.
 - **Step 65 (the conversation):** a reply that a switch stopped says "couldn't answer" and isn't tried again. It should say that the switch did it.
 - **Step 108 (Mad Scientist), safety:** `privacy._make_strict` is where the open trials of an app are stopped.
@@ -748,3 +749,24 @@ Every change was read against the code and tried on the throwaway version, which
 
 Each of these four tests, and Gemini's two new ones (35, 40), fails when its part is taken out of the throwaway version; all ten files pass on it. The ten files are sealed.
 
+---
+
+## After G5's group check (2026-12-26)
+
+The checks are `G5-check-A.md`, `G5-check-B.md` and `G5-check-C.md`, with the answers at their ends. Where a rule above says otherwise, this holds.
+
+**Steps 36, 38, 39 and 40** (part B):
+
+- **Step 36, a power cut while a proposal about an existing app is approved:** `state\approval.json` says so, and the next pass finishes the approval (SPEC 3.3).
+- **Step 39, rule 2, what `guard` also says no to:** commands, or a site, that the rules don't give now (the sites for a run with commands or of another family; `localhost` and `rules.BUILD_HOSTS` are fine); a run that gets the app's records or a work's folder without the rules of every work in it; for a strict app a link in its records or in `ideas\attachments\` that no rule closes; for another family's run any link that leads from its folders to a place of the program's or yours that it isn't given.
+- **Step 39, call 16** holds for the files the user attached, not for links among them.
+- **Step 40, Strict on, twice:** the second press changes nothing once the first has ended. One that stopped halfway is finished by the next press. The two Gemini switches: a second "off" asks the runs again to stop.
+- **Step 40, `still`:** the stop file is also looked for right before the prompt is given, and once more after the run has ended; a run stopped there is `killed`, and no flow settles it.
+- **Step 40, a rule taken back** stops the runs only when that forbids something again; for a privacy switch always.
+
+**For later steps:**
+
+- **Step 41, safety:** the hosts an app may be built from are `rules.BUILD_HOSTS`. A host that is neither there nor among the package downloads is refused by `guard`.
+- **Step 45, safety:** a shared start is dropped when the app's privacy changed while it ran (`bases.step_base`). Its test for a build step presses Strict while the first run works.
+- **Step 55:** it clears `refresh_copy`; a Strict on that is finished by a second press marks the copy again.
+- **Step 85, safety:** `V1.projects()` counts a project as strict when any of its work is, so `strict` can be used as it is. Looking through the copies for data stays that step's own.

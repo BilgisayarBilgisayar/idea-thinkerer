@@ -3,6 +3,8 @@ hand-made approval, what a revision may not do, and the code folder's refusals. 
 run would have written, and settle it. Git runs only in the temporary folder."""
 import support  # noqa: F401
 
+import io
+import tarfile
 import unittest
 from unittest import mock
 
@@ -226,6 +228,93 @@ class InAnApp(Base):
         self.upkeep()
         self.assertEqual(self.status("the-week"), "PROPOSED")
 
+    def killed(self, module, name):
+        """An approval of the week that ends like a power cut in `module.name`: nothing after it runs, no cleanup too."""
+        class Kill(BaseException):
+            pass
+
+        with mock.patch.object(module, name, side_effect=Kill), \
+                mock.patch.object(approval, "_undo", return_value=False), self.assertRaises(Kill):
+            proposal.approve(self.ctx, "the-week", note="on Monday first")
+        self.assertTrue((self.root / "state" / approval.HALF).exists())
+
+    KILLS = ((approval, "_copy_attachments"), (approval.work_store, "save_item"), (approval, "_entry"),
+             (approval, "rewrite"), (approval, "_remove_attachments"))
+
+    def attached(self):
+        folder = self.root / "ideas" / "attachments" / "the-week"
+        files.write_bytes(folder / "a.png", b"png")
+        files.write_json(folder / "index.json", [{"name": "a.png", "kind": "file", "note": "n", "bytes": 3}])
+        return folder
+
+    def test_a_power_cut_is_finished_by_the_next_pass(self):
+        """Group check S4: wherever it stopped, the approval the user gave is carried out once, with his note, and nothing
+        is left of its halves."""
+        for module, name in self.KILLS:
+            with self.subTest(name):
+                self.setUp()
+                self.demo()
+                folder = self.attached()
+                self.killed(module, name)
+                self.assertEqual(len(proposal.finish(self.ctx)), 1)
+                work = self.root / "projects" / "demo" / "work" / "the-week"
+                self.assertEqual(self.status("the-week"), "APPROVED")
+                self.assertIn("on Monday first", files.read_text(work / "PROPOSAL.md"))
+                self.assertEqual((work / "attachments" / "a.png").read_bytes(), b"png")
+                self.assertTrue((work / "item.json").exists())
+                entry, = self.decisions_in(app="demo")
+                self.assertIn("on Monday first", entry["text"])
+                self.assertFalse(folder.exists())
+                self.assertFalse((self.root / "state" / approval.HALF).exists())
+                self.assertEqual(proposal.finish(self.ctx), [])
+
+    def test_a_power_cut_and_then_another_answer(self):
+        """Group check S4: a no, or a yes that is taken back, leaves nothing of the approval before it."""
+        for module, name in self.KILLS[:-1]:
+            for answer in ("no", "yes"):
+                with self.subTest(name, answer=answer):
+                    self.setUp()
+                    self.demo()
+                    self.attached()
+                    before = self.tree("projects", "ideas")
+                    self.killed(module, name)
+                    if answer == "no":
+                        proposal.reject(self.ctx, "the-week")
+                        self.assertEqual(self.status("the-week"), "REJECTED")
+                    else:
+                        proposal.approve(self.ctx, "the-week")
+                        journal.take_back(self.ctx, journal.actions(self.ctx)[0].id)
+                        now = {k: v for k, v in self.tree("projects", "ideas").items() if not k.endswith(".jsonl")}
+                        self.assertEqual(now, before)
+                    self.assertFalse((self.root / "projects" / "demo" / "work" / "the-week").exists())
+                    self.assertEqual([e for e in self.decisions_in(app="demo") if "approves" in e], [])
+                    self.assertFalse((self.root / "state" / approval.HALF).exists())
+
+    def test_a_power_cut_loses_nothing_that_came_after(self):
+        """Group check S4: a file attached since stays where it is, and a mark nobody can read stops nothing."""
+        self.demo()
+        folder = self.attached()
+        self.killed(approval, "_remove_attachments")
+        files.write_bytes(folder / "new.png", b"new")
+        self.assertEqual(len(proposal.finish(self.ctx)), 1)
+        self.assertEqual((folder / "new.png").read_bytes(), b"new")
+        for broken in ("{", "[]", '{"app": "demo"}', '{"app": "demo", "stem": "../x", "key": "k", "note": "", "made": true, '
+                       '"item": false, "after": 0}'):
+            files.write_text(self.root / "state" / approval.HALF, broken)
+            self.assertEqual(proposal.finish(self.ctx), [], broken)
+            self.assertFalse((self.root / "state" / approval.HALF).exists())
+        self.assertTrue((self.root / "projects" / "demo" / "work" / "the-week" / "item.json").exists())
+
+    def test_what_cannot_be_taken_away_yet_holds_the_next_one(self):
+        """Group check S4: the mark isn't written over while it still says what is left."""
+        self.demo()
+        self.killed(approval, "_entry")
+        with mock.patch.object(approval, "_remove_folder", side_effect=OSError("in use")), \
+                self.assertRaises(ideas.IdeaError) as why:
+            proposal.approve(self.ctx, "the-week")
+        self.assertEqual(str(why.exception), approval.HALF_LEFT)
+        self.assertEqual(proposal.approve(self.ctx, "the-week"), "demo")
+
     def test_by_hand(self):
         """I012: the user's own APPROVED on an app's proposal makes its work."""
         _, path = self.demo()
@@ -390,6 +479,22 @@ class CodeFolder(Base):
         self.assertEqual(item["baseline"], support.git("rev-parse", "HEAD", cwd=code).stdout.strip())
         self.assertFalse((self.root / "state" / "making").exists())
 
+    def test_a_file_in_a_git_folder(self):
+        """P035: an archive that would write into the code folder's own git gives nothing, in any spelling Windows takes."""
+        for n, name in enumerate((".git/hooks/pre-commit", "sub/.GIT/config", "git~1/config", ".git. /x", ".git::$DATA/x")):
+            held = io.BytesIO()
+            with tarfile.open(fileobj=held, mode="w:") as tar:
+                for part in ("main.py", name):
+                    member = tarfile.TarInfo(part)
+                    member.size = 1
+                    tar.addfile(member, io.BytesIO(b"x"))
+            into = self.root / f"into{n}"
+            into.mkdir()
+            with self.subTest(name), self.assertRaises(ValueError) as why:
+                approval._unpack(held.getvalue(), into, "demo")
+            self.assertIn(".git folder", str(why.exception))
+            self.assertEqual(list(into.iterdir()), [])
+
     def test_what_stops_it(self):
         """P035: no repository, rules that can't be read, or no such work: ValueError in words, nothing left."""
         yours, _ = self.demo()
@@ -494,6 +599,13 @@ class StrictNamed(Base):
         self.upkeep()
         self.assertEqual(files.read_json(self.root / "projects" / "timer" / "app.json", {})["strict_from"], ["demo"])
         self.assertTrue(rules.strict_app(self.ctx, "timer"))
+
+    def test_named_only_in_the_approvals_own_note(self):
+        """E02: what the user writes with the yes counts too; nothing else names the app."""
+        self.written()
+        proposal.approve(self.ctx, STEM, note="Use the data of quiet lab.")
+        self.assertEqual(self.record()["strict_from"], ["quiet"])
+        self.assertTrue(rules.strict_app(self.ctx, "piano-practice"))
 
     def test_nothing_strict_named(self):
         """E02: an app that names none gets no rules and no mark of it; work in an app keeps that app's setting."""

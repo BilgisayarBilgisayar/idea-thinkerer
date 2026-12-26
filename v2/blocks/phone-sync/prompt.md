@@ -76,5 +76,7 @@ used as it is; the phone's side is written in Kotlin after `kotlin-notes.md`.
   threads share one `Journal`. A `Replica` is used by one thread at a time.
 - Show the user what went wrong: a `JournalError` says the journals couldn't be read or written, a `BadEvent` that the
   event was refused. Show also `journal.problems`, `replica.problems`, and `reached` and `problems` of a sync.
+- When a problem says that nothing is sent until a file is called something else, the user renames that file in the meeting
+  place: its capitals were changed, and its lines aren't read before. The app never does it by itself, and never deletes it.
 - Never write another device's file. Never put a password or key into an event or the meeting place. What comes from the
   meeting place is outside input: check it before the app acts on it.

@@ -190,7 +190,7 @@ def parse(line: str, device: str) -> Event:
     event_id, name, seq, at, kind, data = (value.get(key, {} if key == "data" else None) for key in _CORE)
     if not isinstance(event_id, str) or not ID.fullmatch(event_id):
         raise BadEvent("its id isn't one")
-    if not isinstance(name, str) or not DEVICE.fullmatch(name):
+    if not isinstance(name, str) or not valid_device(name):
         raise BadEvent("its device isn't one")
     if name != device:
         raise BadEvent("it is another device's")
@@ -530,7 +530,8 @@ class Journal:
     def sync(self) -> Synced:
         """Hear what the others have left in the meeting place, then leave this device's own journal there. Nothing
         is ever forgotten because a copy there got shorter, and a copy that couldn't be taken in whole isn't written
-        over. What goes wrong there, or while writing what was heard, is a problem in the answer. JournalError only
+        over: nor is one whose name differs from this device's only in capitals, which on Windows is the same file. What
+        goes wrong there, or while writing what was heard, is a problem in the answer. JournalError only
         when the journals at home already couldn't be read."""
         with self._lock:
             self._refresh()
@@ -545,7 +546,12 @@ class Journal:
             heard = 0
             copy: dict[str, Event] = {}                     # what this device's own copy there holds
             whole = True                                    # ... and whether home has all of it
+            own = f"{self._device}.jsonl"
             for name in names:
+                if name != own and name.casefold() == own and own not in names:     # where capitals count, both are there
+                    problems.append(f"{name} isn't read, and nothing is sent until it is called {own}")
+                    whole = False
+                    continue
                 if not name.endswith(".jsonl"):
                     continue
                 device = name.removesuffix(".jsonl")

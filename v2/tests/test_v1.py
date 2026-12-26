@@ -246,7 +246,7 @@ class Projects(Small):
 
     def test_what_is_strict(self):
         """Only "normal" or nothing isn't strict; an odd value is said, and never quoted."""
-        self.assertEqual(self.strict('[projects.a]\nprivacy = " Normal "\n[projects.b]\n[projects.c]\nprivacy = "STRICT"\n'),
+        self.assertEqual(self.strict('[projects.a]\nprivacy = "Normal"\n[projects.b]\n[projects.c]\nprivacy = "STRICT"\n'),
                          {"a": False, "b": False, "c": True})
         self.assertEqual(self.read().problems, [])
         self.assertEqual(self.strict('[projects.a]\nprivacy = "secretive"\n[projects.b]\nprivacy = ""\n'),
@@ -255,6 +255,68 @@ class Projects(Small):
         reader.projects()
         self.assertEqual(paths(reader), ["projects.toml"])
         self.assertNotIn("secretive", str(reader.problems))
+
+    def test_a_space_around_normal_is_strict(self):
+        """Group check S6: as the new app reads it."""
+        for said in (" normal ", " Normal", "normal\\n"):
+            self.assertEqual(self.strict(f'[projects.a]\nprivacy = "{said}"\n'), {"a": True}, said)
+            reader = self.read()
+            reader.projects()
+            self.assertEqual(paths(reader), ["projects.toml"], said)
+
+    def test_work_that_is_strict_makes_its_project_strict(self):
+        """Group check S6: a piece of work's own rules.json, by the project it names or the folder it lives in; a new app's
+        makes nothing else strict."""
+        folder = (self.base / "yours" / "sea").as_posix()
+        self.put("projects.toml", f"[projects.Sea]\npath = '{folder}'\n[projects.other]\npath = 'C:/elsewhere'\n")
+        (self.root / "projects" / "old").mkdir(parents=True)
+
+        def found():
+            reader = self.read()
+            return {p.name: p.strict for p in reader.projects()}, paths(reader)
+
+        none = {"Sea": False, "other": False, "old": False}
+        strict = {"rules": {"privacy": "Strict"}, "history": []}
+        self.js("lab/a/item.json", {"project": "sea", "kind": "repo"})
+        self.assertEqual(found(), (none, []))
+        self.js("lab/a/rules.json", {"rules": {"privacy": "Normal", "never_read": ["*.csv"], "internet": 5}})
+        self.assertEqual(found(), (none, []))
+        self.js("lab/a/rules.json", strict)
+        self.assertEqual(found(), ({**none, "Sea": True}, []))
+        for odd in ({"rules": []}, {"rules": {"privacy": "secretive"}}, {"rules": {"privacy": " normal "}},
+                    {"rules": {"privacy": 1}}, {"rules": {"never_read": "x"}}, {"rules": {"never_read": [1]}}):
+            self.js("lab/a/rules.json", odd)
+            self.assertEqual(found(), ({**none, "Sea": True}, ["lab/a/rules.json"]), odd)
+        for raw in ("{", "[]", b"\xff"):
+            self.put("lab/a/rules.json", raw)
+            self.assertEqual(found(), ({**none, "Sea": True}, ["lab/a/rules.json"]), raw)
+        self.js("lab/a/item.json", {"project": "OLD", "kind": "repo"})
+        self.js("lab/a/rules.json", strict)
+        self.assertEqual(found()[0], {**none, "old": True})
+        self.js("lab/a/item.json", {"project": None, "home": folder.upper() + "/", "kind": "app"})
+        self.assertEqual(found(), ({**none, "Sea": True}, []))
+        self.js("lab/a/item.json", {"project": None, "kind": "app"})
+        self.assertEqual(found(), (none, []))
+        for item in ({}, {"project": 5}, {"home": ["x"]}):
+            self.js("lab/a/item.json", item)
+            self.assertEqual(found(), (dict.fromkeys(none, True), ["lab/a/rules.json"]), item)
+        self.put("lab/a/item.json", "{")
+        self.assertEqual(found(), (dict.fromkeys(none, True), ["lab/a/item.json", "lab/a/rules.json"]))
+        self.js("lab/a/rules.json", {"rules": {}})
+        self.assertEqual(found(), (none, []))
+        self.js("projects/old/rules.json", strict)
+        self.assertEqual(found()[0], {**none, "old": True})
+
+    def test_a_folder_of_work_that_is_a_link(self):
+        """Group check S6: what it says can't be known, so every project counts as strict."""
+        self.put("projects.toml", "[projects.a]\n")
+        (self.base / "outside").mkdir()
+        (self.root / "lab").mkdir(exist_ok=True)
+        if not link(self.base / "outside", self.root / "lab" / "there"):
+            self.skipTest("no links here")
+        reader = self.read()
+        self.assertEqual([p.strict for p in reader.projects()], [True])
+        self.assertEqual(paths(reader), ["lab/there"])
 
     def test_names_that_differ_only_in_capitals(self):
         """On Windows they share one folder of projects\\, so one strict makes both strict."""

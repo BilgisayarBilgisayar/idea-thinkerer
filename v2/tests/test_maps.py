@@ -554,6 +554,10 @@ class Audits(unittest.TestCase):
         self.assertEqual(maps.code_units(["app/downloads/policy.py"], scopes), ["app/downloads"])
         self.assertEqual(maps.code_units(["Notes Box.py"], scopes), ["Notes Box.py"])
         self.assertEqual(maps.code_units(["."], scopes), scopes)
+        for whole in (".", "./", ""):                                     # an audit unit of the whole app holds it all
+            self.assertEqual(maps.code_units(["src/app.py"], [whole]), [whole])
+        self.assertEqual(maps.code_units(["src/app.py"], ["app", "."]), ["."])
+        self.assertEqual(maps.code_units([], ["."]), [])
 
     def test_spelling(self):
         """A027: capitals, backslashes and "./" don't matter, and an empty string is no path."""

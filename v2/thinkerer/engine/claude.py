@@ -422,6 +422,13 @@ def asked_to_stop(rf: RunFiles) -> str | None:
     return words or STOP_UNSAID
 
 
+def stopped_late(rf: RunFiles, stop: str) -> str:
+    """How the run ended, looked at once more after it is off the record as going (nobody writes it a stop file from
+    then on) and before its files go: asked to stop while it was ending, it ends as `watch.tick` would have ended it."""
+    asked = asked_to_stop(rf)
+    return stop if asked is None or stop.startswith(watch.KILLED) else watch.KILLED + asked
+
+
 def stop_process(proc: subprocess.Popen[bytes]) -> None:
     """Make sure the process is gone: wait for it, and if it won't go, kill it harder."""
     try:
@@ -445,7 +452,8 @@ def run(ctx: Context, spec: RunSpec, cfg: Mapping[str, Any], *, before: Reading 
 
     `still` is asked once more when the run is on record as going and before it gets its prompt: a reason ends it
     ("killed: <reason>") with nothing sent. So what the user changed on the way here is seen by one side or the other:
-    by this look, or by whoever changed it finding the run and leaving it a stop file."""
+    by this look, or by whoever changed it finding the run and leaving it a stop file. The file is looked for right
+    before the prompt is given, while the run works, and once more when it has ended."""
     started = time.time()
     five_before = before.five_hour.util if before is not None and before.five_hour is not None else None
 
@@ -522,6 +530,7 @@ def run(ctx: Context, spec: RunSpec, cfg: Mapping[str, Any], *, before: Reading 
             "model": spec.model, "effort": spec.effort, "pid": proc.pid,
             "max_thinking_tokens": lim.max_thinking_tokens, "lane": spec.lane})
         why = still() if still is not None else None
+        why = asked_to_stop(rf) if why is None else why
         if why is None:
             threads.append(threading.Thread(target=feed, args=(proc, spec.prompt), daemon=True))
         else:
@@ -556,6 +565,8 @@ def run(ctx: Context, spec: RunSpec, cfg: Mapping[str, Any], *, before: Reading 
         for thread in threads:
             thread.join(timeout=10)
         runs.clear_current(ctx, spec.lane, run_id)
+        with lock:
+            w.stop = stopped_late(rf, w.stop)
     finally:
         if threads[0].ident is None:
             log.close()                             # the reader never started: nobody else will

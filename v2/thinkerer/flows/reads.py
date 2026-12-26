@@ -39,6 +39,7 @@ PUBLISH_DENY = ("Bash(git push)", "Bash(git push *)", "Bash(git remote *)", "Bas
 CHECK_PHASES = ("plan_check", "brief_check", "final_check")     # the other family checks: `gemini_checks` allows these
 MOST_NAMES = 20                                                 # of `data_in`
 OWN_DOCUMENTS = (".md", ".json")        # what the program itself writes in ideas\\ and state\\: no data of an app's
+OWN_PLACES = (("timelines", ".jsonl"), ("wishes", "*", ".png"))      # and by their place in ideas\\: talks and drawings
 
 
 def pattern_rules(patterns: list[str]) -> list[str]:
@@ -231,12 +232,19 @@ def _links(folder: Path, denied: Collection[Path]) -> list[Path]:
 
 def _link_rules(ctx: Context, folder: Path, links: Sequence[Path], given: Sequence[Path],
                 deny: Sequence[str]) -> list[str]:
-    """The rules that deny the `links` in one folder a reply is given (the app's records, or its copy) which lead out of
+    """The rules that deny the links in one folder a reply is given, and where they lead (`_shut_links`)."""
+    return [rule for name in dict.fromkeys(itertools.chain(*_shut_links(ctx, folder, links, given, deny)))
+            for rule in (f"Read({name})", f"Read({name}/**)")]
+
+
+def _shut_links(ctx: Context, folder: Path, links: Sequence[Path], given: Sequence[Path],
+                deny: Sequence[str]) -> tuple[list[str], list[str]]:
+    """What to deny, as rules name it, for the `links` in one folder a reply is given (the app's records, or its copy) which lead out of
     it, to a place a rule covers or reaches into, to a folder that holds a denied link, or nowhere sure. A folder with many of
     them is denied whole, and with very many in all every link is denied, by the folders they are in, the deepest first.
     Where a link leads is denied too, unless a folder the reply works with is in it or around it, or there are too many."""
     if not links:
-        return []
+        return [], []
     real = folder.resolve()
     covered = [p.strip("/").split("/") for p in data_patterns([r for r in deny if r.startswith("Read(//")], str(real))]
     kept = [work.resolve() for work in (*given, ctx.state / "reply")]            # a reply's own folder is in the last
@@ -267,8 +275,7 @@ def _link_rules(ctx: Context, folder: Path, links: Sequence[Path], given: Sequen
     while len(closed) > FEW_RULES:
         deepest = max(len(path.parts) for path in closed)
         closed = {path.parent if len(path.parts) == deepest else path for path in closed}
-    names = [*sorted(_forms(path)[0] for path in closed), *(leads if len(leads) <= FEW_RULES else [])]
-    return [rule for name in dict.fromkeys(names) for rule in (f"Read({name})", f"Read({name}/**)")]
+    return sorted(_forms(path)[0] for path in closed), leads if len(leads) <= FEW_RULES else []
 
 
 def work_rules(ctx: Context, app: str) -> list[WorkRules]:
@@ -396,18 +403,30 @@ def said_in(text: str, name: str) -> bool:
     return bool(word) and re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text) is not None
 
 
-def _walk(folder: Path, patterns: Sequence[str], inside: str = "", skip: Path | None = None) -> Iterator[str]:
+def _own_document(path: Path, ideas: Path) -> bool:
+    """A file the program itself writes, in a folder of its own: a document, or a talk or a drawing where those are kept."""
+    name = path.name.casefold()
+    if name.endswith(OWN_DOCUMENTS):
+        return True
+    parts, top = _parts(path), _parts(ideas)
+    below = parts[len(top):-1] if _within(parts, top) else ()
+    return any(len(below) == len(place) - 1 and name.endswith(place[-1])
+               and all(want in ("*", got.casefold()) for want, got in zip(place, below)) for place in OWN_PLACES)
+
+
+def _walk(folder: Path, patterns: Sequence[str], inside: str = "", ideas: Path | None = None) -> Iterator[str]:
     """The names in `folder` (relative, with /) that are data files by `patterns`, and each link or folder that can't be
     listed, which may hold one. `inside`: where `folder` is in the app, so that a rule anchored at the app's top holds.
-    With `skip` (a folder of the program's own: what of it the user attached) the program's documents don't count and
-    `skip` isn't looked into. `.git` isn't looked into either."""
+    With `ideas` (the ideas folder; `folder` is one of the program's own) the program's documents don't count, and in
+    `attachments`, what the user gave, only links and folders that can't be listed do. `.git` isn't looked into."""
     if _is_link(folder) or (inside and is_data(inside, patterns)):
         yield "."
         return
     top = f"{inside}/" if inside else ""
-    stack = [(str(folder), "")]                                 # a folder, and its path in `folder` with a / behind it
+    attached = _parts(ideas / "attachments") if ideas is not None else ()
+    stack = [(str(folder), "", False)]      # a folder, its path in `folder` with a / behind it, whether only links count
     while stack:
-        here, path = stack.pop()
+        here, path, given = stack.pop()
         try:
             with os.scandir(here) as found:
                 entries = sorted(found, key=lambda e: e.name.casefold())
@@ -416,16 +435,17 @@ def _walk(folder: Path, patterns: Sequence[str], inside: str = "", skip: Path | 
                     yield path + entry.name
                     continue
                 is_folder = entry.is_dir(follow_symlinks=False)
-                if is_folder and (entry.name.casefold() == ".git"
-                                  or (skip is not None and entry.name.casefold() == skip.name.casefold()
-                                      and _parts(Path(entry.path)) == _parts(skip))):
+                if is_folder and entry.name.casefold() == ".git":
                     continue
-                if skip is not None and not is_folder and entry.name.casefold().endswith(OWN_DOCUMENTS):
+                if ideas is not None and is_folder and (given or _parts(Path(entry.path)) == attached):
+                    stack.append((entry.path, f"{path}{entry.name}/", True))
+                    continue
+                if ideas is not None and not is_folder and (given or _own_document(Path(entry.path), ideas)):
                     continue
                 if is_data(top + path + entry.name, patterns):
                     yield path + entry.name
                 elif is_folder:
-                    stack.append((entry.path, f"{path}{entry.name}/"))
+                    stack.append((entry.path, f"{path}{entry.name}/", False))
         except OSError:
             yield path.rstrip("/") or "."
 
@@ -500,12 +520,25 @@ def _put_together(deny: list[str], never: list[str], anchors: Sequence[tuple[lis
     return out
 
 
+def _trio(folder: Path) -> list[str]:
+    """A piece of work's folder and its two code folders, as rules name them."""
+    return [form for place in (folder, folder / "app", folder / "repo") for form in _forms(place)]
+
+
+def _code_places(records: Path, works: Sequence[WorkRules]) -> list[str]:
+    """Where code can be in an app's records, as rules name it: every work's folders, those still to come included."""
+    later = f"{_literal(claude.rule_path(records))}/work"
+    return [f"{later}/requests", f"{later}/*", f"{later}/*/app", f"{later}/*/repo",
+            *(form for work in works for form in _trio(work.folder))]
+
+
 def run_deny(ctx: Context, app: str, work: str | None, *, commands: bool,
              folders: Sequence[Path] | None = None) -> list[str]:
     """Every deny rule of a run on this app (`work` None) or on one piece of its work: the project's as they are and
     anchored to the run's `folders` (without them the app's copy, and the work's folder with its `app\\` and `repo\\`),
-    the files the app and this work never read, and with `commands` the publishing commands. RulesUnreadable when the
-    rules can't all be known, or there is no such work."""
+    the files the app and this work never read, and with `commands` the publishing commands. A folder of the app's records
+    brings the rules of the work it is in or holds, as `reply_reads` gives them. RulesUnreadable when the rules can't all
+    be known, or there is no such work."""
     known = _known(ctx, app)
     item: WorkRules | None = None
     if work is not None:
@@ -515,11 +548,29 @@ def run_deny(ctx: Context, app: str, work: str | None, *, commands: bool,
     if folders is None:
         folders = [ctx.copies / app, *([item.folder, item.folder / "app", item.folder / "repo"] if item else [])]
     bases = [form for folder in folders for form in _forms(folder)]
-    anchors = [([*known.project, *known.whole_patterns], base) for base in bases]
+    held: list[WorkRules] = []                                  # the other work the folders give
+    code: list[str] = []
+    copies: list[str] = []
+    for folder in folders:
+        _name, kind, inside = _owners(ctx, folder).get(app.casefold(), ("", "", ()))
+        low = [part.casefold() for part in inside]
+        if kind == "copy":
+            copies += _forms(folder)
+        elif kind == "records" and low[1:] == [] and low[:1] in ([], ["work"]):
+            code += _code_places(apps.app_dir(ctx, app), known.works)
+            held += known.works
+        elif kind == "records" and low[:1] == ["work"]:
+            mine = [w for w in known.works if w.folder.name.casefold() == low[1]]
+            code += [form for w in mine for form in _trio(w.folder)]
+            held += mine
+    anchors = [([*known.project, *known.whole_patterns], base) for base in [*bases, *code]]
     never = [known.whole]
     if item is not None:
         never.append(known.never[item.folder])
         anchors += [(known.own[item.folder], base) for base in bases]
+    for other in held:
+        never.append(known.never[other.folder])
+        anchors += [(known.own[other.folder], base) for base in [*_trio(other.folder), *copies]]
     out = _put_together(known.deny, _never_deny(never), anchors)
     return list(dict.fromkeys([*out, *(PUBLISH_DENY if commands else ())]))
 
@@ -569,14 +620,11 @@ def reply_reads(ctx: Context, app: str) -> tuple[list[Path], list[str]]:
             withheld += [f"Read({form}/**)" for form in _forms(copy)]
     bases = [form for folder in given for form in _forms(folder)]
     if records.is_dir():
-        later = f"{_literal(claude.rule_path(records))}/work"
-        bases += [f"{later}/requests", f"{later}/*", f"{later}/*/app", f"{later}/*/repo"]
-    for work in works:
-        bases += [form for folder in (work.folder, work.folder / "app", work.folder / "repo") for form in _forms(folder)]
+        bases += _code_places(records, works)
     anchors = [([*project, *known_rules.whole_patterns], base) for base in bases]
     for work in works:
-        folders = [work.folder, work.folder / "app", work.folder / "repo", *([copy] if copy_given else [])]
-        anchors += [(own[work.folder], form) for folder in folders for form in _forms(folder)]
+        anchors += [(own[work.folder], form)
+                    for form in (*_trio(work.folder), *(_forms(copy) if copy_given else ()))]
     out = _put_together(deny, _never_deny([known_rules.whole, *never.values()]), anchors)
     denied: list[Path] = []
     if strict:
@@ -688,6 +736,34 @@ def _records_data(records: Path, folder: Path, inside: _Parts, known: _Known, de
             yield from (to if found == "." else f"{to}/{found}" for found in _walk(target, known.patterns))
 
 
+def _open_link(ctx: Context, app: str, folder: Path, known: _Known, spec: RunSpec, needed: Sequence[str],
+               commands: bool) -> bool:
+    """Whether `folder`, given to a run on a strict app, holds a link of the app's records that `reply_reads` would close
+    and the run's rules leave open (a shell isn't held back by them), or a folder that can't be listed. The code folders
+    are looked at by `_records_data`."""
+    found = _owners(ctx, folder).get(app.casefold())
+    if found is None or found[1] != "records" or not folder.is_dir():
+        return False
+    records = apps.app_dir(ctx, app)
+    code = [records / "work" / "requests", *(w.folder / name for w in known.works for name in ("repo", "app"))]
+    target = records.joinpath(*found[2])
+    if any(_is_link(records.joinpath(*found[2][:n])) for n in range(1, len(found[2]) + 1)):
+        return True
+    if any(_within(_parts(target), _parts(place)) for place in code):
+        return False
+    try:
+        links = _links(target, set(code))
+    except RulesUnreadable:
+        return True
+    closed = [f"Read({form}/**)" for place in code if _closed(place, spec.deny) for form in _forms(place)]
+    names, _leads = _shut_links(ctx, records, links, (spec.cwd, *spec.add_dirs), [*needed, *closed])
+    if commands:
+        return bool(names)
+    deny = set(spec.deny)
+    return any(not any(f"Read({name[:end]}/**)" in deny for end in [len(name), *(m.start() for m in re.finditer("/", name))])
+               for name in names)
+
+
 def _data_in(ctx: Context, app: str, folder: Path, known: _Known, deny: Sequence[str],
              commands: bool) -> Iterator[str]:
     """The data of a strict app in a folder a run gets, by name. Another app's folder is judged by that app's rules."""
@@ -698,8 +774,7 @@ def _data_in(ctx: Context, app: str, folder: Path, known: _Known, deny: Sequence
     if not folder.is_dir():
         yield "."
     elif found is None:
-        skip = ctx.ideas / "attachments" if _is_own(ctx, folder) else None
-        yield from _walk(folder, known.patterns, skip=skip)
+        yield from _walk(folder, known.patterns, ideas=ctx.ideas if _is_own(ctx, folder) else None)
     elif found[1] == "copy":
         yield from _walk(folder, known.patterns, "/".join(found[2]))
     else:
@@ -724,7 +799,7 @@ def _written(ctx: Context, app: str, named: str, known: _Known, deny: Sequence[s
     owners = _owners(ctx, path)
     found = owners.get(app.casefold())
     if found is None:
-        if owners or (_is_own(ctx, path) and path.name.casefold().endswith(OWN_DOCUMENTS)):
+        if owners or (_is_own(ctx, path) and _own_document(path, ctx.ideas)):
             return False
         return is_data(path.name, known.patterns)
     _, kind, inside = found
@@ -754,6 +829,7 @@ def _app_problem(ctx: Context, spec: RunSpec, app: str) -> str | None:
             return f"The copy of {app} is being made again under its new privacy."
     folders = [folder for folder in (spec.cwd, *spec.add_dirs) if app.casefold() in _owners(ctx, folder)]
     commands = "Bash" in spec.tools
+    hidden = f"{app} is strict, and this run would get data of it, a link, or a folder that can't be looked through."
     if spec.meta.get("player") != "claude" and queue.kept_out(apps.settings_of(ctx, app)):
         return f"A rule about the code of {app} keeps Gemini out of it."
     if known.strict:
@@ -768,18 +844,42 @@ def _app_problem(ctx: Context, spec: RunSpec, app: str) -> str | None:
                for folder in (spec.cwd, *spec.add_dirs)) \
                 or any(_written(ctx, app, named, known, spec.deny, commands)
                        for named in (*spec.writable, *spec.wrap_up_writable)):
-            return f"{app} is strict, and this run would get data of it, a link, or a folder that can't be looked through."
+            return hidden
     meant = spec.meta.get("app")
     work = spec.meta.get("work") if isinstance(meant, str) and meant.casefold() == app.casefold() else None
-    needed = run_deny(ctx, app, work, commands=commands, folders=folders)
+    written = {inside[1].casefold() for named in (*spec.writable, *spec.wrap_up_writable)
+               for name, kind, inside in _owners(ctx, _writing(named)).values()
+               if name.casefold() == app.casefold() and kind == "records" and len(inside) > 1
+               and inside[0].casefold() == "work"}
+    works = [work, *(w.folder.name for w in known.works if w.folder.name.casefold() in written and w.folder.name != work)]
+    needed = [rule for one in works for rule in run_deny(ctx, app, one, commands=commands, folders=folders)]
     if set(needed) - set(spec.deny):
         return f"The run on {app} lacks a rule that keeps it from files it may not read."
-    return None
+    if known.strict and any(_open_link(ctx, app, folder, known, spec, needed, commands) for folder in folders):
+        return hidden
+    from . import rules                             # it reads this module: only here, when both are there
+    return next((why for one in works if (why := rules.beyond(ctx, spec, app, one))), None)
+
+
+def _leads_out(ctx: Context, spec: RunSpec, yours: Sequence[_Parts]) -> bool:
+    """Whether a folder given to the run holds a link to a place of the program's or the user's that isn't given to it, or
+    can't be looked through. Asked for another family only: Claude Code refuses a path that "resolves through a symlink" to
+    a place outside its folders, and its searches don't follow one (tried on 2.1.337, 2026-12-26)."""
+    folders = (spec.cwd, *spec.add_dirs)
+    given = [spot for folder in folders for spot in _spots(folder)]
+    kept = [*yours, *(spot for base in (ctx.data, ctx.copies, ctx.projects_dir) for spot in _spots(base))]
+    try:
+        leads = [_spots(link)[1] for folder in folders if folder.is_dir() for link in _links(folder, ())]
+    except (RulesUnreadable, OSError, RuntimeError):
+        return True
+    return any(not any(_within(lead, there) for there in given)
+               and any(_within(lead, place) or _within(place, lead) for place in kept) for lead in leads)
 
 
 def _look(ctx: Context, spec: RunSpec) -> str | None:
+    """`guard`'s answer: an `EveryRun` for what no run gets past, whatever its app."""
     if apps.projects_problem(ctx):
-        return "projects.toml can't be read, so which folders are yours isn't known and no run starts."
+        return phases.EveryRun("projects.toml can't be read, so which folders are yours isn't known and no run starts.")
     writes = [*spec.writable, *spec.wrap_up_writable]
     paths = [spec.cwd, *spec.add_dirs, *(_writing(named) for named in writes)]
     if not all(path.is_absolute() for path in paths):
@@ -787,7 +887,9 @@ def _look(ctx: Context, spec: RunSpec) -> str | None:
     try:
         yours = _your_folders(ctx)
     except ValueError:
-        return "projects.toml or an app's record names a folder that can't be placed, so no run starts."
+        return phases.EveryRun("projects.toml or an app's record names a folder that can't be placed, so no run starts.")
+    except Exception as err:                            # not about this run either; its words may name a file
+        return phases.EveryRun(f"The run can't be checked ({type(err).__name__}), so it doesn't start.")
     every = [spot for base in (ctx.copies, ctx.projects_dir) for spot in _spots(base)]
     named: dict[str, str] = {}
     for path in paths:
@@ -813,6 +915,8 @@ def _look(ctx: Context, spec: RunSpec) -> str | None:
             return f"The run on {app} can't be checked ({type(err).__name__}), so it doesn't start."
         if problem:
             return problem
+    if spec.meta.get("player") != "claude" and _leads_out(ctx, spec, [folder for _app, folder in yours]):
+        return "A folder of this run holds a link out of it, and only Claude is known not to follow one."
     return None
 
 

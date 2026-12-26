@@ -23,6 +23,8 @@ TOML = "projects.toml"
 RUNS = "state/runs.json"
 LINK = "it is a link, which isn't followed"
 IN_THE_WAY = "it isn't a folder"
+ODD_RULES = "what it says about privacy or files never read isn't understood, so its project counts as strict"
+WHOSE = "it makes its project strict, and which project that is can't be told, so every project counts as strict"
 SECTIONS = ("your ideas", "gemini's suggestions")            # of inbox.md, v1's tasks.SECTIONS
 OLD_TITLES = ("detail the plan", "answer your guide change", "change the plan to match the guide")
 
@@ -236,13 +238,14 @@ class V1:
         return out
 
     def projects(self) -> list[Project]:
-        """projects.toml's in its order, then the folders of projects\\ that aren't in it."""
+        """projects.toml's in its order, then the folders of projects\\ that aren't in it. One is strict as the new app
+        reads it (`reads.strict_app`): by its table, or by the rules.json of any of its work."""
         table, unreadable = self._toml()
         found = []
         for name, value in table.items():
             section = value if isinstance(value, dict) else {}
             privacy = section.get("privacy", "normal")
-            word = privacy.strip().lower() if isinstance(privacy, str) else ""
+            word = privacy.casefold() if isinstance(privacy, str) else ""
             if not isinstance(value, dict):
                 self._problem(TOML, "one of its projects isn't a table, so it counts as strict")
             elif word not in ("normal", "strict"):
@@ -252,14 +255,57 @@ class V1:
             strict = not isinstance(value, dict) or word != "normal"
             found.append(Project(name, folder, section, strict, self._itself(name, folder), True))
         known = {p.name.lower() for p in found}
+        kept = self.names("projects", folders=True)
+        names, folders, every = self._strict_work()
+        names |= {name.lower() for name in kept if self._strict_rules(f"projects/{name}/rules.json")}
+        found = [replace(p, strict=p.strict or every or p.name.lower() in names
+                         or bool(p.folder.strip()) and _same(p.folder) in folders) for p in found]
         if len(known) < len(found):             # on Windows they share one folder of projects\
             self._problem(TOML, "two of its projects differ only in capitals")
             strict_names = {p.name.lower() for p in found if p.strict}
             found = [replace(p, strict=p.name.lower() in strict_names) for p in found]
-        for name in self.names("projects", folders=True):
+        for name in kept:
             if not name.startswith(".") and name.lower() not in known:
-                found.append(Project(name, "", {}, unreadable, self._itself(name, ""), False))
+                found.append(Project(name, "", {}, unreadable or every or name.lower() in names, self._itself(name, ""),
+                                     False))
         return found
+
+    def _strict_rules(self, rel: str) -> bool:
+        """Whether a rules.json makes its project strict: it says so, or it is there and can't be read or understood."""
+        value: dict[str, Any] = self.json(rel, {})
+        if any(p.path == rel for p in self.problems):
+            return True
+        rules = value.get("rules")
+        own = {} if rules is None else rules
+        privacy = own.get("privacy") if isinstance(own, dict) else None
+        never = own.get("never_read") if isinstance(own, dict) else None
+        if not isinstance(own, dict) or not (privacy is None or isinstance(privacy, str)
+                                             and privacy.casefold() in ("normal", "strict")) \
+                or not (never is None or isinstance(never, list) and all(isinstance(x, str) for x in never)):
+            self._problem(rel, ODD_RULES)
+            return True
+        return isinstance(privacy, str) and privacy.casefold() == "strict"
+
+    def _strict_work(self) -> tuple[set[str], set[str], bool]:
+        """What the work in lab\\ makes strict: (the projects' names, in small letters; their folders, as `_same` has
+        them; every project, when a work that does so doesn't say whose it is, or a folder of lab\\ can't be looked into)."""
+        names: set[str] = set()
+        folders: set[str] = set()
+        every = False
+        for slug in self.names("lab", folders=True):
+            rel = f"lab/{slug}/rules.json"
+            if not self._strict_rules(rel):
+                continue
+            item: dict[str, Any] = self.json(f"lab/{slug}/item.json", {})
+            project, home = item.get("project"), item.get("home")
+            if not item or not all(x is None or isinstance(x, str) for x in (project, home)):
+                self._problem(rel, WHOSE)
+                every = True
+            if text := _text_or_none(project):
+                names.add(text.lower())
+            if text := _text_or_none(home):
+                folders.add(_same(text))
+        return names, folders, every or any(re.fullmatch(r"lab(/[^/]+)?", p.path) for p in self.problems)
 
     def items(self) -> list[Item]:
         """The folders of lab\\ that have an item.json."""

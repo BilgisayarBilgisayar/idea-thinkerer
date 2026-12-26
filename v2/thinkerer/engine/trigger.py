@@ -60,6 +60,7 @@ AGY_PLAYERS = ("gemini", "agy_claude")
 LOG_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 FLOW_CHECK = "flow check"            # the start of the names of the flows' own checks there
 MOST_REFUSED = 50                    # tasks one pass passes over because a flow check refused them
+MOST_NOTED = 200                     # problems remembered there; the newest stay
 LOST_KINDS = ("base", "warm")      # runs that write nothing in a work folder
 
 
@@ -375,8 +376,9 @@ def check_environment(ctx: Context, spec: RunSpec, player: str, hooks: Hooks, wo
 
 
 def _env_entries(ctx: Context) -> dict[str, dict[str, Any]]:
-    """`state\\env_checks.json` as {problem: {"first", "alerted"[, "check"]}}. A cache (call 2): a file that is broken, or
-    an entry whose `first` isn't a finite time (not a bool), reads as nothing."""
+    """`state\\env_checks.json` as {problem: {"first", "alerted"[, "check"]}}; the same problem found by a second check has
+    its own entry, named with that check, whose `problem` is the text. A cache (call 2): a file that is broken, or an entry
+    whose `first` isn't a finite time (not a bool), reads as nothing."""
     value = files.read_json(ctx.state / ENV_CHECKS, {})
     if not isinstance(value, dict):
         return {}
@@ -385,8 +387,9 @@ def _env_entries(ctx: Context) -> dict[str, dict[str, Any]]:
         first = _time(entry.get("first")) if isinstance(entry, dict) else None
         if isinstance(problem, str) and first is not None:
             out[problem] = {"first": first, "alerted": entry.get("alerted") is True}
-            if isinstance(entry.get("check"), str):
-                out[problem]["check"] = entry["check"]
+            for key in ("check", "problem"):
+                if isinstance(entry.get(key), str):
+                    out[problem][key] = entry[key]
     return out
 
 
@@ -396,7 +399,8 @@ def note_environment(ctx: Context, problem: str | None, now: float, *, check: st
     once (`"<problem> (for a day now)"`; `alerted` keeps later passes from adding it again). Each problem keeps its own
     day (G3 check M4): `check` names the check that found `problem` (its other, older problem is dropped), and `passed`
     the checks that ran and passed, whose problems are cleared; the checks that didn't run for this run leave theirs.
-    No problem and no `passed` clears the file. A write that fails is a warning."""
+    Two checks (two tasks) with the same problem each keep their own day, and its text goes to Needs you once. No problem
+    and no `passed` clears the file. A write that fails is a warning."""
     path = ctx.state / ENV_CHECKS
     try:
         with ctx.lock(ENV_LOCK):
@@ -404,20 +408,26 @@ def note_environment(ctx: Context, problem: str | None, now: float, *, check: st
                 files.unlink(path)
                 return
             gone = set(passed or ())
-            kept = {p: e for p, e in _env_entries(ctx).items()
-                    if e.get("check") not in gone and not (check is not None and e.get("check") == check and p != problem)}
+            kept = {key: e for key, e in _env_entries(ctx).items() if e.get("check") not in gone
+                    and not (check is not None and e.get("check") == check and e.get("problem", key) != problem)}
             if problem is not None:
-                entry = kept.get(problem)
+                same = {key: e for key, e in kept.items() if e.get("problem", key) == problem}
+                name = next((key for key, e in same.items() if check is None or e.get("check") in (check, None)),
+                            f"{problem} [{check}]" if problem in kept else problem)
+                entry = kept.get(name)
                 if entry is None or entry["first"] > now:       # new, or seen "in the future": the clock moved
                     entry = {"first": now, "alerted": False}
                 if check is not None:
                     entry["check"] = check
+                if name != problem:
+                    entry["problem"] = problem
                 if not entry["alerted"] and now - entry["first"] >= ALERT_AFTER:
-                    state.add_alert(ctx, f"{problem} (for a day now)", now)
+                    if not any(e["alerted"] for e in same.values()):
+                        state.add_alert(ctx, f"{problem} (for a day now)", now)
                     entry["alerted"] = True
-                kept[problem] = entry
+                kept[name] = entry
             if kept:
-                files.write_json(path, kept)
+                files.write_json(path, dict(sorted(kept.items(), key=lambda item: item[1]["first"])[-MOST_NOTED:]))
             else:
                 files.unlink(path)
     except (OSError, files.Locked) as err:
@@ -429,18 +439,22 @@ def environment_wait(ctx: Context, d: Decision, spec: RunSpec, hooks: Hooks, wor
     problem found, and the checks that passed before it), and when there is a problem returns the decision that replaces
     the run: a skip with the reasons so far and `"<task title>: waits, <problem>"`, already logged and saved as the last
     decision. None when the run may start. What a flow check says is about this task alone (`one_task`), and is remembered
-    under the task's own name: the same check passing for another task doesn't clear it."""
+    under the task's own name: the same check passing for another task doesn't clear it. An `EveryRun` of its is about them
+    all: it ends the pass, and is cleared by any task the check gets further with."""
     task = d.task
     problem: str | None = None
     failed: str | None = None
     one_task = False
     passed: list[str] = []
     for name, found in _environment(ctx, spec, task.player if task else "claude", hooks, world, now):
-        own = name.startswith(FLOW_CHECK) and task is not None
-        if own and task is not None:
+        if name.startswith(FLOW_CHECK) and task is not None and not isinstance(found, phases.EveryRun):
+            passed.append(name)
+            one_task = True
             name = f"{name}: {task.kind} {task.app or ''}/{task.work or task.target}"
+        else:
+            one_task = False
         if found:
-            problem, failed, one_task = found, name, own
+            problem, failed = str(found), name
             break
         passed.append(name)
     note_environment(ctx, problem, now, check=failed, passed=passed)
@@ -856,6 +870,12 @@ def _task_id(task: Task) -> tuple[Any, ...]:
     return task.kind, task.app, task.work, task.target, task.phase, task.step
 
 
+def _save_decision(p: Pass, d: Decision) -> None:
+    """`d` as the last decision, with why the tasks refused before it wait (S1): a run in between doesn't hide them."""
+    p.decision = replace(d, reasons=[*d.reasons, *(why for why in p.refused.values() if why not in d.reasons)])
+    state.save_decision(p.ctx, decide.to_dict(p.decision))
+
+
 def go_run(p: Pass, d: Decision, now: float) -> bool:
     """SPEC 5.1 part 4.4: the decided task runs, its record is kept, and the loop goes round again unless the run was forced,
     didn't go well, or this was the pass's last run (`max_runs_per_trigger`). A task a flow check refused is passed over
@@ -867,7 +887,7 @@ def go_run(p: Pass, d: Decision, now: float) -> bool:
     waits: list[Decision] = []
     records = run_task(ctx, task, args, p.hooks, p.world, p.cfg, p.reading, now, decision=d, waits=waits)
     if waits:                                 # the environment isn't ready (E48): the decision says why
-        p.decision = waits[0]
+        _save_decision(p, waits[0])
         if not waits[0].one_task or _flag(args, "force"):
             return False
         p.refused[_task_id(task)] = waits[0].reasons[-1]
@@ -903,15 +923,15 @@ def step(p: Pass) -> bool:
     d = decide.decide_with_players(snapshot(p, q, now), p.cfg)
     if q.held and d.action == "skip":
         d.reasons += q.held
-    p.decision = d
     say(f"{d.action.upper()}: " + "; ".join(d.reasons) + (f"  [bypassed: {', '.join(d.bypassed)}]" if d.bypassed else ""))
     if dry:
+        p.decision = d
         say("Candidate tasks: " + ("; ".join(f"{t.kind} '{t.title[:60]}' ~{t.cost:g}%" for t in q.tasks) or "none"))
         if p.reading:
             say(f"Usage reading from {_stamp(p.reading.at)} ({p.reading.source}).")
         return False
     log_decision(ctx, d, now)
-    state.save_decision(ctx, decide.to_dict(d))
+    _save_decision(p, d)
     if d.action == "probe":
         return probe(p, d, now)
     return go_run(p, d, now)

@@ -64,6 +64,9 @@ created, so they are propagated between devices", and that its half files are na
 on Windows, `~syncthing~original-filename.ext.tmp`". A conflict copy has a dot in its name, which no device name has, so it is
 named in `problems` and not read; a half file doesn't end in `.jsonl`. What other sync programs do isn't known.
 
+Windows takes `PC-1.jsonl` and `pc-1.jsonl` for one file. When something has renamed a device's own copy so, that device
+sends nothing, or it would write over lines it hasn't read; `problems` says what the file must be called.
+
 ## Snapshots
 
 For an app that needs a quicker start: `<meeting place>\<app>\snapshots\<device>.json`, holding

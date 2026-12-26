@@ -80,7 +80,7 @@ A pattern must match the whole text.
 
 - Send only when your copy in the meeting place lacks an event of your home journal: its id isn't there, or the one there with
   that id sorts later. You send your whole home journal, byte for byte.
-- Don't send when that copy couldn't be read (a link, a folder, too large, it can't be opened), or home couldn't take in all of
+- Don't send when that copy couldn't be read (a link, a folder, too large, it can't be opened, other capitals), or home couldn't take in all of
   it (home is full, the disk refused): you would put a shorter journal over events.
 - Don't send either when your home journal can't be read.
 - At home, in the app's own storage, a file can be put in place by a rename. In a folder the user picked, whether a rename may
@@ -107,7 +107,7 @@ A pattern must match the whole text.
   - strict JSON: one object with nothing but JSON's white space around it (no comments, single quotes, bare words, comma
     before a closing bracket or raw control character inside a text);
   - `id` and `at` match their patterns, and `at` is a real date;
-  - `device` matches its pattern and is the name of the file;
+  - `device` follows the rule for device names (no reserved one either) and is the name of the file;
   - `seq` is a whole number from 1 to the largest seq, written without point or exponent: not `1.0`, `1e3`, `"1"` or `true`;
   - `type` is a text of 1 to 100 Unicode code points (not Kotlin's `length`), none in the Unicode categories "Other" or
     "Separator" except the plain space;
@@ -127,6 +127,9 @@ A pattern must match the whole text.
 
 - A name that doesn't end in `.jsonl` is ignored in silence (a sync program's half file).
 - A `.jsonl` file whose name isn't a device name is not read but named (a sync program's conflict copy).
+- When there is no file with your own name, but one that differs from it only in capitals (`Phone-1.jsonl`, or `.JSONL` at its
+  end), don't read it, name it, and send nothing in this sync: in a folder that takes capitals for the same letter, writing your
+  own file would replace it, with lines nobody has read. When both are there, the folder tells them apart: send as usual.
 - A link, a folder, a file over the largest file or one that can't be opened is not read but named. The others go on. Count the
   bytes as you read; don't trust a size the folder reports.
 

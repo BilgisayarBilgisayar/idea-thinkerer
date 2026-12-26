@@ -580,3 +580,12 @@ The four files are sealed with this commit.
 - Rule 7 left out what the acceptance test's words say, that an odd privacy is a Problem. The builder followed the test, and the rule says it now.
 - Run in Ubuntu too, on a copy: steps 49 and 83, 126 tests, none skipped. That covers the report's line "The reader on Ubuntu", and links there are real symbolic links.
 - For later: `migrate --dry-run` also prints the reader's problems, so they are settled days before the switch.
+
+---
+
+## After G5's group check (2026-12-26)
+
+The check is `G5-check-B.md`, with the answers at its end. Where a rule above says otherwise, this holds:
+
+- **Step 81, rule 16:** a file in the meeting place named as this device's own but for its capitals is a problem too, and nothing is sent until it has its name back. A device name that Windows keeps for itself (`con`) is no event's device.
+- **Step 83, on `strict`:** capitals don't matter, spaces do (`" normal "` is strict, with a Problem). A `rules.json` of the project or of any of its work that says strict, or can't be read, makes the project strict; when it can't be told whose the work is, every project is.

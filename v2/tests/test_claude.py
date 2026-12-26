@@ -1041,6 +1041,39 @@ class Stopped(Go):
                 self.assertLess(r.ended - r.started, 25)
                 self.nothing_left(ctx)
 
+    def leave(self, ctx: Context) -> None:
+        for folder in (ctx.state / "run-files").iterdir():
+            (folder / "stop").write_text("you made its app more private", encoding="utf-8")
+
+    def test_a_stop_left_before_the_prompt_holds_it_back(self) -> None:
+        """Group check M3: written after the run went on record and before its prompt, it is seen before the prompt."""
+        with support.temp_root() as root:
+            ctx = context(root)
+
+            def still() -> str | None:
+                self.leave(ctx)
+                return None
+
+            _ctx, r = self.go(root, self.WAITS, ctx=ctx, still=still)
+            self.assertEqual(r.stop, "killed: you made its app more private")
+            self.assertEqual(self.heard(root), "")
+            self.nothing_left(ctx)
+
+    def test_a_stop_left_while_the_run_ends_still_counts(self) -> None:
+        """Group check M3: up to the moment the run is off the record, whoever stops it finds it and leaves the file."""
+        with support.temp_root() as root:
+            ctx = context(root)
+            real = runs.clear_current
+
+            def clear(*args: Any) -> None:
+                self.leave(ctx)
+                real(*args)
+
+            with mock.patch.object(claude.runs, "clear_current", clear):
+                _ctx, r = self.go(root, "finish()", ctx=ctx)
+            self.assertEqual(r.stop, "killed: you made its app more private")
+            self.nothing_left(ctx)
+
 
 if __name__ == "__main__":
     unittest.main()

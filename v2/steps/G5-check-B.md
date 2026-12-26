@@ -235,3 +235,199 @@ Checked by Gemini (Gemini 3 Pro / Neon) on 2026-12-26 against `v2\RECIPE.md` (1.
 ## Questions for the user
 
 none
+
+## Claude's answers (2026-12-26)
+
+By Claude Opus 5.6 (the fixer of part B). M1 to M8, S1 to S7, N1 and N2 are **fixed**; N3 is **not a problem**. Each new test was
+run on a copy of the code from before the fixes and failed there, or, where it needs a name that is new, with that fix taken out
+in a throwaway copy (said below). The whole suite after the last change: 2,690 tests, none bad, 3 skips.
+
+### M1: fixed
+- **What changed** (`v2\blocks\phone-sync\reference\journal.py`, `Journal.sync`): a file in the meeting place whose name is this
+  device's own but for its capitals (`PHONE-1.jsonl`, `phone-1.JSONL`) isn't read, is a problem in the answer, and stops the
+  sending until it has its name back. Where the disk keeps both names apart (both are listed), the app sends as before.
+- **The three texts** say it now: `README.md` (what the user does: gives the file its name back), `prompt.md` (the app
+  neither renames nor deletes it), `kotlin-notes.md` (the reading and the sending part).
+- **Tests** (`tests\test_journal.py`): `test_an_own_copy_in_other_capitals_is_not_written_over` (before: `sent` was 1 and the
+  event was gone), `test_another_devices_copy_in_capitals_stops_nothing` (holds before and after).
+
+### M2: fixed
+- **What changed** (`flows\privacy.py`, `_read`): whether an app's rules can all be read is asked of `reads.work_rules`, the
+  same function `strict_app` and the runs ask. So a `work` folder or a work that is a link leading nowhere refuses Strict off.
+- **Test** (`test_privacy_switches.py`): `test_a_work_link_that_leads_nowhere_keeps_strict_on` (both links; before: no refusal).
+
+### M3: fixed
+- **What changed** (`engine\claude.py`, `run`, `stopped_late`; `engine\agy.py`, `run`): the stop file is looked for once right
+  before the prompt is given, and once more after the process has ended and `runs.clear_current` has run, before the run's
+  files go. A run found stopped there ends as `killed: <reason>`, so no flow settles it.
+- **Tests** (`test_claude.py`, `test_agy.py`, class `Stopped`): `test_a_stop_left_before_the_prompt_holds_it_back` (before: the
+  prompt was given), `test_a_stop_left_while_the_run_ends_still_counts` (before: `finished`).
+
+### M4: fixed
+- **What changed** (`flows\reads.py`): `run_deny` itself gives more, so what builds a run and what checks it can't differ. For
+  the app's records or their `work` folder: every work's `never_read`, and the app's rules anchored in each code folder, those
+  still to come too. For a folder of one work: that work's. `reply_reads` uses the same helpers.
+- **The guard** also takes the work from a path the run may write. For a strict app it looks for links anywhere in the records it
+  gives (`_open_link`): one that `reply_reads` would close must be closed in the run's `deny`, by itself or by a folder around
+  it; with `Bash` any such link refuses. In `ideas\attachments\` files don't count, links and folders that can't be listed do.
+- **Bounded:** no link is followed, no file opened, `.git` and the code folders (looked through already) are left out.
+- **Tests** (`test_reads.py`, `GroupCheck`): `test_the_records_bring_the_rules_of_every_work`,
+  `test_a_folder_of_one_work_brings_its_rules`, `test_a_link_anywhere_in_a_strict_apps_records`,
+  `test_a_link_in_what_the_user_attached` (all failed before); `test_a_reply_has_all_of_it` holds that a real reply still passes.
+
+### M5: fixed
+- **What changed** (`flows\rules.py`, `beyond`; `flows\reads.py`, `_app_problem`): the guard compares the finished spec with the
+  rules in force now: commands, and every site it asks for. As it is asked again as `still`, the case of the finding is closed.
+- **Where a run's tools and network are built** (looked up first): `phases.build_spec` (from the flow's `RunSetup`; no flow
+  gives a network yet: propose, revise, wishes, shelf, taste and learn have no `Bash` either), `reply.lane_spec` (none),
+  `bases.step_base` (a copy of the step's), `bases.warm_base` (what the base saved, with `Bash` in Ubuntu).
+- **Never refused:** `localhost`; the hosts some kinds of app are built from, now in `rules.BUILD_HOSTS` (v1's list: Android and
+  Gradle, .NET, Go), while the internet is package downloads or open; an audit's own fixed git commands while commands are off.
+- **Not as the finding words it:** the sites are compared only for a run with commands, or of another family than Claude (whose page
+  tool goes by that list). A Claude run without commands can't use the list, and the sealed `test_step39` wants such a one to pass.
+- **Tests** (`test_reads.py`, `GroupCheck`): `test_rules_that_became_stricter_since_the_spec_was_built`,
+  `test_the_open_internet_taken_away`, `test_what_an_ordinary_run_has` (all failed with the call of `beyond` taken out).
+
+### M6: fixed
+- **What changed** (`flows\reads.py`, `_own_document`): `ideas\timelines\*.jsonl` and `ideas\wishes\<key>\*.png` are the
+  program's own by their place. The same kinds of file anywhere else in `ideas\` still count.
+- **Test** (`test_reads.py`): `test_the_programs_talks_and_drawings` (before: the run was refused).
+
+### M7: fixed
+- **What changed** (`flows\privacy.py`, `_make_strict`, `_finished`, `_changes`): the history's word that the app was made strict is
+  the last write, after what was running was asked to stop. Until it is there, pressing Strict on does the whole again; every part of
+  it can be done twice. Once it is there a press writes nothing, also when the user allowed Gemini afterwards.
+- **A `privacy: strict` line on a card** (`flows\rule_card.py`, `apply`) finishes it too, though the app is strict already.
+- **Tests** (`test_privacy_switches.py`): `test_pressed_again_it_finishes_what_stopped_halfway` (each write fails in turn, for both
+  kinds of app; then a third press is nothing), `test_a_stop_that_failed_is_tried_again`; `test_rule_card.py`:
+  `test_a_strict_line_finishes_a_switch_that_stopped_halfway` (all failed before).
+
+### M8: fixed
+- **What changed** (`flows\rules.py`, `_end_looser`): a change to strict asks the runs on all of the app's work to stop.
+- **Test** (`test_rule_card.py`): `test_strict_for_one_work_ends_the_runs_of_all` (before: the other work's run went on).
+
+### S1: fixed
+- **Timers** (`engine\trigger.py`, `note_environment`): two tasks with the same problem each have their own entry and day; Needs you
+  says the words once. The newest 200 are kept, since a task that is gone never passes.
+- **A no to every run** (`phases.EveryRun`): the guard answers so for a broken `projects.toml`, a folder that can't be placed, and an
+  error while looking for your folders. The pass ends there, and any task the check gets further with clears it.
+- **The wait** (`_save_decision`): the last decision names why refused tasks wait, also when it is a run.
+- **Decided:** the upkeep still runs on each turn after a refusal about one task (50 at most); what holds for all takes one turn.
+- **Tests** (`test_trigger.py`): `test_one_problem_of_two_tasks_has_two_days_and_one_alert`, `test_only_so_many_are_remembered`,
+  `test_a_no_to_every_run_ends_the_pass`, `test_a_wait_is_not_hidden_by_the_run_after_it` (all failed before); `test_reads.py`:
+  `test_which_nos_are_for_every_run` (before: there was no such kind of no).
+
+### S2: fixed
+- **What changed** (`flows\privacy.py`, `set_switch`, `_press`): when nothing is left to change once the locks are held, the
+  press ends with `[]`: no action, no entry, no stop. `make_strict` (a card's) looks again too.
+- **Test** (`test_privacy_switches.py`): `test_two_presses_at_once` (before: two actions).
+
+### S3: fixed
+- **What changed:** `rules.takes_away` knows the internet: with it open, a site less stops nothing. A rule's action keeps whether taking
+  it back may forbid something (`journal.Action.tightens_back`, set by `rule_card.apply`); `take_back` stops the runs only then. Missing
+  or odd, as in an older journal, counts as yes; a privacy switch taken back always stops them.
+- **Tests:** `test_rule_card.py`: `test_a_site_less_while_the_internet_is_open_ends_nothing`,
+  `test_taking_back_what_forbids_nothing_leaves_the_run` (both failed before); `test_journal.py`: `test_which_ones_end_what_runs`
+  (failed with the condition taken out).
+
+### S4: fixed
+- **What changed** (`flows\approval.py`, `_Half`, `_settle`, `_undo`, `_into_app`): before its first write, an approval into an app
+  leaves `state\approval.json` (which proposal, the note, what was there before), and takes it away after its last. No run writes there.
+- **After a power cut:** the next pass finishes the approval the user gave, note included, as a new app's is finished. When the user
+  decides about the same proposal first, what was begun is taken away before his answer is written. The attachments' originals
+  go only when the work has every one of them, the same.
+- **Tests** (`test_approval.py`): `test_a_power_cut_is_finished_by_the_next_pass`, `test_a_power_cut_and_then_another_answer` (stopped in
+  five and four places; no, and yes with Take it back), `test_a_power_cut_loses_nothing_that_came_after`,
+  `test_what_cannot_be_taken_away_yet_holds_the_next_one` (all failed with `_settle` doing nothing).
+
+### S5: fixed
+- **Tests** (`test_approval.py`): `test_named_only_in_the_approvals_own_note` (failed with `note` taken out of `_start`),
+  `test_a_file_in_a_git_folder` (failed with the check taken out, and with its spellings taken out).
+
+### S6: fixed
+- **What changed** (`migrate\v1.py`, `projects`, `_strict_rules`, `_strict_work`): spaces around `normal` count as odd: strict, with a
+  Problem. A `lab\*\rules.json` that says strict, or can't be read or understood, makes its project strict (by the name in `item.json`, or
+  the folder it lives in), and so does a `projects\<name>\rules.json`. When it can't be told whose it is, or a folder of `lab\` is a
+  link, every project counts as strict, with a Problem. A new app's work makes no other project strict.
+- **Tests** (`test_v1.py`): `test_a_space_around_normal_is_strict`, `test_work_that_is_strict_makes_its_project_strict`,
+  `test_a_folder_of_work_that_is_a_link` (all failed before).
+
+### S7: fixed
+- **What changed** (`flows\maps.py`, `code_units`): a unit of the whole app covers every code path.
+- **Test** (`test_maps.py`): `test_the_audits_of_a_part` has the case now (before: `[]`).
+
+### N1: fixed
+- `store\apps.py`: `_read_file` reads through `files.read_bytes`, and `_set_line` finds the comment with `_comment_at`. Test:
+  `test_apps.py`, `test_a_comment_after_a_value_that_holds_a_hash_is_kept` (before: the comment was lost). Mixed line ends: left, as you say.
+
+### N2: fixed
+- `reference\journal.py`, `parse` (and so `line_of`) checks `valid_device`. Test: `test_a_name_windows_keeps_is_no_events_device` (before:
+  `con` was taken).
+
+### N3: not a problem
+- Because v1's own `tasks.parse_inbox` splits with `splitlines()`, and its `state\inbox.json` is keyed by those pieces: split in
+  another way, a line with such a character would lose its link. v2's `ideas.load_inbox` splits the same way.
+
+### Doubts
+- `safety`: a shared start is saved by `bases.step_base` a moment after its run is off the record. Strict on pressed in just that
+  moment doesn't see it, and its conversation stays until the start is dropped as usual. Not closed.
+- `safety`: turning `allow_gemini` or `gemini_checks` off, when the run on the app couldn't be asked to stop: the user gets the error, but a
+  second press finds the switch off and doesn't try again (M7 closes this for Strict only).
+- `safety`: links are looked for when a run is about a strict app. A run in `ideas\` that names no app isn't checked for a link there
+  into a strict app's folder, and a normal app's records may hold a link to another app's folder.
+- `safety`: a run that ended before the switch was pressed is still settled: what it read, it read under the rules of then.
+- A shell run on a strict app that is given its whole records is refused when there is any link in them, even one a rule closes.
+- When only the entry in the conversation failed after Strict on, a second press doesn't write it: the app is strict, and the history says so.
+
+### Unit tests that changed
+- `test_v1.py`, `test_what_is_strict`: it held that `" Normal "` isn't strict and is no Problem, which S6 ends; its case is `"Normal"` now.
+- No other test's rule changed. `test_what_isnt_an_event` (phone-sync) and `test_the_audits_of_a_part` only got more cases.
+
+### Sentences these fixes make untrue
+- `steps\G5-brief.md`, step 39, rule 2 (what `guard` says no to): add commands or sites the rules don't give now; every work's `never_read`
+  and the code folders' anchors for the app's records; for a strict app a link anywhere in its records or in `ideas\attachments\`. "The app's
+  records count by their code folders only" holds for data files, not for links. Lines 673 and 701 say the same of the records.
+- `steps\G5-brief.md`, step 40, silent question "*Strict on, twice?*": the second changes nothing once the first has ended; one that
+  stopped halfway is finished. Line 705 ("pressing it again changes nothing"): it does the rest now, the copy's mark too.
+- `steps\G5-brief.md`, step 40, on `still`: the stop file is also looked for right before the prompt, and once more after the run.
+- `steps\G5-brief.md`, step 36, silent questions: a power cut while a proposal about an app is approved leaves `state\approval.json`, and
+  the next pass finishes it.
+- `SPEC.md` 3.3 (the end): the same, beside `approving`. 3.5 (the table of files): `state\approval.json`, written by `flows.approval`.
+- `SPEC.md` 5.4 ("When the no is about that one task ..."): a no of `reads.guard` that holds for every run ends the pass too.
+- `SPEC.md` 8.2: "a rule of one piece of work leaves runs on other work alone": but for strict, which is the whole app's. "or a Take it
+  back": only one that makes something stricter.
+- `steps\S1-brief.md`, step 83, on `strict`: "(spaces and capitals aside)" is capitals only, and the work's `rules.json` counts. Step 81, rule 16:
+  a file named as the device's own but for the capitals is a problem too, and nothing is sent meanwhile.
+
+### For the conductor
+- **S4, a choice of mine:** the next pass finishes the approval rather than taking it away, since the user gave it and new apps do so. To have
+  it taken away instead, `_settle` calls `_undo` in both cases.
+- **An app made strict by hand** in `projects.toml` has no word of it in its history, so the first press of Strict on (or a card's strict
+  line) does the whole once: Gemini off, the copy marked. That is the safer reading, but it would turn off an `allow_gemini` written by hand.
+- **Step 41** takes its hosts from `rules.BUILD_HOSTS`; one that isn't there or in the package hosts would be refused by the guard.
+- **Steps 42 and 45:** build a spec's `deny` with `run_deny` and the folders really given, or the guard refuses it. For a strict app's records
+  add the link rules (`reads._link_rules`), as a reply does.
+- **Step 55** clears `refresh_copy`; a Strict on that was never finished marks the copy again when it is pressed.
+- **Step 68:** a rule changed from the page should give its action `tightens_back`; without it a Take it back stops the runs.
+- **Step 85** can take `strict` from `V1.projects()` as it is: work that is strict is in it now. Checking the copies for data stays its own.
+- Nothing is needed in part A's files.
+
+### The conductor on the doubts (2026-12-26)
+
+Read with the whole diff. Each of the four new tests was run without its fix in a throwaway copy, and failed there.
+
+- **A shared start saved a moment after its run: fixed.** `bases.step_base` looks at the app's privacy before the run and after saving, and drops
+  the start when it changed. `privacy._make_strict` looks for shared starts again after the app is strict. So whichever comes second sees the
+  other. Tests: `test_bases.py`, `test_strict_pressed_as_the_run_ends_drops_the_base`; `test_privacy_switches.py`,
+  `test_a_shared_start_saved_after_the_first_look`.
+- **A second "off" of a Gemini switch: fixed.** It asks the runs again to stop, and writes nothing. Test: `test_off_pressed_again_asks_the_run_again`.
+- **Links in a run that names no app, or a normal app's: accepted for Claude, fixed for Gemini.** Tried with Claude Code 2.1.337, the flags of
+  `claude.command` and made-up files: `Read` and `Grep` on a junction to a folder outside are refused ("resolves through a symlink to ..., which is
+  outside ..."), and a search of the whole folder doesn't follow it. Of Gemini's program that isn't known, so `guard` refuses its run when a
+  folder holds a link to a place of the program's or the user's that isn't given (`reads._leads_out`). Test: `test_reads.py`,
+  `test_a_link_out_of_the_folders_of_another_family`.
+- **A run that ended before the switch was pressed: accepted.** It read under the rules of then, and nothing starts from it that `guard` doesn't look at.
+- **A shell run given a strict app's whole records, with a link in them: accepted.** A shell isn't held back by a `Read` rule, and no built flow gives one.
+- **The missing entry in the conversation after Strict on: accepted.** The history has it.
+- **The fixer's choices are kept:** the next pass finishes an approval; an app made strict by hand gets the whole switch at the first press
+  (`allow_gemini` goes off with it, which is the safer way); the sites are compared only where a run can use them; the upkeep after a refused task.

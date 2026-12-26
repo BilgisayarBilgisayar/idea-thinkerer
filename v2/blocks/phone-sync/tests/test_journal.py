@@ -126,7 +126,7 @@ class Lines(unittest.TestCase):
                line(data={"v": "x" * journal.MAX_LINE}), line(extra=1).replace('"extra": 1', '"extra": ' + deep),
                '{"a":' * 100_000 + "1" + "}" * 100_000, "[" * 500_000,
                line(id=None), line(id="secret"), line(id=uid(1).replace("0", "8", 1)), line(id=uid(1) + "0"),
-               line(id=7), line(device=None), line(device="tablet-1"), line(device="secret."), line(seq=None),
+               line(id=7), line(device="con"), line(device=None), line(device="tablet-1"), line(device="secret."), line(seq=None),
                line(seq=0), line(seq=-1), line(seq=1.0), line(seq="1"), line(seq=True), line(seq=journal.MAX_SEQ + 1),
                line(at=None), line(at="secret"), line(at="2027-13-01T00:00:00Z"), line(at="2027-02-29T00:00:00Z"),
                line(at="2027-01-01T24:00:00Z"), line(at="0000-01-01T00:00:00Z"), line(at="2027-01-15T07:00:00.0Z"),
@@ -138,6 +138,14 @@ class Lines(unittest.TestCase):
             self.assertNotIn("secret", str(caught.exception))
             self.assertIsNone(caught.exception.__cause__)
         self.assertTrue(issubclass(journal.BadEvent, ValueError))
+
+    def test_a_name_windows_keeps_is_no_events_device(self) -> None:
+        """The rule of `valid_device`, for a line read and a line made."""
+        for name in ("con", "lpt1"):
+            with self.assertRaises(journal.BadEvent, msg=name):
+                journal.parse(line(device=name), name)
+            with self.assertRaises(journal.BadEvent, msg=name):
+                journal.line_of(journal.Event(uid(1), name, 1, AT, "set", {}))
 
     def test_the_limits_themselves_are_allowed(self) -> None:
         """The largest seq, a type of 100 characters, a pair of surrogates and a line of just the limit."""
@@ -579,6 +587,36 @@ class Syncing(Bed):
             got = phone.sync()
         self.assertEqual((got.sent, got.heard, got.problems), (0, 0, ["phone-1.jsonl isn't read: it can't be opened"]))
         self.assertEqual(path.read_text(encoding="utf-8"), line(9) + "\n")
+
+    def test_an_own_copy_in_other_capitals_is_not_written_over(self) -> None:
+        """Windows takes `PHONE-1.jsonl` and `phone-1.jsonl` for one file, and only the first isn't read: nothing is
+        sent over an event it has. Once the user has given it its name back it is heard and sent."""
+        for name in ("PHONE-1.jsonl", "Phone-1.JSONL", "phone-1.jsonL"):
+            with self.subTest(name):
+                self.there_folder.mkdir(parents=True, exist_ok=True)
+                path = self.there_folder / name
+                path.write_bytes((line(9) + "\n").encode())
+                phone = self.device("phone-1")
+                phone.write("set")
+                got = phone.sync()
+                self.assertEqual((got.reached, got.sent, got.heard), (True, 0, 0))
+                self.assertEqual(got.problems, [f"{name} isn't read, and nothing is sent until it is called phone-1.jsonl"])
+                self.assertEqual([p.name for p in self.there_folder.iterdir()], [name])
+                self.assertEqual(path.read_bytes(), (line(9) + "\n").encode())
+                path.rename(self.there_folder / "half")
+                (self.there_folder / "half").rename(self.there_folder / "phone-1.jsonl")
+                got = phone.sync()
+                self.assertEqual((got.sent, got.heard, got.problems), (1, 1, []))
+                (self.there_folder / "phone-1.jsonl").unlink()
+                self.home("phone-1").unlink()
+
+    def test_another_devices_copy_in_capitals_stops_nothing(self) -> None:
+        """It isn't this device's, so its own events still go out."""
+        self.there("PC-1", line(1, "pc-1") + "\n")
+        phone = self.device("phone-1")
+        phone.write("set")
+        got = phone.sync()
+        self.assertEqual((got.sent, got.heard, len(got.problems)), (1, 0, 1))
 
     def test_replace_refused(self) -> None:
         """Four refusals are waited out; a fifth is a problem, with no half file left."""

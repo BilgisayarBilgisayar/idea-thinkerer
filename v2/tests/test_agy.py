@@ -1310,6 +1310,40 @@ class Stopped(Go):
             self.assertLess(r.ended - r.started, 25)
             self.nothing_left(ctx)
 
+    def leave(self, ctx: Context) -> None:
+        for folder in (ctx.state / "run-files").iterdir():
+            (folder / "stop").write_text("you made its app more private", encoding="utf-8")
+
+    def test_a_stop_left_before_the_prompt_holds_it_back(self) -> None:
+        """Group check M3: seen before the prompt is given, so nothing of the app is sent."""
+        with support.temp_root() as root:
+            ctx = context(root)
+
+            def still() -> str | None:
+                self.leave(ctx)
+                return None
+
+            with mock.patch.object(agy.claude, "feed") as feed:
+                _ctx, r = self.go(root, "ok", ctx=ctx, still=still)
+            self.assertEqual((r.stop, r.reply), ("killed: you made its app more private", ""))
+            feed.assert_not_called()
+            self.nothing_left(ctx)
+
+    def test_a_stop_left_while_the_run_ends_still_counts(self) -> None:
+        """Group check M3."""
+        with support.temp_root() as root:
+            ctx = context(root)
+            real = runs.clear_current
+
+            def clear(*args: Any) -> None:
+                self.leave(ctx)
+                real(*args)
+
+            with mock.patch.object(agy.runs, "clear_current", clear):
+                _ctx, r = self.go(root, "ok", ctx=ctx)
+            self.assertEqual(r.stop, "killed: you made its app more private")
+            self.nothing_left(ctx)
+
 
 if __name__ == "__main__":
     unittest.main()
