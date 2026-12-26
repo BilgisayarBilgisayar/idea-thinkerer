@@ -16,7 +16,7 @@ Every item is answered; none is left open.
 plans, builds and checks, in what order, what each step must pass, and what happens when something fails. It
 holds both for building v2 by hand and for every app v2 builds. This file says only how the app carries it
 out: its phases (5.4), players and checks (5.5), and records (5.11). FEATURES.md's E39–E64, E67–E70
-and E75–E88 are the recipe's parts the app builds.
+and E75–E89 are the recipe's parts the app builds.
 
 ## 1. What v2 is
 
@@ -756,6 +756,7 @@ Where the app keeps what RECIPE.md needs, per work item (`projects\<app>\work\<i
   any changed tests re-run on it first at 0 tokens (a second fast-model run starts only if a changed test fails), and is deleted before step 1 starts.
   A failure gets at most one planner fix pass and one re-trial before being flagged in the brief check's prompt (E86, RECIPE 20.5).
 - **A plan's steps name what they need** of other steps; a program checks that an earlier step makes it, or the plan goes back (E88, RECIPE 21.2).
+- **A must happens in ordinary use:** the check prompts say what counts, and which three things always do (E89, RECIPE 21.4).
 - **A brief that depends on another program** quotes its documentation with the page and the day (E85, RECIPE 20.4).
   A claim that a safety rule rests on is tried out or quoted too, whatever it is about and whoever makes it, or marked "not known: take the safer reading"; the
   plan, brief, check, fix and step prompts say so. A trial counts only for the system it ran on, and a passing test that holds the claim is a quote.

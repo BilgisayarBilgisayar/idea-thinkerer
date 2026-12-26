@@ -1,6 +1,6 @@
 # The build recipe
 
-**Version 1.5 (2026-12-26), in effect from group G6; version 1.6 (three rules, section 21) from G6 too, once Gemini has checked it with G6's brief.** The user approved version 1.0 on 2026-12-19, after
+**Version 1.5 (2026-12-26), in effect from group G6; version 1.6 (four rules, section 21) from G6 too, once Gemini has checked it with G6's brief.** The user approved version 1.0 on 2026-12-19, after
 Gemini's check and Claude's review. Version 1.1 added the first two checks that section 11 made from the catch
 log. Version 1.2 adds the process log and the rules that came out of building G3 (section 18); Gemini checked it
 and the user approved it on 2026-12-21, with one change (18.1). Version 1.3 adds real checks, fixed report sections and
@@ -587,7 +587,7 @@ Every finding has a severity, a file and line:
 - **should:** something that will cost later, such as a missing test or a misleading name;
 - **nit:** taste.
 
-A must comes with its case: the input or state, and what goes wrong. Checkers don't restyle or
+A must comes with its case: the input or state, and what goes wrong. From version 1.6 on, that case happens in ordinary use (21.4). Checkers don't restyle or
 re-plan what works. Nits are listed, but never fixed in a run of their own.
 
 **Where findings go.** A check of a plan, a brief or acceptance tests fixes what it finds in the file itself,
@@ -952,7 +952,7 @@ lines, then the G2 group check's findings and what came of them.
 | 2026-12-25 | **Version 1.3:** section 19. The user approved its parts, and Gemini checked it with SPEC.md, PLAN.md and FEATURES.md (E67–E70), which carry it, the same day. In effect from G4 | Claude Opus 5.6's review of v2 on 2026-12-25, and the user's answers to it |
 | 2026-12-25 | **Version 1.4:** section 20, trials (E75, E76) and three rules from G4 (20.4 to 20.6); on 2026-12-26 also finding out what the user wants (20.7) and ideas on the way (20.8). Carried into SPEC.md, PLAN.md and FEATURES.md (E77–E87) that day. Checked by Gemini and approved by the user on 2026-12-26. In effect from G5 | the user's decisions of 2026-12-25 and 2026-12-26; P19, P20, P23, P24 and P25 of the process log |
 | 2026-12-26 | **Version 1.5:** a claim that a safety rule rests on is tried out or quoted, whoever makes it and whatever it is about (20.4). Approved by the user on 2026-12-26, on Claude's recommendation. Carried into SPEC.md 5.11 and FEATURES.md (E85) the same day. Checked by Gemini the same day; its three clarifications are in 20.4. In effect from G6 | P34 of the process log, after P19 and P25 |
-| 2026-12-26 | **Version 1.6:** section 21: what no one has answered is listed when a session starts, a plan's steps name what they need, and two repeated mistakes become gates. Approved by the user on 2026-12-26, on Claude's recommendation in the summary after G5. Carried into SPEC.md 5.11, PLAN.md (step 42) and FEATURES.md (E88) the same day. In effect from G6, once Gemini has checked it (13.2) | P28, P31, P38 and P40 of the process log |
+| 2026-12-26 | **Version 1.6:** section 21: what no one has answered is listed when a session starts, a plan's steps name what they need, and two repeated mistakes become gates. Approved by the user on 2026-12-26, on Claude's recommendation in the summary after G5. Carried into SPEC.md 5.11, PLAN.md (step 42) and FEATURES.md (E88) the same day. On 2026-12-27 a fourth, also approved by the user: a must happens in ordinary use (21.4; SPEC.md 5.11, PLAN.md's step 115, E89). In effect from G6, once Gemini has checked it (13.2) | P28, P31, P38, P40 and P43 of the process log |
 
 ---
 
@@ -1316,9 +1316,9 @@ The user's decision of 2026-12-26. While something is built, new ideas come from
 
 ---
 
-## 21. Version 1.6: three rules from G5
+## 21. Version 1.6: three rules from G5, and one from G6's brief
 
-Approved by the user on 2026-12-26 (13.1). In effect from G6, once Gemini has checked it (13.2). Each is a program, so it costs no tokens.
+Approved by the user on 2026-12-26, and 21.4 on 2026-12-27 (13.1). In effect from G6, once Gemini has checked it (13.2). The first three are programs, so they cost no tokens; the fourth saves some.
 
 ### 21.1 What no one has answered is listed when a session starts
 
@@ -1346,6 +1346,18 @@ reads the table "what each step needs" at the end of PLAN.md, with every run of 
 An exception stands in the gate's own list with its reason. A step doesn't add one by itself: it goes to the conductor (5.3).
 
 **Why:** the first was behind two musts of G5 and three relatives, the second behind two musts, a should and a relative (P40). Later flows could make both mistakes again.
+
+### 21.4 A must happens in ordinary use
+
+The case of a must (7.1) can happen while the app is used for what it is for: the user does something they would really do, a run makes a mistake by itself, a run reads a text from the internet, or
+the power or the connection goes at that moment. What needs an attacker, a run that cheats on purpose, or a file that somebody edited by hand in a strange way is a nit: one line, and no rule, test
+or code comes from it. A brief keeps to the same: it has no rule and no test for such a case alone.
+
+**Three things always count:** data of a strict app leaves the PC, a run deletes or overwrites a file of the user's, work is lost.
+
+What is built already stays. An app that other people will use too (its proposal says so) counts what they would really do as ordinary use.
+
+**Why:** the user asked why so much goes into safety, since they are the only user, on their own PC. G6's brief had a network of its own for the emulator, with its tests, for a case nobody would meet (P43).
 
 ---
 
