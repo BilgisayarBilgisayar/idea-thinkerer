@@ -29,6 +29,8 @@ RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(10)), *(f"lpt
 SELF = "_claude"                  # the idea thinkerer itself: an app that valid_name would refuse
 BOM = "﻿"
 BAD_PATH = ("\r", "\n", "\x00")
+# what an app without an entry in projects.toml keeps in its rules.json instead (G5 brief, step 38)
+SWITCHES = ("privacy", "commands", "internet", "sites", "tools", "allow_gemini", "gemini_checks", "mad_scientist")
 
 
 class AppError(Exception):
@@ -44,7 +46,6 @@ class App:
     picture: str | None
     created: float | None
     from_: tuple[str, ...]            # "from" in app.json
-    privacy: str                      # projects.toml's, "normal" when absent
     registered: bool                  # has a [projects.<name>] section
     approving: dict[str, Any] | None  # SPEC 3.3's half-done approval marker
 
@@ -66,7 +67,7 @@ def read_projects(ctx_or_path: "Context | Path") -> dict[str, Any]:
     """The [projects] table of projects.toml (a Context, or the path of the file); {} if the file is
     missing or broken."""
     try:
-        value = _parse(_toml_path(ctx_or_path).read_bytes()).get("projects", {})
+        value = _parse(files.read_bytes(_toml_path(ctx_or_path))).get("projects", {})
     except (OSError, ValueError):
         return {}
     return value if isinstance(value, dict) else {}
@@ -75,7 +76,7 @@ def read_projects(ctx_or_path: "Context | Path") -> dict[str, Any]:
 def projects_problem(ctx: "Context") -> str | None:
     """Why projects.toml can't be read (None when it is fine or isn't there), for Needs you."""
     try:
-        raw = _toml_path(ctx).read_bytes()
+        raw = files.read_bytes(_toml_path(ctx))
     except FileNotFoundError:
         return None
     except OSError as err:
@@ -117,6 +118,27 @@ def project_section(projects: dict[str, Any], name: str) -> tuple[str, dict[str,
         if spelled.lower() == low and isinstance(section, dict):
             return spelled, section
     return None
+
+
+def settings_of(ctx: "Context", name: str, projects: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The app's own settings, wherever they are kept: its section of projects.toml (`projects`: that table, when the
+    caller has it), or for an app without one the `SWITCHES` in `projects\\<name>\\rules.json`. {} when that can't be
+    told or read, so that nothing is allowed by a file nobody could read."""
+    projects = read_projects(ctx) if projects is None else projects
+    if projects_problem(ctx):                        # asked after the read: it may have broken while it was read
+        return {}
+    found = project_section(projects, name)
+    if found is not None:
+        return dict(found[1])
+    if any(spelled.casefold() == name.casefold() for spelled in projects):
+        return {}                                    # there, but no table
+    try:
+        text = files.read_text(app_dir(ctx, name) / "rules.json")
+        value = json.loads(text.removeprefix(BOM)) if text is not None else {}
+    except (AppError, ValueError, RecursionError):
+        return {}
+    own = value.get("rules") if isinstance(value, dict) else None
+    return {key: own[key] for key in SWITCHES if key in own} if isinstance(own, dict) else {}
 
 
 def _dirs(path: Path) -> list[str]:
@@ -177,19 +199,16 @@ def _build(name: str, data: dict[str, Any] | None, project: dict[str, Any] | Non
     created = data.get("created")
     origin = data.get("from")
     folder = _str_or_none(data.get("folder"))
-    privacy = "normal"
     if project is not None:
         if isinstance(project.get("path"), str) and project["path"]:
             folder = project["path"]                       # projects.toml is the authority
-        if isinstance(project.get("privacy"), str) and project["privacy"]:
-            privacy = project["privacy"]
     approving = data.get("approving")
     return App(name=name, title=title if isinstance(title, str) and title.strip() else name,
                kind=str(kind), folder=folder, picture=_str_or_none(data.get("picture")),
                created=float(created) if isinstance(created, (int, float)) and not isinstance(created, bool)
                else None,
                from_=tuple(x for x in origin if isinstance(x, str)) if isinstance(origin, list) else (),
-               privacy=privacy, registered=project is not None,
+               registered=project is not None,
                approving=approving if isinstance(approving, dict) else None)
 
 
@@ -376,6 +395,60 @@ def _set_value(ctx: "Context", name: str, key: str, value: Any) -> None:
     if after != before:
         raise unsafe
     _write_file(ctx, text, bom)
+
+
+def _comment_at(line: str) -> int | None:
+    """Where the comment of a `key = value` line starts: the first `#` with a whole value before it."""
+    for at, char in enumerate(line):
+        if char == "#":
+            try:
+                tomllib.loads(line[:at])
+            except tomllib.TOMLDecodeError:
+                continue
+            return at
+    return None
+
+
+def drop_project_value(ctx: "Context", name: str, key: str) -> bool:
+    """Take one key out of [projects.<name>], leaving every other byte of projects.toml as it is; a comment on the key's
+    line stays on a line of its own. False when the section has no such key. The result is read back, and must differ
+    from the old file's only in that key, before it replaces the file; AppError, and nothing written, if the file is
+    missing or broken, the project isn't in it, or the result doesn't come out right."""
+    _check_key(key)
+    unsafe = AppError("projects.toml couldn't be changed safely, so nothing was changed. Change it by hand.")
+    with ctx.lock("projects-toml"):
+        raw, _, bom = _read_file(ctx)
+        before = _tables(raw)
+        table = before.get("projects")
+        section = table.get(name) if isinstance(table, dict) else None
+        if not isinstance(section, dict):
+            raise AppError(f"{name} isn't in projects.toml.")
+        if key not in section:
+            return False
+        lines = re.findall(r"[^\n]*\n|[^\n]+$", raw)     # each with its own line end
+        n = re.escape(name)
+        header = re.compile(rf"^\s*\[\s*projects\s*\.\s*(?:{n}|\"{n}\"|'{n}')\s*\]\s*(#.*)?$")
+        start = next((i for i, x in enumerate(lines) if header.match(x)), None)
+        if start is None:
+            raise unsafe
+        end = next((i for i in range(start + 1, len(lines)) if re.match(r"^\s*\[", lines[i])), len(lines))
+        at = next((i for i in range(start + 1, end) if re.match(rf"^\s*{re.escape(key)}\s*=", lines[i])), None)
+        if at is None:
+            raise unsafe
+        stop = at
+        if re.match(r"^[^=]*=\s*\[", lines[at]):          # an array may go on over several lines
+            while stop < end - 1 and "]" not in lines[stop]:
+                stop += 1
+        old = lines[at]
+        comment = _comment_at(old) if stop == at else None
+        indent = old[:len(old) - len(old.lstrip(" \t"))]
+        lines[at:stop + 1] = [] if comment is None else [indent + old[comment:]]
+        text = "".join(lines)
+        del section[key]
+        if _tables(text) != before:
+            raise unsafe
+        _write_file(ctx, text, bom)
+    return True
 
 
 def _parts(folder: str) -> tuple[str, ...]:

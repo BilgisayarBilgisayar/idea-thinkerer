@@ -95,8 +95,11 @@ def _attempt_lines(ctx: Context, cfg: Config) -> list[str]:
     for key, n in runs.attempts(ctx).items():
         if n >= limit and runs.holds_up(key):
             kind, _, what = key.partition(":")
-            lines.append(f"The {kind} task for \"{what[:80]}\" failed {n} times and is skipped until you look at it "
-                         "(see the latest log in `logs\\`).")
+            if said := runs.failed_words(key, n):
+                said += ". It is"
+            else:
+                said = f"The {kind} task for \"{what[:80]}\" failed {n} times and is"
+            lines.append(f"{said} skipped until you look at it (see the latest log in `logs\\`).")
     return lines
 
 

@@ -164,6 +164,11 @@ G2 fix review on, planning, checking and fixing run on Opus.
 | 2026-12-26 | 22 | A test of the clashing run ids asked for 1.5 s of waiting, where 1 to 2 s is right: it failed now and then, by the moment it started | Claude (Sonnet, the test) | builder of step 111 (a failing part that came and went) | the test asks for the second that is certain |
 | 2026-12-26 | 112 | (safety) A suggestion made from one app's use stayed in another app's list after the first one turned private | Claude (Opus 5.6, the brief) | builder (doubt) | not shown, not sent, and taken out of the list; tests |
 | 2026-12-26 | 112 | Two protections of the weekly run (no private app in its prompt; no run when nothing changed) had no test of their own | Claude (Sonnet, the tests) | conductor (asked for each protection to be taken out once) | tests added |
+| 2026-12-26 | 38 | (safety) If `projects.toml` broke while it was read, an app looked as if it had no entry there, and a rule was written where it doesn't count | Claude (Sonnet, the step) | builder (its own reading) | asked again after the read; a test |
+| 2026-12-26 | 38 | (safety) A new app that should start private kept a `rules.json` that says nothing about privacy, and started normal | Claude (Sonnet, step 36) | builder (its own reading) | the setting is added; a test |
+| 2026-12-26 | 38 | (safety) `commands = "off"`, written by hand, left commands on: a value of the wrong shape was ignored | Claude (v1, and the brief that kept it) | builder (doubt) | a value that plainly says no is a no; tests |
+| 2026-12-26 | 38 | (safety) An app that gets an entry in `projects.toml` later would have lost its "no internet" and "commands off" | Claude (Opus 5.6, SPEC 8.2) | builder (doubt) | SPEC and step 56's notes: every switch goes along |
+| 2026-12-26 | 38 | A broken rules file of one app stopped its runs, and only the log said so | Claude (Opus 5.6, the brief) | builder (doubt) | shown in Needs you; a test |
 
 The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
 

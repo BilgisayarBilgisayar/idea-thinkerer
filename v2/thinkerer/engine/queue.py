@@ -407,8 +407,8 @@ def _item(folder: Path | None) -> dict[str, Any]:
 
 
 def _project(ctx: Context, task: Task) -> dict[str, Any] | None:
-    found = apps.project_section(ctx.projects, task.app) if task.app else None
-    return found[1] if found else None
+    """The task's app's own settings: from projects.toml, or for an app without an entry from its rules.json."""
+    return apps.settings_of(ctx, task.app, ctx.projects) if task.app else None
 
 
 def check_key(phase: str, step: int = 0) -> str:

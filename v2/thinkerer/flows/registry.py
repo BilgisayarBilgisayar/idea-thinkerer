@@ -41,7 +41,7 @@ NOT_FLOWS: Mapping[str, str] = {
     "approval": "what the user decides about a proposal; the flow is proposal's",
     "pictures": "the names of the drawings a cover can show",
     "registry": "the registry itself",
-    "rules": "only the pattern functions until step 38",
+    "rules": "what the runs may do; the other flows ask it",
     "suggestions": "a list the other flows fill; shown on pages, never a stage",
 }
 _NAMED = ("/idea", "/app")            # pages that are one thing's: they need its name in the path

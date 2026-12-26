@@ -408,6 +408,21 @@ def holds_up(key: str) -> bool:
     return not key.startswith("wishes:")
 
 
+# the runs that are about no app and no idea, by their attempts key, in plain words (Needs you and STATUS.md)
+FAILED_WORDS: Mapping[str, str] = {
+    "taste:": "Learning your taste",
+    "learn:": "Looking at how you use your apps",
+    "suggest:": "Looking for new ideas for the shelf",
+    "suggest:asked": "Getting the ideas you asked for",
+}
+
+
+def failed_words(key: str, n: int) -> str | None:
+    """"Learning your taste failed twice" for a key of `FAILED_WORDS`; None for any other task."""
+    words = FAILED_WORDS.get(key)
+    return None if words is None else f"{words} failed {'twice' if n == 2 else f'{n} times'}"
+
+
 def exhausted(ctx: Context, key: str, max_attempts: int) -> bool:
     """True when the key has used all its tries: the queue stops planning it and Needs you says so."""
     return attempts(ctx).get(key, 0) >= max_attempts

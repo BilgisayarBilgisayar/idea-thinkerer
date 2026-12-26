@@ -143,6 +143,18 @@ class Render(Fixture):
         self.assertIn(f"- The propose task for \"a.md\" failed {self.cfg['runs']['max_attempts']} times and is skipped", text)
         self.assertNotIn("b.md", text)
 
+    def test_a_failed_run_of_v2s_own_says_what_failed(self) -> None:
+        """S024, E21: the runs about no app name no empty task, in the same words as Needs you."""
+        said = ("Learning your taste", "Looking at how you use your apps", "Looking for new ideas for the shelf",
+                "Getting the ideas you asked for")
+        for key in ("taste:", "learn:", "suggest:", "suggest:asked"):
+            runs.set_tries(self.ctx, key, 2)
+        text = self.page()
+        for words in said:
+            self.assertIn(f"- {words} failed twice. It is skipped until you look at it (see the latest log in `logs\\`).",
+                          text)
+        self.assertNotIn(" task for ", text)
+
     def test_guesses_that_failed_are_not_named(self) -> None:
         """E77: an idea whose guesses used up their tries goes on without them, so no line says it is skipped."""
         runs.set_tries(self.ctx, "wishes:idea-0123456789", self.cfg["runs"]["max_attempts"])

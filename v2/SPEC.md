@@ -1074,8 +1074,9 @@ the app: the work rules form and rule-change cards/replies still cannot loosen a
 (X006, X029, X033, X066). Never-read files and the app's deny rules stay as they are either way. An
 app with a folder writes `privacy` and `allow_gemini` in `projects.toml` (one line each, read back,
 through `store.apps`); one without a folder writes them in `projects\<name>\rules.json`, so that they hold for
-its next piece of work too (`apps.settings_of` reads the right one, and "Put it in a new folder" carries the keys into
-`projects.toml`). Turning Strict off also takes `strict` out of every work's `rules.json`, so the change takes effect. The
+its next piece of work too (`apps.settings_of` reads the right one, and "Put it in a new folder" carries every key of `apps.SWITCHES` into
+`projects.toml`, `privacy` first, and takes them out of `rules.json` last: once an app has an entry there, those keys in `rules.json` don't count,
+and a "no internet" or "commands off" of the user's would be lost). Turning Strict off also takes `strict` out of every work's `rules.json`, so the change takes effect. The
 copy is refreshed for the new data rules (X035) before the next run, and the change goes in the
 rules' history and the timeline.
 

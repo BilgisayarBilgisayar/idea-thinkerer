@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..engine import activity, notify, status, wsl
-from ..store import runs, state
+from ..store import apps, runs, state
 from . import registry, rules
 from .registry import Stage, StageKind, Thing
 
@@ -26,6 +26,10 @@ if TYPE_CHECKING:
 
 SHOWN_FILES = 5                 # data files named in one line (v1)
 SHOWN_WHAT = 80                 # characters of a failed task's name (v1)
+BROKEN_TOML = "projects-toml"   # the thing that is a projects.toml nobody can read
+WAITS_FOR_TOML = "Until it is fixed, no new app is made and nothing runs on your apps."
+BROKEN_RULES = "rules"          # the things "rules-<digest>": an app whose own rules nobody can read
+WAITS_FOR_RULES = "Nothing runs on it until this is fixed."
 STRICT_TEXT = "asks you something"      # all a notification says about a strict app
 PRIVATE_TITLE = "An idea"               # the title of a private stage that has no app
 # What a notification says for a problem whose text comes from elsewhere (an error, an alert, a task's name) and names no
@@ -47,8 +51,7 @@ STAGES: Mapping[str, StageKind] = {
     "data_in_copy": StageKind("user", "No run starts on `{where}`: it holds files that {app}'s rules mark as data "
                               "({files}). Take them out of the project's git history, or out of its rules if they "
                               "aren't data; then the app makes a fresh copy.", "/app/{app}?tab=about"),
-    "failed_twice": StageKind("user", "The {kind} task for \u201c{what}\u201d failed {n} times and is skipped until "
-                              "someone looks at it (logs in `logs\\`).", "/activity"),
+    "failed_twice": StageKind("user", "{said} skipped until someone looks at it (logs in `logs\\`).", "/activity"),
 }
 
 
@@ -99,6 +102,14 @@ class Problems:
                 **values: str) -> None:
             found[key] = _Problem(key, title, app, name=name, since=since, values=values)
 
+        if broken_toml := apps.projects_problem(ctx):
+            add(BROKEN_TOML, "alert", "Alert", text=f"{broken_toml} {WAITS_FOR_TOML}")
+        else:
+            # no app on the stage: an app whose rules can't be read counts as strict, so a notification names none
+            for app, why in rules.unreadable(ctx):
+                digest = hashlib.sha256(app.casefold().encode("utf-8", "replace")).hexdigest()[:10]
+                add(f"{BROKEN_RULES}-{digest}", "alert", "Alert",
+                    text=f"The rules of {app} can't be read: {why}. {WAITS_FOR_RULES}")
         for text in state.alerts(ctx):
             digest = hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:10]
             add(f"alert-{digest}", "alert", "Alert", text=text)
@@ -125,7 +136,11 @@ class Problems:
             if n >= ctx.config["runs"]["max_attempts"] and runs.holds_up(key):
                 kind, _, what = key.partition(":")
                 what = what[:SHOWN_WHAT]
-                add(f"failed-{key}", "failed_twice", what, kind=kind, what=what, n=str(n))
+                if said := runs.failed_words(key, n):
+                    said += ". It is"
+                else:
+                    said = f"The {kind} task for \u201c{what}\u201d failed {n} times and is"
+                add(f"failed-{key}", "failed_twice", runs.FAILED_WORDS.get(key, what), said=said)
         return list(found.values())
 
     def stage(self, ctx: Context, thing: Thing) -> Stage:
@@ -173,9 +188,11 @@ def waiting(ctx: Context, flows: Sequence[registry.Flow] | None = None) -> list[
 
 def status_lines(ctx: Context, flows: Sequence[registry.Flow] | None = None) -> list[str]:
     """STATUS.md's section for what waits, or []. The problems of the flow "needs" are left out, since
-    `status.problems` lists them already; a broken flow is not among those, so it stays."""
+    `status.problems` lists them already; a broken flow, a broken projects.toml and rules that can't be read are not
+    among those, so they stay."""
+    own = ("needs:broken-", f"needs:{BROKEN_TOML}:", f"needs:{BROKEN_RULES}-")
     lines = ["- " + re.sub(r"\s+", " ", n.stage.ask or "").strip() for n in waiting(ctx, flows)
-             if n.flow != "needs" or n.key.startswith("needs:broken-")]
+             if n.flow != "needs" or n.key.startswith(own)]
     return ["## Waiting for you\n\n" + "\n".join(lines)] if lines else []
 
 

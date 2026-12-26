@@ -51,6 +51,11 @@ def _read_bytes(path: Path) -> bytes:
             time.sleep(0.05)
 
 
+def read_bytes(path: StrPath) -> bytes:
+    """The file's bytes, with the retry of a file that is being replaced; OSError as `Path.read_bytes`."""
+    return _read_bytes(Path(path))
+
+
 def read_text(path: StrPath, default: str | None = None) -> str | None:
     """The file's text (UTF-8, newlines as they are), or `default` when it isn't there."""
     try:

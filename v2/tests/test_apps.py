@@ -302,7 +302,8 @@ class ReadProjects(unittest.TestCase):
 
 class AppFiles(unittest.TestCase):
     def test_save_and_load(self):
-        """save_app writes app.json; load_app reads it back with toml's privacy and path."""
+        """save_app writes app.json; load_app reads it back with toml's path. An App says nothing about privacy: an app
+        can be strict by its rules files too (rules.strict_app)."""
         with support.temp_root() as base:
             ctx = make_ctx(base, TOML)
             data = {"name": "piano-practice", "title": "Piano", "kind": "your_folder", "created": 5,
@@ -314,13 +315,14 @@ class AppFiles(unittest.TestCase):
             self.assertEqual((app.title, app.kind, app.picture, app.created, app.from_, app.registered),
                              ("Piano", "your_folder", "keys", 5.0, ("s",), True))
             self.assertEqual(app.folder, "C:\\Projects\\piano-practice")        # the toml's
-            self.assertEqual(app.privacy, "normal")
+            self.assertFalse(hasattr(app, "privacy"))
+            self.assertNotIn("privacy", apps.settings_of(ctx, "piano-practice"))
             self.assertEqual(app.approving, {"proposal": "p", "idea_key": "k"})
             building = {"name": "Building_Acc", "kind": "built_here"}
             apps.save_app(ctx, building)
             loaded = apps.load_app(ctx, "Building_Acc")
             assert loaded is not None
-            self.assertEqual((loaded.privacy, loaded.title), ("strict", "Building_Acc"))
+            self.assertEqual((apps.settings_of(ctx, "Building_Acc")["privacy"], loaded.title), ("strict", "Building_Acc"))
 
     def test_save_refuses_a_bad_name_or_kind(self):
         """save_app refuses an invalid name or kind and writes nothing; _claude is allowed."""
@@ -375,8 +377,8 @@ class ListApps(unittest.TestCase):
             listed = apps.apps(ctx)
             self.assertEqual([a.name for a in listed], ["Building_Acc", "piano-practice", "zed"])
             first = listed[0]
-            self.assertEqual((first.kind, first.title, first.registered, first.privacy),
-                             ("your_folder", "Building_Acc", True, "strict"))
+            self.assertEqual((first.kind, first.title, first.registered), ("your_folder", "Building_Acc", True))
+            self.assertEqual(apps.settings_of(ctx, first.name)["privacy"], "strict")
             self.assertFalse(listed[2].registered)
             self.assertIsNone(listed[2].folder)
             self.assertFalse((ctx.projects_dir / "Building_Acc" / "app.json").exists())   # nothing written
@@ -459,12 +461,13 @@ class G2Fixes(unittest.TestCase):
             ctx = make_ctx(base, STRICT.replace("strict_app", "Strict_App"))
             make_app(ctx, "strict_app")
             listed = apps.apps(ctx, sync=False)
-            self.assertEqual([(a.name, a.privacy, a.registered) for a in listed], [("Strict_App", "strict", True)])
+            self.assertEqual([(a.name, a.registered) for a in listed], [("Strict_App", True)])
             for spelling in ("strict_app", "Strict_App", "STRICT_APP"):
                 loaded = apps.load_app(ctx, spelling)
                 self.assertIsNotNone(loaded, spelling)
                 assert loaded is not None
-                self.assertEqual((loaded.name, loaded.privacy), ("Strict_App", "strict"), spelling)
+                self.assertEqual((loaded.name, apps.settings_of(ctx, spelling)["privacy"]), ("Strict_App", "strict"),
+                                 spelling)
 
     def test_m3_saving_an_app_whose_name_differs_only_in_case_is_refused(self):
         """M3: save_app never overwrites another app's app.json through a case-only difference."""
