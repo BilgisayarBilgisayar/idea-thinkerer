@@ -1339,7 +1339,9 @@ reads the table "what each step needs" at the end of PLAN.md, with every run of 
 ### 21.3 Two repeated mistakes are gates (v2's own tests)
 
 - **A file the journal follows is written only under the journal's lock.** While the tests run, any other write to such a file fails the test, whoever makes it.
+  It is `v2\tests\journal_gate.py`, which every test starts through `support.py`.
 - **Everything that Needs you or a notification shows says whether it is private.** A flow that leaves it out fails; "it can't be known" counts as private.
+  It is `SaysIfPrivate` in `v2\tests\test_gates_of_g6.py`, which also tries the first gate on made-up mistakes.
 
 An exception stands in the gate's own list with its reason. A step doesn't add one by itself: it goes to the conductor (5.3).
 

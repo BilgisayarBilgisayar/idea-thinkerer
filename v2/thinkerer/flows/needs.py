@@ -100,7 +100,7 @@ class Problems:
 
         def add(key: str, name: str, title: str, since: float = 0.0, app: str | None = None,
                 **values: str) -> None:
-            found[key] = _Problem(key, title, app, name=name, since=since, values=values)
+            found[key] = _Problem(key, title, app, private=False, name=name, since=since, values=values)     # see NOTICES
 
         if broken_toml := apps.projects_problem(ctx):
             add(BROKEN_TOML, "alert", "Alert", text=f"{broken_toml} {WAITS_FOR_TOML}")

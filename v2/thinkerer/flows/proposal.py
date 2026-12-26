@@ -653,7 +653,7 @@ class Proposals:
 
     def things(self, ctx: Context) -> Iterable[Thing]:
         if problem := ideas.links_problem(ctx):
-            yield _Written("inbox-links", "Ideas", name="alert", text=problem)
+            yield _Written("inbox-links", "Ideas", name="alert", text=problem, private=False)
         seen = ideas.load_seen(ctx)
         private = learn.strict_said(ctx)
         whole = {_line_of(line): line for line in reversed(ideas.load_inbox(ctx))}

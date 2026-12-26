@@ -8,6 +8,7 @@ import sys
 import unittest
 from unittest import mock
 
+import journal_gate
 from thinkerer import config
 from thinkerer.context import Context
 from thinkerer.engine import activity, lanes
@@ -447,7 +448,8 @@ class On(Bed):
                 return real(ctx, name)
 
             with mock.patch.object(privacy.reads, "_lock", lock), \
-                    mock.patch.object(journal, "action", self.unlocked(journal.action)):
+                    mock.patch.object(journal, "action", self.unlocked(journal.action)), \
+                    journal_gate.not_watched():         # the first press is made inside the second one's lock here
                 self.assertEqual(self.strict(app), [], app)
             self.assertEqual(len([a for a in journal.actions(self.ctx) if a.app == app]), 1, app)
             self.assertEqual(len(timeline.read(self.ctx, app=app)), 1, app)

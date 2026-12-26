@@ -26,6 +26,10 @@ from thinkerer.engine import notify  # noqa: E402
 from thinkerer.flows import learn  # noqa: E402
 from thinkerer.store import journal  # noqa: E402
 
+import journal_gate  # noqa: E402
+
+journal_gate.install()                  # a gate: RECIPE 21.3
+
 NOW = 1_800_000_000.0               # a fixed moment, for clocks in tests
 
 

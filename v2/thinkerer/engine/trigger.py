@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Any
 
 from .. import config as config_module
 from ..config import Config
-from ..store import files, ideas, runs, state
+from ..store import files, ideas, journal, runs, state
 from ..store import work as work_store
 from ..store.runs import LATEST, RunRecord
 from ..store.work import Work
@@ -216,9 +216,11 @@ def _ended(current: Mapping[str, Any], now: float) -> float:
 
 
 def _guard(ctx: Context, what: str, action: Callable[[], None]) -> bool:
-    """Do one small piece of recovery; a failure is logged and the next piece still runs."""
+    """Do one small piece of recovery; a failure is logged and the next piece still runs. Under the journal's lock: what
+    is written here must not look like a part of an action that is just ending, which Take it back would take away."""
     try:
-        action()
+        with ctx.lock("journal", timeout=journal.LOCK_TIMEOUT):
+            action()
     except (OSError, ValueError, files.Locked) as err:      # UnsafePath is a ValueError
         ctx.log.warning("lost run: %s failed (%s: %s)", what, type(err).__name__, err)
         return False
@@ -567,7 +569,8 @@ def _last_run(ctx: Context, task: Task, phase: Phase, result: RunResult, ok: boo
     if task.player != "claude":
         last["player"] = task.player
     try:
-        work_store.update_item(ctx, task.app, task.work, {"last_run": last})
+        with ctx.lock("journal", timeout=journal.LOCK_TIMEOUT):     # not while an action on this work is ending (see `_guard`)
+            work_store.update_item(ctx, task.app, task.work, {"last_run": last})
     except (OSError, ValueError, files.Locked) as err:          # no item.json, or an unsafe name, or a busy lock
         ctx.log.warning("could not note %s's last run (%s)", task.work, type(err).__name__)
 
