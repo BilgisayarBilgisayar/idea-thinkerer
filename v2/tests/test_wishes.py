@@ -66,9 +66,20 @@ class Base(unittest.TestCase):
         for n in range(1, self.ctx.config["wishes"]["guesses"] + 1):
             self.assertTrue(self.settle(self.tasks()[0], guess(n)).ok)
 
+    def pretended(self):
+        """The pretend user (step 110), unsure of every open point."""
+        task, = self.tasks()
+        self.assertEqual(task.phase, "pretend")
+        answers = [{"point": p.id, "option": max(p.options, key=lambda o: len(o.guesses)).id, "sure": False, "from": ""}
+                   for p in self.stored().points if p.state == "open"]
+        self.assertTrue(self.settle(task, "```json\n" + json.dumps({"answers": answers}) + "\n```").ok)
+
     def lined_up(self, *points):
+        """Five guesses, the line-up, and the pretend user when a point is open."""
         self.guessed()
         self.assertTrue(self.settle(self.tasks()[0], block(*(points or (OPENS, SAVES, COSTS)))).ok)
+        if any(p.state == "open" for p in self.stored().points):
+            self.pretended()
         return {p.text: p.id for p in wishes.load(self.ctx, KEY).points}
 
     def stored(self):
@@ -239,7 +250,7 @@ class Runs(Base):
         ids = self.lined_up()
         wishes.answer(self.ctx, KEY, {ids[OPENS["text"]]: {"option": "a"}})
         log = support.git("log", "--format=%s", cwd=self.root / "ideas").stdout.strip().splitlines()
-        self.assertEqual(len(log), 7)
+        self.assertEqual(len(log), 8)
         self.assertEqual(support.git("status", "--porcelain", "--", "wishes", "timelines",
                                      cwd=self.root / "ideas").stdout, "")
 
@@ -396,6 +407,8 @@ class Elsewhere(Base):
         self.guessed()
         self.assertEqual(stages(), [])
         self.settle(self.tasks()[0], block(OPENS))
+        self.assertEqual(stages(), [])                     # the pretend user answers first (step 110)
+        self.pretended()
         stage, = stages()
         self.assertEqual((stage.ask, stage.since), (f'"{PIANO}": 1 question before it is written up.', NOW))
         self.assertEqual(registry.check(registry.flows(), registry.module_names()), [])

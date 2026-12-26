@@ -148,6 +148,8 @@ G2 fix review on, planning, checking and fixing run on Opus.
 | 2026-12-26 | 35 | A crash between the link and the attachments left the attachments behind for good | Claude (Opus 5.6, the brief) | builder (doubt) | the other order |
 | 2026-12-26 | 109 | (safety) "Just write it" would have let v2 decide questions about money, privacy and deleting, which it never may (E77) | Claude (Opus 5.6, the brief) | builder (doubt) | they wait for the guide book; a test |
 | 2026-12-26 | 109 | Two failed runs of the pretend user would have dropped the questions that were already there | Claude (Opus 5.6, the brief) | conductor (reading the step) | the questions are asked without it; a test |
+| 2026-12-26 | 110 | `max_open_proposals` stopped the pretend user of the very idea that held the place, so that idea would have waited for good | Claude (Opus 5.6, the brief) | acceptance test of step 109, run by the builder | an idea that holds a place gets its run; a test |
+| 2026-12-26 | 110 | A line noted while playing about money or privacy would have counted as the user's answer, read by a run | Claude (Opus 5.6, the brief) | builder (its own call) | it is asked in the guide book; a test |
 
 The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
 

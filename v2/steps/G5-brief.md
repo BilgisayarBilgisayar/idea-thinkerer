@@ -278,7 +278,7 @@ WAYS: dict[str, Way]                    # "play" is put in by wishes; a message 
    The run gets the idea, the points and the last 20 lines of the play, answers as the app would, and writes only `reply.md`: `What you see:` (the app's answer, in words), `Answers:` (`- p3: b`, or `none`) and `Noted:`
    (`- layout: the list stays open`, or `none`).
 5. **What playing settles.** Only what the user's own lines say. An answer to an open point sets it (`said`); one to a point of `ALWAYS_ASKED` is dropped, and the point is still asked with its button. `Noted` lines become points
-   that are answered already (`said`) with ids `n1`, `n2`, ... (distinct from `lineup`'s `p1`, `p2`, ...), at most 5 a turn and 30 an idea. An unknown id, option or kind is dropped, not an error: the user's turn still gets its answer.
+   that are answered already (`said`) with ids `n1`, `n2`, ... (distinct from `lineup`'s `p1`, `p2`, ...), at most 5 a turn and 30 an idea. One about a kind of `ALWAYS_ASKED` becomes `later`, not `said`: no run settles such a point (the builder's call, right). An unknown id, option or kind is dropped, not an error: the user's turn still gets its answer.
 6. **A play has no end.** The points it settled are on the idea's page; the user answers the rest, or presses Just write it. Playing is only possible while the idea has no proposal: later it is an ordinary message.
 
 **Silent questions:** *`known.json` can't be read?* Nothing is known: it answers nothing alone, and the file is set aside (as `runs.json`). *The clock goes back?* The order in the file counts, not `at`. *A play message while the guesses
@@ -675,6 +675,8 @@ What SPEC and the recipe left open, or what this brief changes in them. Please l
 - **The web step that records an edit of an idea (its journal action):** `ideas\wishes\<key>.json` and `ideas\wishes\<key>\` are among its paths, or Take it back brings back the line without its answers (step 109).
 - **Step 70 (Do it now):** on an idea that still needs its guesses the button starts `wishes`, not `propose`. A hold on `propose:*` should say whether it holds the guesses too.
 - **The group check of G5:** the guesses don't see what is attached to an idea, so a point can ask what an attachment answers. Is naming the files in `guess.md` enough?
+- **The web step with the play button (65 or 70):** taking back a play *message* that has its answer already removes both from the conversation and leaves the points it settled, without a button to take those back. It should take the answer's action back too, or refuse.
+- **The group check of G5, on step 110:** `known.json` is one file for all ideas, so Take it back on an answer is refused once an answer about another idea has been recorded (`change_answer` still works). Good enough?
 - **The first real runs of `guess`** (they are cheap): do the models keep to the form, what does one cost, and does Claude Code read a `CLAUDE.md` of a folder above `state\wishes\` into them?
 
 ---

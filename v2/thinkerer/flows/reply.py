@@ -5,7 +5,8 @@ has no replies.
 A reply reads and writes one file, `reply.md`, in a temporary folder; `flows.rules.reply_reads` says what else it may
 read. `engine.lanes` holds the guard, the lane and the gates. The message is saved before anything runs, and a message is
 answered at most once: a reply that fails says so in the conversation, and the work goes on in the next idle session. A
-reply whose process died before it was settled is tried once more (`_left_by_a_death`).
+reply whose process died before it was settled is tried once more (`_left_by_a_death`). A message may ask for another way
+of answering (`WAYS`: playing an idea's app in words, G5 step 110), with its own spec, reading and settling.
 """
 from __future__ import annotations
 
@@ -146,9 +147,33 @@ def unanswered(talk: Sequence[Mapping[str, Any]]) -> list[int]:
             if e.get("who") == "you" and e.get("kind") == "message" and e["seq"] > last and e["seq"] not in answered]
 
 
+@dataclass(frozen=True)
+class Way:
+    """Another kind of answer to a message sent with its name (`send(..., way=)`): the run's spec (as `spec`), what reads
+    its reply.md (BadReply), what settles that (the reply's seq) and whether the owner can be answered so now."""
+    spec: Callable[..., RunSpec]
+    read: Callable[[str], Any]
+    settle: Callable[..., int]
+    applies: Callable[[Context, lanes.Owner], bool] = lambda ctx, owner: True
+
+
+WAYS: dict[str, Way] = {}                # "play" is put in by `wishes`
+
+
+def _way(ctx: Context, owner: lanes.Owner, asked: Sequence[int]) -> Way | None:
+    """The way every message to be answered has; None, an ordinary reply, when they differ: a wish is never lost."""
+    names = {str(e.get("way") or "") for e in _talk(ctx, owner) if e["seq"] in asked}
+    name = names.pop() if len(names) == 1 else ""
+    if not name:
+        return None
+    from . import wishes  # noqa: F401 -- it imports this module, and puts its way in
+    way = WAYS.get(name)
+    return way if way is not None and way.applies(ctx, owner) else None
+
+
 def send(ctx: Context, owner: lanes.Owner, text: str, *, wish: Callable[[journal.Action], None] | None = None,
          paths: Sequence[str] = (), task: dict[str, str] | None = None, files: Sequence[str] = (),
-         kind: str = "message", spawn: Callable[[list[str]], None] | None = None) -> int:
+         kind: str = "message", spawn: Callable[[list[str]], None] | None = None, way: str | None = None) -> int:
     """E09: the web action's one way in. In one journal action: the message in the timeline, the guard, then `wish`,
     which records it where its flow expects it (the files it may change are `paths`; `task` is what it queues). Then a
     reply is started. The message's `seq`. ValueError, with nothing written, for an empty or too long text or a task of
@@ -164,6 +189,8 @@ def send(ctx: Context, owner: lanes.Owner, text: str, *, wish: Callable[[journal
     entry: dict[str, Any] = {"who": "you", "kind": "message", "text": body}
     if files:
         entry["files"] = list(files)
+    if way:
+        entry["way"] = way
     seq: int | None = None
     before: dict[str, Any] | None = None
     try:
@@ -279,11 +306,18 @@ def spec(ctx: Context, owner: lanes.Owner, seqs: Sequence[int], cfg: Config, fol
         history="\n".join(_history(e) for e in [e for e in talk if e["seq"] not in seqs][-HISTORY:])
         or "Nothing before this.",
         standing=_standing(ctx, owner), folders=_folders(ctx, owner, add_dirs), reply_file=str(target))
+    return lane_spec(ctx, owner, cfg, folder, prompt, tools=TOOLS, add_dirs=add_dirs, deny=deny)
+
+
+def lane_spec(ctx: Context, owner: lanes.Owner, cfg: Config, folder: Path, prompt: str, *, tools: Sequence[str],
+             add_dirs: Sequence[Path] = (), deny: Sequence[str] = ()) -> RunSpec:
+    """A run of the reply lane, whichever way it answers: one file it may write, `reply.md` in `folder`."""
+    target = folder / REPLY_FILE
     meta = {"title": f"answer your message on {owner.name}", "app": owner.app, "idea": owner.idea, "target": owner.name,
             "work": None, "phase": "reply", "cost_key": "reply"}
-    return RunSpec(kind="reply", prompt=prompt, cwd=folder, tools=list(TOOLS), model=phases.model_for(cfg, "reply", 0),
+    return RunSpec(kind="reply", prompt=prompt, cwd=folder, tools=list(tools), model=phases.model_for(cfg, "reply", 0),
                    effort=phases.effort_for(cfg, "reply"), writable=[str(target)], wrap_up_writable=[str(target)],
-                   wrap_up_message=WRAP_UP, deny=deny, add_dirs=add_dirs, meta=meta, lane="reply")
+                   wrap_up_message=WRAP_UP, deny=list(deny), add_dirs=list(add_dirs), meta=meta, lane="reply")
 
 
 # ---- what a reply does ---------------------------------------------------------------------------------
@@ -516,11 +550,12 @@ def _run_claude(ctx: Context, owner: lanes.Owner, seq: int, asked: list[int], cf
     The tasks Do it now may start: those the answered messages queued, newest first, when the reply said yes."""
     folder = files.safe(ctx.state, f"reply/{secrets.token_hex(4)}")
     run_cfg = _run_config(cfg, _own_window(ctx, reading, ctx.clock()))
-    got: Reply | None = None
+    got: Any = None
     why = ""
+    way = _way(ctx, owner, asked)
     try:
         folder.mkdir(parents=True)
-        run_spec = spec(ctx, owner, asked, cfg, folder)
+        run_spec = (spec if way is None else way.spec)(ctx, owner, asked, cfg, folder)
         try:
             result = world.claude_run(ctx, run_spec, run_cfg, before=reading, watch_user=False)
         except Exception as err:
@@ -535,7 +570,7 @@ def _run_claude(ctx: Context, owner: lanes.Owner, seq: int, asked: list[int], cf
             why = "the run didn't finish"
         else:
             try:
-                got = parse(_read_reply(folder))
+                got = (parse if way is None else way.read)(_read_reply(folder))
             except BadReply as err:
                 why = str(err)
     finally:
@@ -553,7 +588,9 @@ def _run_claude(ctx: Context, owner: lanes.Owner, seq: int, asked: list[int], cf
     kept = [s for s in asked if s in there]             # taken back meanwhile: nothing to answer
     asks = None
     queued: list[Mapping[str, Any]] = []
-    if kept:
+    if kept and way is not None:
+        way.settle(ctx, owner, kept, got, run_id=result.run_id, now=now)      # no outcome, When or Do it now
+    elif kept:
         latest = usage.load(ctx.state) or reading
         when = api.chance(cfg, latest, now, paused=trigger.is_paused(ctx),
                           run_now=quota.run_now_on(state.run_now(ctx), latest, now))

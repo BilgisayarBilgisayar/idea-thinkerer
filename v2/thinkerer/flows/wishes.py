@@ -1,11 +1,13 @@
-"""Guesses and open points (SPEC 5.14, RECIPE 20.7; G5 brief, step 109): before a new-app idea is written up, several
-short runs each guess what the app should do, a strong run lines the guesses up into points, and the user is asked about
-what they differ on.
+"""Guesses and open points (SPEC 5.14, RECIPE 20.7; G5 brief, steps 109 and 110): before a new-app idea is written up,
+several short runs each guess what the app should do, a strong run lines the guesses up into points, a pretend user
+answers them first, and the user is asked about what is left. The user can also play the app in words before it exists.
 
-The runs have no tools: what they answer is data. The program sets each point's id and state and what is asked, and
-only the user's own answer is `said`. Where an idea stands is read from its file, `ideas\\wishes\\<key>.json`
+The runs have no tools: what they answer is data. The program sets each point's id and state and what is asked; an
+answer is `said` only when it is the user's (from a play, what a run read in the user's own lines), and `knew` only
+where the pretend user has been right often enough (`ideas\\known.json`, under the lock `known`). Where an idea stands is read from its file, `ideas\\wishes\\<key>.json`
 (`next_run`), never from a state kept beside it. Every writer of that file holds `wishes-<key>`; where a journal action is
-open too, it is opened first. A file that can't be read is set aside before it is written over.
+open too, it is opened first, and `known` is taken last. A file that can't be read is set aside before it is written
+over.
 """
 from __future__ import annotations
 
@@ -19,11 +21,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..config import Config
-from ..engine import phases, queue, watch
+from ..engine import lanes, phases, queue, watch
 from ..engine.decide import Task
-from ..engine.phases import RunResult, RunSetup, Settled
+from ..engine.phases import RunResult, RunSetup, RunSpec, Settled
 from ..store import apps, files, history, ideas, journal, runs, timeline
-from . import proposal, registry
+from . import proposal, registry, reply
 from .registry import Stage, StageKind, Thing
 
 if TYPE_CHECKING:
@@ -38,6 +40,12 @@ MAX_POINTS, MAX_OPTIONS, MAX_TEXT = 40, 4, 200
 MAX_WORDS = 500                         # characters of an answer in the user's own words
 KNOWN_CHARS = 20_000                    # of about-me.md (from its start) and of learned.md (its end)
 TITLE_CHARS = 80
+KEPT = 20                               # answers of a kind that known.json keeps
+LOOKED_AT = 10                          # the last of them that are counted
+NEEDED = 9                              # of those, how many must have been right
+PLAY_LINES = 20                         # of the play so far, in the prompt
+PLAY_CHARS = 1500                       # of each
+NOTED_A_TURN, NOTED_AN_IDEA = 5, 30
 STATES = ("settled", "open", "later")
 SOURCES = ("said", "knew", "decided")
 WRAP_UP = "Quota wrap-up: answer now, as well as you can, then stop."
@@ -46,6 +54,9 @@ STAGES: Mapping[str, StageKind] = {
     "idea_points": StageKind("user", "\"{title}\": {count} before it is written up.", "/idea/{idea}#points")}
 _KEY = re.compile(r"[A-Za-z0-9_-]{1,80}")
 _FENCE = re.compile(r"^ {0,3}`{3,}(.*)$")
+_PLAY_LABEL = re.compile(r"(what you see|answers|noted)[ \t]*:(.*)", re.IGNORECASE)
+_PLAY_ANSWER = re.compile(r"-[ \t]*(\w+)[ \t]*:[ \t]*(\w+)[ \t]*\.?")
+_PLAY_NOTED = re.compile(r"-[ \t]*(\w+)[ \t]*:(.*)")
 
 
 @dataclass(frozen=True)
@@ -77,6 +88,7 @@ class Wishes:
     skipped: bool
     at: float
     lined_up: bool = False
+    alone: bool = False                      # its points are asked without the pretend user, whose tries are used up
 
 
 class BadAnswer(ValueError):
@@ -126,7 +138,8 @@ def load(ctx: Context, key: str) -> Wishes | None:
         return Wishes(
             _a(value["line"], str), tuple(_a(g, str) for g in _a(value["guesses"], list)), points,
             tuple(_a(s, str) for s in _a(value["suggestions"], list)), _a(value["skipped"], bool), float(at),
-            _a(value.get("lined_up", any(p.id.startswith("p") for p in points)), bool))
+            _a(value.get("lined_up", any(p.id.startswith("p") for p in points)), bool),
+            _a(value.get("alone", False), bool))
     except (KeyError, ValueError, OverflowError, RecursionError):
         return None
 
@@ -214,19 +227,24 @@ def _options_of(value: Any, guesses: int) -> list[tuple[str, tuple[int, ...]]]:
     return out
 
 
-def parse_lineup(text: str, guesses: int) -> tuple[list[Point], list[str]]:
-    """(points, suggestions) of a line-up. The run only lines up: the ids and states are set here. One guess in all
-    behind a point makes it a suggestion, all of them behind one option settles it, anything else is open; a point of
-    `ALWAYS_ASKED` is always open."""
+def _block(text: str) -> Any:
+    """The value of the one ```json block of an answer."""
     if len(text) > MAX_REPLY:
         raise BadAnswer("the answer is too long")
     blocks = _json_blocks(text)
     if len(blocks) != 1:
         raise BadAnswer("the answer must hold one ```json block")
     try:
-        value = json.loads(blocks[0])
+        return json.loads(blocks[0])
     except (ValueError, RecursionError) as err:
         raise BadAnswer(f"the block isn't JSON ({type(err).__name__})") from err
+
+
+def parse_lineup(text: str, guesses: int) -> tuple[list[Point], list[str]]:
+    """(points, suggestions) of a line-up. The run only lines up: the ids and states are set here. One guess in all
+    behind a point makes it a suggestion, all of them behind one option settles it, anything else is open; a point of
+    `ALWAYS_ASKED` is always open."""
+    value = _block(text)
     raw = value.get("points") if isinstance(value, dict) else None
     if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_POINTS:
         raise BadAnswer(f"the block needs 1 to {MAX_POINTS} points")
@@ -255,6 +273,80 @@ def parse_lineup(text: str, guesses: int) -> tuple[list[Point], list[str]]:
     return points, suggestions
 
 
+def parse_pretend(text: str, points: Sequence[Point]) -> dict[str, dict[str, Any]]:
+    """{point id: {"option", "sure", "from"}} for every point of `points`; else BadAnswer. An answer to another point is
+    ignored: the user may have settled it while the run was going."""
+    value = _block(text)
+    raw = value.get("answers") if isinstance(value, dict) else None
+    if not isinstance(raw, list):
+        raise BadAnswer("the block needs a list of answers")
+    wanted = {p.id: [o.id for o in p.options] for p in points}
+    out: dict[str, dict[str, Any]] = {}
+    for item in raw:
+        if not isinstance(item, dict) or not isinstance(item.get("point"), str):
+            raise BadAnswer("an answer is an object that names its point")
+        ident = item["point"]
+        if ident not in wanted:
+            continue
+        option, sure, why = item.get("option"), item.get("sure"), item.get("from")
+        if ident in out or option not in wanted[ident] or not isinstance(sure, bool) or not isinstance(why, str):
+            raise BadAnswer("each point gets one answer: one of its options, sure as true or false, and from")
+        if len(why) > MAX_TEXT:
+            raise BadAnswer(f"`from` is over {MAX_TEXT} characters")
+        out[ident] = {"option": option, "sure": sure, "from": _clean(" ".join(why.split()))}
+    if len(out) != len(wanted):
+        raise BadAnswer("not every open point was answered")
+    return out
+
+
+# ---- what is known of how the user answers -------------------------------------------------------------
+
+def _known_path(ctx: Context) -> Path:
+    return files.safe(ctx.data, "ideas/known.json")
+
+
+def _an_answer(entry: Any) -> bool:
+    if not isinstance(entry, dict) or not isinstance(entry.get("right"), bool):
+        return False
+    at = entry.get("at")
+    return isinstance(entry.get("idea"), str) and isinstance(at, (int, float)) and math.isfinite(at)
+
+
+def _read_known(ctx: Context) -> dict[str, list[dict[str, Any]]]:
+    """known.json (the caller holds `known`); a file that can't be read is set aside and nothing is known."""
+    target = _known_path(ctx)
+    value = files.read_json(target, None)
+    if not isinstance(value, dict):
+        if target.exists():
+            kept = files.set_aside(target, ctx.clock)
+            ctx.log.warning("%s could not be read; kept as %s", target.name, kept.name)
+        return {}
+    return {kind: [e for e in entries if _an_answer(e)][-KEPT:]
+            for kind, entries in value.items() if kind in KINDS and isinstance(entries, list)}
+
+
+def load_known(ctx: Context) -> dict[str, list[dict[str, Any]]]:
+    """{kind: [{"right", "idea", "at"}]}, oldest first: whether the user chose what the pretend user had."""
+    with ctx.lock("known"):
+        return _read_known(ctx)
+
+
+def _record(ctx: Context, key: str, marks: Sequence[tuple[str, bool]]) -> None:
+    with ctx.lock("known"):
+        known_ = _read_known(ctx)
+        for kind, was_right in marks:
+            known_[kind] = [*known_.get(kind, []), {"right": was_right, "idea": key, "at": ctx.clock()}][-KEPT:]
+        files.write_json(_known_path(ctx), known_)
+
+
+def may_answer(known: Mapping[str, Sequence[Mapping[str, Any]]], kind: str) -> bool:
+    """Whether a sure answer of the pretend user settles a point of this kind: never one of `ALWAYS_ASKED`."""
+    if kind not in KINDS:
+        return False
+    last = list(known.get(kind, ()))[-LOOKED_AT:]
+    return len(last) >= LOOKED_AT and sum(entry.get("right") is True for entry in last) >= NEEDED
+
+
 # ---- the path of an idea -------------------------------------------------------------------------------
 
 def next_run(w: Wishes | None, cfg: Mapping[str, Any]) -> str | None:
@@ -264,14 +356,20 @@ def next_run(w: Wishes | None, cfg: Mapping[str, Any]) -> str | None:
         return None
     if w is None or not w.lined_up:
         return "guess" if w is None or len(w.guesses) < wanted else "lineup"
-    if any(p.state == "open" and p.pretend is None for p in w.points):
+    if _unpretended(w):
         return "pretend"
     return None
 
 
+def _unpretended(w: Wishes) -> bool:
+    """Whether the pretend user has an open point to answer before the user sees any."""
+    return not w.alone and any(p.state == "open" and p.pretend is None for p in w.points)
+
+
 def asked(w: Wishes) -> list[Point]:
-    """What the user gets now, in order: the open points of `ALWAYS_ASKED` first, `ASKED` at most."""
-    if w.skipped:
+    """What the user gets now, in order: the open points of `ALWAYS_ASKED` first, `ASKED` at most. Nothing before the
+    pretend user's answers are written down."""
+    if w.skipped or _unpretended(w):
         return []
     return sorted((p for p in w.points if p.state == "open"), key=lambda p: p.kind not in ALWAYS_ASKED)[:ASKED]
 
@@ -292,7 +390,7 @@ def _unasked(p: Point) -> Point:
 
 def _capped(points: Sequence[Point]) -> list[Point]:
     """The points with those that don't fit among the asked dealt with."""
-    kept = {p.id for p in asked(Wishes("", (), tuple(points), (), False, 0.0))}
+    kept = {p.id for p in asked(Wishes("", (), tuple(points), (), False, 0.0, alone=True))}
     return [p if p.state != "open" or p.id in kept else _unasked(p) for p in points]
 
 
@@ -300,17 +398,28 @@ def _used_up(ctx: Context, kind: str, cfg: Mapping[str, Any], *, line: str = "",
     return runs.exhausted(ctx, runs.tries_key(kind, line=line, key=key), cfg["runs"]["max_attempts"])
 
 
+def _view(ctx: Context, key: str, w: Wishes | None, cfg: Mapping[str, Any]) -> Wishes | None:
+    """`w` as it stands for the user: once the pretend user's tries are used up, its points are asked without it, capped.
+    Whoever writes the file next writes that down."""
+    if w is None or next_run(w, cfg) != "pretend" or not _used_up(ctx, "wishes", cfg, key=key):
+        return w
+    return replace(w, alone=True, points=tuple(_capped(w.points)))
+
+
 def _waits_for(ctx: Context, key: str, line: str, cfg: Mapping[str, Any]) -> str | None:
-    """What the idea waits for before it is written up: "guess" or "lineup" (a run), "answers" (the user), or None:
+    """What the idea waits for before it is written up: "guess", "lineup" or "pretend" (a run), "answers" (the user), or None:
     nothing. An idea that names an app and one with no guesses wanted wait for nothing, as in v1. Used-up tries stop the
-    runs only: before the line-up the idea is written as in v1, after it its questions still wait."""
+    runs only: before the line-up the idea is written as in v1, after it its questions still wait, without the pretend
+    user."""
     if not cfg["wishes"]["guesses"] or proposal.apps_named(ctx, line):
         return None
     w = load(ctx, key)
     run = next_run(w, cfg)
     if run in ("guess", "lineup"):
         return None if _used_up(ctx, "wishes", cfg, key=key) else run
-    # the pretend user's run comes with step 110; until then its points are asked without it
+    if run == "pretend" and not _used_up(ctx, "wishes", cfg, key=key):
+        return run
+    w = _view(ctx, key, w, cfg)
     return "answers" if w is not None and asked(w) else None
 
 
@@ -328,10 +437,10 @@ def _unwritten(ctx: Context, proposals: Sequence[ideas.Proposal]) -> list[str]:
 
 
 def _asked_about(ctx: Context, line: str, cfg: Config) -> bool:
-    """Whether an idea not written up holds one of the `max_open_proposals` places: it has points, asked or answered,
-    and can still be written."""
+    """Whether an idea not written up holds one of the `max_open_proposals` places: it has been lined up into points,
+    asked or answered, and can still be written."""
     w = load(ctx, ideas.idea_key(line))
-    return (w is not None and bool(w.points) and not proposal.apps_named(ctx, line)
+    return (w is not None and w.lined_up and bool(w.points) and not proposal.apps_named(ctx, line)
             and not _used_up(ctx, "propose", cfg, line=line))
 
 
@@ -376,7 +485,8 @@ def points_text(w: Wishes | None) -> str:
         ("The user's to decide, not asked yet (don't decide these):",
          [p for p in w.points if p.state in ("later", "open")]))
     body = "\n\n".join(
-        title + "".join(f"\n- {p.text}" + (f" -> {_words(p)}" if p.state == "settled" else "") for p in found)
+        title + "".join(f"\n- {p.text}" + (f" -> {_words(p)}" if p.state == "settled" and _words(p) != p.text else "")
+                        for p in found)
         for title, found in groups if found)
     if not body:
         return ""
@@ -407,7 +517,23 @@ def _lineup_prompt(ctx: Context, task: Task) -> str:
     w = load(ctx, task.target)
     guesses = w.guesses if w is not None else ()
     notes = "\n\n".join(f"### Guess {n}\n\n{_fenced(text)}" for n, text in enumerate(guesses, 1))
-    return phases.render_prompt(ctx, "lineup.md", line=_fenced(str(task.data["line"])), notes=notes)
+    said = [p.text for p in w.points] if w is not None else []
+    early = ("\nThe owner has said these already, so make no point of them:\n\n"
+             + _fenced("\n".join(f"- {text}" for text in said)) + "\n") if said else ""
+    return phases.render_prompt(ctx, "lineup.md", line=_fenced(str(task.data["line"])), notes=notes, points=early)
+
+
+def _listed(p: Point) -> str:
+    """A point as a run reads it: its id, kind, question and options, and its answer once it has one."""
+    head = f"{p.id} ({p.kind}): {p.text}" + "".join(f"\n  {o.id}: {o.text}" for o in p.options)
+    return head + (f"\n  answered: {_words(p)}" if p.state == "settled" else "")
+
+
+def _pretend_prompt(ctx: Context, task: Task) -> str:
+    w = load(ctx, task.target)
+    open_ = [p for p in w.points if p.state == "open" and p.pretend is None] if w is not None else []
+    return phases.render_prompt(ctx, "pretend.md", line=_fenced(str(task.data["line"])), context=known(ctx),
+                                points=_fenced("\n\n".join(_listed(p) for p in open_)))
 
 
 def _settle(ctx: Context, task: Task, result: RunResult, take: Callable[[Wishes], Wishes | None],
@@ -451,10 +577,30 @@ def _settle_lineup(ctx: Context, task: Task, result: RunResult) -> Settled:
         if w.lined_up:
             return None
         points, suggestions = parse_lineup(result.reply, len(w.guesses))
-        return replace(w, points=(*w.points, *_capped(points)), suggestions=(*w.suggestions, *suggestions),
-                       lined_up=True)
+        return replace(w, points=(*w.points, *points), suggestions=(*w.suggestions, *suggestions), lined_up=True)
 
     return _settle(ctx, task, result, take, "Line up")
+
+
+def _settle_pretend(ctx: Context, task: Task, result: RunResult) -> Settled:
+    """All its answers are written down at once. A sure one in a kind it knows settles the point; then the cap of
+    `ASKED` is put on what is left."""
+    def take(w: Wishes) -> Wishes | None:
+        open_ = [p for p in w.points if p.state == "open" and p.pretend is None]
+        if w.alone or not w.lined_up or not open_:
+            return None
+        found = parse_pretend(result.reply, open_)
+        known_, at = load_known(ctx), ctx.clock()
+        points = []
+        for p in w.points:
+            if p.id in found:
+                p = replace(p, pretend={**found[p.id], "at": at})
+                if found[p.id]["sure"] and may_answer(known_, p.kind):
+                    p = replace(p, state="settled", source="knew", answer={"option": found[p.id]["option"]})
+            points.append(p)
+        return replace(w, points=tuple(_capped(points)))
+
+    return _settle(ctx, task, result, take, "Pretend user")
 
 
 def _phase(name: str, prompt: Callable[[Context, Task], str],
@@ -467,28 +613,49 @@ def _phase(name: str, prompt: Callable[[Context, Task], str],
 
 GUESS = _phase("guess", _guess_prompt, _settle_guess)
 LINEUP = _phase("lineup", _lineup_prompt, _settle_lineup)
+PRETEND = _phase("pretend", _pretend_prompt, _settle_pretend)
 phases.REGISTRY.register(GUESS)
 phases.REGISTRY.register(LINEUP)
+phases.REGISTRY.register(PRETEND)
 
 
 # ---- what the user does --------------------------------------------------------------------------------
 
-def _by_the_user(ctx: Context, key: str, label: str,
-                 change: Callable[[Wishes | None], tuple[Wishes, str]]) -> int:
-    """One action of the user's: `change` gives the new wishes and the words for the timeline (ValueError: nothing is
-    written). The timeline entry's seq."""
+def _bytes(target: Path) -> bytes | None:
+    return target.read_bytes() if target.is_file() else None
+
+
+def _put_back(target: Path, before: bytes | None) -> None:
+    if before is None:
+        files.unlink(target)
+    else:
+        files.write_bytes(target, before)
+
+
+_Change = Callable[[Wishes | None], tuple[Wishes, str, Sequence[tuple[str, bool]]]]
+
+
+def _by_the_user(ctx: Context, key: str, label: str, change: _Change, *, counts: bool = False) -> int:
+    """One action of the user's: `change` gives the new wishes, the words for the timeline and what counts for
+    known.json, as (kind, right) (ValueError: nothing is written). known.json is one file for every idea, so the action
+    names it, and writes it, only with `counts`. The timeline entry's seq."""
     target = path(ctx, key)
-    with journal.action(ctx, "answers", label, [target], idea=key, task={"kind": "propose", "target": key}) as act:
+    touched = [target, _known_path(ctx)] if counts else [target]
+    with journal.action(ctx, "answers", label, touched, idea=key, task={"kind": "propose", "target": key}) as act:
         with ctx.lock(f"wishes-{key}"):
-            new, words = change(load(ctx, key))
+            new, words, marks = change(_view(ctx, key, load(ctx, key), ctx.config))
             seq = timeline.append(ctx, {"who": "you", "kind": "answer", "text": words}, idea=key)
+            before = _bytes(target)
             try:
                 _save(ctx, key, replace(new, at=ctx.clock()))
+                if counts and marks:
+                    _record(ctx, key, marks)
             except BaseException:
+                _put_back(target, before)
                 timeline.remove(ctx, {seq}, idea=key)
                 raise
             act.appended(seq, idea=key)
-    history.commit(ctx, "ideas", label, [target, timeline.path(ctx, idea=key)])
+    history.commit(ctx, "ideas", label, [*touched, timeline.path(ctx, idea=key)])
     return seq
 
 
@@ -516,7 +683,7 @@ def _in_words(p: Point) -> str:
 def answer(ctx: Context, key: str, given: Mapping[str, Mapping[str, str]]) -> int:
     """The user's answers to open points, a few at a time: {"p2": {"option": "a"}}, {"option": "decide"} for "You
     decide", or {"text": "..."}. ValueError, with nothing written, for anything else."""
-    def change(w: Wishes | None) -> tuple[Wishes, str]:
+    def change(w: Wishes | None) -> tuple[Wishes, str, Sequence[tuple[str, bool]]]:
         if not given:
             raise ValueError("nothing was answered")
         points = {p.id: p for p in w.points} if w is not None and not w.skipped else {}
@@ -527,10 +694,39 @@ def answer(ctx: Context, key: str, given: Mapping[str, Mapping[str, str]]) -> in
                 raise ValueError("that question isn't open")
             new[ident] = _said(found, said)
         assert w is not None                                    # it had the points
+        marks = [(p.kind, p.answer is not None and p.answer.get("option") == p.pretend.get("option"))
+                 for p in new.values() if p.source == "said" and p.kind in KINDS and p.pretend is not None]
         return (replace(w, points=tuple(new.get(p.id, p) for p in w.points)),
-                "\n\n".join(_in_words(p) for p in new.values()))
+                "\n\n".join(_in_words(p) for p in new.values()), marks)
 
-    return _by_the_user(ctx, key, f"Your answers: {(_line(ctx, key) or 'an idea')[:TITLE_CHARS]}", change)
+    stored = load(ctx, key)
+    counts = stored is not None and any(
+        p.kind in KINDS and p.pretend is not None and p.id in given and given[p.id] != {"option": "decide"}
+        for p in stored.points)
+    return _by_the_user(ctx, key, f"Your answers: {(_line(ctx, key) or 'an idea')[:TITLE_CHARS]}", change,
+                        counts=counts)
+
+
+def change_answer(ctx: Context, key: str, point: str, given: Mapping[str, str]) -> int:
+    """A settled point set right by the user; it is `said` from then on. One v2 knew counts as one miss of its kind.
+    ValueError, with nothing written, for another point, an answer that isn't valid or the one it has already."""
+    def change(w: Wishes | None) -> tuple[Wishes, str, Sequence[tuple[str, bool]]]:
+        found = next((p for p in w.points if p.id == point), None) if w is not None else None
+        if found is None or found.state != "settled":
+            raise ValueError("that point has no answer to change")
+        if given == {"option": "decide"}:
+            raise ValueError("an answer is an option or your own words")
+        new = _said(found, given)
+        if found.source in ("said", "knew") and new.answer == found.answer:
+            raise ValueError("that is the answer already")
+        assert w is not None
+        return (replace(w, points=tuple(new if p.id == point else p for p in w.points)),
+                "Changed: " + _in_words(new), [(found.kind, False)] if found.source == "knew" else [])
+
+    stored = load(ctx, key)
+    counts = stored is not None and any(p.id == point and p.source == "knew" and p.kind in KINDS for p in stored.points)
+    return _by_the_user(ctx, key, f"A changed answer: {(_line(ctx, key) or 'an idea')[:TITLE_CHARS]}", change,
+                        counts=counts)
 
 
 def just_write(ctx: Context, key: str) -> int:
@@ -538,7 +734,7 @@ def just_write(ctx: Context, key: str) -> int:
     the guide book. It works before there is a file."""
     line = _line(ctx, key)
 
-    def change(w: Wishes | None) -> tuple[Wishes, str]:
+    def change(w: Wishes | None) -> tuple[Wishes, str, Sequence[tuple[str, bool]]]:
         if w is None:
             if line is None:
                 raise ValueError("there is no such idea")
@@ -546,9 +742,155 @@ def just_write(ctx: Context, key: str) -> int:
         points = tuple(_unasked(p) if p.state == "open" else p for p in w.points)
         words = [f"Asked again before it is built: {new.text}" if new.state == "later" else _in_words(new)
                  for new, old in zip(points, w.points) if old.state == "open"]
-        return replace(w, points=points, skipped=True), "\n\n".join(["Just write it.", *words])
+        return replace(w, points=points, skipped=True), "\n\n".join(["Just write it.", *words]), ()
 
     return _by_the_user(ctx, key, f"Just write it: {(line or 'an idea')[:TITLE_CHARS]}", change)
+
+
+# ---- playing the app in words --------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Play:
+    seen: str                                    # what the app answers
+    answers: Mapping[str, str]                   # point id -> option id
+    noted: tuple[tuple[str, str], ...]           # (kind, text)
+
+
+def parse_play(text: str, open_points: Sequence[Point]) -> Play:
+    """What a play's reply.md holds; reply.BadReply without its `What you see:`. A line that names an unknown point,
+    option or kind is left out, and so is an answer to a point of `ALWAYS_ASKED`: only its button answers that."""
+    if len(text) > reply.MAX_REPLY:
+        raise reply.BadReply("the reply is too long")
+    fields: dict[str, list[str]] = {}
+    current = None
+    for line in text.removeprefix("\ufeff").replace("\r\n", "\n").split("\n"):
+        label = _PLAY_LABEL.match(line)
+        if label:
+            current = label[1].casefold()
+            if current in fields:
+                raise reply.BadReply(f"the label {label[1]} comes twice")
+            fields[current] = [label[2]]
+        elif current is not None:
+            fields[current].append(line)
+    seen = "\n".join(fields.get("what you see", [])).strip()
+    if not seen:
+        raise reply.BadReply("no What you see")
+    wanted = {p.id: [o.id for o in p.options] for p in open_points if p.kind not in ALWAYS_ASKED}
+    answers: dict[str, str] = {}
+    for line in fields.get("answers", []):
+        found = _PLAY_ANSWER.fullmatch(line.strip())
+        if found and found[2].lower() in wanted.get(found[1], []):
+            answers.setdefault(found[1], found[2].lower())
+    noted: list[tuple[str, str]] = []
+    for line in fields.get("noted", []):
+        found = _PLAY_NOTED.fullmatch(line.strip())
+        if found is None:
+            continue
+        kind, said = found[1].lower(), _clean(" ".join(found[2].split()))
+        if kind in (*KINDS, *ALWAYS_ASKED) and said and len(said) <= MAX_TEXT:
+            noted.append((kind, said))
+    return Play(seen, answers, tuple(noted))
+
+
+def _played(w: Wishes, got: Play) -> tuple[Wishes, list[str]]:
+    """The wishes with what the user said while playing, and that in words. A noted line about `ALWAYS_ASKED` is kept
+    for the guide book to ask (`later`): no run settles it."""
+    heard: list[str] = []
+    points: list[Point] = []
+    for p in w.points:
+        if p.state == "open" and p.id in got.answers:
+            p = replace(p, state="settled", source="said", answer={"option": got.answers[p.id]})
+            heard.append(f"{p.text} -> {_words(p)}")
+        points.append(p)
+    noted = [p for p in points if p.id.startswith("n")]
+    have = {(p.kind, p.text.casefold()) for p in noted}
+    number = max((int(p.id[1:]) for p in noted if p.id[1:].isdecimal()), default=0)
+    added = 0
+    for kind, text in got.noted:
+        if added == NOTED_A_TURN or len(noted) + added >= NOTED_AN_IDEA:
+            break
+        if (kind, text.casefold()) in have:
+            continue
+        have.add((kind, text.casefold()))
+        added += 1
+        number += 1
+        if kind in ALWAYS_ASKED:
+            points.append(Point(f"n{number}", kind, text, (), "later"))
+            heard.append(f"Asked again before it is built: {text}")
+        else:
+            points.append(Point(f"n{number}", kind, text, (), "settled", answer={"text": text}, source="said"))
+            heard.append(text)
+    return replace(w, points=tuple(points)), heard
+
+
+def play(ctx: Context, key: str, text: str, *, spawn: Callable[[list[str]], None] | None = None) -> int:
+    """One line of playing: the user's message, answered in the reply lane as the app would (once the idea has a
+    proposal, as any message). The message's seq; ValueError for no such idea or an empty or too long text."""
+    if _line(ctx, key) is None:
+        raise ValueError("there is no such idea")
+    return reply.send(ctx, lanes.Owner(idea=key), text, way="play", spawn=spawn)
+
+
+def _playable(ctx: Context, owner: lanes.Owner) -> bool:
+    return owner.idea is not None and not any(
+        p.inbox_line and ideas.idea_key(p.inbox_line) == owner.idea for p in ideas.load_proposals(ctx))
+
+
+def _play_spec(ctx: Context, owner: lanes.Owner, seqs: Sequence[int], cfg: Config, folder: Path) -> RunSpec:
+    """The idea, its points and the play so far; no folder to read, and one file it may write."""
+    key = str(owner.idea)
+    talk = timeline.read(ctx, idea=key)
+    w = load(ctx, key)
+    before = [e for e in talk if e.get("way") == "play" and e["seq"] not in seqs][-PLAY_LINES:]
+    history_ = "\n".join(f"- {'them' if e.get('who') == 'you' else 'the app'}: {str(e.get('text', ''))[:PLAY_CHARS]}"
+                         for e in before)
+    target = folder / reply.REPLY_FILE
+    prompt = phases.render_prompt(
+        ctx, "play.md", line=_fenced(_line(ctx, key) or "not found in the inbox"), context=known(ctx),
+        points=_fenced("\n\n".join(_listed(p) for p in w.points) if w is not None and w.points else "none yet"),
+        history=_fenced(history_ or "Nothing yet."),
+        messages=_fenced("\n\n".join(str(e.get("text", "")) for e in talk if e["seq"] in seqs)),
+        reply_file=str(target))
+    return reply.lane_spec(ctx, owner, cfg, folder, prompt, tools=["Write"])
+
+
+def _play_read(text: str) -> str:
+    parse_play(text, ())                         # its points are looked at when it is settled, under the lock
+    return text
+
+
+def _play_settle(ctx: Context, owner: lanes.Owner, seqs: Sequence[int], got: str, *, run_id: str, now: float) -> int:
+    """What the user said goes into the idea's file and the app's answer into its conversation, as one action, so Take
+    it back on the answer undoes both. The answer names what was taken as said. The reply's seq."""
+    key = str(owner.idea)
+    line = _line(ctx, key)
+    target = path(ctx, key)
+    stored = load(ctx, key)
+    first = parse_play(got, [p for p in stored.points if p.state == "open"] if stored is not None else ())
+    changes = line is not None and bool(first.answers or first.noted)
+    label = f"Played: {(line or 'an idea')[:TITLE_CHARS]}"
+    with journal.action(ctx, "play", label, [target] if changes else [], idea=key,
+                        task={"kind": "propose", "target": key}) as act:
+        with ctx.lock(f"wishes-{key}"):
+            w = _view(ctx, key, load(ctx, key), ctx.config) or _new(ctx, line or "")
+            heard_in = parse_play(got, [p for p in w.points if p.state == "open" and not w.skipped])
+            new, heard = _played(w, heard_in) if changes else (w, [])
+            text = heard_in.seen + ("\n\nTaken as what you want:" + "".join(f"\n- {x}" for x in heard) if heard else "")
+            before = _bytes(target)
+            try:
+                if heard:
+                    _save(ctx, key, replace(new, at=ctx.clock()))
+                seq = timeline.append(ctx, {"who": "claude", "kind": "reply", "way": "play", "in_reply_to": max(seqs),
+                                            "answers": list(seqs), "run": run_id, "text": text}, idea=key, at=now)
+            except BaseException:
+                _put_back(target, before)
+                raise
+            act.appended(seq, idea=key)
+    history.commit(ctx, "ideas", label, [*([target] if heard else []), timeline.path(ctx, idea=key)])
+    return seq
+
+
+reply.WAYS["play"] = reply.Way(_play_spec, _play_read, _play_settle, _playable)
 
 
 # ---- the flow "wishes" ---------------------------------------------------------------------------------
@@ -572,7 +914,7 @@ class Guessing:
             key = ideas.idea_key(line)
             if _waits_for(ctx, key, line, ctx.config) != "answers":
                 continue
-            w = load(ctx, key)
+            w = _view(ctx, key, load(ctx, key), ctx.config)
             if w is not None:
                 title = line if len(line) <= TITLE_CHARS else line[:TITLE_CHARS - 1] + "\u2026"
                 yield _Asking(key, title, idea=key, count=len(asked(w)), since=max(0.0, min(w.at, runs.LATEST)))
@@ -584,19 +926,21 @@ class Guessing:
         return registry.make(self, thing, "idea_points", since=thing.since, count=count)
 
     def tasks(self, ctx: Context, cfg: Config, now: float) -> list[Task]:
-        """At most one run a pass, for the first idea that needs one; none while as many proposals and asked ideas
-        wait as `max_open_proposals`, or while the inbox's links or projects.toml can't be read."""
+        """At most one run a pass, for the first idea that needs one; none while the inbox's links or projects.toml can't
+        be read. While as many proposals and asked ideas wait as `max_open_proposals`, only an idea that holds one of
+        those places already gets its run (the pretend user's)."""
         if ideas.links_problem(ctx) or apps.projects_problem(ctx):
             return []
         proposals = ideas.load_proposals(ctx)
         lines = _unwritten(ctx, proposals)
         held = proposal.open_count(proposals) + sum(_asked_about(ctx, line, cfg) for line in lines)
-        if held >= cfg["runs"]["max_open_proposals"]:
-            return []
+        full = held >= cfg["runs"]["max_open_proposals"]
         for line in lines:
+            if full and not _asked_about(ctx, line, cfg):
+                continue
             key = ideas.idea_key(line)
             run = _waits_for(ctx, key, line, cfg)
-            if run not in ("guess", "lineup") or _used_up(ctx, "propose", cfg, line=line):
+            if run not in ("guess", "lineup", "pretend") or _used_up(ctx, "propose", cfg, line=line):
                 continue
             w = load(ctx, key)
             step = (len(w.guesses) if w is not None else 0) + 1 if run == "guess" else 0
