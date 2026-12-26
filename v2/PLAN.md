@@ -35,7 +35,7 @@ prompt of a built flow says `lab\`.
 
 **No competition before G5** (the user, 2026-12-26). The pause after G4 for a competition of pipelines ended without one: v2 gets all the ways of
 finding out what the user wants (steps 109 to 112), so there was nothing to choose between. The other ideas wait in `v2\trials\MIXES.md`, for
-trials after the switch (G16). A short brief is tried on half of G6's steps (`PROCESS.md`, X2).
+trials after the switch (G16). Smarter reading is tried on half of G6's steps (`PROCESS.md`, X3), and after it a short brief in G7 and G8 (X2).
 **Corrected by the user the same day:** this settled only the part about finding out what they want. The ways of **building** an app are still untested, and G6 builds
 today's way into v2. Proposed, waiting for their yes: a small test between G5 and G6, with one small made-up app and hidden tests, today's recipe against one strong model in
 one session, each built twice. The other ways of `MIXES.md` (stages 2 to 5) stay with G16.

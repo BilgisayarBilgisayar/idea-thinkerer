@@ -48,8 +48,8 @@ Counted too: questions asked, what the user changed afterwards, and which way ea
 - Proposed: a strict app's log stays with that app and never counts for another.
 - There is nothing to learn from until the first apps with a log are in use.
 
-**What the builder is told, on v2's own steps.** This is X2 of `PROCESS.md`, from G6 on: half of a group's steps get a short brief. X1 (effort)
-still runs in G5, and two changes at a time would hide each other. A step that fails with a short brief is tried again with the usual one. Not
+**What the builder is told, on v2's own steps.** This is X2 of `PROCESS.md`, in G7 and G8: half of their steps get a short brief. X1 (effort)
+still runs in G5 and X3 (smarter reading) in G6, and two changes at a time would hide each other. A step that fails with a short brief is tried again with the usual one. Not
 every fault fails at once, so what the group check finds for each step counts too. Steps about privacy, rules and the user's data keep the
 long brief (RECIPE 20.3).
 
