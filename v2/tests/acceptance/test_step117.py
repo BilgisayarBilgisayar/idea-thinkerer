@@ -59,11 +59,13 @@ class Base(unittest.TestCase):
         return briefs.Group(1, 2, False, tuple(self.work().progress.steps[:2]))
 
     def seal(self):
+        """As a pass does it: the part only waits, the upkeep seals, then the part has nothing left."""
         with support.mock.patch.object(acceptance.checks, "due", return_value=()):
-            for _ in range(3):
-                if (got := acceptance.seal_part(self.ctx, self.ctx.config, self.work())) is None:
-                    break
-        return got
+            before = (self.tests / "MANIFEST.json").read_bytes()
+            waits = acceptance.seal_part(self.ctx, self.ctx.config, self.work())
+            self.assertEqual((waits.stage, (self.tests / "MANIFEST.json").read_bytes()), ("building", before))
+            self.assertEqual(acceptance.seal(self.ctx, self.work()), "")
+            return acceptance.seal_part(self.ctx, self.ctx.config, self.work())
 
 
 class Writing(Base):

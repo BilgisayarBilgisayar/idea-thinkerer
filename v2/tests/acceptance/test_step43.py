@@ -13,7 +13,7 @@ from thinkerer import config  # noqa: E402
 from thinkerer.context import Context  # noqa: E402
 from thinkerer.engine import phases  # noqa: E402
 from thinkerer.engine.phases import RunResult  # noqa: E402
-from thinkerer.flows import guide, maps  # noqa: E402
+from thinkerer.flows import guide, maps, privacy, rules  # noqa: E402
 from thinkerer.store import apps, files, ideas, journal, timeline  # noqa: E402
 from thinkerer.store import work as work_store  # noqa: E402
 
@@ -166,6 +166,17 @@ class Approving(Base):
         self.approve(checks=False)
         self.assertEqual(guide.state(self.folder), "ok")
         self.assertIsNot(apps.settings_of(self.ctx, "tuner").get("gemini_checks"), True)
+
+    def test_a_yes_to_the_other_family_needs_what_the_page_showed(self):
+        """Safety: `checks=True` sends plans to Google, so it is taken only with the hash of what the user read."""
+        files.write_json(self.records / "app.json", {"name": "tuner", "title": "Tuner", "kind": "built_here", "strict_from": ["quiet"]})
+        files.write_json(self.records / "rules.json", {"rules": {"privacy": "strict"}, "history": []})
+        with self.assertRaises((rules.RuleError, work_store.WorkError)):
+            self.approve(checks=True)
+        self.assertEqual(guide.state(self.folder), "unapproved")
+        self.approve(checks=True, h=privacy.asked(self.ctx, "tuner", "gemini_checks", True).h)
+        self.assertEqual(guide.state(self.folder), "ok")
+        self.assertIs(apps.settings_of(self.ctx, "tuner").get("gemini_checks"), True)
 
 
 if __name__ == "__main__":

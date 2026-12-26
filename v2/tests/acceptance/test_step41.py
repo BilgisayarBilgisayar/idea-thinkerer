@@ -112,28 +112,25 @@ class Emulator(Base):
     def test_it_is_started_and_always_stopped(self):
         """B009, B010, S003: started for a run that wants it, stopped after it, also when the run raises."""
         ubuntu = Ubuntu()
-        with contextlib.suppress(RuntimeError), emulator.running({}, True, 50, offline=True, bash=ubuntu) as got:
+        with contextlib.suppress(RuntimeError), emulator.running({}, True, 50, bash=ubuntu) as got:
             self.assertTrue(got.ok)
             raise RuntimeError
         self.assertEqual(len(ubuntu.scripts), 2)
-        with emulator.running({}, False, 50, offline=True, bash=ubuntu) as got:
+        with emulator.running({}, False, 50, bash=ubuntu) as got:
             self.assertIsNone(got)
         self.assertEqual(len(ubuntu.scripts), 2)
 
     def test_it_says_why_not(self):
         """B010: an error line, or an Ubuntu that doesn't answer, means not started."""
-        got = emulator.start({}, 50, offline=True, bash=Ubuntu("error=/dev/kvm can't be used\n"))
+        got = emulator.start({}, 50, bash=Ubuntu("error=/dev/kvm can't be used\n"))
         self.assertEqual((got.ok, got.why), (False, "/dev/kvm can't be used"))
-        self.assertFalse(emulator.start({}, 50, offline=True, bash=Ubuntu(raises=OSError("gone"))).ok)
+        self.assertFalse(emulator.start({}, 50, bash=Ubuntu(raises=OSError("gone"))).ok)
         self.assertFalse(emulator.stop({}, bash=Ubuntu(raises=OSError("gone"))))
 
-    def test_it_has_no_network_unless_the_rule_is_open(self):
-        """Safety: an emulator outside the sandbox would reach any site for a run that may only fetch packages."""
-        shut, free = emulator.start_script(50, offline=True), emulator.start_script(50, offline=False)
-        self.assertIn("unshare", shut)
-        self.assertIn("--net", shut)
-        self.assertNotIn("--net", free)
-        self.assertIn("adb -L tcp:5037", emulator.stop_script())        # its server outlives `adb kill-server` there
+    def test_it_ends_by_itself(self):
+        """B009: `timeout` holds the emulator to the run's minutes, so a killed pass leaves none behind for good."""
+        self.assertIn("timeout", emulator.start_script(50))
+        self.assertIn("-avd", emulator.start_script(50))
 
 
 class Around(Base):

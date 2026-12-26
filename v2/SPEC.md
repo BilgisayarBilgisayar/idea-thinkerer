@@ -316,7 +316,7 @@ Storage knows files and formats, and nothing about flows. It never imports a flo
 | `bases.py` | Shared starts (save a base, fork it for a group's steps) and keep-warm pings | 400 |
 | `activity.py` | The user's activity (heartbeat, transcripts, minus the app's own run folders), the internet check, finding `claude.exe` | 300 |
 | `wsl.py` | WSL2 Ubuntu helpers: Windows/Linux path conversion, running script files via `wsl.exe`, stopping Ubuntu runs, transcript root, setup scripts | 300 |
-| `emulator.py` | The Android emulator in Ubuntu: start and stop, in a network of its own unless the app's rule is the open internet (section 13) | 120 |
+| `emulator.py` | The Android emulator in Ubuntu: start and stop | 120 |
 | `trigger.py` | One pass: lock, recovery, upkeep, plan, decide, probe, run, chain, STATUS.md (5.1) | 650 |
 | `lanes.py` | The reply lane: its lock, one reply at a time, its limits (5.6) | 250 |
 | `notify.py` | Windows notifications for new waiting stages (5.9, E32) | 200 |
@@ -1520,8 +1520,8 @@ side stays Python's standard library only.
   clean copy made without that file and its history, and nothing is ever taken out of a folder that another run is using. Ubuntu's sandbox hides only the exact spelling of a path, and Windows' disk opens `NOTE.TXT` for `note.txt`, so a
   command could still read it (tried with Claude and Gemini on 2026-12-25; nothing outside the run's folder could be read in
   any spelling). While building, the internet is the package
-  hosts only by default (and, for Android, Google's Maven, Gradle's plugins and `localhost`). The Android emulator runs outside the sandbox, so it gets a network of its own with nothing
-  outside in it, unless the rule is the open internet (tried on 2026-12-26: v1's emulator reached the internet under "packages only"). The open internet
+  hosts only by default (and, for Android, Google's Maven, Gradle's plugins and `localhost`). The Android emulator runs outside the sandbox with the PC's network, as in v1, so a build could
+  reach other sites through it; closing that isn't worth its code (the conductor, 2026-12-26). The open internet
   is used only when the plan says why and the guide book asks (RECIPE 14.4, E58). Every run uses its own per-run gate file
   (never shared across concurrent lanes), and its writable globs come from its phase descriptor as
   absolute paths inside its work folder or app folder.
@@ -1608,5 +1608,4 @@ side stays Python's standard library only.
 - 3.3, 3.5, 5.4, 8.2 (G5's group check, 2026-12-26): `state\approval.json` for an approval that a power cut stops; a no for every run ends the pass;
   strict stops the runs on all of the app's work.
 - 3.5, 9.1 (Gemini's check, 2026-12-26): aligned `wishes\<key>.json` and `suggestions.json` field lists with G5's brief and acceptance tests, split `state\learn_seen.json` (also skipped by `copy-data`) from `state\learn.json`, and added `state\shelf.json` for `taken_off` fingerprints so background writes don't break Take it back.
-- 3.3, 3.5, 4.2 to 4.4, 5.5, 13 (G6's brief, 2026-12-26): the files of a build are one flow and what stands beside it, each small enough to be read whole; the emulator gets a network of
-  its own; whether the other family may check a new strict app is asked in its guide book; work that names a strict app stays on Claude; an approval that was cut short is tried again until it can be finished.
+- 3.3, 3.5, 4.2 to 4.4, 5.5, 13 (G6's brief, 2026-12-26): the files of a build are one flow and what stands beside it, each small enough to be read whole; whether the other family may check a new strict app is asked in its guide book; work that names a strict app stays on Claude; an approval that was cut short is tried again until it can be finished.

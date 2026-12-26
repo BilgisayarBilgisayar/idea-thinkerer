@@ -87,8 +87,8 @@ class Starting(unittest.TestCase):
         for bad in ("../tuner.exe", "C:/tuner.exe"):
             self.assertEqual(starts.windows({}, self.code, Start("windows", "x", bad), bash=building(b"MZ")).state, "failed", bad)
 
-    def test_an_android_app_starts_on_an_emulator_without_a_network(self):
-        """It is installed and opened by the program; the emulator is offline whatever the app's rule, and always stopped."""
+    def test_an_android_app_starts_on_the_emulator(self):
+        """It is installed and opened by the program; the emulator is started once and always stopped."""
         apk = self.code / "dist" / "app.apk"
         want = Start("android", "gradle --offline assembleDebug", "dist/app.apk")
         badge = "package: name='org.example.tuner'\nlaunchable-activity: name='org.example.tuner.Main'"
@@ -107,7 +107,7 @@ class Starting(unittest.TestCase):
         good = ubuntu(badge)
         got = starts.android(self.ctx, self.code, want, ["android.permission.RECORD_AUDIO"], bash=good)
         self.assertEqual([g.state for g in got], ["passed", "passed"], got)
-        started = [s for s in good.scripts if "-avd" in s and "unshare" in s]
+        started = [s for s in good.scripts if "-no-window" in s]
         self.assertEqual(len(started), 1)
         self.assertTrue(any("emu kill" in s or "pkill" in s for s in good.scripts[-2:]))
         evil = ubuntu(badge.replace("org.example.tuner'", "org.example;reboot'", 1))

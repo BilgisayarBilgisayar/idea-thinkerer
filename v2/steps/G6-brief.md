@@ -40,7 +40,12 @@ The "Rules for every step" of `G1-brief.md` to `G5-brief.md` hold unchanged. In 
 - **Two gates are new** (RECIPE 21.3). A write to a file the journal follows (`ideas\`, `projects\<app>\`, `projects.toml`) outside `journal.action` or `ctx.lock("journal")` fails
   the test it happens in (`tests\journal_gate.py`). Everything a flow shows says `private=` (`tests\test_gates_of_g6.py`). An exception isn't yours to add: stop and say why.
 - **A settle that writes into `projects\`** takes `with ctx.lock("journal", timeout=journal.LOCK_TIMEOUT)` first and the work's lock (`work_store.lock_key`) inside it, never the
-  other way round. When it can't have it, it returns `Settled(False, registry.BUSY)`.
+  other way round. When it can't have it, it returns `Settled(False, registry.BUSY)`. Locks aren't re-entrant, so what a settle calls takes none itself: `work_runs.written`, `checks.checked` and
+  `checks.take_questions` change `work.item` and save it with `work_store.save_item`, and their docstrings say "the caller holds the journal's lock and the work's". These three get a line in the gate's
+  `UNDER_THE_LOCK` in the step that makes them; those lines are agreed with this brief.
+- **A part only reads.** The page and `STATUS.md` ask the parts too, so a part never writes, deletes or starts anything: that is for a phase's setup and settle, or for the upkeep.
+- **What a settle compares with** (a file's text before the run) is put into `task.data` by the phase's setup, as `proposal` does; the settle gets the same `Task`. Nothing new in `state\`.
+- **Which phase is a check:** only `plan_check`, `brief_check`, `group_check` and `fix_check` set `Phase.checks` ("plan", "brief", "group", "group"); the runs that write a plan or a brief don't.
 - **A safety claim is tried out or quoted** (RECIPE 20.4). Where this brief says "tried", it was, on made-up files in this PC's Ubuntu on 2026-12-26, and the sentence says what came out.
   In your report, do the same for yours, or write "not known: take the safer reading".
 - **Nothing starts Ubuntu, a sandbox or the emulator in a test.** Every function that would takes `bash=wsl.bash`, and the tests give a fake that keeps the script and answers with
@@ -50,6 +55,7 @@ The "Rules for every step" of `G1-brief.md` to `G5-brief.md` hold unchanged. In 
 - **Text that leaves for a prompt or a notification** is asked of `learn.strict_said(ctx)`, as in G5.
 - **A step expected to go over 400 lines of program is too big:** if yours does, stop at the first whole part that is green, and say what is left.
 - **All twelve acceptance test files pass together** on a throwaway version (RECIPE 20.5), and every test in them fails on empty modules.
+- **Older tests that change with this group,** and no others: the field list in `test_phases.py` (step 41: `RunSpec.emulator`), its list of protected files (step 117), two tests of `test_queue.py` (step 115), `test_the_folder`.
 
 ### How the pieces fit
 
@@ -59,8 +65,21 @@ registers its phases in `phases.REGISTRY` when its module is imported:
 
 ```
 form (42) · plan (42) · plan check (115) · questions (115) · guide (43) · group check, fix, fix check of the group before (118)
-· owed checks (118) · brief (44) · trial (117) · brief check (115) · seal (117, a program) · [steps: G6b]
+· owed checks (118) · brief (44) · trial (117) · brief check (115) · seal (117) · [steps: G6b]
 ```
+
+`PARTS` is written out in `build.py`, in this order: `build.py` imports the modules of the parts, and they import `work_runs`, never `build`. So the order can be read in one place and doesn't depend on who
+imported what. The same for the gates: `gates.run_all` has its list written out, with `starts` and `acceptance` imported inside the function.
+
+| Phase | Model and effort of | Who (the queue's job) | Cost key | May write; at the wrap-up the same |
+|---|---|---|---|---|
+| form, plan, guide | its own name | its own name | its own name | `FORM.md`; `PROGRESS.md`, `PLAN.md`, `MAP.md`; `GUIDE.md` |
+| brief | brief (the group's effort first) | brief | `work_store.brief_cost` | its brief, `PROGRESS.md`, `MAP.md`, `steps\acceptance\*` |
+| trial | trial | the group's family | trial | `.trial\code\**` |
+| plan_check, brief_check | check | the other family from the writer | check | the file it checks (and the tests) |
+| group_check, fix_check | check | the other family from the group's | group_check, fix_check | the check's file |
+| group_fix, safety_fix | check | the group's family | group_fix | the code folder, the check's file |
+| settle_calls | plan | Claude | fix_check | the check's file |
 
 ```python
 # flows\work_runs.py (step 125)
@@ -88,7 +107,7 @@ What a part needs to know between passes is in the work's `item.json` (`work_sto
 
 A value of the wrong shape counts as missing, in every one of them (RECIPE 8.1): `work_runs.table(item, key)` and `work_runs.rows(item, key)` give a dict and a list of dicts, whatever the file holds.
 
-**New settings.** Each goes into `config.default.toml` with a comment and into `config.LIMITS` in the step that is named here; nothing else is added.
+**New settings.** Each goes into `config.default.toml` with a comment and into `config.LIMITS` in the step that is named here, a cost also into `store\runs.py` `COST_KEYS`; nothing else is added.
 
 | Setting | Default | What | Step |
 |---|---|---|---|
@@ -107,14 +126,14 @@ changes to `engine\phases.py`, `engine\trigger.py`, `engine\bases.py`. Read: v1 
 
 ```python
 # engine\emulator.py
-def start_script(minutes: float, *, offline: bool) -> str
+def start_script(minutes: float) -> str
 def stop_script() -> str
 @dataclass(frozen=True)
 class Started: ok: bool; why: str = ""; created: bool = False
-def start(cfg, minutes: float, *, offline: bool, bash=wsl.bash) -> Started
+def start(cfg, minutes: float, *, bash=wsl.bash) -> Started
 def stop(cfg, *, bash=wsl.bash) -> bool
 @contextmanager
-def running(cfg, wanted: bool, minutes: float, *, offline: bool, bash=wsl.bash) -> Iterator[Started | None]
+def running(cfg, wanted: bool, minutes: float, *, bash=wsl.bash) -> Iterator[Started | None]
 
 # flows\form.py
 FORMS: Mapping[str, str]                 # v1's {"page": "A page on this PC", "windows": ..., "android": ...}, in this order
@@ -148,15 +167,11 @@ Hooks.around: Sequence[Callable[[Context, RunSpec], AbstractContextManager[objec
    would be refused by `reads.guard` (`rules.beyond`). They come with "packages" only (R003); `localhost` only for Android and under every rule (R004); "open" and "none" stay what they are (R005).
 3. **Something set up around a run** (`Hooks.around`). `_execute` enters each of them, in order, right before `world.claude_run` or `world.agy_run`, around **each** run (a shared start's too), and leaves them in the other order, also
    when the run raises. One that raises `CantStart` while entering means the run doesn't start: the ones entered are left again, the reason is logged and shown as `environment_wait` does it, with `one_task=True`, and no try counts.
+   The problem is noted as the check "around", and that is cleared by the next run that starts. In a shared start's run it ends the task the same way; in a keep-warm ping it is logged and there is no ping.
    What leaving raises is logged and never changes the run's result. `registry.hooks` gives `around=[form.emulator_for]`, whose context starts the emulator only when `spec.emulator` is true. `bases.step_base` and `warm_base` set it to false for their runs.
 4. **An emulator that doesn't start stops the run** (`CantStart("the Android emulator didn't start: <why>")`; RECIPE 4.4 changes v1 here, which went on without it). It is stopped after every run that wanted it, also one that never started right (S003).
    Its minutes: `[runs] max_run_minutes + wrap_up_grace_minutes + 5`.
-5. **The emulator has no network, safety,** unless the app's rule is the open internet (`offline=True` for "packages" and "none"). It runs outside the sandbox, so a run that may only fetch packages could reach any site through it
-   (`adb shell`), which v1 didn't close. So the emulator starts in a network of its own: `unshare --user --net --map-current-user --keep-caps`, in it `ip link set lo up`, adb's server and the emulator, and
-   `socat UNIX-LISTEN:<sock>,fork TCP:127.0.0.1:5037`; outside it `socat TCP-LISTEN:5037,bind=127.0.0.1,fork,reuseaddr UNIX-CONNECT:<sock>`, with `<sock>` in `$HOME/.cache/idea-thinkerer/` (folder mode 700). **Tried:** it boots in about 34 s, `adb devices` outside shows `emulator-5554 device`, and with wifi and mobile data switched on it reaches neither
-   the internet nor a port of Ubuntu's own 127.0.0.1 through 10.0.2.2. Started as v1 does, an `adb shell` in it reached two addresses on the internet. Switching its wifi and data off instead isn't enough: `adb shell svc wifi enable` turns them on again.
-   Before it starts, the script asks for port 5037: an adb server that is there already is another one's network, so it is stopped first. `stop_script` ends both `socat`s, the emulator and **adb's server by its process** (`pkill -f` on `adb -L tcp:5037`): `adb kill-server` no longer reaches it once the socket is gone (tried: it was still running). `socat` or `unshare` missing, or user namespaces switched off, is
-   `Started(False, "...")`, never an emulator with a network. "Open" is v1's start, unchanged.
+5. **The emulator starts as in v1,** with the network it has there. (It could be put in a network of its own, which was tried. The conductor left it out on 2026-12-26, when the user asked why so much goes into rare cases; they had just declined it for v1.)
 6. **The pick** (`choose`) keeps the known forms in `FORMS`' order, with `claude_picked` from FORM.md, in `journal.action(ctx, "form", ...)` naming `form.json`; nothing known gives [] and writes nothing. It is refused with `WorkError` once the work has a
    `PLAN.md`: the plan was written for the old one. Its history commit is in `projects`. `approval._work` writes the file for every new app already, so the form run is only for work that came over from v1 without a pick.
 7. **S031, settling a form run,** is `form.settle(folder, before: str | None, ok: bool) -> bool`: FORM.md must have changed from `before`, name a pick, and `ok` (the run wasn't cut short); else it is put back as it was, or removed. No file time decides (`test_clocks.py`).
@@ -167,12 +182,12 @@ a stop that fails is logged, and the emulator ends by itself (`timeout`). *Paths
 
 ### Tests of step 41
 v1's `test_buildenv.py`, `test_emulator.py` and `lab` form cases, ported; and: the two host lists together are `BUILD_HOSTS`; a spec of an Android step passes `guard` under "packages"; `around` is entered in order, left in reverse, also when the run raises; one that raises `CantStart` starts no run, leaves the others and counts no try;
-the base's run has no emulator; `offline` puts the emulator in a network of its own and "open" doesn't; a pick after PLAN.md is refused; Take it back restores the pick before.
+the base's run has no emulator; a pick after PLAN.md is refused; Take it back restores the pick before.
 
 ---
 ## Step 113: The gates of an app, its tests and checks (about 5%)
 
-Pins: **E60** (its first half; step 123 has the other). Modules: `v2\thinkerer\store\plans.py` (about 90 lines: reading PLAN.md's facts), `v2\thinkerer\flows\gates.py` (about 300). Read: RECIPE 5 and 6.4; SPEC 5.11 ("The runner is the conductor"); v2 `engine\wsl.py` (`bash`,
+Pins: **E60** (its first half; step 123 has the other). Modules: `v2\thinkerer\store\plans.py` (about 90 lines: reading PLAN.md's facts), `v2\thinkerer\flows\gates.py` (about 300), and `store\work.py`: `md_sections` takes no heading from inside a closed code fence ("```"). Read: RECIPE 5 and 6.4; SPEC 5.11 ("The runner is the conductor"); v2 `engine\wsl.py` (`bash`,
 `to_linux`), `store\work.py` (`md_sections`, `workdir`, `Work`), `store\history.py` (`output`, `GIT_CFG`), `flows\form.py` (`env_script`, `prepare`), `v2\tests\test_privacy.py` (`scan_text`, `USER_PATH`, `EMAIL`).
 
 **What it is for:** after each step of an app, the program itself runs these (step 45 calls `run_all`), and nothing a model says about its own tests counts. Each gate is run once. The plan's facts are what they run by:
@@ -249,11 +264,12 @@ def run_all(ctx: Context, work: Work, *, before: int | None, removed: int = 0, b
    - TypeScript and JavaScript: `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `eslint-disable` without words after it; `test.skip`, `it.skip`, `describe.skip`, `test.only`, `{ skip: true }`;
    - Kotlin, Java, C#: `@Ignore`, `@Disabled`, `[Ignore]`, `Skip = ""` without a text; `@Suppress(...)`, `#pragma warning disable` without a comment on its line or the one above;
    - Rust: `#[ignore]` without `= "..."`, `#[allow(...)]` without a comment; MATLAB: `%#ok` without `<ID>`.
-   A changed gate file is one too: `mypy.ini`, `setup.cfg`, `pytest.ini`, `tsconfig*.json`, and a `[tool.mypy]`, `[tool.pytest` or `[tool.ruff` line of `pyproject.toml`, changed after the plan's first step was committed.
-7. **The privacy gate** (`privacy`) looks through the same added lines, and the names of the files, for: a user folder and an email address (the two expressions of `test_privacy.py`, copied), each of `names(ctx)` as a whole word in any case, and strings that look like keys: a private key's first line, `AKIA...`, `AIza...`, `ghp_`, `github_pat_`,
+   A changed gate file is one too: `mypy.ini`, `setup.cfg`, `pytest.ini`, `tsconfig*.json`, and a `[tool.mypy]`, `[tool.pytest` or `[tool.ruff` line of `pyproject.toml`, changed since `since`, when the work has a step that is done already.
+7. **The privacy gate** (`privacy`) looks through the same added lines, and the names of the files, for: a user folder and an email address (the two expressions of `test_privacy.py`, copied without its lists of allowed addresses and names), each of `names(ctx)` as a whole word in any case, and strings that look like keys: a private key's first line, `AKIA...`, `AIza...`, `ghp_`, `github_pat_`,
    `sk-`, `xoxb-`, a JWT, and `key`, `token`, `secret` or `password` set to a quoted text of 16 or more characters without a space that isn't a placeholder (`example`, `your`, `xxx`, `<`, `$`, `{`, `test`). `names`: the name of the Windows user folder, git's own `user.name` and `user.email` on this PC, and `[privacy] names` of the config, those of 3 letters or more.
    **With no names it fails** ("the privacy scan has no names to look for"; E64). A finding says the file, the line and the kind, **never the text**: it goes into prompts and logs. What the app held before v2 (the baseline of a `repo` work) is not looked at.
-8. **All of them** (`run_all`): the env script of the work's forms, then `silenced`, `privacy` (both on Windows, free), the tests, the checker. The acceptance tests come with step 117 and the start with 123: `run_all` goes through a list `GATES` of functions `(ctx, work, facts, box_run) -> Gate | None` that they join.
+8. **All of them** (`run_all`): the env script of the work's forms, then `silenced`, `privacy` (both on Windows, free), the tests, the checker. The acceptance tests come with step 117 and the start with 123: the whole order is `silenced`, `privacy`, tests, checker, acceptance tests, start. The last two get `(ctx, work, facts, run)`, where `run(command) -> Ran` is `gates.run` for this work, and give a `Gate`, a list or None.
+   `since` is the work's `baseline` in `item.json` (`approval._make` writes it for every work), so each time all that was added is looked at. What `form.prepare` or the rules raise (`CantStart`, `RulesUnreadable`) makes the verdict broken.
    It stops at the first broken one: the rest would say nothing. A work without PLAN.md, or whose plan has no test command: one failed gate that says so.
    Since this runs code that a model wrote, and its output goes back to a model, step 114 puts `stash.away` around all of it, inside `run_all`: until then nothing calls it.
 
@@ -268,7 +284,7 @@ each silenced line with and without its reason; each kind of key, and the placeh
 ---
 ## Step 123: It starts, and what it reaches (about 5%; X3: with)
 
-Pins: **none in FEATURES** (E60's second half, pinned with step 113: name E60 first in these docstrings too). Module: `v2\thinkerer\flows\starts.py` (about 250 lines); it adds its gate to `gates.GATES`. Read: `flows\gates.py`: `box`, `run`, `Ran`, `Gate`, `GATES`, `run_all`; `store\plans.py`: `Start`, `Facts`;
+Pins: **none in FEATURES** (E60's second half, pinned with step 113: name E60 first in these docstrings too). Module: `v2\thinkerer\flows\starts.py` (about 250 lines); `gates.run_all` calls `start_gates` last. Read: `flows\gates.py`: `box`, `run`, `Ran`, `Gate`, `run_all`; `store\plans.py`: `Start`, `Facts`;
 `flows\form.py`: `chosen`, `rule`; `engine\emulator.py`: `running`, `Started`; `engine\wsl.py`: `bash`, `to_linux`; v1 `runner\buildenv.py`: `EMULATOR_READY`, `rule`.
 
 ```python
@@ -279,26 +295,26 @@ def android(ctx, code: Path, start: Start, permissions: Sequence[str], *, env_fi
 def permissions_of(dump: str) -> list[str]                               # from `aapt2 dump permissions`
 def permission_gate(dump: str, package: str, allowed: Sequence[str]) -> Gate
 ASK: str                                                                 # the program that asks a page: `python3 -I ask.py <address> <seconds>`, 0 when it answered, else 1
-def start_gates(ctx, work: Work, facts: Facts, run) -> list[Gate]
+def start_gates(ctx, work: Work, facts: Facts, run, *, env_file="", bash=wsl.bash) -> list[Gate]
 ```
 
 In PLAN.md: `- Start (page): <command> at http://127.0.0.1:<port>/`, `- Start (windows): <build command> makes dist/app.exe`, `- Start (android): <build command> makes dist/app.apk`, or `- Start: none: <why>` (a library).
 
-1. **A page:** in the sandbox of step 113, the command runs in the background and a small Python program of ours asks its address every half second for `seconds` (30) until it answers with a status under 500. Then both end. It fails when the program ends first (with the last lines it printed) or never answers.
+1. **A page:** in the sandbox of step 113, the command runs in the background as a `bash -c` of its own (quoted), and a small Python program of ours asks its address every half second for `seconds` (30) until it answers with a status under 500. Then both end. It fails when the program ends first (with the last lines it printed) or never answers.
    The address must be `http://127.0.0.1:<port>` or `localhost` with a port from 1024 to 65535; any other one fails without running.
 2. **A Windows program:** its build command ends with 0, and the file it names is there, was made by this run (it is taken away first), begins with `MZ` and isn't empty. Its tests ran with the tests gate. It is never started: a `.exe` of a build doesn't run on this PC until the user starts it.
 3. **An Android app:** the build runs **in the sandbox**, so without the internet (`gradle --offline` is the plan's to say; a build that needs a download fails, and says so). Then the program itself, outside the sandbox, installs the finished `.apk` on the emulator and starts it: `adb install -r -t`, `aapt2 dump badging` for the package and its first
-   activity, `am start -W -n <package>/<activity>` with `Status: ok`, and after 3 seconds its process is still there (`pidof`). The emulator is started for this alone, **offline always**, and stopped after it. What comes from the `.apk` (package, activity) must match `[A-Za-z0-9_.$]+` before it stands in a command.
+   activity, `am start -W -n <package>/<activity>` with `Status: ok`, and after 3 seconds its process is still there (`pidof`). The emulator is started for this alone and stopped after it. What comes from the `.apk` (package, activity) must match `[A-Za-z0-9_.$]+` before it stands in a command.
    The app is uninstalled first and after.
 4. **Its permissions:** those `aapt2 dump permissions` names must all be in the plan's `Reach` (`permissions: ...`, full names). The two that Android's own tools add by themselves (`<package>.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`) don't count. One outside the list fails, naming it. An app whose plan names none may ask for none.
 5. **The environment isn't the app:** no Ubuntu, no emulator, no `aapt2` is "broken", so step 45 waits instead of failing the step. A form the plan gives no start for fails: "the plan says nothing of how <form> starts". A start for a form that wasn't chosen is left out.
-6. **Before the plan's step that makes it startable,** nothing can start: `start_gates` gives nothing while the plan's step that names the start file in its `Makes` (step 42) isn't ticked. Without such a step it is asked from the last function step on.
+6. **While there is nothing to start:** `start_gates` gives nothing until every step whose title doesn't begin with `Look:` is ticked, or is the one that just went. (Step 45 may ask earlier, once a plan's `Makes` can say when.)
 
 **Silent questions:** *A server that answers 404?* It answers, so it started; 500 and above is a failure. *A redirect to another host?* Not followed. *A port that is taken?* The sandbox has a network of its own, so none is. *A page that never closes its answer?* The first line is enough. *An `.apk` of 2 GB?* Over 300 MB fails. *Two Android works at once?* The pass lock.
-*A path in the plan with `..` or a link?* `files.safe(code, ...)`, else it fails. *Time zones, text, packages, keys:* n/a. *Offline:* everything here is.
+*A path in the plan with `..` or a link?* `files.safe(code, ...)`, else it fails. *Time zones, text, packages, keys:* n/a. *Offline:* the sandbox is.
 
 ### Tests of step 123
-Each kind with a fake `bash` that keeps the scripts: it starts, it ends early, it never answers, an address elsewhere, an old `.exe` left from before, one that isn't an `.exe`; the package name with a `;` in it; a permission outside the list, Android's own one, none at all; the emulator is asked for offline and stopped, also when the install raises; broken and failed told apart.
+Each kind with a fake `bash` that keeps the scripts: it starts, it ends early, it never answers, an address elsewhere, an old `.exe` left from before, one that isn't an `.exe`; the package name with a `;` in it; a permission outside the list, Android's own one, none at all; the emulator is stopped, also when the install raises; broken and failed told apart.
 The page's program is tried for real on Windows with Python against a small server in the test (it is plain Python), in all three endings.
 
 ---
@@ -328,15 +344,15 @@ def copy_data(ctx) -> Iterable[CopyData]                        # S033, N008
 3. **Git tracks one:** `git ls-files -z` of each folder that has a `.git`, and of `app\` and `repo\` below. Then no run starts: `CantStart("<app>: git keeps <n> files its rules cover, so no run with commands starts on it")`. `git show` would show them.
    **So that this doesn't happen to every such app,** `approval._make` leaves the covered files of a project that isn't strict out of the code folder before its baseline: the work's repository has a history of its own, so nothing of them is in it. `item.json` gets `left_out: <how many>`. A strict app's repository with data files is refused, as now.
 4. **Taking them out:** for each file, first a line in `state\stash\<name>\list.json` (`[{from, to}]`, written whole and synced **before** the first rename), then `files.rename` into `state\stash\<name>\<n>` (a number, so no name can clash). Renaming only: an `OSError` for another disk puts back what was taken and raises `CantStart`. Nothing is ever copied, and nothing deleted.
-   A folder another run is using (`state\current_reply.json` names its app) is left alone: `CantStart`.
+   While the other lane's run is on the same app (`state\current_run.json` or `current_reply.json`, with a `pid` that isn't this process), nothing is taken out: `CantStart`.
 5. **Putting them back,** also when the run raised: from the list, the last first, `files.rename` to where it was. A file that has been made there since stays, and so does the one in the stash. A folder that is gone is made again. When all are back, the stash folder goes. What couldn't go back stays on the list with `"kept": "<why>"`.
-6. **After a crash:** `put_back` in the upkeep, and before any other run: each `state\stash\*\` whose run is over goes back. `around` calls it first, so a run never starts while files of an earlier one are out. While `left_out` has anything, the flow `needs` shows an `alert`: `"<n> files of <app> are in <folder>, since new ones with their names were made: put back the ones you want."` It names no file.
-7. **A strict app with data in its folder** never gets here: `reads.guard` says no first, and that stays. `copy_data` gives it to Needs you (`needs.FLOW.copy_data = stash.copy_data`): for each strict app's work that is approved and not done, and its copy, the data files by name (`reads.data_in`, 10 at most). v1 also set the tries to the most: not needed, since a refused run is no try and is asked again
+6. **After a crash:** `put_back` in the upkeep, and before any other run: each `state\stash\*\` whose run is over goes back. `list.json` holds the process (`pid`) and `at`: a stash is left alone only while another process that is alive (`files.pid_alive`) took it out less than two hours ago. `around` calls it first, so a run never starts while files of an earlier one are out. While `left_out` has anything, the flow `needs` shows an `alert`: `"<n> files of <app> are in <folder>, since new ones with their names were made: put back the ones you want."` It names no file.
+7. **A strict app with data in its folder** never gets here: `reads.guard` says no first, and that stays. `copy_data` gives it to Needs you (`needs.FLOW`'s `copy_data` calls it, with `stash` imported inside the function, and its `upkeep` calls `put_back` and logs the lines): for each strict app's work that is approved and not done, and its copy, the data files by name (`reads.data_in`, 10 at most). v1 also set the tries to the most: not needed, since a refused run is no try and is asked again
    each pass, so it goes on by itself once the files are gone. `STATUS.md` shows `data_in_copy` too, once: `needs.status_lines` keeps it.
-8. **Take it back** of an action while files are out: the journal follows none of these files (they are in code folders or attachments), except `ideas\` and `projects\<app>\attachments\`. Taking one out is no action, and its rename back gives the same bytes, so the hashes the journal compares still match. Both renames hold `ctx.lock("journal")`.
+8. **Take it back** of an action while files are out: the journal follows none of these files (they are in code folders or attachments), except `ideas\` and `projects\<app>\attachments\`. Taking one out is no action, and its rename back gives the same bytes, so the hashes the journal compares still match. Taking out and putting back each hold `ctx.lock("journal")`, which is the only lock here.
 
-**Silent questions:** *`list.json` broken?* Nothing is put back by guess: the alert says which folder to look in. *A file open in another program?* `files.rename` tries 5 times; then the others go back and it is a `CantStart`. *Names that differ only in case, `con`, a trailing dot?* The stash uses numbers. *A 2 GB file?* A rename moves nothing. *Two runs at once?* `ctx.lock("stash")` around both ends, held only while renaming; the pass
-lock keeps two passes apart. *What does the run see?* That the file isn't there; its prompt says so in one line: `"Files this app's rules keep from you aren't in the folder while you work: <n>. That isn't a fault to fix."` (no names). *Time:* the injected clock for the name only. *Packages, keys, offline:* n/a.
+**Silent questions:** *`list.json` broken?* Nothing is put back by guess: the alert says which folder to look in. *A file open in another program?* `files.rename` tries 5 times; then the others go back and it is a `CantStart`. *Names that differ only in case, `con`, a trailing dot?* The stash uses numbers. *A 2 GB file?* A rename moves nothing. *Two runs at once?* Rule 6, and the pass
+lock keeps two passes apart. *What does the run see?* That the file isn't there; `work_runs.values` (step 125) says so in the prompt of a run with commands: `"Files this app's rules keep from you aren't in the folder while you work. That isn't a fault to fix."` *Time:* the injected clock for the name only. *Packages, keys, offline:* n/a.
 
 ### Tests of step 114
 A covered file is gone inside `around` and back after it, also when the run raises; in every spelling of its name (`NOTE.TXT`, the 8.3 name); after a crash between the list and the first rename, in the middle, and after the last one; a new file with its name; a tracked one; a covered folder; a link; another disk (a fake rename that raises `EXDEV`); a run without commands takes nothing out; `copy-data` skips `state\stash\`;
@@ -345,7 +361,7 @@ a project whose never-read file git tracks gets a code folder without it, and it
 ---
 ## Step 125: The flow of a build (about 5%)
 
-Pins: **B044, B045, Q048, Q049, Q050, Q051**. Modules: `v2\thinkerer\flows\work_runs.py` (about 190 lines), `v2\thinkerer\flows\build.py` (about 170), one line in `flows\registry.py` (`hooks`). Read: v1 `runner\tasks.py` 238–288 and the last six lines of `execute_tasks` (slots and turns); v2
+Pins: **B044, B045, Q048, Q049, Q050, Q051**. Modules: `v2\thinkerer\flows\work_runs.py` (about 190 lines), `v2\thinkerer\flows\build.py` (about 170), `flows\registry.py` (`hooks` takes `active` and `titles` from the flow that has them), `engine\queue.py` (`limit_active`), `flows\approval.py` (`_make`). Read: v1 `runner\tasks.py` 238–288 and the last six lines of `execute_tasks` (slots and turns); v2
 `store\work.py` (`Work`, `all_work`, `load_work`, `append_note`), `store\ideas.py` (`load_proposals`, `load_decisions`), `store\state.py` (`keep_going`), `engine\queue.py` (`limit_active`, `_sort_key`, `BANDS`), `engine\phases.py` (`RunSetup`, `Settled`), `flows\approval.py` (`code_folder`, `SettingUp`), `flows\reads.py`
 (`run_deny`), `flows\registry.py` (`make`, `hooks`), `flows\proposal.py` (its `FLOW`, as the pattern).
 
@@ -363,6 +379,7 @@ def rows(item, key) -> list[dict[str, Any]]
 def task(ctx, cfg, build: Build, phase: str, label: str, *, step: int = 0, cost: float | None = None, **data) -> Task
 def private(ctx, work: Work) -> bool                               # rule 4: whether its runs stay on Claude
 def used_up(ctx, cfg, work: Work, phase: str, step: int = 0) -> bool                # its tries
+def last_try(ctx, cfg, task: Task) -> bool                         # in a settle: no more after this one
 def now(ctx, task: Task) -> Work                                   # the task's work as it is now; NotNow when it is gone
 def setup(ctx, task, *, commands: bool = False, may_write=(), map_ok=False, design=False, read=()) -> RunSetup
 def values(ctx, task, work: Work, *, attached: str = "") -> dict[str, str]          # date, slug, workdir, workdir_note, rules, attachments
@@ -370,7 +387,7 @@ def written(ctx, work: Work, key: str, player: str) -> None         # who wrote 
 def settle(ctx, task, result, label: str, take: Callable[[Work], Settled], *, written: Sequence[str] = ()) -> Settled
 
 # flows\build.py
-PARTS: list[Part] = []                                             # each step adds its own, in the order of "How the pieces fit"
+PARTS: list[Part] = []                                             # each step writes its own in, in the order of "How the pieces fit"
 class Builds: name = "build"; stages; things; stage; tasks; active; titles
 FLOW = Builds()
 ```
@@ -384,14 +401,14 @@ FLOW = Builds()
 4. **`tasks`** asks, for each work in order, each of `PARTS` in turn; the first that doesn't say None decides. A `Task` gets `band=BANDS["builds"]`, `kind="execute"`, `target=<id>`, `app`, `work`, `last_at`, `keep_going` (`state.keep_going` with the approved and the finished ids) and `privacy`: "strict" when `private` says so.
    **`private`, safety:** the app is strict (`rules.strict_app`), its rules can't be read, or what was approved names a strict app: `PROPOSAL.md`, and the names, notes and sources in the work's own `attachments\` (`approval._attached` on that folder), asked of `learn.strict_said(ctx)`.
    A new app made from such a proposal is strict already (step 36). An app you have stays as you set it, so this work alone stays on Claude, and the other family's checks of it are "skipped" with that reason (`queue.checks_allowed`).
-   A part that raises is logged with the work's name, the work waits as `failed`, and the other works go on.
-5. **`used_up`:** a phase that has had its tries (`runs.tries_key("execute", work=, phase=, step=)`, `[runs] max_attempts`) isn't planned again; what follows is the part's to say: most return `Wait("failed_twice", {"what": label})`.
-6. **The stages:** `form_unchosen`, `guide_unapproved`, `blocked`, `asks`, `failed_twice` wait for the user; `building`, `queued` (approved, not begun, no slot) and `setting_up` for the app; `done`. Each user-waiting one has its sentence and its link here, with the tab where its button will be: `/app/{app}?tab=work#<id>`. `stage` asks the same parts as `tasks`, once a
+   A part that raises is logged with the work's name, the work shows an `alert` ("<title> can't go on: <kind of error>. The log says more."), and the other works go on.
+5. **`used_up`:** a phase that has had its tries (`runs.tries_key("execute", work=, phase=, step=)`, `[runs] max_attempts`) isn't planned again. In a settle this try isn't counted yet: `last_try(ctx, cfg, task)` says whether it was the last one. What follows is the part's to say: most return `Wait("failed_twice", {"what": label})`.
+6. **The stages:** `form_unchosen`, `guide_unapproved`, `blocked`, `asks`, `failed_twice` wait for the user; `alert` too; `building`, `queued` (approved, not begun, no slot) and `setting_up` for the app; `done`. Each user-waiting one has its sentence and its link here, with the tab where its button will be: `/app/{app}?tab=work#<id>`. `stage` asks the same parts as `tasks`, once a
    pass for each work: `things` keeps what they said in the `Thing` it yields (as `_Written` does in `proposal.py`), and its `private` is `private(ctx, work)`.
-7. **`setup`** is every build run's: `cwd` is the work folder; the code folder comes from `approval.code_folder(ctx, app, work)`, which makes it when it isn't there; `add_dirs` is empty but for `read` (folders to read, given by the phase); `deny` is `reads.run_deny(ctx, app, work, commands=commands, folders=[cwd, *add_dirs])`, with the folders really given; `work_dir`, `workdir`,
-   `may_write`, `map_ok` and `design` go to `phases.protected`. `SettingUp` and an app with no code to start from become `NotNow`, whose sentence says where its code should be: "<app> has no folder and no copy yet, so there is nothing to build on; put it in a folder first (its About page)". `NotNow` is a `CantStart`: no try.
+7. **`setup`** is every build run's: `cwd` is the work folder; the code folder comes from `approval.code_folder(ctx, app, work)`, which makes it when it isn't there (its last two writes, `update_item` and the rename in `approval._make`, take the journal's lock now, so that no button waits while git works); `add_dirs` is empty but for `read` (folders to read, given by the phase); `deny` is `reads.run_deny(ctx, app, work, commands=commands, folders=[cwd, *add_dirs])`, with the folders really given; `work_dir`, `workdir`,
+   `may_write`, `map_ok` and `design` go to `phases.protected`. `SettingUp` and an app with no code to start from become `NotNow`. Its sentence is the `ValueError`'s own; for an app without a copy and a folder it says where its code should be: "<app> has no folder and no copy yet, so there is nothing to build on; put it in a folder first (its About page)". `NotNow` is a `CantStart`: no try.
    **Only the own work's folder,** never the app's whole records: `run_deny` would then need every work's rules, and the strictest would decide (G5's fix check, M5).
-8. **`settle`** is every build run's end: under the journal's lock and then the work's, it reads the work again, calls `take(work)`, and when the run was cut short adds v1's note to `PROGRESS.md` (B045: `append_note`, "run <id> was stopped (<why>) during <label>. Check the files before continuing."; not for a run that never reached its player), then commits `written` and what `take`
+8. **`settle`** is every build run's end: under the journal's lock and then the work's, it reads the work again, calls `take(work)`, and when the run was cut short adds v1's note to `PROGRESS.md` (B045: `append_note`, "run <id> was stopped (<why>) during <label>. Check the files before continuing."), then commits `written` and what `take`
    says it kept in `projects` with the message `"<label>: <title>"`. A work that is gone: `Settled(False, "its work folder is gone")`. No lock: `Settled(False, registry.BUSY)`.
 
 **Silent questions:** *A broken `item.json`?* `load_item` gives None, so the work isn't in `all_work`; the flow shows an `alert` for a work folder with an approved proposal and no readable `item.json`. *A priority that isn't a number?* None. *A time that isn't finite, or in the future?* 0. *Two works with one id in two apps?* Ids are the proposals' names, unique over all apps (step 35); if it still
@@ -404,7 +421,7 @@ v1's slot and turn cases of `test_lab.py` and `test_tasks.py`, ported; an APPROV
 ---
 ## Step 42: Form and plan (about 6%; X3: with)
 
-Pins: **B033, B034, B040, B042, B043, E37, E44, E81, E88**. Modules: `v2\thinkerer\flows\plan.py` (about 300 lines), `store\plans.py` (its `problems`, about 90 more), the prompts `execute_form.md`, `execute_plan.md`, `plan_format.md`. Read: `flows\work_runs.py`: `task`, `setup`, `values`, `settle`, `used_up`, `Wait`; `flows\build.py`: `PARTS`; `flows\form.py`: `state`,
+Pins: **B033, B034, B040, B042, B043, E37, E44, E81, E88**. Modules: `v2\thinkerer\flows\plan.py` (about 300 lines), `store\plans.py` (its `problems`, about 90 more), the prompts `execute_form.md`, `execute_plan.md`, `plan_format.md`, `rules.md`, and `store\work.py` (`md_sections`). Read: `flows\work_runs.py`: `task`, `setup`, `values`, `settle`, `used_up`, `Wait`; `flows\build.py`: `PARTS`; `flows\form.py`: `state`,
 `chosen`, `settle`, `FORMS`; `store\plans.py`: `facts`, `promises`; `store\work.py`: `parse_progress`, `parse_groups`, `md_sections`; `flows\maps.py`: `problems`, `tag_problems`, `part_tag`; v1 `idle_runner.py`: `form_note`, `map_values`, `about_me_text`, `run_execute` (lines 1680–1705: `values`, and 1737–1757: the plan and the form); the three prompts whole.
 
 ```python
@@ -427,12 +444,12 @@ def usual(text: str) -> str                                        # a path or n
    prompt gets the list with "Your plan is there. Change only what these name." After `max_attempts`: `failed_twice`, and Needs you shows the list. A run cut short by quota counts as no try and keeps its files, as v1's "write as you go" means it to.
 3. **What a plan must have now** (E37, E44, E88), found by `store\plans.problems`, each one line that names the step or the section:
    - `State: ACTIVE`, at least one step, numbers without a gap or a twin, each step with "(about N%)" of at most 10; a `## Step NN` section for every step and no other;
-   - `## Language`: one line, language and reason. `## Build facts`: the test command, the checker (or `none: <why>`), a start for each chosen form (or `none: <why>`), packages, internet, reach, keys (the format of step 113). `Internet: open` on a strict app is a problem, and so is a host or a tool that isn't in the app's rules: it says which, and that the guide book has to ask for it (step 116);
+   - `## Language`: one line, language and reason. `## Build facts`: the test command, the checker (or `none: <why>`), a start for each chosen form (or `none: <why>`), packages, internet, reach, keys (the format of step 113). `Internet: open` on a strict app is a problem, and a host that isn't in the app's rules is named in the guide book (step 116);
    - `## Promises`: ids `P1, P2, ...` without a gap or a twin, each used by the `Promises:` line of at least one step or marked `(judged by the user)`; no step names one that isn't there;
    - `## Brief groups` that cover every step once, in order, 1 to 10 steps each, and never a function step together with a `Look:` step; `Look:` steps last;
    - every step's `Makes:` and `Needs:` (rule 4);
    - the use log (rule 5), and for an Android app its promise "works with the PC off" (step 116 says how it is asked);
-   - a map without `maps.problems` and `maps.tag_problems`.
+   - a map without `maps.problems` and `maps.tag_problems` (these two, and "there already" by the work's `kind`, are asked in `plan.problems`, which has the files; `plans.problems` gets text alone).
 4. **`Makes` and `Needs`** (RECIPE 21.2). The plan format gets two lines in each step, in place of "Uses":
    `- **Makes:** ` paths and names later steps rely on, each in backticks; `- **Needs:** ` each in backticks with its step, "`store.py` (01), `P2` (03)", or `none`. A program checks: every need is among the `Makes` or the promises of the step it names, and that step has a lower number. "(there already)" is allowed only in a work on an app that exists (`kind` "repo"), and only for a path
    that is in the code folder (`exists`, through `files.safe`; no link). Text outside backticks isn't checked, and a step whose line has text and no backticks is a problem: "Needs names nothing in backticks". `Files:` stays as it is.
@@ -440,12 +457,12 @@ def usual(text: str) -> str                                        # a path or n
    on the user's devices only, and looked at, switched off and deleted by the user in the app. Its line is what `learn.sum_use` reads (step 111): one JSON object, `{"time": <epoch>, "screen": "<slug>", "control": "<slug>"}` and `"typed": true` at most, no other key; a slug is `learn._SLUG`'s form. Build facts name the file, inside the app's folder: `- Use log: use.jsonl`
    (step 56 puts that name in `app.json`'s `use_log` when the app goes home). A library without a user says `- Use log: none: <why>`, and then needs no such promise.
 6. **The prompts.** `execute_plan.md`: today's text with `lab\{{slug}}\` changed to "the folder of this approved proposal", v2's names, `{{problems}}` (rule 2) and one sentence of E85: "A claim that safety rests on (data, privacy, security, what can't be undone) is tried out in a few lines or quoted from its source with the page and the day; one you can do neither for is written 'not
-   known: take the safer reading'." `plan_format.md`: the new sections, `Makes` and `Needs`, and the checkpoint sentence in both of v1's forms (B055: `runs`, asked of `rules.effective(...).values["commands"]` and `[runs] build_steps`). `execute_form.md`: only the folder. `{{blocks}}` and `{{problems}}` join `PLACEHOLDERS`.
-7. **`## Blocks`** (SPEC 11): a plan that uses a building block names it: `- phone-sync: <why>`. The blocks are the folders of `v2\blocks\` that hold a `prompt.md`; `{{blocks}}` lists each with that file's first line, or is empty when there are none (there are none until step 98). A name that isn't one of them is a problem. The guide, the brief and the step prompts of a work whose plan names a block get its
+   known: take the safer reading'." `plan_format.md`: the new sections, `Makes` and `Needs`, and the checkpoint sentence in both of v1's forms (B055: `runs`, asked of `rules.effective(...).values["commands"]` and `[runs] build_steps`). `execute_form.md` and `rules.md`: only the folder. `values` gives no `rules`, so `render_prompt` fills them in. `{{blocks}}` and `{{problems}}` join `PLACEHOLDERS`.
+7. **`## Blocks`** (SPEC 11): a plan that uses a building block names it: `- phone-sync: <why>`. The blocks are the folders of `v2\blocks\` that hold a `prompt.md`; `{{blocks}}` lists each with that file's first line, or is empty when there are none (`phone-sync` is there). A name that isn't one of them is a problem. The guide, the brief and the step prompts of a work whose plan names a block get its
    whole `prompt.md`, through `plan.blocks_text(ctx, work)`.
 8. **Who writes it** is recorded when it is done (`work_runs.written(ctx, work, "plan", task.player)`), so step 115 checks it. A plan of the user's own hand isn't checked by anyone: no record.
 
-**Silent questions:** *PLAN.md of 2 MB, or not UTF-8?* Over 512 KB, or unreadable: a problem, nothing is parsed. *CRLF and a BOM?* Taken as v1 does (`_clean`). *A heading inside a code fence?* `md_sections` skips fences; `facts` and `steps_of` use it. *A plan with 100 steps?* No limit but the 10% each. *Two passes?* The pass lock. *The user edits PLAN.md by hand while it runs?* The run's file wins, as in v1; the history has both.
+**Silent questions:** *PLAN.md of 2 MB, or not UTF-8?* Over 512 KB, or unreadable: a problem, nothing is parsed. *CRLF and a BOM?* Taken as v1 does (`_clean`). *A heading inside a code fence?* `md_sections` skips closed fences from step 113 on (it doesn't now); `facts`, `steps_of` and `checks` use it. *A plan with 100 steps?* No limit but the 10% each. *Two passes?* The pass lock. *The user edits PLAN.md by hand while it runs?* The run's file wins, as in v1; the history has both.
 *A work from v1 with a plan of the old format?* Nothing is asked of it again: the check runs only on a plan that a run of this phase wrote (`written_by` set by v2, or `problems`), and what the later steps miss in it (no test command) they say themselves. *Text and language:* headings are compared with `casefold`. *Packages, keys, offline:* n/a.
 
 ### Tests of step 42
@@ -475,17 +492,17 @@ def questions_part(ctx, cfg, work) -> Task | Wait | None
 def brief_check_part(ctx, cfg, work) -> Task | Wait | None         # phase "brief_check"; step 44 puts it in PARTS
 ```
 
-1. **What is checked** (G030, G031, G036): a plan or a brief whose writer is recorded (`work_runs.written`, which drops the old check) and that has no check yet; the plan only while no step is done, a brief while its first step isn't. The plan check comes before the guide book, a brief's before its steps. Who checks is the queue's (`_assign_check`): always the other family (E19). It is kept as `checks[key] = {at, by, run}`.
+1. **What is checked** (G030, G031, G036): a plan or a brief whose writer is recorded (`work_runs.written`, which drops the old check) and that has no check yet and no row in `unchecked`; the plan only while no step is done, a brief while its first step isn't. The plan check comes before the guide book, a brief's before its steps. Who checks is the queue's (`_assign_check`): always the other family (E19). It is kept as `checks[key] = {at, by, run}`.
 2. **When the other family can't** (RECIPE 7.5, 2.3; this changes the queue):
    - the app's rules keep it out, or its checks are off: `by: "skipped"` with the reason, as now;
-   - its **week** is spent: `by: "owed"`, and a row in `owed` (`{key, at, why}`), which step 118 makes up for. `hold_player_tasks` says so with `task.player = "owe"`, and `skip_checks` records it. A final check that is Gemini's too (step 47 reads it); the one that moves from Claude in Antigravity to Claude stays as it is;
+   - its **week** is spent: `by: "owed"`, and a row in `owed` (`{key, at, why}`), which step 118 makes up for. `hold_player_tasks` says so with `task.player = "owe"`, `player_why` "Gemini's week is used up; it is checked as soon as it can", and `skip_checks` records it as it does "skip" (`_record_skip`). A final check that is Gemini's too (step 47 reads it); the one that moves from Claude in Antigravity to Claude stays as it is;
    - its 5-hour limit: waited out, as now.
    Both let the build go on from the text as written. Neither is a try.
 3. **A check that failed twice** (`used_up`) doesn't hold the build: a row in `unchecked` (`{key, why}`), once, and the part says None. The report names it (step 47).
 4. **When a check is finished** (G035): the run ended, and the file has one more `## Checked by` section than before. A check may write only its own file: `PLAN.md` and `PROGRESS.md`, or that one brief with its acceptance tests (step 117). For a plan, `plans.problems` is asked again after it: a check that breaks the plan's form (rule 3 of step 42) isn't finished, the files go back to what they were before
    it, and it counts as a try.
 5. **Its questions** (E87). The prompt ends with: "End the file with `## Questions for the user`: one line for each decision that only the user can make (spending money, privacy, installing something, deleting or changing their data, a feature nobody promised, anything that can't be undone), as `- [money] <the question>? I'd say: <your advice>.`, with one of `money`, `privacy`, `installing`, `deleting`,
-   `reach`, `irreversible`, `feature` in the brackets; or `none`." `asked` reads the last such section, whatever stands after it. Not there, or a line it can't read: a row in `gaps`, which the next group check's prompt names (step 118), and the check still counts. A question about anything else than those kinds is a gap too, not a question. At most 7 are taken, each text cut to 500 characters.
+   `reach`, `irreversible`, `feature` in the brackets; or `none`." `asked` reads the last such section, whatever stands after it. Not there, or a line it can't read: a row in `gaps`, which the next group check's prompt names (step 118), and the check still counts. A question about anything else than those kinds is a gap too, not a question. At most 7 are taken, each text cut to 500 characters; an id is `<key>-<number>`, counted on over the whole work.
 6. **They wait for the user** as the stage `asks` ("The check of <title>'s plan asks: <question>", the advice shown with it), before the next part of the build. `answer` is one journal action (kind `answer`): the answer goes into `questions[n]` and as a note into `PROGRESS.md` (`append_note`: "The user, on <question>: <answer>"), and with `timeline.append` into the app's conversation. "What you
    advise" is an answer too. An id that isn't open, an empty answer or one over 2,000 characters: `WorkError`. An answer that changes the plan is taken in by whoever runs next: the guide's prompt and the brief's get the notes. A question of a strict app is never a notification's text (`private`).
 7. **The prompt** (`execute_check.md`): v1's, with the folder in v2's words, the section of rule 5, E85's sentence ("a claim that a safety rule rests on, yours too, is tried out or quoted; one from memory is a finding"), the plan's `problems` list if any are left, and for a plan its fixed form: `Makes`, `Needs`, promises. The section heading it asks for is
@@ -517,7 +534,7 @@ def state(work_dir: Path) -> str                                   # "missing", 
 def gaps(work_dir: Path) -> list[str]                              # W015: parts that steps build and the guide says nothing of
 def agreed(ctx, work, approved: bool) -> None                      # .guide\agreed.md and state.json
 def waits(ctx, app: str, work: str) -> str                         # W031: why it can't be approved now, or ""
-def approve(ctx, app: str, work: str, *, shown: str, checks: bool | None = None) -> None      # W029: the user's button; `shown`: the hash the page showed
+def approve(ctx, app: str, work: str, *, shown: str, checks: bool | None = None, h: str | None = None) -> None      # W029: the user's button; `shown`: the hash the page showed
 def guide_part(ctx, cfg, work) -> Task | Wait | None               # phase "guide"
 def step_numbers(numbers: Sequence[int]) -> str
 ```
@@ -528,9 +545,9 @@ def step_numbers(numbers: Sequence[int]) -> str
 3. **The run** (W013, W015): role `guide`; it may write `GUIDE.md` and `MANUAL.html` alone (`may_write`); its prompt is built round the map, with a section for each part that steps build, in the map's order with their steps. A run cut short: `GUIDE.md` goes to `.guide\draft.md` (`files.rename`), and the next run is told to finish it (S036). A finished one is `agreed(approved=False)`, and the note names the parts
    without a section. Whether the file is this run's own is told by its text (it must differ from what stood there before, or have been missing), not by a file time.
 4. **The manual** comes with step 48: until then the prompt has `{{manual_part}}` empty and `may_write` leaves out `MANUAL.html`. `guide.py` has `after_guide: list[Callable[[Context, Work, str | None], str]]`, empty now; what each says is added to the note.
-5. **The user approves** (W029, W031): `approve` is one journal action (kind `guide`, the task it queued is this build), refused with `WorkError` and `waits`' sentence while map edits aren't saved or a change isn't answered (v1's two sentences), while a question of a check waits, or when the text isn't the one the page showed: `approve` takes no text, so the page sends the hash it showed as `shown=` and a
+5. **The user approves** (W029, W031): `approve` is one journal action (kind `guide`, the task it queued is this build), refused with `WorkError` and `waits`' sentence while map edits aren't saved or a change isn't answered (v1's two sentences; steps 50 and 51 make those two and add them to `waits`), while a question of a check waits, or when the text isn't the one the page showed: `approve` takes no text, so the page sends the hash it showed as `shown=` and a
    different one is refused: "The guide book has changed since you opened it. Read it again." It writes `.guide\state.json` with the hash of the guide and of the map, a line in the app's conversation, and a commit in `projects`. Taking it back is refused once a brief was written (the journal's `task` rule).
-6. **The other family's checks of a new strict app, safety.** "Before you approve" asks whether the other family may check it (step 116). `approve(checks=True or False)` sets `gemini_checks` through `privacy.set_switch`, and only for a strict app. **It is asked, never assumed:** with `checks=None` nothing is set. SPEC 5.5 has "a new strict app: on, and its guide book says so"; that holds only when `app.json` has no
+6. **The other family's checks of a new strict app, safety.** "Before you approve" asks whether the other family may check it (step 116). `approve(checks=True or False)` sets `gemini_checks` through `privacy.set_switch`, and only for a strict app. A yes gives runs more, so the page shows what `privacy.asked(ctx, app, "gemini_checks", True)` says beside the choice and sends its `h`; `approve` presses the switch first (`confirmed=True, h=h`), an action of its own with its own Take it back, and approves only when that went well. **It is asked, never assumed:** with `checks=None` nothing is set. SPEC 5.5 has "a new strict app: on, and its guide book says so"; that holds only when `app.json` has no
    `strict_from`: there the page shows the choice already on, and where the app is strict because of another one's data, it shows nothing chosen, and approving without a choice is refused.
 7. **What the page gets:** `split`, `gaps`, `waits` and `state` are pure or read-only, and escape nothing: the text is Markdown for the page's own renderer.
 
@@ -538,7 +555,7 @@ def step_numbers(numbers: Sequence[int]) -> str
 devices?* The journal's lock, and the look at `state` inside it. *A link at `.guide`?* `files.safe`. *Migration?* No format changes. *Time?* The injected clock. *Packages, keys, offline:* n/a.
 
 ### Tests of step 43
-v1's guide cases ported (`test_lab.py`, `test_guide.py`); v1's hash on five texts; a migrated `state.json`; the draft, and the run after it; each reason of `waits`; `approve`: twice, with an old hash, with a map that changed since, taken back; a strict app with `strict_from` and no choice; the switch is set through `privacy` and its line stands in the conversation; no build run is planned while the guide waits.
+v1's guide cases ported (`test_lab.py`, `test_guide.py`); v1's hash on five texts; a migrated `state.json`; the draft, and the run after it; each reason of `waits`; `approve`: twice, with an old hash, with a map that changed since, taken back; a strict app with `strict_from` and no choice, with a yes, with a yes to something that has changed since; the switch is set through `privacy` and its line stands in the conversation; no build run is planned while the guide waits.
 
 ---
 ## Step 116: What the guide book asks (about 4%; X3: with)
@@ -570,9 +587,9 @@ def missing(ctx, work, text: str) -> list[str]                     # what of thi
 3. **A phone app works with the PC off** (E70, RECIPE 19.6). When `form.chosen` has "android": the plan has a promise whose text begins with "It works with the PC off" and is not "judged by the user", its step's acceptance test comes with the brief (117), and the plan says under `## Shared design` what has to wait for the PC, if anything. `plans.problems` sends back a plan without it (add it to step 42's list, with its test here).
    The guide's line says what the phone does alone, what waits, and what happens to what was typed meanwhile. The same for a phone page of an app on this PC: "Your phone shows it only while the PC is on", unless the plan says more.
 4. **Where each promise comes from** (E79). The prompt gives the plan's promises and, from `projects\<app>\wishes.json` (step 36 put it there), each settled point with its `source`: `said` (the user's own words or answer), `knew` (with what it was known from), `decided`. The guide has a section `## Where each promise comes from`, a line for each: `- P3, you said: "..."`, `- P4, I knew from your page about you: ...`,
-   `- P5, I decided: ...`. A promise that no point stands behind, one the plan added, and every one of an idea written without guesses is `decided`. A "you said" whose words are in neither the proposal, its notes, the idea's conversation nor `wishes.json` is a problem: the words after it must be found there, spaces and case aside.
-5. **`missing`** is asked in the guide's settle: a line of `asks` that isn't there (compared by its first words, up to the colon), a promise without its source, or a false "you said". The guide is then kept as the draft with the list, `Settled(False, ...)`, and the next run fixes only that. After the last try the guide is shown to the user with what it lacks written above it, not held back.
-6. **The points that waited** (`ALWAYS_ASKED` points with `state: "later"`, step 109) are asked here: each becomes a line of `asks`, "you weren't asked yet: ...", and one of `item.json`'s `questions` (step 115), so the guide can't be approved before they have an answer.
+   `- P5, I decided: ...`. A promise that no point stands behind, one the plan added, and every one of an idea written without guesses is `decided`. A "you said" whose words are in neither the proposal, its notes, the idea's conversation nor `wishes.json` is a problem: the words after it must be found there, spaces and case aside. Of `wishes.json` only what is the user's counts: points with `source` "said", and their answers. The line begins `- P3, you said`, `- P3, I knew` or `- P3, I decided`; the prompt gives these three.
+5. **`missing`** is asked in the guide's settle: a line of `asks` that isn't there (the whole line, spaces and case aside), a promise without its source, or a false "you said". The guide is then kept as the draft with the list, `Settled(False, ...)`, and the next run fixes only that. After the last try (`work_runs.last_try`) the guide is shown to the user with what it lacks written above it, not held back.
+6. **The points that waited** (`ALWAYS_ASKED` points with `state: "later"`, step 109) are asked here: each becomes a line of `asks`, "you weren't asked yet: ...", and, when the guide's settle takes the guide, one of `item.json`'s `questions` (step 115), so the guide can't be approved before they have an answer.
 
 **Silent questions:** *No `wishes.json`, or a broken one?* Every promise is `decided`; a broken one is set aside by nobody here, and the note says it couldn't be read. *A cost in the plan that isn't a number, or 900?* `plans.problems` allowed at most 10 a step. *Estimate over 300%?* It is shown as windows too: "about 3 windows of 5 hours". *A strict app's words in the guide?* The guide is the app's own file and never leaves it.
 *Numbers?* Stored with a point, shown as the page does. *Same time, packages, keys, offline:* n/a.
@@ -609,11 +626,11 @@ def previous(work, group: Group) -> Group | None                   # the group t
    - for each step a section `## Step NN` with Goal, Files, Interfaces, Behaviour, Tests, Not in this step;
    - in each step (for a group: or once under `## Shared by these steps`) `### Silent questions`: each of RECIPE 8's 14 by its short name, answered or `n/a`. The names are a list in this module, tested against RECIPE.md's section 8: broken input, outside input, limits, repeated calls, at the same time, time, Windows, text and language, stored formats, offline, failure, packages, keys and passwords, privacy and reach.
      On a Look group the section isn't asked for;
-   - E85: a sentence with "documentation", "docs" or a web address has a day beside it; what is `not known: take the safer reading` is counted in the note. A program can't tell what should have been quoted: the prompt asks for it, and the check judges it;
+   - E85: a sentence with "documentation", "docs" or a web address that isn't on this PC has a day beside it; what is `not known: take the safer reading` is counted in the note. A program can't tell what should have been quoted: the prompt asks for it, and the check judges it;
    - what the group's steps `Need` of groups that aren't built yet is a problem (PLAN.md's own check should have caught it).
    A brief with problems stays, they go to `problems["brief-NN"]`, and the next run fixes only those, as with a plan (step 42, rule 2).
 4. **Cut short, blocked, empty** (S034, B039): `work_store.settle_brief` as it is: a cut brief becomes the draft, and one of a failed run that wrote nothing goes. The run may end with `State: BLOCKED` and a question: that is a finished run (`blocked`, the user's stage; step 119 adds the note for investigating). A brief that failed twice isn't tried again (`failed_twice`).
-5. **One family builds a group** (E40, RECIPE 2.2). `family` is chosen when the group's first step is about to start: the pick of the job "step" as it is then, and it is kept in `item.json`'s `family[NN]`. `assign_players` gives a step of that group to that family from then on: when the pick would be another family now, it says so ("the group stays with Gemini: it began there") and waits for that family's limits like any other task. Within
+5. **One family builds a group** (E40, RECIPE 2.2). `family` is chosen when the group's first step is about to start (step 45's setup asks it; here it is the function, and what the queue does with it): the pick of the job "step" as it is then, and it is kept in `item.json`'s `family[NN]`. `assign_players` gives a step of that group to that family from then on: when the pick would be another family now, it says so ("the group stays with Gemini: it began there") and waits for that family's limits like any other task. Within
    Claude's family, Claude and Claude in Antigravity are one. A strict app whose Gemini switch went off meanwhile: Claude takes the group over, and the note says so, since a rule wins over the family. "Do it now" with a named player changes it for the whole group.
    The brief itself may be written by either; its check goes to the other one from its **writer**.
 6. **Which model** a run was given, and a try's escalation, stay the engine's (`model_for`).
@@ -631,7 +648,7 @@ a block's copy is there, is made again when the block changed, and no run gets a
 ---
 ## Step 117: Acceptance tests (about 6%; X3: with)
 
-Pins: **E45, E86**. Module: `v2\thinkerer\flows\acceptance.py` (about 330 lines); it joins `gates.GATES`, `PARTS` (trial, seal) and the brief's prompt; `engine\phases.py` (`protected`). Read: `flows\gates.py`: `run`, `box`, `counts`, `Ran`, `Gate`, `GATES`; `flows\briefs.py`: `Group`, `next_group`, `problems`; `flows\checks.py`: `brief_check_part`, `due`; `store\plans.py`: `facts`, `promises`; `flows\work_runs.py`: `setup`,
+Pins: **E45, E86**. Module: `v2\thinkerer\flows\acceptance.py` (about 330 lines); it joins `gates.run_all`, `PARTS` (trial, seal), the upkeep (`seal`) and the brief's prompt; `engine\phases.py` (`protected`). Read: `flows\gates.py`: `run`, `box`, `counts`, `Ran`, `Gate`, `run_all`; `flows\briefs.py`: `Group`, `next_group`, `problems`; `flows\checks.py`: `brief_check_part`, `due`; `store\plans.py`: `facts`, `promises`; `flows\work_runs.py`: `setup`,
 `settle`; `flows\stash.py`: `away`; `flows\approval.py`: `_rmtree`; `v2\tests\test_acceptance_manifest.py` whole (how this repository seals its own); RECIPE 6 and 20.5.
 
 ```python
@@ -641,7 +658,8 @@ class Test: file: str; step: int; promises: tuple[str, ...]; target: str; sha256
 def listed(work_dir: Path) -> dict[str, Any]                       # MANIFEST.json, checked; {} when there is none
 def problems(ctx, work, group: Group) -> list[str]                 # joins the brief's
 def trial_part(ctx, cfg, work) -> Task | Wait | None               # phase "trial"
-def seal_part(ctx, cfg, work) -> Task | Wait | None                # a program: no run, None when it is sealed
+def seal(ctx, work) -> str                                         # the upkeep's, for each work of `builds`: "" when it is sealed, else why not
+def seal_part(ctx, cfg, work) -> Task | Wait | None                # `Wait("building")` until it is, then None; writes nothing
 def activate(ctx, work, step: int) -> list[str]                    # step 45 calls it as the step starts
 def gate(ctx, work, facts, run) -> Gate | None                     # the acceptance tests of the steps done and the one that goes
 def broken(work_dir: Path) -> str                                  # what of the sealed isn't as it was; "" when all is
@@ -651,17 +669,17 @@ def promises_left(ctx, work) -> list[str]                          # for the fin
 
 1. **What the brief's run writes** beside the brief: in `steps\acceptance\` a few tests for each step, in the app's own language and runner, from what the brief fixes and nothing it leaves open, and `MANIFEST.json`: `{"tests": [{"file": "P1_loop_test.py", "step": 3, "promises": ["P1"], "target": "tests/acceptance/test_loop.py"}], "run": "<command that runs a list of targets, {files} in it>"}`. The program adds
    the hashes. `problems`: every step of the group has at least one test (Look groups none at all, and so a step the brief marks "nothing to try: <why>"); each promise named is in the plan; each file and target is a plain relative path (`files.safe`), no link, no two with one target, not one of the app's own test files; `run` begins with the plan's own runner. A brief without its tests is sent back.
-2. **The trial** (E86), after the brief and before its check: a run of the building family's **fast** model (`[models] trial`, role `trial`), in Ubuntu's sandbox with no internet, on a copy of the code folder at `work\<id>\.trial\code\`. It gets the brief, may read nothing else of the work, writes only there, and is told that this version is thrown away and only has to make the tests pass; it never gets the acceptance files,
-   so that it can't write to them. Its `deny` is the work's. Then the program puts the tests in and runs them (`gates.run`): each must pass there, and fail on the copy as it was **before** the run ("a test that passes on nothing tests nothing"). What each did goes to `.trial\result.json`.
+2. **The trial** (E86), after the brief and before its check: a run of the building family's **fast** model (`[models] trial`, role `trial`), in Ubuntu's sandbox with no internet, on a copy of the code folder at `work\<id>\.trial\code\`. It gets the brief, may read nothing else of the work, writes only there, and is told that this version is thrown away and only has to make the tests pass; it isn't told of the acceptance files,
+   and its `deny` names their folder. Its `deny` is the work's. Then the program puts the tests in and runs them (`gates.run`): each must pass there, and fail on the copy as it was **before** the run ("a test that passes on nothing tests nothing"). What each did goes to `.trial\result.json`.
 3. **When one doesn't:** the planner gets one run that fixes the brief or the tests, with the result, and then one more trial. What still isn't right is written into the brief check's prompt ("these two were never seen to pass"), and the build goes on. A trial that couldn't run (no sandbox) counts as neither: it waits, as any run without its environment. An app whose rules allow no commands has no trial; its tests are
    written, and the check is told that nobody ran them.
 4. **The check** may change the brief and its tests (`brief_check`'s writable list grows by `steps\acceptance\*`). Afterwards the program runs the changed tests on the throwaway version that is still there, with no tokens; a changed one that fails there starts one more trial run, once.
-5. **Sealing** (E45): once the brief's check is done, skipped, owed or unchecked: `MANIFEST.json` gets each file's sha256 and `sealed: <time>`, the files join `protected` (`steps\acceptance\*`) for every run but the planner's, and `.trial\` is deleted, always, before the first step starts (`_rmtree`; when a file can't be deleted, the step waits). `sealed` and `.trial\` never go together: `trial_part` and `seal_part` look at the
+5. **Sealing** (E45): once the brief's check is done, skipped, owed or unchecked: `MANIFEST.json` gets each file's sha256 and `sealed: <time>`, the files join `protected` (`steps\acceptance\*`) for every run but the planner's, and `.trial\` is deleted, always, before the first step starts (`_rmtree`; when a file can't be deleted, the step waits). `sealed` and `.trial\` never go together: `trial_part` and `seal` look at the
    folder, not at a note.
-6. **Activating:** when a step starts, its tests are copied to their targets in the code folder and stay there; a target that holds another file already is a problem of the brief, and the step waits for a brief fix. `gate` runs the `run` command with the targets of every step so far: exit code 0, as many passed as tests, **no skip at all**. Before it, `broken` compares every sealed file and every activated copy with its hash:
-   a changed one isn't run but fails, by name, and is put back (RECIPE 5.3).
-7. **A builder that thinks one is wrong** ends BLOCKED "for the planner" (step 119 tells that apart from the user's). `reopen` takes the seal off that step's tests alone; the planner's fix run may write them; the other family checks them (`checks.due` gets `"acceptance-NN"`) or owes it; then they are sealed again, with the reason in the manifest. One such round for a step (`rounds`); a second one is a plan change (step 121).
-8. **Promises:** `promises_left` compares the plan's with those the manifest's tests name and that passed last; `(judged by the user)` ones are left out. Step 47 runs it before the final check.
+6. **Activating:** when a step starts, its tests are copied to their targets in the code folder and stay there; a target that holds another file already is a problem of the brief, and the step waits for a brief fix. `gate` runs the `run` command with the targets of every step so far: exit code 0, at least one passed for each file, **no skip at all**. Before it, `broken` compares every sealed file, and every copy of a step that has begun, with its hash:
+   a changed one isn't run but fails, by name. `gate` writes nothing: the next try's `activate` puts the copies back (RECIPE 5.3).
+7. **A builder that thinks one is wrong** ends BLOCKED "for the planner" (step 119 tells that apart from the user's). `reopen` takes the seal off that step's tests alone; the planner's fix run may write them; the other family checks them (`checks.due` gives `"acceptance-NN"`, and `brief_check_part` takes it as a check of that brief that may write the tests alone) or owes it; then they are sealed again, with the reason in the manifest. One such round for a step (`rounds`); a second one is a plan change (step 121).
+8. **Promises:** `promises_left` compares the plan's with those that the manifest's tests of ticked steps name (a step is ticked only when they passed); `(judged by the user)` ones are left out. Step 47 runs it before the final check.
 
 **Silent questions:** *`MANIFEST.json` broken?* Before the seal: a problem of the brief. After it: nothing is activated and no step starts, an `alert` says so; its last good version is in `projects`' history. *A test that hangs?* `gates.run`'s limit. *The step's own tests in the same folder as the targets?* Their names are given by the brief. *A trial left by a crash?* It is seen in the folder, and either finished
 (`result.json` there) or deleted and begun again. *Disk?* A copy of the code without `.git` and the caches; over 2 GB there is no trial, and the check is told. *A strict app?* The trial is Claude's then, with the same `deny`, and `stash.away` around it like around any run with commands. *Line ends?* Hashes are of the bytes; the files are written with LF. *Two devices, time, keys, packages, offline:* n/a.
@@ -673,7 +691,7 @@ an activated copy changed by the builder; a skip fails; a reopened test is check
 ---
 ## Step 118: The group check and its fix (about 6%; X3: with)
 
-Pins: **E38, E51**, and the first half of E52 (its pin is step 47's). Module: `v2\thinkerer\flows\group_checks.py` (about 340 lines); the prompts `group_check.md`, `group_fix.md`, `fix_check.md` (new); `engine\queue.py` (`CHECK_PHASES`, `_assign_check`, `JOBS`). Read: `flows\checks.py`: `due`, `checked`, `asked`, `take_questions`, `used_up`; `flows\briefs.py`: `groups`, `previous`, `Group`; `flows\gates.py`: `run_all`,
+Pins: **E38, E51**, and the first half of E52 (its pin is step 47's). Module: `v2\thinkerer\flows\group_checks.py` (about 340 lines); the prompts `group_check.md`, `group_fix.md`, `fix_check.md` (new); `engine\queue.py` (`CHECK_PHASES`; `check_key` gives `group-NN` for the group's phases; `_assign_check` goes by `family` for those, and the two fixes go to that family). Read: `flows\checks.py`: `due`, `checked`, `asked`, `take_questions`, `used_up`; `flows\briefs.py`: `groups`, `previous`, `Group`; `flows\gates.py`: `run_all`,
 `Verdict`; `flows\work_runs.py`: `setup`, `settle`, `rows`; `flows\stash.py`: `away`; `store\work.py`: `calls_of`, `report_path`; `v2\checks\open_points.py`: how findings and answers are read; `v2\steps\G5-check-A.md` for the shape of both; RECIPE 4.2, 7 and 19.5.
 
 ```python
@@ -695,12 +713,12 @@ def owed_part(ctx, cfg, work) -> Task | Wait | None                # what `owed`
    `family`), role `check`, and may write its own file only.
 3. **What it writes:** findings as `### M1 (must, safety): <file:line>: <what is wrong>` with the case, `### S1 (should): ...`, `### N1 (nit): ...`; `## What I didn't read`; `## Questions for the user` (step 115). `findings` returns None for a file without one of these headings and without "Nothing found": the check isn't finished. What it didn't read gives one follow-up run on that alone, then `unchecked`.
 4. **The fix** (E51): only when there is a must or a should. The other family from the checker (so the builder's), strong model, with commands in the sandbox; the prompt is RECIPE 19.5's: each finding, "look for the same mistake elsewhere", E85's sentence, "answer every must and should at the end of the file, under `## Answers (<who>, <day>)`: `- M1: fixed: <what>, <test>` or `- M1: not a problem, because <why>`". Then the program:
-   `run_all` (a fix that isn't green is a failed try and the code goes back to its last commit), one commit, and `unanswered`: an answer without a test's name that exists in the diff or the code folder, or without a reason, isn't one. Whatever is unanswered goes back once; after the last try a **must** without an answer holds the next brief (`failed_twice`), and a should goes to `unchecked`.
+   `run_all` (a fix that isn't green is a failed try: its diff goes into `.tries\`, then `git reset --hard`, and of the files git doesn't know only those that weren't there before the run are deleted, never `git clean`: a file of the user's may lie there), one commit, and `unanswered`: an answer without a test's name that stands in a file git knows in the code folder, or without a reason, isn't one. Whatever is unanswered goes back once; after the last try a **must** without an answer holds the next brief (`failed_twice`), and a should goes to `unchecked`.
 5. **The fix check** only after a must: the same checker's family, once, with the answers and the fix's diff. It writes `## Fix check by <who> (<day>)`: `- M1: accepted` or `- M1: insisted, because ...`, and new findings of the fix itself (`NF1`, with a weight). Then there is no further round (RECIPE 7.4):
    - insisted, or new, and `safety`: one mandatory fix run that takes the safer side ("applied: <what>, <test>"); if it fails, the user gets `failed_twice` with the finding's text;
-   - insisted, anything else: one short run of the planner (`settle_calls`) decides by the brief and the plan, and writes its decision as a call, which the user sees in the conversation and can reverse (step 119); when it sides with the checker, the fixer applies it in that same run's group fix;
+   - insisted, anything else: one short run of the planner (`settle_calls`) decides by the brief and the plan, under `## Settled by the planner (<day>)`: `- M1: stays as it is, because ...` or `- M1: to change: <what>`. The user sees it in the conversation as a call and can reverse it (step 119). What is "to change" gets one more `group_fix` for those alone, whose answers stand in a new `## Answers` after it; `state` goes by the order of these sections, so nothing is asked twice;
    - a new finding that isn't about safety goes to the next group's check, in its prompt.
-6. **Owed checks** (E52): `owed_part` looks at `item.json`'s `owed` before each brief and asks the queue whether the family can run now (its week isn't spent; a 5-hour limit is waited out). It reads everything since the last check that did run: a plan check that is owed after steps were built becomes part of that group check's reading, not a rewrite of the plan. What it finds goes the way of rule 4. The row goes when the check is
+6. **Owed checks** (E52): `owed_part` looks at `item.json`'s `owed` before each brief and asks the queue whether the family can run now (its week isn't spent; a 5-hour limit is waited out). It reads everything since the last check that did run: a plan check that is owed after steps were built becomes part of that group check's reading, not a rewrite of the plan. What it finds goes the way of rule 4. While no step is done, an owed plan check is made as a plan check. In a work with one group the final check takes what is owed (step 47). The row goes when the check is
    done. The final check waits for what is left (step 47).
 7. **What a check costs is counted** on its own cost key: `group_check`, `group_fix`, `fix_check` join `COST_KEYS` and `[costs]` (3, 6 and 2, to be calibrated), and `[models]`/`[effort]` get their roles from `check` and `plan`. The queue's table of jobs doesn't list them: nobody picks who checks.
 8. **Nothing it says is followed blindly:** the text of a check reaches the fixer's prompt as a quoted block; a line in it can't change what the run may write, since that is set by the phase.
@@ -717,10 +735,10 @@ a fix that isn't green puts the code back; what wasn't read becomes one more run
 
 1. **The files.** SPEC 4.2 and 4.4 put the plan, the briefs and the group check in `build.py` and `checks.py`. They are files of their own here (`plan.py`, `briefs.py`, `group_checks.py`), and what they share is in `work_runs.py`, so that none grows past a size that can be read whole. SPEC's tables follow.
 2. **Step 42 is two steps** (125 and 42): together they came to more than 400 lines.
-3. **`PARTS` instead of `Phase.due`.** The order of a build is one list of functions, each asking the files where the work stands. `Phase.due` stays unused; a phase says how a run goes, not when.
+3. **`PARTS` instead of `Phase.due`.** The order of a build is one list of functions that only read, each asking the files where the work stands. `Phase.due` stays unused; a phase says how a run goes, not when.
 4. **Around a run** (`Hooks.around`, `CantStart`, step 41): the emulator and the moved files are both set up around each run. What can't be set up isn't a try.
 5. **An emulator that doesn't start stops the run** (RECIPE 4.4). v1 went on without it.
-6. **The emulator has no network unless the app's rule is the open internet** (step 41). v1 gives it one always, so there a build "with package downloads only" can reach any site through it.
+6. **The emulator keeps v1's network** (step 41): a build "with package downloads only" could reach other sites through it. The conductor left the fix out after the user's question about too much safety (2026-12-26), and told them.
 7. **The gates of an app run in `bwrap`, without Claude Code** (step 113): no tokens, and nothing of the PC in there but the code folder.
 8. **A skipped test alone doesn't fail the tests gate;** a skip without a reason does, and in an acceptance test every skip does (RECIPE 5.1, 18.4d).
 9. **The files a project's rules cover are left out of a new work's code folder** when the app isn't strict (step 114). Else every run with commands on such a project would be refused, since git would still show them. A strict one is refused, as before.
@@ -737,9 +755,23 @@ a fix that isn't green puts the code back; what wasn't read becomes one more run
 20. **After the fix check** a finding about safety gets one more fix run; anything else the planner settles as a call (step 118; RECIPE 7.4).
 21. **The council of v1 is gone** (D1): its features are pinned to step 115, where the other family's check takes its place.
 
+## What the trial showed (RECIPE 20.5, 2026-12-26)
+
+One run (Sonnet, high effort, 350,735 tokens, 68 tool calls, 17.8 minutes) wrote a throwaway version of all twelve steps, 2,965 lines. All 99 tests passed there, and none had to be changed; each fails on empty
+modules. It wrote down about 40 holes in the brief. What would have stopped a builder, given wrong behaviour in ordinary use or lost files is closed above. The five that weighed most:
+
+- A settle was told to call functions that take a lock the settle holds already: every plan, brief and check would have ended as "busy".
+- A part of the build sealed tests and deleted a folder, and the page asks the parts too. A part only reads now.
+- The pass would have put covered files back into a folder where a reply's run was still going (114, rule 6).
+- "Gemini may check this app" was to be pressed for the user without the confirmation that switch asks for (43).
+- A planner's decision on a finding was written nowhere, so the same finding would have come back for ever (118, rule 6).
+
+Then the emulator's own network was taken out (41), and the tests of 41, 43, 114, 117 and 123 were changed with the brief: two more, one replaced, 101 in all. All pass on the throwaway version, which was changed in the same
+places. **Left as it is:** cases that need a run that cheats on purpose, such as a builder that looks for the sealed tests outside its folder.
+
 ## The list for the real check R2 (after G6b; what no test here can show)
 
-- The emulator in its network boots, `emulator-ready` sees it from Claude Code's sandbox, and an `adb shell` in it reaches nothing outside; the stop leaves no process in Ubuntu.
+- The emulator boots, `emulator-ready` sees it from Claude Code's sandbox, and the stop leaves no process in Ubuntu.
 - `bwrap` runs the gates of a real small app: its tests, its checker, its page.
 - A covered file is gone from the folder while a real run with commands goes, and back after it.
 - A real plan run fills in the new sections at the first try: how many tries it takes, and what `plans.problems` said.
@@ -749,6 +781,8 @@ a fix that isn't green puts the code back; what wasn't read becomes one more run
 ## Notes for later briefs
 
 - **Step 45, safety:** `acceptance.activate` before the run, `gates.run_all` after it (it moves the covered files away itself: step 114); the run gets only its own work's folder; a shared start is dropped when the app became strict while it ran (`bases.step_base`). `agy_gate.py` counts a command by its name (G4's check, line 175 then): a build step of Gemini's needs that looked at again.
+- **Steps 45 and 46:** putting the code back after a failed try deletes only files that the run made (step 118, rule 4), never `git clean`.
+- **Steps 50 and 51:** add their two sentences to `guide.waits`.
 - **Step 45:** the step prompts (`execute_step.md`, `step_read*.md`, `execute_base.md`) still say `lab\` where step 44 didn't change them.
 - **Steps 119 and 121:** BLOCKED "for the planner" (117, rule 7) against BLOCKED for the user; a plan change sets aside briefs, `family`, `recipe` and the sealed tests of its groups.
 - **Step 47:** `acceptance.promises_left`, `item.json`'s `unchecked`, `owed` and `gaps`, the first group's missing group check; the report names them at its top.

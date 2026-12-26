@@ -9,7 +9,10 @@ You are the other family (RECIPE 2) for "idea thinkerer v2". The planner and the
 
 **Read first:** `v2\RECIPE.md` sections 1 to 8, 20 and 21; `v2\PLAN.md` G6 and G6b; `v2\SPEC.md` 3.2, 3.3, 3.5, 5.3 to 5.5, 5.8, 5.11, 5.14 and 13.
 
-**Weight:** must, should or nit as RECIPE 7.1 says, each with its place and the case that goes wrong. A claim that safety rests on is tried out or quoted (20.4), yours too:
+**Weight:** must, should or nit as RECIPE 7.1 says, each with its place and the case that goes wrong. **The case of a must happens in ordinary use:** the user does something they would really do, a
+run makes a mistake by itself, a run reads a text from the internet, or the power goes at that moment. There is one user, on their own PC. What needs an attacker, a run that cheats on purpose, or a
+file somebody edited by hand in a strange way is a nit, in one line, and nothing is added to the brief for it. Three things are always worth a must: the data under the agreement leaves the PC, a run
+deletes or overwrites a file of the user's, work is lost. A claim that safety rests on is tried out or quoted (20.4), yours too:
 one from memory is written "not known". What you couldn't show goes under "Not verified".
 
 **Rules:** no program code, and no commit: the conductor commits your work as it is, one commit for each part. Never open `C:\Projects\_claude\ideas`, `projects`, `state`, `logs` or
@@ -29,19 +32,20 @@ down as a finding.
 1. **Each step against SPEC, PLAN and FEATURES:** every pinned line has a rule and a test; every signature fits how the later steps use it; nothing needs a thing that a later step makes.
 2. **The gaps:** where would two builders write different things that don't fit together? Close it in the brief with one sentence. Read the 14 silent questions (RECIPE 8) as questions about
    this step, not as a form that is filled in.
-3. **The tests:** does each hold its rule, or would a wrong program pass it? They were tried on a throwaway version before you got them; what that showed stands at the end of the brief. A
+3. **The tests:** does each hold its rule, or would a wrong program pass it? They were tried on a throwaway version before you got them; what that showed stands near the end of the brief. A
    changed test is tried there again by the conductor.
-4. **The 21 calls** at the end of the brief: right, or not, and why.
-5. **Length:** is there a rule nobody needs? A brief that says less is better when nothing goes wrong without it.
+4. **The 21 calls** at the end of the brief: right, or not, and why. Number 6 (the emulator keeps the PC's network) is settled.
+5. **Length:** is there a rule nobody needs? Take it out, and say so in your section. A brief that says less is better when nothing goes wrong without it.
 
 **Look hardest at**
-- **What a run may see and reach** (steps 41, 113, 123, 114, 125, safety): the emulator in a network of its own; the gates in `bwrap`; the files that are moved away and put back, with a power cut at
-  each moment; which works stay on Claude (`work_runs.private`). Is there a run with commands that reaches a covered file, another work, or a site its rule doesn't give?
-- **What a run's word may set going** (steps 125, 43, 115): only the user's approval builds, and only the user approves the guide book. Is there a file a run may write that counts as either?
 - **The order of a build** (`PARTS`): is there a state in which every part says None and nothing goes on, or two wait for each other? Try: a check that is owed, a check that failed twice, a
-  question that waits, a plan that lacks something after its last try, a crash between any two writes.
-- **The sealed tests** (step 117): can a builder see, change or skip one? Can a wrong one stop a build for good?
-- **The locks:** journal first, then the work's. Every settle, and the moving of files in step 114.
+  question that waits, a plan that lacks something after its last try, a crash between two writes.
+- **Does it help the user?** Read it as the person who approved an idea and goes to bed: what do they find in the morning, what are they asked, and could they answer it? Would the app that comes out
+  be better for this step? Say which rules bring them nothing.
+- **How the twelve fit together:** what one step gives and the next one takes, with the same names and the same shape. The trial found most of its holes there.
+- **The files that are moved away and put back** (step 114): a power cut at each moment, and a reply's run at the same time.
+- **What starts a build** (steps 125, 43): only the user's approval, and only the user approves the guide book. Could a run's ordinary output count as either?
+- **A wrong sealed test** (step 117): can it stop a build for good?
 - **v1's data:** a plan, brief, guide or form that v1 wrote goes on where it was, without being asked for the new sections.
 
 **At the end of the brief** add `## Checked by <model> (<date>)`: a line for each change (what was wrong, what stands there now), the calls you agree with by number, "Not verified", and then the

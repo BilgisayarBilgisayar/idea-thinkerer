@@ -4,6 +4,7 @@ Written by the planner with the brief (RECIPE 6.2); the builder doesn't change t
 """
 import support  # noqa: F401
 
+import os
 import unittest
 
 if not (support.CODE / "steps" / "114-report.md").exists():
@@ -73,6 +74,18 @@ class Stash(unittest.TestCase):
         self.assertTrue(stash.put_back(self.ctx))
         self.assertEqual((self.code / SECRET).read_bytes(), b"mine\r\n")
         self.assertEqual(stash.put_back(self.ctx), [])
+
+    def test_what_another_run_took_out_stays_out(self):
+        """The reply lane has a process of its own: the pass doesn't put a file back into a folder where its run still works."""
+        going = stash.around(self.ctx, self.spec())
+        going.__enter__()
+        path = next((self.root / "state" / "stash").rglob("list.json"))
+        files.write_json(path, {**files.read_json(path, {}), "pid": os.getppid()})
+        self.assertEqual(stash.put_back(self.ctx), [])
+        self.assertFalse(self.there())
+        files.write_json(path, {**files.read_json(path, {}), "pid": 0})
+        self.assertTrue(stash.put_back(self.ctx))
+        self.assertTrue(self.there())
 
     def test_a_new_file_with_its_name_is_never_written_over(self):
         """Both stay: the new one in its place, the user's in the stash, and Needs you says where."""
