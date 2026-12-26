@@ -295,7 +295,7 @@ class Specs(unittest.TestCase):
         self.assertEqual(spec, ["kind", "prompt", "cwd", "tools", "model", "effort", "writable", "wrap_up_writable",
                                 "wrap_up_message", "deny", "protected", "allow", "shell_allow", "add_dirs",
                                 "plugin_dir", "meta", "persist", "resume", "ubuntu", "shell", "network", "env_file",
-                                "lane"])
+                                "lane", "emulator"])
         result = [f.name for f in dataclasses.fields(phases.RunResult)]
         self.assertEqual(result, ["run_id", "stop", "started", "ended", "exit_code", "usage_before", "usage_after",
                                   "reply", "denials", "log", "sandbox_enabled", "cost_usd", "stderr", "session_id",

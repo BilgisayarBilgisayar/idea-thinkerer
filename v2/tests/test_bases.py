@@ -16,7 +16,7 @@ from typing import Any
 
 from thinkerer import config
 from thinkerer.context import Context
-from thinkerer.engine import activity, bases, wsl
+from thinkerer.engine import activity, bases, phases, wsl
 from thinkerer.engine.decide import Task
 from thinkerer.engine.phases import RunResult, RunSpec
 from thinkerer.engine.usage import Reading, Window
@@ -630,6 +630,22 @@ class KeepWarm(Fixture):
         self.assertGreater(kept["used"], before["used"])
         self.assertEqual(kept["last_step"], before["last_step"])
         self.assertTrue(self.has(sid(77)))
+
+    def test_a_ping_that_cannot_be_set_up_is_not_sent(self) -> None:
+        """S003: a CantStart around a keep-warm ping is caught, so it doesn't stop the other works' pings; the start stays."""
+        before = self.put_base(ago=45 * 60)
+
+        def cannot(spec: RunSpec) -> RunResult:
+            raise phases.CantStart("no emulator")
+
+        self.assertEqual(bases.keep_warm(self.ctx, self.cfg, reading(), run=cannot, now=time.time(), titles={},
+                                         roots=self.roots), [])
+        self.assertEqual(self.item()["base_session"], before)
+
+    def test_a_base_runs_without_the_emulator(self) -> None:
+        """S003: the shared start of a step that wants the Android emulator runs without it."""
+        self.step_base(spec=self.step_spec(emulator=True))
+        self.assertEqual([spec.emulator for spec in self.specs], [False])
 
     def test_a_refused_ping_is_not_sent_and_the_start_stays(self) -> None:
         """X024: the check before every run is asked of a ping too (step 39)."""

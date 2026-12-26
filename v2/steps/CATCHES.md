@@ -277,6 +277,7 @@ The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
 | 2026-12-27 | tools | The list of what no one has answered passed over seven ways of writing a must, and took a question for answered when it quoted an older decision | conductor | Gemini (the check of recipe 1.6) | all are read; a name without a weight is listed; tests |
 | 2026-12-27 | tools | The gate for the journal's lock didn't see a copy or a deleted folder, and stopped on arguments given by name | conductor | Gemini (the check of recipe 1.6) | both; tests |
 | 2026-12-27 | 125 brief | The check's new rule needed `NotNow` to be a `CantStart`, and the code block above it still said otherwise | Gemini | conductor (the review of the check) | one word |
+| 2026-12-27 | 41 | A `CantStart` raised while `Hooks.around` makes its wrapper, not on entering it, would have been noted under "setup" | Claude (Sonnet) | builder (reading its own diff) | a fix before the report |
 
 ## Summary so far (2026-12-19)
 

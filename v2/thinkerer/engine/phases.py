@@ -84,6 +84,11 @@ class EveryRun(str):
     instead of asking about every other task."""
 
 
+class CantStart(Exception):
+    """What a run needs around it couldn't be set up (from a phase's setup, or from `trigger.Hooks.around`): no run
+    starts, and it is never a try (E48)."""
+
+
 @dataclass
 class RunSpec:
     """What one Claude or agy run needs: v1's `claude_run.RunSpec` fields exactly, plus the lane."""
@@ -114,6 +119,7 @@ class RunSpec:
     network: dict[str, Any] = field(default_factory=dict)
     env_file: str = ""              # a script (Ubuntu path) every Bash command sources first (the builds' environment)
     lane: str = "main"              # "main" or "reply": which current_*.json it writes (store.runs)
+    emulator: bool = False          # the Android emulator runs around it (`flows.form.emulator_for`)
 
 
 @dataclass
@@ -169,6 +175,7 @@ class RunSetup:
     design: bool = False
     map_ok: bool = False
     wrap_up_message: str = ""      # "": WRAP_UP_MESSAGE, which speaks of a work item's PROGRESS.md
+    emulator: bool = False
 
 
 @dataclass(frozen=True)
@@ -338,4 +345,4 @@ def build_spec(ctx: Context, phase: Phase, task: Task, *, failures: int, model: 
         wrap_up_message=setup.wrap_up_message or WRAP_UP_MESSAGE, deny=list(setup.deny), protected=keep, allow=list(setup.allow),
         shell_allow=list(setup.shell_allow), add_dirs=list(setup.add_dirs), plugin_dir=setup.plugin_dir,
         meta=meta, ubuntu=setup.ubuntu, shell=setup.shell, network=dict(setup.network), env_file=setup.env_file,
-        lane=lane)
+        lane=lane, emulator=setup.emulator)

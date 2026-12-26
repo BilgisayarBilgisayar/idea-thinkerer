@@ -191,6 +191,12 @@ Built beside G5 in a third chat (branch `v2-web`, merged on 2026-12-26), one Son
 | 77 | 51,000 as reported, which looks too low | 15 | yes | one safety doubt, settled in step 72's code |
 | 78 | 365,000 | 20 | yes | what the conductor found, it found in pictures and in real Edge, not by the sealed tests |
 
+G6, all Sonnet at high effort, one after another (recipe 1.6; the briefs were checked by Gemini before, and the acceptance tests tried on a throwaway version):
+
+| Step (G6) | Tokens | Tool calls | Minutes | Brief's estimate | Program lines added | Green at the first try | Notes |
+|---|---|---|---|---|---|---|---|
+| 41 | 326,742 | 113 | 10.8 | 6% | 560 | yes | `form.py` 363 lines against the brief's 290: 170 of them are v1's scripts, word for word. One doubt, not about safety, goes to the group check: v1's stop script doesn't name the emulator it stops |
+
 **Quota readings** (from v1's `state\usage.json`, read with the user's yes of 2026-12-20; from now on at each step
 boundary):
 
@@ -220,6 +226,7 @@ boundary):
 | 2026-12-26 23:22 (the fix check's findings fixed, G6's brief half written) | 72% | 62% | since 21:45: Gemini's fix check read and settled, the programs of 21.1 to 21.3, two fixers, most of G6's brief with its tests: about 8% of the week |
 | 2026-12-26 23:45 (G6's brief tried on a throwaway version) | 84% | 64% | since 23:22: the rest of the brief with its tests and prompts, and the trial: about 2% of the week |
 | 2026-12-27 01:16 (G6's brief check under review) | 91% | 65% | since 23:45: recipe 21.4, X4, the check's review; the window ends at 02:10 |
+| 2026-12-27 02:13 (**step 41 starts: G6's steps begin here**) | 0% (a new window) | 66% | the last reading before it was 98% and 66% at 01:45; the figure for G6 that X4 compares with counts from here, and G6's brief, trial and check before it took from 62% on |
 
 The G3 group fix took about 5% of the week and 34% of a 5-hour window, for 7 must and 11 should.
 
@@ -272,6 +279,12 @@ What G5's ten builders opened (from their transcripts on this PC, so this cost n
 | 39 | 5,231 | 37% | 517 | 549 | 292k | 7.5M | 103k |
 | 40 | 6,895 | 36% | 3,285 | 1,238 | 641k | 16.1M | 221k |
 | **On average** | **4,897** | **27%** | 646 | 928 | 358k | 8.5M | 122k |
+
+What G6's builders open, by the same program, against the program lines each step added (all halves as chosen before the group):
+
+| Step (X3's half) | Code lines opened | In parts the step changed or used | Opened again | Document lines | Tokens read the first time | Again from the cache | Written | Program lines added | Code lines opened per 100 | First-time tokens per 100 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 41 (without) | 3,934 | 26% | 200 | 968 | 326k | 6.3M | 74k | 560 | 703 | 58k |
 
 - **What the numbers can't say:** a part opened only to learn a pattern from, or a sealed test, counts as not used. 35 and 36 hold their later rounds of fixes too. So only the difference
   between the two halves counts, not the share itself.

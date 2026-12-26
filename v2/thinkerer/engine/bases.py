@@ -282,7 +282,7 @@ def step_base(ctx: Context, task: Task, work: Work, spec: RunSpec, brief: str, c
         spec, kind="base", prompt=prompt, tools=list(spec.tools), writable=[], wrap_up_writable=[],
         wrap_up_message=BASE_WRAP_UP, deny=list(spec.deny), protected=list(spec.protected), allow=list(spec.allow),
         shell_allow=list(spec.shell_allow), add_dirs=list(spec.add_dirs), network=dict(spec.network),
-        persist=True, resume=None, shell=False, lane="main",
+        persist=True, resume=None, shell=False, lane="main", emulator=False,
         meta={"title": title, "app": work.app, "work": work.id, "phase": "base", "step": first, "brief": brief,
               "cost_key": "base", "player": "claude"})
     from ..flows import reads                       # only here: it reads the engine, which knows no flow otherwise
@@ -376,7 +376,11 @@ def warm_base(ctx: Context, work: Work, base: dict[str, Any], cfg: Config, *,
     if check is not None and (problem := check(spec)):
         ctx.log.info("%s: not sent, %s", title, problem)
         return None
-    res = run(spec)
+    try:
+        res = run(spec)
+    except phases.CantStart as err:             # one app that can't be set up doesn't stop the other works' pings
+        ctx.log.info("%s: not sent, %s", title, err)
+        return None
     ok = res.stop == "finished" and bool(res.session_id)
     other = ok and _other_model(base, res)
     if not _still_held(work, base):

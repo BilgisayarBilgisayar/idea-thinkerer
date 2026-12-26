@@ -73,6 +73,8 @@ class Hooks:
     finish_approvals: Callable[[Context], None] | None = None               # SPEC 3.3
     active: Callable[[Context], Mapping[str, str]] | None = None            # E59
     env_checks: Sequence[Callable[[Context, RunSpec], str | None]] = ()     # E48: the emulator, a package host
+    # What is set up around each run and taken down after it, in order and in reverse; CantStart on the way in: no run
+    around: Sequence[Callable[[Context, RunSpec], contextlib.AbstractContextManager[object]]] = ()
     status_sections: Callable[[Context], list[str]] | None = None
     # What `bases.keep_warm` needs from the flows (step 28): a work's title by its proposal name, id or app; and whether a
     # step of the work would run in Ubuntu with commands now, with its network and its deny rules (R050).
@@ -462,11 +464,44 @@ def environment_wait(ctx: Context, d: Decision, spec: RunSpec, hooks: Hooks, wor
     note_environment(ctx, problem, now, check=failed, passed=passed)
     if problem is None:
         return None
-    title = (task.title if task else str(spec.meta.get("title") or spec.kind))[:queue.TITLE_WIDTH]
-    waiting = Decision("skip", [*d.reasons, f"{title}: waits, {problem}"], bypassed=list(d.bypassed), one_task=one_task)
+    title = task.title if task else str(spec.meta.get("title") or spec.kind)
+    return _waits(ctx, d, title, problem, one_task, now)
+
+
+def _waits(ctx: Context, d: Decision, title: str, problem: str, one_task: bool, now: float) -> Decision:
+    """The decision that replaces a run which can't start, logged and saved as the last one."""
+    waiting = Decision("skip", [*d.reasons, f"{title[:queue.TITLE_WIDTH]}: waits, {problem}"], bypassed=list(d.bypassed),
+                       one_task=one_task)
     log_decision(ctx, waiting, now)
     state.save_decision(ctx, decide.to_dict(waiting))
     return waiting
+
+
+class _Around(phases.CantStart):
+    """A CantStart from `Hooks.around`, so its problem is noted apart from one of a phase's setup."""
+
+
+@contextlib.contextmanager
+def _around(ctx: Context, spec: RunSpec, hooks: Hooks, now: float) -> Iterator[None]:
+    """`hooks.around`, set up around one run in order and taken down in reverse, also when the run raises; what taking
+    down raises is logged and never changes the run's result. A run that starts clears the last "can't start"."""
+    entered: list[contextlib.AbstractContextManager[object]] = []
+    try:
+        for make in hooks.around:
+            try:
+                one = make(ctx, spec)
+                one.__enter__()
+            except phases.CantStart as err:
+                raise _Around(str(err)) from err
+            entered.append(one)
+        note_environment(ctx, None, now, passed=("setup", "around"))
+        yield
+    finally:
+        for one in reversed(entered):
+            try:
+                one.__exit__(None, None, None)
+            except Exception:
+                ctx.log.exception("taking down what was set up around a run failed")
 
 
 # ---- the queue -----------------------------------------------------------------------------------------
@@ -645,6 +680,13 @@ def run_task(ctx: Context, task: Task, args: argparse.Namespace, hooks: Hooks, w
         phase = hooks.registry.get(task.phase or task.kind)
         key = phase.tries_key(task)
         _execute(ctx, task, phase, key, args, hooks, world, cfg, reading, now, decision, waits, records)
+    except phases.CantStart as err:             # E48: no run, no try, and it is shown for this task alone
+        check = "around" if isinstance(err, _Around) else "setup"
+        note_environment(ctx, str(err), now, check=check)
+        waiting = _waits(ctx, decision if decision is not None else Decision("run", [], task), task.title, str(err), True, now)
+        say(f"{waiting.action.upper()}: " + "; ".join(waiting.reasons))
+        if waits is not None:
+            waits.append(waiting)
     except Exception as err:
         _crash(ctx, task, phase, key, err, now, records)
     return records
@@ -681,10 +723,11 @@ def _execute(ctx: Context, task: Task, phase: Phase, key: str, args: argparse.Na
     run_now = quota.run_now_on(state.run_now(ctx), reading, now)     # Run now skips the idle wait (SPEC 5.2; G3 check M6)
 
     def claude_run(s: RunSpec) -> RunResult:
-        return world.claude_run(ctx, s, run_cfg, before=reading, ubuntu=side if s.ubuntu else None,
-                                watch_user=not (force or task.keep_going or run_now), test_wrap_after=wrap_after,
-                                test_kill_after=kill_after, last_activity=lambda: world.last_activity(ctx),
-                                still=last_look(ctx, s, hooks))
+        with _around(ctx, s, hooks, now):
+            return world.claude_run(ctx, s, run_cfg, before=reading, ubuntu=side if s.ubuntu else None,
+                                    watch_user=not (force or task.keep_going or run_now), test_wrap_after=wrap_after,
+                                    test_kill_after=kill_after, last_activity=lambda: world.last_activity(ctx),
+                                    still=last_look(ctx, s, hooks))
 
     def keep(record: RunRecord) -> None:
         runs.append(ctx, record)
@@ -711,11 +754,13 @@ def _execute(ctx: Context, task: Task, phase: Phase, key: str, args: argparse.Na
             text = world.gemini_read()
             return quota.parse_quota(text, ctx.clock()) if isinstance(text, str) else None
 
-        result = world.agy_run(
-            ctx, spec, run_cfg, before=quota.fresh_quota(ctx.state, now, world.gemini_read), model=spec.model, ubuntu=side,
-            watch_user=False, five_cap=quota.player_limits(cfg, ctx.settings, task.player, now)["five_hour_cap"],
-            test_wrap_after=wrap_after, test_kill_after=kill_after, read_quota=read_quota,
-            still=last_look(ctx, spec, hooks))
+        with _around(ctx, spec, hooks, now):
+            result = world.agy_run(
+                ctx, spec, run_cfg, before=quota.fresh_quota(ctx.state, now, world.gemini_read), model=spec.model,
+                ubuntu=side, watch_user=False,
+                five_cap=quota.player_limits(cfg, ctx.settings, task.player, now)["five_hour_cap"],
+                test_wrap_after=wrap_after, test_kill_after=kill_after, read_quota=read_quota,
+                still=last_look(ctx, spec, hooks))
     copy_failed = base is not None and not result.session_id        # the shared start couldn't be copied: not the step's fault
     if base is not None and work is not None:
         try:
@@ -963,8 +1008,9 @@ def _warm(p: Pass, now: float) -> None:
     reading = usage.load(ctx.state) or p.reading
 
     def ping(spec: RunSpec) -> RunResult:
-        return world.claude_run(ctx, spec, p.cfg, before=reading, ubuntu=world.ubuntu(ctx, now) if spec.ubuntu else None,
-                                watch_user=False, still=last_look(ctx, spec, p.hooks))
+        with _around(ctx, spec, p.hooks, now):
+            return world.claude_run(ctx, spec, p.cfg, before=reading, ubuntu=world.ubuntu(ctx, now) if spec.ubuntu else None,
+                                    watch_user=False, still=last_look(ctx, spec, p.hooks))
 
     titles = p.hooks.titles(ctx) if p.hooks.titles is not None else {}
 
