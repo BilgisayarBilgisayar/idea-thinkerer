@@ -99,13 +99,22 @@ class FElement extends FNode {
   getAttribute(k) { return this.attributes.get(k) ?? null; }
   hasAttribute(k) { return this.attributes.has(k); }
   setAttribute(k, v) {
-    if (k === "style" || /^on/i.test(k)) throw new Error(`the page's policy refuses the attribute ${k}`);
+    if (/^(style|on)/i.test(k)) throw new Error(`the page's policy refuses the attribute ${k}`);
     this.attributes.set(k, String(v));
   }
   removeAttribute(k) { this.attributes.delete(k); }
   addEventListener(k, fn) { if (!this.listeners.has(k)) this.listeners.set(k, new Set()); this.listeners.get(k).add(fn); }
   removeEventListener(k, fn) { this.listeners.get(k)?.delete(fn); }
-  get value() { return this.typed ?? (this.tagName === "TEXTAREA" ? this.textContent : this.getAttribute("value") ?? ""); }
+  get value() {
+    if (this.typed !== null) return this.typed;
+    if (this.tagName === "TEXTAREA") return this.textContent;
+    if (this.tagName === "SELECT") {
+      const opts = [...walk(this)].filter((n) => n.tagName === "OPTION");
+      const sel = opts.find((o) => o.hasAttribute("selected")) ?? opts[0];
+      return sel ? (sel.getAttribute("value") ?? sel.textContent) : "";
+    }
+    return this.getAttribute("value") ?? "";
+  }
   set value(v) { this.typed = String(v); }
   get checked() { return this.ticked ?? this.hasAttribute("checked"); }
   set checked(v) { this.ticked = Boolean(v); }
@@ -363,14 +372,28 @@ class Trees(Checks):
     });
     await check("nothing unsafe", async () => {
       const { el } = await load("dom.ts");
-      for (const tag of ["script", "SCRIPT", "style", "object", "embed", "base", "meta", "link", "animate", "set", "a b", "x>y", ""]) assert.throws(() => el(tag), tag);
-      for (const name of ["onclick", "ONLOAD", "innerHTML", "outerHTML", "srcdoc", "style", "xlink:href", "a b", "x=\"y"]) assert.throws(() => el("p", {[name]: "alert(1)"}), name);
+      for (const tag of ["script", "SCRIPT", "Script", "style", "STYLE", "object", "embed", "base", "meta", "link", "animate", "set", "a b", "x>y", ""]) assert.throws(() => el(tag), tag);
+      for (const name of ["onclick", "ONLOAD", "innerHTML", "INNERHTML", "outerHTML", "srcdoc", "SRCDOC", "style", "STYLE", "xlink:href", "a b", "x=\"y"]) assert.throws(() => el("p", {[name]: "alert(1)"}), name);
       for (const href of ["javascript:alert(1)", " javascript:alert(1)", "\tjava\nscript:x", "JAVASCRIPT:x", "data:text/html,x", "file:///C:/x", "//evil.example",
-                          "/\\evil.example", "/\t/evil.example", "/\n/evil.example", "C:\\x", "vbscript:x", "x.html", "blob:x", ""]) assert.ok(!("href" in el("a", {href}, "x").attrs), href);
-      for (const src of ["https://evil.example/x.png", "//evil.example/x.png", "javascript:x", "data:text/html,x", "data:image/svg+xml,x"]) assert.ok(!("src" in el("img", {src}).attrs), src);
-      for (const src of ["/app/Piano/file/attachments/page.html", "/manual/../app/Piano/file/attachments/page.html", "/manual/%2e%2e/app/x", "/manual/", "/manual/..", "/manual/%2e%2E", "/manual/a/b", "https://example.com/"])
+                          "/\\evil.example", "/\t/evil.example", "/\n/evil.example", "https://evil.example/\nx", "C:\\x", "vbscript:x", "x.html", "blob:x", ""]) {
+        assert.ok(!("href" in el("a", {href}, "x").attrs), href);
+        assert.ok(!Object.keys(el("a", {HREF: href}, "x").attrs).some((k) => k.toLowerCase() === "href"), "HREF " + href);
+      }
+      for (const src of ["https://evil.example/x.png", "//evil.example/x.png", "/\\evil.example/x.png", "/\t/evil.example/x.png", "/\n/evil.example/x.png", "javascript:x", "data:text/html,x", "data:image/svg+xml,x"]) {
+        assert.ok(!("src" in el("img", {src}).attrs), src);
+        assert.ok(!Object.keys(el("img", {SRC: src}).attrs).some((k) => k.toLowerCase() === "src"), "SRC " + src);
+      }
+      for (const src of ["/app/Piano/file/attachments/page.html", "/manual/../app/Piano/file/attachments/page.html", "/manual/%2e%2e/app/x", "/manual/", "/manual/.", "/manual/%2e", "/manual/..", "/manual/%2e%2E",
+                         "/manual/a/b", "/manual/a%2fb", "/manual/a%5cb", "/manual/a?x=1", "/manual/a#x", "https://example.com/"]) {
         assert.ok(!("src" in el("iframe", {src}).attrs), src);
-      assert.ok(!("action" in el("form", {action: "/x"}).attrs) && !("formaction" in el("button", {formaction: "/x"}).attrs));
+        assert.ok(!Object.keys(el("IFRAME", {SRC: src}).attrs).some((k) => k.toLowerCase() === "src"), "IFRAME " + src);
+      }
+      assert.ok(!Object.keys(el("form", {action: "/x", ACTION: "/x"}).attrs).some((k) => k.toLowerCase() === "action"));
+      assert.ok(!Object.keys(el("button", {formaction: "/x", FORMACTION: "/x"}).attrs).some((k) => k.toLowerCase() === "formaction"));
+      const framed = el("iframe", {src: "/manual/Piano", sandbox: "allow-scripts allow-same-origin"});
+      assert.equal(framed.attrs.sandbox, "allow-popups allow-popups-to-escape-sandbox");
+      const ext = el("a", {href: "https://example.com/", target: "_self", rel: ""}, "x");
+      assert.deepEqual([ext.attrs.target, ext.attrs.rel], ["_blank", "noopener noreferrer"]);
     });
     await check("only el makes a tree", async () => {
       const { el, mount } = await load("dom.ts");
@@ -586,7 +609,9 @@ class Parts(Checks):
       assert.equal(classed(t, "cover").length, 1);
       assert.equal(classed(t, "cover")[0].attrs["data-hue"], "sun");
       assert.equal(text(cover({name: "x", title: "", hue: "sun"})).slice(0, 1), "X");
-      assert.ok(text(cover({name: "x", title: "\u{1F3B9} keys", hue: "nope"})).startsWith("\u{1F3B9}K"));
+      const badHue = cover({name: "x", title: "\u{1F3B9} keys", hue: "nope"});
+      assert.ok(text(badHue).startsWith("\u{1F3B9}K"));
+      assert.equal(classed(badHue, "cover")[0].attrs["data-hue"], "cobalt");
     });
     """
 
@@ -725,8 +750,38 @@ class Page(Checks):
       assert.equal(byTag(w.notice, "b").length, 0);
       assert.deepEqual([byName(w.page, "text").value, byName(w.page, "on").checked], ["", false]);
       assert.equal(w.views, before);                                 // the answer brought the page
+      await fire(byName(w.page, "text"), "click");
+      assert.equal(w.posts().length, 1);                             // clicking inside a form doesn't send it
       await fire(byTag(w.page, "button").at(-1), "click");
       assert.deepEqual([w.posts()[1].action, w.posts()[1].fields], ["stop", {}]);
+    });
+    await check("submitter and edit form", async () => {
+      const { el } = await load("dom.ts");
+      let saved = "old line";
+      const w = await open("/apps", {pages: {settings: {title: () => "Edit", draw: (v) =>
+        el("form", {act: {action: "edit", target: "Piano", fields: {}}},
+          el("input", {name: "line", value: v.line}),
+          el("input", {name: "skip", value: "ignored", disabled: true}),
+          el("button", {type: "submit", name: "decision", value: "APPROVED"}, "Approve"),
+          el("button", {type: "submit", name: "decision", value: "REJECTED"}, "Reject"))}}});
+      w.reply = (at, init) => {
+        if (at.pathname === "/api/view/settings") return [200, {page: "settings", view: {line: saved}, side: null, live: w.live, theme: "day", token: w.token, notice: null, go: null}];
+        if (at.pathname === "/api/act") {
+          saved = JSON.parse(init.body).fields.line;
+          return [200, {page: "settings", view: {line: saved}, side: null, live: w.live, theme: "day", token: w.token, notice: "Saved.", go: null}];
+        }
+        return null;
+      };
+      await w.app.go("/settings"); await settle();
+      const box = byName(w.page, "line"), approve = byTag(w.page, "button")[0];
+      assert.equal(box.value, "old line");
+      box.value = "new line";
+      await fire(w.form(), "submit", {submitter: approve});
+      const [post] = w.posts();
+      assert.deepEqual(post.fields, {line: "new line", decision: "APPROVED"});
+      assert.equal(byName(w.page, "line").value, "new line");        // an edit form shows what was saved, not blank or old
+      saved = "later line"; w.live = "2"; w.timers[0][1](); await settle();
+      assert.equal(byName(w.page, "line").value, "later line");      // not dirty any more: follows the server
     });
     await check("an action that is refused", async () => {
       for (const [status, why] of [[409, "stale"], [409, "busy"], [413, "too_big"], [500, "failed"]]) {
@@ -879,7 +934,7 @@ class Page(Checks):
 
     def test_an_action(self):
         """S047, S048: an action is posted once with the page's token and address, and its answer is the page."""
-        self.passes("an action", "pressed twice", "an action that moves you", "done, but no page")
+        self.passes("an action", "submitter and edit form", "pressed twice", "an action that moves you", "done, but no page")
 
     def test_your_words_stay(self):
         """S047, S048, S056: refused, stale, an old token or no connection: your words are still in the box, and nothing is sent again by itself."""

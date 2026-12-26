@@ -50,12 +50,14 @@ def make_root(root: Path) -> None:
     write(root / "ideas" / "inbox.json", json.dumps({GONE: {"proposal": "a-film-list.md", "at": 1.0, "app": "Films"},
                                                      MARKED: {"proposal": "dark-mode.md", "at": 1.0, "app": "Piano"}}))
     write(root / "ideas" / "proposals" / "plant-reminder.md", "# Plant reminder\nStatus: PROPOSED\n\n## What it is\nx\n")
+    write(root / "ideas" / "proposals" / "_template.md", "# Template\nStatus: PROPOSED\n\n## What it is\nx\n")
     write(root / "projects" / "Films" / "proposals" / "a-film-list.md", "# A film list\nStatus: APPROVED\n\n## What it is\nx\n")
     piano = root / "projects" / "Piano"
     write(piano / "work" / "20261201-tuner" / "item.json", json.dumps({"id": "20261201-tuner", "app": "Piano", "title": "Tuner"}))
     write(piano / "work" / "20261201-tuner" / "PROGRESS.md", "State: ACTIVE\n- [ ] 01 One\n")
     write(piano / "attachments" / "photo.png", PNG)
     write(piano / "attachments" / "two words é.jpg", PNG)
+    write(piano / "attachments" / "two words é.txt", "hello é")
     write(piano / "attachments" / "page.html", "<script>alert(1)</script>")
     write(piano / "attachments" / "drawing.svg", "<svg onload='alert(1)'/>")
     write(piano / "attachments" / "old code" / "main.py", "print(1)")
@@ -71,6 +73,8 @@ def make_root(root: Path) -> None:
     write(root / "projects" / "_claude" / "MANUAL.html", "<h1>The idea thinkerer</h1>")
     key = ideas.idea_key(LINE)
     write(root / "ideas" / "attachments" / key / "sketch.png", PNG)
+    write(root / "ideas" / "attachments" / key / "notes.txt", "idea notes")
+    write(root / "ideas" / "attachments" / ideas.idea_key(GONE) / "old.png", PNG)
     write(root / "ideas" / "wishes" / key / "q1.png", PNG)
     write(root / "ideas" / "wishes" / key / "q1.html", "<script>alert(1)</script>")
     write(root / "ideas" / "wishes" / f"{key}.json", "{}")
@@ -225,7 +229,7 @@ class Pages(Web):
         self.assertEqual(r.json["live"], self.get("/api/live").json["live"])
         self.assertEqual(self.get("/api/view/app?name=Piano&tab=map").json["view"], {"name": "Piano", "tab": "map"})
         for path in ("/api/view/settings", "/api/view/nope", "/api/view/app?name=Nobody", "/api/view/app", "/api/view/idea?key=nope",
-                     "/api/view/idea?key=..%2Fabout-me", "/api/view/app?name=..", "/api/view/"):
+                     "/api/view/idea?key=_template", "/api/view/idea?key=..%2Fabout-me", "/api/view/app?name=..", "/api/view/"):
             with self.subTest(path=path):
                 r = self.get(path)
                 self.assertEqual(r.status, 404)
@@ -290,14 +294,13 @@ class Theme(unittest.TestCase):
 
 class Safety(Web):
     def test_headers(self):
-        """S044, S046, S051: every answer carries the strict policy, nosniff, no-store and same-origin."""
-        for path in ("/", "/nope", "/api/view/home", "/api/live", "/static/main.js", "/app/Piano/file/attachments/photo.png",
-                     "/project/Piano", "/health"):
-            with self.subTest(path=path):
-                h = self.get(path).headers
+        """S044, S046, S051: every answer carries the strict policy, nosniff, no-store and same-origin, errors and redirects too."""
+        def check_headers(h, what: str) -> None:
+            with self.subTest(what=what):
                 policy = dict(p.strip().partition(" ")[::2] for p in h["Content-Security-Policy"].split(";"))
                 self.assertEqual(policy["default-src"], "'none'")
-                self.assertEqual((policy["script-src"], policy["connect-src"]), ("'self'", "'self'"))
+                self.assertEqual((policy["script-src"], policy["style-src"], policy["connect-src"]), ("'self'", "'self'", "'self'"))
+                self.assertEqual((policy["img-src"], policy["frame-src"], policy["form-action"]), ("'self' data:", "'self'", "'none'"))
                 self.assertEqual((policy["frame-ancestors"], policy["base-uri"]), ("'none'", "'none'"))
                 self.assertNotIn("unsafe", h["Content-Security-Policy"])
                 self.assertNotIn("http", h["Content-Security-Policy"])
@@ -305,6 +308,19 @@ class Safety(Web):
                                  ("same-origin", "nosniff", "no-store"))
                 self.assertEqual(h["Cross-Origin-Resource-Policy"], "same-origin")
                 self.assertIsNone(h["Access-Control-Allow-Origin"])
+
+        for path in ("/", "/nope", "/api/view/home", "/api/live", "/static/main.js", "/app/Piano/file/attachments/photo.png",
+                     "/project/Piano", "/health"):
+            check_headers(self.get(path).headers, path)
+        check_headers(self.get("/", Host="evil.example").headers, "400 host")
+        check_headers(self.act(fields=NOW_HASH, Origin="http://evil.example").headers, "403 origin")
+        check_headers(self.ask("PUT", "/").headers, "405 put")
+        with socket.create_connection(("127.0.0.1", self.port), timeout=10) as s:
+            s.sendall(b"BAD REQUEST LINE\r\n\r\n")
+            r = http.client.HTTPResponse(s)
+            r.begin()
+            r.read()
+            check_headers(r.headers, "send_error")
 
     def test_hosts(self):
         """S044, S045: only 127.0.0.1 and localhost with this port are answered; another Host gets 400 and nothing else."""
@@ -349,13 +365,15 @@ class Safety(Web):
                                     (b"[" * 100_000, {}, (400, "bad")), (b'{"action": 1}', {}, (400, "bad")),
                                     (b'{"action": "note", "fields": []}', {}, (400, "bad")),
                                     (b'{"action": "note", "target": 3, "fields": {}}', {}, (400, "bad")),
+                                    (b'{"action": "note", "target": "", "fields": {"x": NaN}}', {}, (400, "bad")),
                                     (b'{"action": "nope", "target": "", "fields": {}}', {}, (404, "missing")),
                                     (good + b" " * 256_001, {}, (413, "too_big"))):
             with self.subTest(body=body[:40], headers=headers):
                 r = self.ask("POST", "/api/act", body, **{"Content_Type": "application/json", **headers})
                 self.assertEqual((r.status, r.json["why"]), want)
                 self.assertTrue(r.json["error"])
-        for path in ("/", "/api/view/home", "/api/live", "/pause", "/settings", "/api/attach/nope/x", "/api/attach/", "/api/attach/app"):
+        for path in ("/", "/api/view/home", "/api/live", "/pause", "/settings", "/api/attach/nope/x", "/api/attach/", "/api/attach/app",
+                     "/api/attach/app/..", "/api/attach/app/%2e%2e", "/api/attach/app/a%2fb"):
             with self.subTest(path=path):
                 self.assertEqual(self.ask("POST", path, good, Content_Type="application/json").status, 404)
         for method in ("PUT", "DELETE", "OPTIONS"):
@@ -379,7 +397,7 @@ class Safety(Web):
 
     def test_a_length_that_is_not_one(self):
         """S048: a post without a usable Content-Length is refused at once, not waited for."""
-        for length in (None, "-1", "many", "1e3"):
+        for length in (None, "-1", "+2", "1_0", "many", "1e3"):
             with self.subTest(length=length):
                 began = time.monotonic()
                 r = self.ask("POST", "/api/act", b"{}", Content_Type="application/json", Content_Length=length)
@@ -465,9 +483,12 @@ class Files(Web):
 
     def test_downloads(self):
         """S049: any other attachment is a download, never a page; a name with spaces and letters survives."""
+        key = ideas.idea_key(LINE)
         for path, name in (("/app/Piano/file/attachments/page.html", "page.html"), ("/app/Piano/file/attachments/drawing.svg", "drawing.svg"),
+                           ("/app/Piano/file/attachments/two%20words%20%C3%A9.txt", "two%20words%20%C3%A9.txt"),
                            ("/app/Piano/file/attachments/old%20code/main.py", "main.py"),
-                           ("/app/Piano/file/work/20261201-tuner/attachments/notes.txt", "notes.txt")):
+                           ("/app/Piano/file/work/20261201-tuner/attachments/notes.txt", "notes.txt"),
+                           (f"/idea/{key}/file/attachments/notes.txt", "notes.txt")):
             with self.subTest(path=path):
                 r = self.get(path)
                 self.assertEqual((r.status, r.headers["Content-Type"]), (200, "application/octet-stream"))
@@ -488,7 +509,8 @@ class Files(Web):
                 self.assertEqual(r.status, 404)
                 self.assertNotIn("private words", r.text)
         for path in (f"/idea/{key}/file/wishes/q1.html", f"/idea/{key}/file/wishes/../{key}.json", f"/idea/{key}/file/inbox.md",
-                     f"/idea/{key}/file/attachments/../../about-me.md", "/idea/nope/file/attachments/sketch.png",
+                     f"/idea/{key}/file/attachments/../../about-me.md", f"/idea/{ideas.idea_key(GONE)}/file/attachments/old.png",
+                     "/idea/nope/file/attachments/sketch.png",
                      "/idea/idea-0000000000/file/attachments/sketch.png", "/app/Nobody/file/attachments/photo.png",
                      "/app/../file/attachments/photo.png", "/app/Piano/file"):
             with self.subTest(path=path):
@@ -516,7 +538,8 @@ class Files(Web):
     def test_manuals(self):
         """W021: a manual is served whole under v1's own sandbox policy; one that isn't there is a 404."""
         r = self.get("/manual/Piano")
-        self.assertEqual((r.status, r.text), (200, "<h1>Piano's manual</h1>"))
+        self.assertEqual((r.status, r.headers["Content-Type"], r.text), (200, "text/html; charset=utf-8", "<h1>Piano's manual</h1>"))
+        self.assertEqual((r.headers["X-Content-Type-Options"], r.headers["Cross-Origin-Resource-Policy"]), ("nosniff", "same-origin"))
         policy = r.headers["Content-Security-Policy"]
         self.assertEqual(policy, server.MANUAL_CSP)
         self.assertIn("sandbox", policy)
@@ -528,7 +551,7 @@ class Files(Web):
             self.assertEqual(policy, "".join(re.findall(r'"([^"]*)"', said[1])))
         for path in ("/manual/thinkerer", "/manual/_claude"):
             self.assertEqual(self.get(path).text, "<h1>The idea thinkerer</h1>")
-        for path in ("/manual/Films", "/manual/Nobody", "/manual/", "/manual/..", "/manual/Piano/MANUAL.html"):
+        for path in ("/manual/Films", "/manual/piano", "/manual/Nobody", "/manual/", "/manual/..", "/manual/Piano/MANUAL.html"):
             self.assertEqual(self.get(path).status, 404)
 
 

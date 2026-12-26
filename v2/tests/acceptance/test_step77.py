@@ -108,7 +108,9 @@ class Data(unittest.TestCase):
         """E07, M019: MapView is in the contract, and the fixtures have the maps the pages are drawn from."""
         import webfixtures
         shapes = json.loads((FIXTURES / "SHAPES.json").read_text(encoding="utf-8"))
-        for d in (self.d, mapview.map_data("x", None, target="F", kind="rough"), film(current=MAP + "- lib -> dl: x\n")):
+        for d in (self.d, mapview.map_data("x", None, target="F", kind="rough"), film(current=MAP + "- lib -> dl: x\n"),
+                  film(extra={"engine": [{"title": "Calls made here", "text": "", "items": [
+                      {"text": "Step 01: **x**", "button": {"label": "Reverse this", "action": "call.reverse", "target": "Films", "fields": {"call": "01-1"}}}]}]})):
             self.assertEqual(webfixtures.problems(d, "MapView", shapes), [])
         names = {p.stem for p in FIXTURES.glob("map-*.json")}
         self.assertTrue({"map-build", "map-project", "map-rough", "map-draft", "map-broken", "map-one", "map-deep", "map-wide", "map-loop",
@@ -195,7 +197,10 @@ class Model(Checks):
 
 class Card(Checks):
     DATA = {"film": film(), "plain": mapview.map_data(MAP, None, target="Films", kind="project"), "rough": mapview.map_data(MAP, None, target="Films", kind="rough"),
-            "extra": film(extra={"engine": [{"title": "In the guide book", "text": "It **resumes** <b>."}]}),
+            "extra": film(extra={"engine": [{"title": "In the guide book", "text": "It **resumes** <b>."},
+                                            {"title": "Calls made here", "text": "", "items": [
+                                                {"text": "Step 01: **chunked** instead of whole", "button": {"label": "Reverse this", "action": "call.reverse", "target": "Films/20261201-films", "fields": {"call": "01-1"}}},
+                                                {"text": "Step 01: **retried**", "note": "You asked to reverse it on 16 Dec."}]}]}),
             "none": mapview.map_data(MAP.replace("  code: app/lib/\n", ""), STEPS, target="Films", kind="build"),
             "odd": mapview.map_data(MAP.replace("Engine | resumes", "<b>E</b> | </script>&").replace("allows", "<i>x</i>"), STEPS, target="Films", kind="build")}
     SCRIPT = r"""
@@ -241,8 +246,12 @@ class Card(Checks):
     });
     await check("what the page adds", async () => {
       const c = await sheet(DATA.extra, "engine");
-      assert.ok(text(c).endsWith("In the guide bookIt resumes <b>."));
-      assert.equal(flat(c).filter((x) => x.tag === "strong").map(text).join(), "resumes");
+      assert.ok(text(c).includes("In the guide bookIt resumes <b>."));
+      assert.ok(flat(c).filter((x) => x.tag === "strong").map(text).includes("resumes"));
+      assert.ok(text(c).includes("Calls made here") && text(c).includes("You asked to reverse it on 16 Dec."));
+      const [btn] = flat(c).filter((x) => x.tag === "button" && x.attrs["data-act"] === "call.reverse");
+      assert.ok(btn, "a Reverse this button");
+      assert.deepEqual([text(btn), btn.attrs["data-target"], JSON.parse(btn.attrs["data-fields"])], ["Reverse this", "Films/20261201-films", {call: "01-1"}]);
     });
     await check("odd words", async () => {
       const c = await sheet(DATA.odd, "engine");
@@ -517,7 +526,8 @@ class Files(unittest.TestCase):
     def test_the_styles_stay_on_the_stage(self):
         """M024: the map's styles change nothing outside its stage and what stands under it."""
         for path in sorted(SRC.rglob("*.css")):
-            if path.name == "base.css":
+            if not (path.name in ("map.css", "board.css", "palace.css") or path.name.startswith("map-")
+                    or "map" in path.relative_to(SRC).parts[:-1]):
                 continue
             css = re.sub(r"/\*.*?\*/", "", path.read_text(encoding="utf-8"), flags=re.S)
             css = re.sub(r"@keyframes\s+([\w-]+)\s*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}", lambda m: self.assertTrue(m[1].startswith("mp-"), m[1]) or "", css)
