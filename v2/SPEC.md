@@ -334,7 +334,7 @@ v1 split each of these three ways, across lab.py, idle_runner.py and webui.py.
 | `learn.py` | The sums of the use logs and the weekly run on them; the notes the AIs keep about the user, collected without a model, and Keep, Change and Delete (5.14) | 1120 |
 | `suggestions.py` | An app's list of suggestions: where they come from, when they are shown, yes and no (5.14) | 330 |
 | `build.py` | A work item's phases from form to report, as `Phase` entries | 1,100 |
-| `gates.py`, `checks.py`, `acceptance.py` | Beside `build.py`: an app's gates and how they are judged (E60, E46); who checks, the plan, brief, group and final checks with their fixes, owed checks (E19, E38, E51, E52); acceptance tests from writing to sealing (E45, E86) | 350, 600, 300 |
+| `gates.py`, `starts.py`, `checks.py`, `acceptance.py` | Beside `build.py`: an app's gates and how they are judged (E60, E46); whether it starts, and what it reaches (E60); who checks, the plan, brief, group and final checks with their fixes, owed checks (E19, E38, E51, E52); acceptance tests from writing to sealing (E45, E86) | 300, 250, 600, 300 |
 | `form.py` | What an app becomes (page, Windows program, Android app) and its build environment | 350 |
 | `guide.py` | The guide book: state, drafts, approval with the map, the rule-change answer | 450 |
 | `looks.py` | Three looks, the pick (with notes and combining), the design, its approval, project looks, the picker's data, taste notes | 750 |
@@ -750,7 +750,7 @@ Where the app keeps what RECIPE.md needs, per work item (`projects\<app>\work\<i
 - **A plan's steps name what they need** of other steps; a program checks that an earlier step makes it, or the plan goes back (E88, RECIPE 21.2).
 - **A brief that depends on another program** quotes its documentation with the page and the day (E85, RECIPE 20.4).
   A claim that a safety rule rests on is tried out or quoted too, whatever it is about and whoever makes it, or marked "not known: take the safer reading"; the
-  brief, check, fix and step prompts say so.
+  plan, brief, check, fix and step prompts say so. A trial counts only for the system it ran on, and a passing test that holds the claim is a quote.
 - **Every check** ends with `## Questions for the user`, or `none` in it. A missing section is named as a gap, as with a step's report;
   a question that is the user's (RECIPE 3.3) becomes a stage in Needs you, with a recommendation (E87, RECIPE 20.6).
 - **`.tries\NN-try<k>.patch`** and its gate output: a failed try, saved before the reset (E47).
@@ -1595,7 +1595,7 @@ side stays Python's standard library only.
   `rules.json`, so its next piece of work would have started without them. Rules in the user's own words are kept there too (5.6's "always write
   tests in pytest" had no place).
 - 8.2: making an app stricter never waits for a run that is going, and stops it. Only loosening is refused meanwhile. Turning Strict on turns `gemini_checks` off too.
-- 5.14: the drawings of open points come with step 53 and the pretend user's final check with step 48, where what they need is built.
+- 5.14: the drawings of open points come with step 53 and the pretend user's final check with step 124, where what they need is built.
 - 3.3, 3.5, 5.4, 8.2 (G5's group check, 2026-12-26): `state\approval.json` for an approval that a power cut stops; a no for every run ends the pass;
   strict stops the runs on all of the app's work.
 - 3.5, 9.1 (Gemini's check, 2026-12-26): aligned `wishes\<key>.json` and `suggestions.json` field lists with G5's brief and acceptance tests, split `state\learn_seen.json` (also skipped by `copy-data`) from `state\learn.json`, and added `state\shelf.json` for `taken_off` fingerprints so background writes don't break Take it back.

@@ -262,8 +262,9 @@ What G5's ten builders opened (from their transcripts on this PC, so this cost n
 
 - **What the numbers can't say:** a part opened only to learn a pattern from, or a sealed test, counts as not used. 35 and 36 hold their later rounds of fixes too. So only the difference
   between the two halves counts, not the share itself.
-- **Which steps** (chosen on 2026-12-26, before any brief of G6, so that both halves come to about the same size): **with** the program 113, 42, 116, 44 and 118 in G6, and 119, 120, 121 and 47 in G6b
-  (about 2,650 lines); **without** it 41, 114, 115, 43, 117, and 45, 46, 122, 48 (about 2,650). All at the same effort. The brief of a step "with" names functions, not files, and its
+- **Which steps** (chosen on 2026-12-26, before any brief of G6; chosen again that evening, still before it, since Gemini found that the half without had four of the six steps that port large v1
+  files). Each half now has three of those, four steps that add to a file of v2, and three new files, and about the same size: **with** the program 42, 43, 116, 117, 118 and 123 in G6, and 45, 47, 120
+  and 122 in G6b (about 2,850 lines); **without** it 41, 44, 113, 114 and 115, and 46, 48, 119, 121 and 124 (about 2,800). All at the same effort. The brief of a step "with" names functions, not files, and its
   builder gets `map` of the files it needs and is told to open parts with `show`; the brief of a step "without" is written as G5's were.
 - **What counts as better,** the half with the program against the other half of G6, each per 100 lines of program written: at least **40% fewer code lines opened** and at least **25% fewer
   tokens read the first time**, every step green within the same number of tries, and no more musts per 1,000 lines than the other half plus one. Less than that: can't tell, and nothing changes.

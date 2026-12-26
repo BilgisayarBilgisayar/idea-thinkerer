@@ -239,7 +239,7 @@ the runs have no tools.
 
 ## Step 110: The pretend user, and playing an app in words (about 7%)
 
-Pins: **E78** (its part at the final check is step 48), **E80**. Modules: `flows\wishes.py` (to about 600 lines), `flows\reply.py` (a second kind of answer). Prompts: `pretend.md`, `play.md`. Read:
+Pins: **E78** (its part at the final check is step 124), **E80**. Modules: `flows\wishes.py` (to about 600 lines), `flows\reply.py` (a second kind of answer). Prompts: `pretend.md`, `play.md`. Read:
 RECIPE 20.7, SPEC 5.6 and 5.14; v2 `flows\reply.py` from `spec` to `_in_lane`.
 
 ```python
