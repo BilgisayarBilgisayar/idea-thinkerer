@@ -259,3 +259,17 @@ before it had one failure, `test_step72`, while the web files of part 2 were bei
 - `test_a_work_folder_that_is_a_link` and `test_a_link_anywhere_in_a_strict_apps_records` failed after NF9, as they should. They were changed.
 - `test_the_rules_of_a_work_whose_folder_is_given` failed first because of its own made-up files, not the code.
 - The type check and the gates caught nothing.
+
+### The conductor on the doubts (2026-12-26)
+
+Read with the whole diff. The new tests were run against the program as it was before the fixes: they fail there. The whole suite with both parts, the conductor's
+own changes and the two new gates (RECIPE 21.3): 2,796 tests, none bad, 3 skips.
+
+- **NF1, an approval that can't be finished has no line in Needs you: accepted.** The proposal still stands there as waiting, and the next approval into an app names it
+  and says how to end it.
+- **NF1, taking it away removes the whole work folder: accepted.** No run starts on a work whose approval isn't finished, so only a hand could have put something there.
+- **M5, a run given the app's whole records follows the strictest of all its works: accepted, and settled for G6.** Step 125's brief gives a run only its own work's folder.
+- **NF5, strict work in `lab\` whose project is gone:** passed on to step 85, which tells the user.
+- **NF6, normal and back to strict by hand: accepted.** The app is strict then; only the missing line in the history differs.
+- **NF9, no real run of Claude Code on it: accepted.** It asks for both rules, the stricter reading.
+- **NF4, the engine asks a flow: accepted,** inside the function and for this one question. A second copy of the rule for strict would be worse.

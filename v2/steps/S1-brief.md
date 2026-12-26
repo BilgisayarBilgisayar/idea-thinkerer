@@ -589,3 +589,4 @@ The check is `G5-check-B.md`, with the answers at its end. Where a rule above sa
 
 - **Step 81, rule 16:** a file in the meeting place named as this device's own but for its capitals is a problem too, and nothing is sent until it has its name back. A device name that Windows keeps for itself (`con`) is no event's device.
 - **Step 83, on `strict`:** capitals don't matter, spaces do (`" normal "` is strict, with a Problem). A `rules.json` of the project or of any of its work that says strict, or can't be read, makes the project strict; when it can't be told whose the work is, every project is.
+- **Step 83, since Gemini's fix check:** a project is strict too when its folder in `projects\`, or `projects\` itself, is a link or can't be listed (with a Problem), and every project is when strict work names no project and isn't a new app.

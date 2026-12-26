@@ -362,3 +362,18 @@ M-C3 had a reason to survive: the fixture wrote `Inbox-line:`, which is no field
   every change looked "found". Each run starts with an unchanged copy now, which must pass; everything was run again.
 - That second run found one rule without a test (`_last_run` counts from the revision's begin, not from the REVISE). It has one now.
 - The new test for M-C3 failed at first because of the fixture's wrong field (above).
+
+### The conductor on the doubts (2026-12-26)
+
+- **`approval._attached` looked only at names: fixed.** A new app also starts strict when the user's note on an attached file, or where it came from, names a strict app;
+  a list that can't be read is searched as it is. `proposal.names_private` asks the same function. Test: `test_approval.py`,
+  `test_what_the_list_of_attached_files_says` (before: three of its four cases started normal).
+- **The question about `learned.md`: done as both families said.** A strict propose or revise run may not write it any more, and doesn't make it. This is a brief fix:
+  the sealed `test_step35.py` asks for it now, and `MANIFEST.json` has its new hash. Test: `test_proposal.py`, `test_a_strict_run_cannot_write_the_notes`.
+- **An approval into an app you have, whose proposal names a strict app:** the app stays as you set it. G6's brief makes the runs on that work strict (step 125).
+- **`about-me.md` and `learned.md` in ordinary prompts: accepted,** as for part A. The user can read and change both.
+- **Propose and revise can read the other proposals: accepted while they run on Claude alone.** It is written down for the step that would give them to another player.
+- **The runs of the reply lane have no `privacy`: accepted,** they are always on Claude.
+- **Asked again after a REJECTED that was cut short, a clock set back, or an older approval's work: accepted.** Being asked twice is the safer mistake.
+- **`propose` or `revise` whose proposal changed since the task was made costs one try:** accepted, it is a window of seconds.
+- **`acceptance.test_step77` failed once and nobody knows why:** in CATCHES as an unsteady test. It hasn't come back in four whole runs since.

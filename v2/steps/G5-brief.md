@@ -763,6 +763,19 @@ The checks are `G5-check-A.md`, `G5-check-B.md` and `G5-check-C.md`, with the an
 - **Step 40, `still`:** the stop file is also looked for right before the prompt is given, and once more after the run has ended; a run stopped there is `killed`, and no flow settles it.
 - **Step 40, a rule taken back** stops the runs only when that forbids something again; for a privacy switch always.
 
+**Since Gemini's fix check** (`G5-fix-check-1.md` and `G5-fix-check-2.md`; where a line above says otherwise, this holds):
+
+- **Step 36:** the next pass tries to finish such an approval until it can. A status you changed by hand, or your next answer, takes it away, and that answer is refused while it can't be taken away. Other approvals into an app wait meanwhile.
+- **Step 36, a new app starts strict** also when your note on an attached file, or where it came from, names a strict app.
+- **Step 39, rule 2:** a run has commands when it has `Bash` or `shell` (`reads.has_commands`). Links are judged by the folders the run is given, not by the app's records, and one is closed by both `Read(x)` and `Read(x/**)`. The commands, internet and sites of every work whose folder is given count; with the whole records the app's own do too.
+- **Step 40, the second press of Strict on** does something again for an app whose setting was changed by hand since.
+- **Step 45:** the shared start is dropped when the app became strict in any way, or its rules can't be read; its record isn't `ok`.
+- **Step 85:** a project is strict too when `projects\` or its folder there is a link or can't be listed. Strict work in `lab\` whose project is gone makes nothing strict: step 85 tells the user.
+- **Steps 35 and 36, what makes an idea or a proposal private** is one question, `proposal.names_private`: its line, its text, each attached file (name, note, source), its wishes, its app; yes when a part can't be read. Every task and prompt made from an idea or a proposal asks it, once more when the run is made.
+- **Step 35, what a run may write:** a strict propose or revise run writes the proposal alone, not `learned.md`.
+- **Steps 35 and 36, a status that a run left** is set to PROPOSED, but not when a button of yours wrote it since the run began. An approval that began and was cut short counts as the button. An entry in `state\proposals.json` may hold `run`: when its last revision began.
+- **Step 110:** a play's action names the idea's file only when something is taken in.
+
 **For later steps:**
 
 - **Step 41, safety:** the hosts an app may be built from are `rules.BUILD_HOSTS`. A host that is neither there nor among the package downloads is refused by `guard`.

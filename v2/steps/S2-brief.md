@@ -506,3 +506,7 @@ The check is `G5-check-C.md`, with the answers at its end. Where a rule above sa
 - **Step 77, rule 1:** `draft` says a changed title too. There is no more request after a move.
 - **For steps 63 and 66:** a list of apps leaves out one that is still being copied (`routes`' rule, not `apps.apps` alone). **For step 73 and later:** no `select multiple` without building its guard first.
   **For step 75 and later:** an island that changes the address calls `app.moved`, not `env.push`, and follows Back to those places itself.
+
+**Since Gemini's fix check** (`G5-fix-check-2.md`):
+- **Step 72, rule 5:** a radio is never used again for one with another `value`. A choice that is gone is said for radios as for lists, until you choose again or were told; nobody chooses for you.
+- **Step 72, rule 7:** `moved` also drops a page that is still on its way, and another tab counts as another page.

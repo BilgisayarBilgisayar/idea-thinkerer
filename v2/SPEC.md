@@ -183,7 +183,8 @@ idempotently.
 an audit setup) is written straight into `projects\<name>\proposals\`. It never becomes an app of its
 own. Approving it sets up `work\<stem>\` in the same app. Before its first write it leaves `state\approval.json` (the proposal, the
 user's note, what was there before) and takes it away after its last, so after a power cut the next pass finishes the approval, note
-included; if the user answers the same proposal in another way first, what was begun is taken away before that.
+included, and tries again until it can. If the user answers the same proposal in another way first, or changes its status by hand, what was begun is taken away;
+that answer is refused while it can't be. Other approvals into an app wait meanwhile.
 
 ### 3.4 Formats kept as they are
 
@@ -330,7 +331,7 @@ v1 split each of these three ways, across lab.py, idle_runner.py and webui.py.
 |---|---|---|
 | `registry.py` | The `Flow` protocol and the list of flows (section 7) | 200 |
 | `proposal.py` | Propose, revise, the shelf and the weekly suggestion run (D2, E30), approve (3.3), reject, ask for changes, learning from decisions | 750 |
-| `wishes.py` | What the user wants from an idea: the guesses, the open points, the pretend user and its hits, playing the app in words, and the final-check pretend-user runner called by `build.py` (5.14) | 990 |
+| `wishes.py` | What the user wants from an idea: the guesses, the open points, the pretend user and its hits, playing the app in words, and the final-check pretend-user runner called by `build.py` (5.14) | 1020 |
 | `learn.py` | The sums of the use logs and the weekly run on them; the notes the AIs keep about the user, collected without a model, and Keep, Change and Delete (5.14) | 1120 |
 | `suggestions.py` | An app's list of suggestions: where they come from, when they are shown, yes and no (5.14) | 330 |
 | `build.py` | A work item's phases from form to report, as `Phase` entries | 1,100 |
