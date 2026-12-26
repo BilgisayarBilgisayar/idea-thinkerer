@@ -168,3 +168,189 @@ Checked by Gemini Neon on 2026-12-26 (RECIPE 7, 19 and 20.4–20.8).
 ## Questions for the user
 
 none
+
+## Claude's answers (2026-12-26)
+
+By Claude Opus 5.6 (the fixer of part A). M1 to M8 and S1 to S8 are **fixed**, and so are N1 to N4 (N1 in half) and Question 1.
+N5 is the conductor's. **How the tests were seen to fail:** each fix was taken out by itself in a throwaway copy of `v2\` (60
+changes, the check's eight survivors among them), and the tests named here failed there. Whole suite after the last change:
+2,735 tests, 0 bad, 3 skipped; `mypy --strict` clean.
+
+**One function for M1, M4, S1 and S7:** `learn.strict_said(ctx)` gives a check "does this text name a strict app", by name or
+title, in any form, without backticks (`rules.said_in` over `rules.folded`). While which apps are strict can't be known, the
+answer is yes for every text. `proposal`, `wishes`, `shelf` and `reply` ask it; `learn` and `suggestions` use the same names.
+**A fifth place** was found: an idea's question in Needs you (`reply.Replies.things`) never said it was private.
+
+**When a run can't have the journal's lock in time** (`registry.BUSY`): nothing is written, the run's record says "something you
+did was still being written, so nothing was taken from the run; its answer is in its log", it counts as a failed try, and the
+run is made again. A proposal's file stays where the run wrote it, and the next upkeep links it.
+
+### M1: fixed
+- **What changed** (`proposal._pending`, `_decisions_block`, `_mark_learned`): a decision is left out when its proposal is a strict
+  app's, when its file name, title or text names one, and while the strict apps aren't known (then it waits).
+- **A proposal that is gone:** no run is asked for it, now or later, so nothing is asked for ever. It isn't marked as learned:
+  if the file comes back, it is asked for then.
+- **Tests** (`test_proposal.py`): `test_a_decision_that_names_a_strict_app`, `test_a_decision_whose_proposal_is_gone`,
+  `test_decisions_wait_while_the_strict_apps_are_unknown`.
+
+### M2: fixed
+- **What changed** (`proposal.note_decisions`, new `_ask_again`, `_set_by_a_button`): a proposal last seen as REVISE that now says
+  anything but REVISE or PROPOSED is set to PROPOSED, with a line in the log and a commit, and the user is asked again.
+- **What stays:** a file that is byte for byte as the user's own approve or reject left it, and an approval that isn't finished.
+- **Decided:** a word typed into the file by hand after a REVISE is asked again too. Step 35 already says a change from REVISE
+  isn't the user's, since nothing tells it from the run's.
+- If the file can't be written now, it stays "seen as REVISE" and the next pass tries again.
+- **Tests:** `test_a_word_a_dead_revision_left_is_not_the_users`, `test_a_word_that_could_not_be_set_back_yet`,
+  `test_a_button_after_a_revise_that_was_taken_back`, `test_an_approval_that_is_not_finished_stays_one`.
+
+### M3: fixed
+- `proposal.Proposals.tasks`: the names Windows keeps for devices (`attachments.DEVICES`) count as taken, so the idea "con" gets
+  another file name. **Test:** `test_a_name_windows_keeps_for_a_device`.
+
+### M4: fixed
+- `wishes.Guessing.things` says `private` when the idea's line names a strict app; the idea's tasks are `strict` then as well.
+- **Tests:** `test_wishes.test_a_strict_apps_name_stays_out_of_notifications` (also with a broken `projects.toml`),
+  `test_a_guess_is_not_told_of_a_strict_apps_files` (the task).
+
+### M5: fixed
+- `wishes._settle` takes `journal`, then `wishes-<key>`.
+- **Relatives:** `proposal._settle`, `_revise_settle` and `link_found` wrote files the journal follows without its lock; they take it now.
+- **Tests:** `test_wishes.test_a_run_settled_while_an_answer_ends`, `test_a_settle_that_cannot_have_the_lock`;
+  `test_proposal.test_a_link_made_while_a_button_ends_is_not_taken_back`, `test_a_settle_that_cannot_have_the_lock_loses_nothing`.
+
+### M6: fixed
+- `wishes.for_user(ctx, key)` is the one way to ask what the user sees. Needs you, an answer and a play use it (it was the
+  private `_view`); `asked(for_user(ctx, key))` are the questions.
+- **Tests:** `test_play.test_given_up_the_points_are_asked_without_it` (extended), `test_a_play_is_shown_what_the_user_is_asked`.
+
+### M7: fixed
+- `shelf._settle` and `taste._settle` take the journal's lock first. `learn._settle` says BUSY in the run's record when it can't
+  have it (before, the error went up).
+- **Tests:** `test_shelf.test_ideas_added_while_an_action_ends`, `test_taste.test_a_section_written_while_an_action_ends`, and
+  `test_a_settle_that_cannot_have_the_lock` in `test_shelf`, `test_taste` and `test_learn`.
+
+### M8: fixed
+- **What changed** (`learn._private`, `waiting`, `keep`, `collect`): a waiting point of Claude's is shown only while the strict apps
+  and `[learn] never` are as they were at the last look, and only from a folder that look could open. So a point from `<app>\src`
+  or from an old folder is out of sight the moment the app is strict. Any other point waits for the next pass, which looks
+  again at once and drops the private ones.
+- `keep` refuses such a point in the user's own words too, since the note's words may still be in them.
+- **What is stored:** a point keeps what it kept. `learn_seen.json` gets one hash of what is barred and the hashes of the folders
+  that may be opened, so nothing about a private one.
+- **Tests:** `test_its_folders_app_became_strict_before_keep`, `test_a_deleted_note_taken_back_after_the_app_became_strict`,
+  `test_nothing_is_shown_while_the_strict_apps_are_unknown`, `test_a_new_never_folder_takes_its_points_out_of_sight`.
+
+### S1: fixed
+- `proposal.Proposals.things` (apps' proposals too), and the privacy of the `propose` and `revise` tasks. **Tests:**
+  `test_a_strict_apps_name_or_title_in_any_form_stays_out_of_notifications`,
+  `test_an_idea_that_names_a_strict_app_without_backticks_is_a_strict_task`.
+
+### S2: fixed
+- **Test:** `test_an_audit_setup_is_not_revised_here`.
+
+### S3: fixed
+- `wishes._play_settle`: once the idea is to be just written, a play takes nothing in, so Just write it can still be taken back.
+  The answer says "You pressed Just write it, so nothing was taken from this". **Test:** `test_play.test_just_write_it_during_a_play`.
+
+### S4: fixed
+- `wishes._playable` looks at the links and at a line in quotes. **Relatives:** `reply._idea_line` didn't find such an idea's
+  proposal, and the proposal's own link led to another idea's page; both do now.
+- **Tests:** `test_play.test_an_idea_in_quotes_with_a_proposal_is_not_played`, `test_proposal.test_the_link_of_an_idea_in_quotes`.
+
+### S5: fixed, but for one part that is not a problem
+- `_play_spec` shows the points as the user gets them. **Tests** (`test_play.py`): `test_a_play_is_shown_what_the_user_is_asked`,
+  `test_you_decide_leaves_the_others_to_take_back`, `test_a_play_that_changes_nothing_leaves_the_others_to_take_back`.
+- **`counts` outside the lock:** not a problem. An action must name its files before it begins, and no question is shown before the
+  pretend user's answers are in. At worst one mark isn't counted, or one Take it back is refused; nothing is overwritten.
+
+### S6: fixed
+- **Tests:** `test_taste.test_the_earlier_section_is_in_the_history` now has a repository and no `if`; `test_what_it_may` in
+  `test_shelf` and `test_taste` holds `spec.deny`.
+
+### S7 and Question 3: fixed
+- `shelf.add` leaves out what is written up already, by its idea's line or its title; `shelf._settle` drops an offer that names a
+  strict app. **Tests:** `test_what_is_written_up_is_not_offered_again`, `test_nothing_that_names_a_strict_app`.
+
+### S8: fixed
+- `suggestions.yes` looks again inside the action. **Tests:** `test_suggestions.test_a_yes_while_the_app_turns_strict`,
+  `test_learn.test_a_purpose_or_a_screen_that_names_a_strict_app`, `test_what_a_suggestion_rests_on_may_not_name_a_strict_app`.
+
+### N1: fixed in half
+- `proposal._mark_learned` asks for the end of the name as well. **Test:** `test_a_longer_name_is_another_file`.
+- **Not fixed:** a name that stands in `learned.md` from an earlier decision. The user may delete lines there, so counting them
+  could ask for the same decision for ever.
+
+### N2: fixed
+- `wishes._an_answer`. **Test:** `test_play.test_the_file`.
+
+### N3: fixed
+- `about_me._spliced`, `taste._number`. **Tests:** `test_about_me.test_spaces_after_the_old_text_go_with_it`,
+  `test_taste.test_odd_notes_dont_break_the_text`.
+
+### N4: fixed
+- `learn._repositories` looks at the place as given and at the real one; `use_text(ctx)` leaves out the sum of an app that names a
+  strict one. **Tests:** `test_a_strict_app_reached_by_a_link_into_a_repository`,
+  `test_a_purpose_or_a_screen_that_names_a_strict_app`.
+
+### N5: the conductor's
+- The sentences are under "Sentences these fixes make untrue".
+
+### Question 1: fixed
+- `wishes._attached` and `prompts\guess.md`: a guess gets the name of each attached file with the user's note, fenced, 40 at most,
+  a note cut at 200 characters. No file is opened, no folder made, and the run still has no tools. An idea that names a strict
+  app gives none; a file whose name or note names one is left out.
+- **Tests:** `test_a_guess_is_told_what_is_attached`, `test_a_guess_is_not_told_of_a_strict_apps_files`.
+
+### Doubts
+- `safety`: a `propose` run about an idea that names a strict app may still write `learned.md`, as every `propose` run may; only its
+  prompt tells it what belongs there.
+- `safety`: until the next pass drops it, a point in `learn.json` keeps its text and the plain hash of its folder's name, as before; a
+  hash of a guessable name can be guessed. With `[learn] chats` switched off no pass looks, so a hidden point stays in the file.
+- `safety`: the journal's copies in `state\actions\` can hold a dropped point's text for up to 30 days. Take it back can bring it
+  into the file again, but it stays out of sight and can't be kept.
+- `safety`: what the user kept in `about-me.md` or a run wrote into `learned.md` before an app turned strict stays there.
+- A proposal the user edits by hand between their own button and the next pass, when it was last seen as REVISE, is asked again.
+- After a change of the strict apps, the other waiting points are out of sight until the next pass as well.
+
+### Unit tests that changed
+- `test_proposal.test_which_changes_are_decisions`: M2 ends "a word after REVISE stays as it is"; it is set to PROPOSED now.
+- `test_learn.test_its_folders_app_became_strict_before_keep`: M8 ends "it is shown, and only its own words can't be kept".
+- `test_taste.test_the_earlier_section_is_in_the_history`: S6; its `if` kept it from ever checking anything.
+- Only added to: `test_play.test_given_up_the_points_are_asked_without_it`, `test_play.test_the_file`, `test_what_it_may` (shelf, taste),
+  `test_taste.test_odd_notes_dont_break_the_text`; two helpers in `support.py` (`as_an_action_ends`, `journal_held`).
+
+### Sentences these fixes make untrue
+- **SPEC 3.5, `learn_seen.json`:** `{looked, summed, seen: {note: fingerprint}, bar, open}`; `bar` is one hash of what the strict apps
+  and `[learn] never` bar, `open` the hashes of the folders the last look could open.
+- **SPEC 3.5, `suggestions.json` (N5):** nothing to add; it says already what `at` is for a no.
+- **SPEC 4.2 (N5):** `learn.py` about 1,120 lines (it says 400), `wishes.py` about 990 (it says 650).
+- **SPEC 5.14 and step 109 (`G5-brief.md`):** a guess also gets the names of the attached files with the user's notes.
+- **`G5-brief.md`, step 35, `note_decisions`:** a change from REVISE to anything but PROPOSED that no button of the user's wrote is
+  set to PROPOSED, and the user is asked again.
+- **`G5-brief.md`, step 110:** after Just write it, a play that comes back takes nothing in.
+- **`G5-brief.md`, step 37, `shelf.add`:** a line that is written up already, by its idea's line or its title, isn't added either;
+  and an offer of Claude's that names a strict app is dropped.
+- **`G5-brief.md`, step 111, "are dropped at the next look":** they are out of sight and can't be kept from the moment the app is
+  strict, and are dropped at the next pass, which looks again whatever the day says. A changed text can't be kept either.
+
+### For the conductor
+- **The idea's page** must get its questions from `wishes.asked(wishes.for_user(ctx, key))`, never from `load`.
+- **`approval._strict_named`** (part B's file) asks the same question by itself. It looks only at `apps.apps`, so it may miss an app
+  that is strict by its `rules.json` alone; `learn.strict_names` finds those.
+- **`shelf.add`** is to be called under the journal's lock; its two callers do.
+
+### The conductor on the doubts (2026-12-26)
+
+Read with the whole diff, together with part B's. Each of the three new tests was run without its fix in a throwaway copy, and failed there.
+
+- **A run about a strict idea may write `learned.md`: fixed in half.** It isn't asked to record decisions any more; they wait for the next run that may
+  (`proposal._decisions_block`). The permission itself stays, since step 35's sealed test asks for it by name. **For the fix check:** should it go too?
+  Tests: `test_a_strict_ideas_run_is_not_asked_for_decisions`.
+- **`approval._strict_named`: fixed.** It asks `learn.strict_named`, so an app whose `app.json` is broken or gone counts by its `rules.json`. While which apps are
+  strict isn't known, every app that is named counts. Test: `test_a_strict_app_known_by_its_rules_alone`.
+- **What a hidden point leaves in `learn.json` and in the journal's copies: accepted.** Both files stay on this PC, no page and no run reads them, and the note itself
+  stands in Claude Code's own folder on the same PC. The next pass drops the point; the copies go after 30 days.
+- **What was kept before the app turned strict: accepted,** as in G5's brief: the page with the Strict switch says so, with links.
+- **A proposal edited by hand after REVISE is asked again: accepted.** One press more, against a run's word being taken for the user's.
+- **Tried, and no problem:** an approval into an app that a power cut stopped (part B, S4) after a REVISE that was taken back. M2 would set its APPROVED back if the approval were
+  finished before the decisions are noted; the pass notes them first (`_after_noting`). Tried with a power cut at each of the five places.

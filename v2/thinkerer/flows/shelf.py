@@ -23,7 +23,7 @@ from ..engine import api, claude, phases, queue, watch
 from ..engine.decide import Task
 from ..engine.phases import RunResult, RunSetup, Settled
 from ..store import files, history, ideas, journal, runs, state
-from .registry import Stage, StageKind, Thing
+from .registry import BUSY, Stage, StageKind, Thing
 
 if TYPE_CHECKING:
     from ..context import Context
@@ -116,8 +116,9 @@ def _clean(line: str) -> str:
 
 
 def add(ctx: Context, lines: Sequence[str], by: str) -> int:
-    """Put each new line on the shelf; how many were new. One that is in the inbox, on the shelf or was taken off isn't.
-    IdeaError when shelf.md can't be read, ValueError for a `by` that can't stand in the ending."""
+    """Put each new line on the shelf; how many were new. One that is in the inbox, on the shelf, written up already (by
+    its idea's line or its title) or was taken off isn't. The caller holds the journal's lock (a journal action copies
+    shelf.md before and after). IdeaError when shelf.md can't be read, ValueError for a `by` that can't stand in the ending."""
     if not by.strip() or any(c in by for c in "(),\r\n"):
         raise ValueError(f"not a name for an offer: {by!r}")
     with ctx.lock("shelf"):
@@ -125,7 +126,8 @@ def add(ctx: Context, lines: Sequence[str], by: str) -> int:
         taken = _taken(ctx)
         if taken is None:
             ctx.log.warning("shelf.json could not be read; lines taken off before may be offered again")
-        have = {ideas.fingerprint(x) for x in (*ideas.load_inbox(ctx), *(o.line for o in _parse(text)))}
+        written = [x for p in ideas.load_proposals(ctx) for x in (p.inbox_line, p.title)]
+        have = {ideas.fingerprint(x) for x in (*ideas.load_inbox(ctx), *written, *(o.line for o in _parse(text)))}
         have |= set(taken or ())
         day = time.strftime("%Y-%m-%d", time.localtime(ctx.clock()))
         new = []
@@ -264,7 +266,9 @@ def _files(ctx: Context, task: Task) -> list[str]:
 
 
 def _settle(ctx: Context, task: Task, result: RunResult) -> Settled:
-    """The run's first three bullets go on the shelf, by Claude. A wrap-up's file counts: a line is whole or absent."""
+    """The run's first three bullets go on the shelf, by Claude, but for one that names a strict app. A wrap-up's file
+    counts: a line is whole or absent."""
+    from . import learn                      # learn imports this module
     own = _own(ctx)
     text = files.read_text(own)
     shutil.rmtree(own.parent, ignore_errors=True)
@@ -273,10 +277,14 @@ def _settle(ctx: Context, task: Task, result: RunResult) -> Settled:
     if text is None:
         return Settled(False, "the run didn't write its ideas")
     bullets = [x.strip()[2:] for x in text.removeprefix(ideas.BOM).splitlines() if x.strip().startswith("- ")]
+    private = learn.strict_said(ctx)
     try:
-        added = add(ctx, bullets[:PER_RUN], BY_CLAUDE)
+        with ctx.lock("journal", timeout=journal.LOCK_TIMEOUT):
+            added = add(ctx, [x for x in bullets[:PER_RUN] if not private(x)], BY_CLAUDE)
     except ideas.IdeaError as err:
         return Settled(False, str(err))
+    except files.Locked:
+        return Settled(False, BUSY)
     if not added:
         return Settled(False, "the run wrote no new idea")
     if task.target == ASKED:

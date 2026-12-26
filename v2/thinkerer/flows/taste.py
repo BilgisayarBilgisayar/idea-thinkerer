@@ -23,9 +23,9 @@ from ..config import Config
 from ..engine import claude, phases, queue
 from ..engine.decide import Task
 from ..engine.phases import RunResult, RunSetup, Settled
-from ..store import files, history, ideas, runs
+from ..store import files, history, ideas, journal, runs
 from . import about_me, rules
-from .registry import Stage, StageKind, Thing
+from .registry import BUSY, Stage, StageKind, Thing
 
 if TYPE_CHECKING:
     from ..context import Context
@@ -63,7 +63,12 @@ def looks_described(folder: Path) -> dict[int, tuple[str, str]]:
 def clean_opinions(opinions: Mapping[Any, Any]) -> dict[str, str]:
     """{"1": "what you said about look 1", ...}, without the empty ones."""
     return {str(int(n)): _clean(" ".join(str(v).split()))[:2000] for n, v in (opinions or {}).items()
-            if str(v).strip() and str(n).isdigit()}
+            if str(v).strip() and _number(n)}
+
+
+def _number(value: Any) -> bool:
+    """Whether int() takes it: `isdigit` alone is true for a raised 2 as well."""
+    return str(value).isascii() and str(value).isdigit()
 
 
 def _strict(ctx: Context, app: Any) -> bool:
@@ -146,9 +151,9 @@ def notes_text(notes: list[dict[str, Any]]) -> str:
         looks, opinions = _table(n.get("looks")), _table(n.get("opinions"))
         day = time.strftime("%Y-%m-%d", time.localtime(_at(n)))
         lines = [f"### Pick {k}: {n.get('app') or 'an app'}, on {day}"]
-        for num in sorted(set(looks) | set(opinions), key=lambda s: int(s) if str(s).isdigit() else 0):
+        for num in sorted(set(looks) | set(opinions), key=lambda s: int(s) if _number(s) else 0):
             look = _table(looks.get(num))
-            mark = "PICKED" if str(num).isdigit() and int(num) in picks else "not picked"
+            mark = "PICKED" if _number(num) and int(num) in picks else "not picked"
             lines.append(f"- **Look {num}: {look.get('name') or '(no name)'}** ({mark}). {look.get('about') or ''}".rstrip())
             if opinions.get(num):
                 lines.append(f"  - The user said: \"{opinions[num]}\"")
@@ -216,7 +221,10 @@ def _settle(ctx: Context, task: Task, result: RunResult) -> Settled:
     if target.exists():                                   # the section as it is, before another takes its place
         history.commit(ctx, "ideas", "Before learning your taste", [target])
     try:
-        about_me.put(ctx, SECTION, body, expect=task.data["section"])
+        with ctx.lock("journal", timeout=journal.LOCK_TIMEOUT):         # an action (Keep) copies the file before and after
+            about_me.put(ctx, SECTION, body, expect=task.data["section"])
+    except files.Locked:
+        return Settled(False, BUSY)                         # the notes wait for the next run
     except about_me.Changed:
         return Settled(False, "the Taste section changed while the run was going")
     except ValueError as err:

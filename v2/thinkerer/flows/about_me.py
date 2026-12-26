@@ -81,7 +81,7 @@ def _spliced(text: str, title: str, body: str, newline: str) -> str:
         return head + f"## {title}{newline}{body}{newline}" + (newline + rest if rest else "")
     _start, start, end = bounds
     old = text[start:end]
-    tail = old[len(old.rstrip()):]
+    tail = old[len(old.rstrip()):].lstrip(" \t")            # the spaces after the old last line go with it
     if not old.strip():
         tail = newline * 2 if end < len(text) else newline
     elif not tail and end < len(text):

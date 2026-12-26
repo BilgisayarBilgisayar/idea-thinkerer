@@ -607,6 +607,20 @@ class StrictNamed(Base):
         self.assertEqual(self.record()["strict_from"], ["quiet"])
         self.assertTrue(rules.strict_app(self.ctx, "piano-practice"))
 
+    def test_a_strict_app_known_by_its_rules_alone(self):
+        """E02: its app.json is broken or gone, so it is in no list of apps; its name still makes the new app strict."""
+        for record in ("{", None):
+            with self.subTest(record=record):
+                self.setUp()
+                folder = self.root / "projects" / "Night-Lab"
+                files.write_json(folder / "rules.json", {"rules": {"privacy": "strict"}})
+                if record is not None:
+                    files.write_text(folder / "app.json", record)
+                self.written()
+                proposal.approve(self.ctx, STEM, note="Like night-lab, but smaller.")
+                self.assertEqual(self.record()["strict_from"], ["Night-Lab"])
+                self.assertTrue(rules.strict_app(self.ctx, "piano-practice"))
+
     def test_nothing_strict_named(self):
         """E02: an app that names none gets no rules and no mark of it; work in an app keeps that app's setting."""
         self.written()

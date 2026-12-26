@@ -24,9 +24,9 @@ from ..config import Config
 from ..engine import lanes, phases, queue, watch
 from ..engine.decide import Task
 from ..engine.phases import RunResult, RunSetup, RunSpec, Settled
-from ..store import apps, files, history, ideas, journal, runs, timeline
+from ..store import apps, attachments, files, history, ideas, journal, runs, timeline
 from . import learn, proposal, registry, reply
-from .registry import Stage, StageKind, Thing
+from .registry import BUSY, Stage, StageKind, Thing
 
 if TYPE_CHECKING:
     from ..context import Context
@@ -45,11 +45,13 @@ LOOKED_AT = 10                          # the last of them that are counted
 NEEDED = 9                              # of those, how many must have been right
 PLAY_LINES = 20                         # of the play so far, in the prompt
 PLAY_CHARS = 1500                       # of each
+FILES_NAMED = 40                        # of what is attached to an idea, in a guess's prompt
 NOTED_A_TURN, NOTED_AN_IDEA = 5, 30
 STATES = ("settled", "open", "later")
 SOURCES = ("said", "knew", "decided")
 WRAP_UP = "Quota wrap-up: answer now, as well as you can, then stop."
 CUT_SHORT = "the run was cut short"
+NOT_TAKEN = "\n\n(You pressed Just write it, so nothing was taken from this.)"
 STAGES: Mapping[str, StageKind] = {
     "idea_points": StageKind("user", "\"{title}\": {count} before it is written up.", "/idea/{idea}#points")}
 _KEY = re.compile(r"[A-Za-z0-9_-]{1,80}")
@@ -309,7 +311,8 @@ def _an_answer(entry: Any) -> bool:
     if not isinstance(entry, dict) or not isinstance(entry.get("right"), bool):
         return False
     at = entry.get("at")
-    return isinstance(entry.get("idea"), str) and isinstance(at, (int, float)) and math.isfinite(at)
+    return (isinstance(entry.get("idea"), str) and isinstance(at, (int, float)) and not isinstance(at, bool)
+            and math.isfinite(at))
 
 
 def _read_known(ctx: Context) -> dict[str, list[dict[str, Any]]]:
@@ -368,7 +371,7 @@ def _unpretended(w: Wishes) -> bool:
 
 def asked(w: Wishes) -> list[Point]:
     """What the user gets now, in order: the open points of `ALWAYS_ASKED` first, `ASKED` at most. Nothing before the
-    pretend user's answers are written down."""
+    pretend user's answers are written down. For an idea of the user's, `w` is `for_user`'s."""
     if w.skipped or _unpretended(w):
         return []
     return sorted((p for p in w.points if p.state == "open"), key=lambda p: p.kind not in ALWAYS_ASKED)[:ASKED]
@@ -398,9 +401,11 @@ def _used_up(ctx: Context, kind: str, cfg: Mapping[str, Any], *, line: str = "",
     return runs.exhausted(ctx, runs.tries_key(kind, line=line, key=key), cfg["runs"]["max_attempts"])
 
 
-def _view(ctx: Context, key: str, w: Wishes | None, cfg: Mapping[str, Any]) -> Wishes | None:
-    """`w` as it stands for the user: once the pretend user's tries are used up, its points are asked without it, capped.
-    Whoever writes the file next writes that down."""
+def for_user(ctx: Context, key: str) -> Wishes | None:
+    """The idea's wishes as they stand for the user, and the one way to ask that: the page, Needs you, a play and an
+    answer all get them here, and `asked` of it are the questions. Once the pretend user's tries are used up, its points
+    are asked without it, capped. Whoever writes the file next writes that down."""
+    w, cfg = load(ctx, key), ctx.config
     if w is None or next_run(w, cfg) != "pretend" or not _used_up(ctx, "wishes", cfg, key=key):
         return w
     return replace(w, alone=True, points=tuple(_capped(w.points)))
@@ -413,13 +418,12 @@ def _waits_for(ctx: Context, key: str, line: str, cfg: Mapping[str, Any]) -> str
     user."""
     if not cfg["wishes"]["guesses"] or proposal.apps_named(ctx, line):
         return None
-    w = load(ctx, key)
-    run = next_run(w, cfg)
+    run = next_run(load(ctx, key), cfg)
     if run in ("guess", "lineup"):
         return None if _used_up(ctx, "wishes", cfg, key=key) else run
     if run == "pretend" and not _used_up(ctx, "wishes", cfg, key=key):
         return run
-    w = _view(ctx, key, w, cfg)
+    w = for_user(ctx, key)
     return "answers" if w is not None and asked(w) else None
 
 
@@ -511,8 +515,28 @@ def _setup(ctx: Context, task: Task) -> RunSetup:
     return RunSetup(cwd=folder, tools=[], wrap_up_message=WRAP_UP)
 
 
+def _attached(ctx: Context, key: str, line: str) -> str:
+    """For a guess: the name of each file attached to the idea with the user's note on it; "" when there is none. No file
+    is opened. Nothing for an idea that names a strict app, and no file whose name or note does."""
+    private = learn.strict_said(ctx)
+    if private(line):
+        return ""
+    listed = []
+    for entry in attachments.load(attachments.folder(ctx, idea=key)):
+        name = f"{entry['name']}{'/' if entry.get('kind') == 'folder' else ''}"
+        note = " ".join(str(entry.get("note") or "").split())[:MAX_TEXT]
+        if not private(f"{entry['name']}\n{entry.get('note')}"):
+            listed.append(f"- {name}" + (f": {note}" if note else ""))
+    if not listed:
+        return ""
+    return ("\n## What they attached to it\n\nThe name of each file, with their own words on it where they wrote some. The "
+            "files themselves can't be read here.\n\n" + _fenced("\n".join(listed[:FILES_NAMED])) + "\n")
+
+
 def _guess_prompt(ctx: Context, task: Task) -> str:
-    return phases.render_prompt(ctx, "guess.md", line=_fenced(str(task.data["line"])), context=known(ctx))
+    line = str(task.data["line"])
+    return phases.render_prompt(ctx, "guess.md", line=_fenced(line), attached=_attached(ctx, task.target, line),
+                                context=known(ctx))
 
 
 def _lineup_prompt(ctx: Context, task: Task) -> str:
@@ -541,25 +565,29 @@ def _pretend_prompt(ctx: Context, task: Task) -> str:
 def _settle(ctx: Context, task: Task, result: RunResult, take: Callable[[Wishes], Wishes | None],
             message: str) -> Settled:
     """What a finished run adds to the idea's file (`take`, which gives None when there is nothing to add), and the
-    commit. A run cut short adds nothing. A line that left the inbox and an idea to be just written get nothing."""
+    commit. A run cut short adds nothing. A line that left the inbox and an idea to be just written get nothing. The
+    journal's lock comes first: an action of the user's copies the file before and after, and what a run wrote in between
+    would go with Take it back."""
     shutil.rmtree(_run_folder(ctx, task), ignore_errors=True)
     if not (result.stop == "finished" or result.stop.startswith(watch.WRAP_UP)):
         return Settled(False, CUT_SHORT)
     key, line = task.target, str(task.data["line"])
     target = path(ctx, key)
-    with ctx.lock(f"wishes-{key}"):
-        if line not in ideas.load_inbox(ctx):
-            return Settled(True, "the idea isn't in the inbox any more")
-        w = load(ctx, key) or _new(ctx, line)
-        if w.skipped:
-            return Settled(True, "the idea is to be just written")
-        try:
+    try:
+        with ctx.lock("journal", timeout=journal.LOCK_TIMEOUT), ctx.lock(f"wishes-{key}"):
+            if line not in ideas.load_inbox(ctx):
+                return Settled(True, "the idea isn't in the inbox any more")
+            w = load(ctx, key) or _new(ctx, line)
+            if w.skipped:
+                return Settled(True, "the idea is to be just written")
             changed = take(w)
-        except BadAnswer as err:
-            return Settled(False, str(err))
-        if changed is None:
-            return Settled(True, "nothing new")
-        _save(ctx, key, replace(changed, at=ctx.clock()))
+            if changed is None:
+                return Settled(True, "nothing new")
+            _save(ctx, key, replace(changed, at=ctx.clock()))
+    except BadAnswer as err:
+        return Settled(False, str(err))
+    except files.Locked:
+        return Settled(False, BUSY)
     history.commit(ctx, "ideas", f"{message}: {line[:TITLE_CHARS]}", [target])
     return Settled(True, kept=(str(target),))
 
@@ -645,7 +673,7 @@ def _by_the_user(ctx: Context, key: str, label: str, change: _Change, *, counts:
     touched = [target, _known_path(ctx)] if counts else [target]
     with journal.action(ctx, "answers", label, touched, idea=key, task={"kind": "propose", "target": key}) as act:
         with ctx.lock(f"wishes-{key}"):
-            new, words, marks = change(_view(ctx, key, load(ctx, key), ctx.config))
+            new, words, marks = change(for_user(ctx, key))
             seq = timeline.append(ctx, {"who": "you", "kind": "answer", "text": words}, idea=key)
             before = _bytes(target)
             try:
@@ -834,15 +862,20 @@ def play(ctx: Context, key: str, text: str, *, spawn: Callable[[list[str]], None
 
 
 def _playable(ctx: Context, owner: lanes.Owner) -> bool:
-    return owner.idea is not None and not any(
-        p.inbox_line and ideas.idea_key(p.inbox_line) == owner.idea for p in ideas.load_proposals(ctx))
+    """Whether the idea has no proposal yet, by its link or by a proposal's `Inbox line` (which gives a line in quotes
+    back without them)."""
+    if owner.idea is None or any(ideas.idea_key(line) == owner.idea for line in ideas.links(ctx)):
+        return False
+    bare = (_line(ctx, owner.idea) or "").strip('"')
+    return not any(p.inbox_line and (ideas.idea_key(p.inbox_line) == owner.idea or p.inbox_line == bare)
+                   for p in ideas.load_proposals(ctx))
 
 
 def _play_spec(ctx: Context, owner: lanes.Owner, seqs: Sequence[int], cfg: Config, folder: Path) -> RunSpec:
     """The idea, its points and the play so far; no folder to read, and one file it may write."""
     key = str(owner.idea)
     talk = timeline.read(ctx, idea=key)
-    w = load(ctx, key)
+    w = for_user(ctx, key)
     before = [e for e in talk if e.get("way") == "play" and e["seq"] not in seqs][-PLAY_LINES:]
     history_ = "\n".join(f"- {'them' if e.get('who') == 'you' else 'the app'}: {str(e.get('text', ''))[:PLAY_CHARS]}"
                          for e in before)
@@ -863,21 +896,24 @@ def _play_read(text: str) -> str:
 
 def _play_settle(ctx: Context, owner: lanes.Owner, seqs: Sequence[int], got: str, *, run_id: str, now: float) -> int:
     """What the user said goes into the idea's file and the app's answer into its conversation, as one action, so Take
-    it back on the answer undoes both. The answer names what was taken as said. The reply's seq."""
+    it back on the answer undoes both. The answer names what was taken as said. Once the idea is to be just written
+    nothing is taken, or Just write it couldn't be taken back any more, and the answer says so. The reply's seq."""
     key = str(owner.idea)
     line = _line(ctx, key)
     target = path(ctx, key)
-    stored = load(ctx, key)
+    stored = for_user(ctx, key)
     first = parse_play(got, [p for p in stored.points if p.state == "open"] if stored is not None else ())
-    changes = line is not None and bool(first.answers or first.noted)
+    changes = line is not None and bool(first.answers or first.noted) and not (stored is not None and stored.skipped)
     label = f"Played: {(line or 'an idea')[:TITLE_CHARS]}"
     with journal.action(ctx, "play", label, [target] if changes else [], idea=key,
                         task={"kind": "propose", "target": key}) as act:
         with ctx.lock(f"wishes-{key}"):
-            w = _view(ctx, key, load(ctx, key), ctx.config) or _new(ctx, line or "")
-            heard_in = parse_play(got, [p for p in w.points if p.state == "open" and not w.skipped])
-            new, heard = _played(w, heard_in) if changes else (w, [])
+            w = for_user(ctx, key) or _new(ctx, line or "")
+            heard_in = parse_play(got, [p for p in w.points if p.state == "open"])
+            new, heard = _played(w, heard_in) if changes and not w.skipped else (w, [])
             text = heard_in.seen + ("\n\nTaken as what you want:" + "".join(f"\n- {x}" for x in heard) if heard else "")
+            if w.skipped and heard_in.noted:
+                text += NOT_TAKEN
             before = _bytes(target)
             try:
                 if heard:
@@ -912,14 +948,16 @@ class Guessing:
     def things(self, ctx: Context) -> Iterable[Thing]:
         if ideas.links_problem(ctx):                    # the proposal flow says so; what is written can't be told
             return
+        private = learn.strict_said(ctx)
         for line in _unwritten(ctx, ideas.load_proposals(ctx)):
             key = ideas.idea_key(line)
             if _waits_for(ctx, key, line, ctx.config) != "answers":
                 continue
-            w = _view(ctx, key, load(ctx, key), ctx.config)
+            w = for_user(ctx, key)
             if w is not None:
                 title = line if len(line) <= TITLE_CHARS else line[:TITLE_CHARS - 1] + "\u2026"
-                yield _Asking(key, title, idea=key, count=len(asked(w)), since=max(0.0, min(w.at, runs.LATEST)))
+                yield _Asking(key, title, idea=key, private=private(line), count=len(asked(w)),
+                              since=max(0.0, min(w.at, runs.LATEST)))
 
     def stage(self, ctx: Context, thing: Thing) -> Stage:
         if not isinstance(thing, _Asking):
@@ -947,7 +985,7 @@ class Guessing:
             w = load(ctx, key)
             step = (len(w.guesses) if w is not None else 0) + 1 if run == "guess" else 0
             return [Task("wishes", line, float(cfg["costs"][run]), band=queue.BANDS["wishes"], target=key, phase=run,
-                         step=step, data={"line": line})]
+                         step=step, privacy="strict" if learn.strict_said(ctx)(line) else "normal", data={"line": line})]
         return []
 
 

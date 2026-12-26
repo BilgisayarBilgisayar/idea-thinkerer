@@ -307,10 +307,16 @@ def _attached(sources: Sequence[Path]) -> list[str]:
 
 def _strict_named(ctx: Context, said: Sequence[str]) -> list[str]:
     """The strict apps that `said` names, by name or title as a whole word in any form: unlike `apps_named`, no backticks
-    are asked for, since a wrong hit only makes a new app private. One whose rules can't be read is strict."""
-    text = rules.folded("\n".join(said))
-    return [app.name for app in apps.apps(ctx, sync=False)
-            if (rules.said_in(text, app.name) or rules.said_in(text, app.title)) and rules.strict_app(ctx, app.name)]
+    are asked for, since a wrong hit only makes a new app private. One whose rules can't be read is strict, and so is one
+    known by its rules.json alone. While which apps are strict isn't known, every app that is named counts."""
+    from . import learn                     # its imports lead back to this module
+    text = "\n".join(said)
+    try:
+        return learn.strict_named(ctx, text)
+    except ValueError:
+        folded = rules.folded(text)
+        return [app.name for app in apps.apps(ctx, sync=False)
+                if rules.said_in(folded, app.name) or rules.said_in(folded, app.title)]
 
 
 def _private_like(ctx: Context, names: Sequence[str]) -> str:

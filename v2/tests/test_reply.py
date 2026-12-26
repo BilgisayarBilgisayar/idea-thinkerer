@@ -1043,6 +1043,28 @@ class Flow(Base):
         self.assertEqual(registry.check(registry.flows(), registry.module_names()), [])
         self.assertEqual(reply.FLOW.tasks(self.ctx, self.ctx.config, NOW), [])
 
+    def test_a_question_that_names_a_strict_app_stays_out_of_notifications(self):
+        """E32: by the idea's line, its proposal's title or the question itself, without backticks; and all of them while
+        which apps are strict isn't known."""
+        apps.save_app(self.ctx, {"name": "quiet_lab", "title": "Night Watch", "kind": "built_here"})
+        toml = self.root / "projects.toml"
+        files.write_text(toml, "[projects.quiet_lab]\nprivacy = \"strict\"\n")
+        lines = ["A page for Night Watch", "A lamp", "A clock"]
+        files.write_text(self.root / "ideas" / "inbox.md", "## Your ideas\n\n" + "".join(f"- {x}\n" for x in lines))
+        for line, question in zip(lines, ("Which page?", "As in quiet-lab?", "Which clock?")):
+            owner = lanes.Owner(idea=ideas.idea_key(line))
+            timeline.append(self.ctx, {"who": "you", "kind": "message", "text": "x"}, idea=owner.idea)
+            lanes.mark(self.ctx, owner, 1, NOW)
+            lanes.release(self.ctx, owner, 1, asks=question, now=NOW)
+        told = needs.for_notify(self.ctx, [reply.FLOW])
+        self.assertEqual([t.text for t in told].count(needs.STRICT_TEXT), 2)
+        shown = str([(t.title, t.text) for t in told])
+        self.assertIn("Which clock?", shown)
+        for word in ("Night", "quiet", "lamp"):
+            self.assertNotIn(word, shown)
+        files.write_text(toml, "[projects")
+        self.assertEqual({t.text for t in needs.for_notify(self.ctx, [reply.FLOW])}, {needs.STRICT_TEXT})
+
     def test_the_prompt_says_where_the_work_stands(self):
         """E09: the history before the message, cut, and what waits for the user on this app."""
         timeline.append(self.ctx, {"who": "claude", "kind": "change", "text": "o" * 2000}, app="demo")

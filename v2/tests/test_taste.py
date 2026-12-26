@@ -9,8 +9,8 @@ from thinkerer import config
 from thinkerer.context import Context
 from thinkerer.engine import phases
 from thinkerer.engine.phases import RunResult
-from thinkerer.flows import about_me, taste
-from thinkerer.store import files, runs
+from thinkerer.flows import about_me, learn, registry, taste
+from thinkerer.store import files, history, journal, runs
 
 NOW = support.NOW
 ABOUT = "# About me\n\n## Work\n- piyano\n\n## Taste\n- old\n\n## How proposals use this profile\nShort.\n"
@@ -95,6 +95,8 @@ class Notes(Base):
 
     def test_odd_notes_dont_break_the_text(self):
         self.assertIn("Pick 1", taste.notes_text([{"at": "x", "picks": ["a", 1], "looks": 3, "opinions": None}]))
+        self.assertEqual(taste.clean_opinions({"\u00b2": "raised", "2": "two"}), {"2": "two"})
+        self.assertIn("Look \u00b2", taste.notes_text([{"picks": [2], "looks": {"\u00b2": {}, "1": {}}}]))
 
     def test_picks_at_once(self):
         """Picks left at the same moment are all kept, under the taste lock."""
@@ -136,6 +138,27 @@ class TheRun(Base):
         self.assertIn("the quiet one", spec.prompt)
         self.assertIn(spec.writable[0], spec.prompt)
         self.assertEqual(phases.REGISTRY.get("taste").cost_key, "taste")
+        for name in ("inbox.md", "about-me.md"):
+            self.assertTrue([d for d in spec.deny if d.startswith("Edit(") and d.endswith(f"/ideas/{name})")], name)
+
+    def test_a_section_written_while_an_action_ends(self):
+        """E33: Take it back on Keep never takes the new Taste section away, whose picks count as learned."""
+        self.pick()
+        learn.paste(self.ctx, "climbs", "Gemini")
+        point, = learn.waiting(self.ctx)
+        done = support.as_an_action_ends(lambda: learn.keep(self.ctx, point.id), lambda: self.run_with("- likes quiet\n")[1])
+        self.assertTrue(done.ok, done.note)
+        with self.assertRaises(journal.JournalError):
+            journal.take_back(self.ctx, journal.actions(self.ctx)[0].id)
+        self.assertEqual(about_me.section(files.read_text(self.about), "Taste"), "- likes quiet")
+
+    def test_a_settle_that_cannot_have_the_lock(self):
+        """The record says so, and the picks wait for the next run."""
+        self.pick()
+        with support.journal_held(self.ctx):
+            _spec, done = self.run_with("- a\n")
+        self.assertEqual((done.ok, done.note), (False, registry.BUSY))
+        self.assertEqual((files.read_text(self.about), len(self.tasks())), (ABOUT, 1))
 
     def test_the_notes_are_learned(self):
         """L011, L014."""
@@ -191,15 +214,14 @@ class TheRun(Base):
 
     def test_the_earlier_section_is_in_the_history(self):
         """The section as it was is committed before the new one replaces it."""
-        from thinkerer.store import history
+        support.git("init", "-q", cwd=self.root / "ideas")
         history.commit(self.ctx, "ideas", "start", [self.about])
         files.write_text(self.about, ABOUT.replace("- old", "- edited by hand"))
         self.pick()
         _spec, done = self.run_with("- a\n")
         self.assertTrue(done.ok)
-        if (self.root / "ideas" / ".git").exists():
-            got = support.git("log", "-p", "--", "about-me.md", cwd=self.root / "ideas")
-            self.assertIn("edited by hand", got.stdout)
+        got = support.git("log", "-p", "--", "about-me.md", cwd=self.root / "ideas")
+        self.assertIn("+- edited by hand", got.stdout)
 
 
 if __name__ == "__main__":

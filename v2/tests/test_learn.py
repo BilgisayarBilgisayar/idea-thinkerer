@@ -327,6 +327,14 @@ class Barred(Bed):
         self.assertEqual(self.collect(), 2)
         self.assertEqual(self.texts(), ["from the repository", "from the repository in Ubuntu"])
 
+    def test_a_strict_app_reached_by_a_link_into_a_repository(self):
+        """E83: the repository of the real place counts too."""
+        main = self.root / "work" / "main-repo"
+        (main / ".git").mkdir(parents=True)
+        (main / "sub" / "lab").mkdir(parents=True)
+        self.link(main / "sub" / "lab", self.root / "work" / "linked")
+        self.assertIn(main, learn._repositories(str(self.root / "work" / "linked")))
+
     def test_a_strict_app_that_is_a_worktree(self):
         """E83: a worktree shares the memory folder of the main repository."""
         main = self.root / "work" / "main-repo"
@@ -582,14 +590,65 @@ class KeepAndDelete(Bed):
         self.assertEqual(self.texts(), [])
 
     def test_its_folders_app_became_strict_before_keep(self):
-        """E83: nor one that came from the folder of an app that is strict now, whatever its words."""
+        """E83: nor one that came from a folder of an app that is strict now, its own, one below it or an old one with its
+        name, whatever its words. It is out of sight at once, and so is a point that names the app."""
         self.app("hush", "C:\\Work\\Quiet Lab")
         self.note_at("C:\\Work\\Quiet Lab")
-        self.assertEqual(self.collect(), 1)
+        self.note_at("C:\\Work\\Quiet Lab\\src", "prefers 10ms sampling")
+        self.memory("D--Old-hush", a=note("user", "likes dark charts"))
+        self.memory("C--Work-app", a=note("user", "climbs"))
+        self.assertEqual(self.collect(), 4)
+        learn.paste(self.ctx, "works on hush\nrows", "Gemini")
+        points = {p.text: p.id for p in learn.waiting(self.ctx)}
+        self.assertEqual(len(points), 6)
         apps.set_project_value(self.ctx, "hush", "privacy", "strict")
-        with self.assertRaisesRegex(ValueError, "private"):
-            learn.keep(self.ctx, learn.waiting(self.ctx)[0].id)
+        self.assertEqual(self.texts(), ["rows"])
+        for text in ("likes maps", "prefers 10ms sampling", "likes dark charts", "works on hush"):
+            for own in (None, text + " a lot"):
+                with self.subTest(text=text, own=own), self.assertRaisesRegex(ValueError, "private"):
+                    learn.keep(self.ctx, points[text], own)
         self.assertEqual(self.about(), "")
+        self.now += 60                                      # the next pass looks again, whatever the day says
+        self.assertEqual(self.collect(), 0)
+        self.assertEqual(self.texts(), ["climbs", "rows"])
+        kept = json.dumps(self.state("learn.json")) + json.dumps(self.state("learn_seen.json"))
+        for word in ("maps", "10ms", "dark charts", "hush", "quiet", *(learn._folder_hash(name) for name in (
+                activity.transcript_folder("C:\\Work\\Quiet Lab\\src"), "D--Old-hush"))):
+            self.assertNotIn(word, kept)
+
+    def test_a_deleted_note_taken_back_after_the_app_became_strict(self):
+        """E83: Take it back on Delete brings the point into the file, but it stays out of sight and can't be kept."""
+        self.app("hush", "C:\\Work\\Quiet Lab")
+        self.note_at("C:\\Work\\Quiet Lab\\src")
+        self.collect()
+        point = learn.waiting(self.ctx)[0]
+        learn.delete(self.ctx, point.id)
+        apps.set_project_value(self.ctx, "hush", "privacy", "strict")
+        self.again()
+        journal.take_back(self.ctx, journal.actions(self.ctx)[0].id)
+        self.assertEqual(len(self.state("learn.json")["waiting"]), 1)
+        self.assertEqual(self.texts(), [])
+        with self.assertRaisesRegex(ValueError, "private"):
+            learn.keep(self.ctx, point.id)
+
+    def test_nothing_is_shown_while_the_strict_apps_are_unknown(self):
+        """E83: with projects.toml broken; once it is right again the points are there."""
+        self.memory("C--Work-app", a=note("user", "climbs"))
+        self.collect()
+        learn.paste(self.ctx, "rows", "Gemini")
+        files.write_text(self.data / "projects.toml", "[projects")
+        self.assertEqual(self.texts(), [])
+        (self.data / "projects.toml").unlink()
+        self.assertEqual(self.texts(), ["climbs", "rows"])
+
+    def test_a_new_never_folder_takes_its_points_out_of_sight(self):
+        """E83: `[learn] never` as an app that turned strict."""
+        self.memory("C--Work-app", a=note("user", "climbs"))
+        self.collect()
+        self.ctx.config["learn"]["never"] = ["C:\\Work\\app"]
+        self.assertEqual(self.texts(), [])
+        self.collect()
+        self.assertEqual(self.state("learn.json")["waiting"], [])
 
     def test_change_takes_the_users_own_words(self):
         """E83: a path or a strict app's name may stand in the user's own words; an empty line may not; the words the
@@ -974,6 +1033,39 @@ class Weekly(Bed):
         for word in ("Old one", "Naming one", "quiet", "Night", "secretscreen"):
             self.assertNotIn(word, prompt)
         self.assertEqual(list(task.data["sums"]), ["demo"])
+
+    def test_a_purpose_or_a_screen_that_names_a_strict_app(self):
+        """E82: what another app is for isn't told when it names one, nor is a sum in the prompts of the other runs."""
+        self.app("quiet_lab", privacy="strict", title="Night Watch")
+        self.app("other")
+        self.use("demo")
+        self.use("other", "night-watch")
+        proposals = self.data / "projects" / "demo" / "proposals"
+        proposals.mkdir()
+        files.write_text(proposals / "demo.md", "# Demo\n\n## What it is\nShows the sensors of Night Watch.\n")
+        prompt = self.spec(self.tasks()[0]).prompt
+        self.assertIn("- demo (Demo)", prompt)
+        self.assertNotIn("sensors", prompt)
+        self.assertIn("demo (", learn.use_text(self.ctx))
+        self.assertNotIn("night-watch", learn.use_text(self.ctx))
+
+    def test_what_a_suggestion_rests_on_may_not_name_a_strict_app(self):
+        """E82: such a one is dropped, for an app's list and for the shelf."""
+        self.app("quiet_lab", privacy="strict", title="Night Watch")
+        self.use("demo")
+        task, = self.tasks()
+        rests = {"rests_on": "opened as often as Night Watch"}
+        self.assertTrue(self.settle(task, [{**self.row("Weeks"), **rests}, {**self.row("Months", None), **rests}]).ok)
+        self.assertEqual((suggestions.load(self.ctx, "demo"), shelf.offers(self.ctx)), ([], []))
+
+    def test_a_settle_that_cannot_have_the_lock(self):
+        """The record says so, and the run is still due; what it added is there once."""
+        self.use("demo")
+        task, = self.tasks()
+        for app in ("demo", None):
+            with support.journal_held(self.ctx):
+                got = self.settle(task, [self.row("Weeks", app)])
+            self.assertEqual((got.ok, got.note, len(self.tasks())), (False, registry.BUSY, 1))
 
     def test_an_app_that_became_strict_since_the_task_was_made(self):
         """A strict app is on neither side, by what is known when the prompt is made and when it is settled."""

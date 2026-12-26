@@ -9,6 +9,10 @@ change the file Take it back must find as it left it. A note's text never goes i
 Once a week, when a sum has changed, the run `learn` looks at the sums of the apps that aren't strict and offers
 suggestions (E82): for an app's own list, or for the shelf. It has no tools and answers with one `json` block; the
 program sets everything else, and drops what names a strict app.
+A waiting point of Claude's is shown only while the strict apps and `[learn] never` are as they were at the last look, and
+only from a folder that look could open (`_private`): an app that turns strict takes its points out of sight at once, and
+the next pass looks again. So a point needs to keep nothing about its folder but the hash of its name.
+`strict_said` is the one answer to whether a text names a strict app; every flow asks it.
 Lock order: the journal, then `learn`, then `about-me`.
 """
 from __future__ import annotations
@@ -34,7 +38,7 @@ from ..engine.decide import Task
 from ..engine.phases import RunResult, RunSetup, Settled
 from ..store import apps, files, history, ideas, journal, runs
 from . import about_me, rules, shelf, suggestions
-from .registry import Stage, StageKind, Thing
+from .registry import BUSY, Stage, StageKind, Thing
 
 if TYPE_CHECKING:
     from ..context import Context
@@ -50,6 +54,7 @@ SHARED_FOLDER = "CLAUDE_CODE_PROJECT_DIR_NAME"      # with it, every project's n
 LOG_BYTES, WEEKS, NAMES, MAX_STAY = 5 * 1024 * 1024, 26, 100, 600
 USE_NAMES, USE_CHARS = 20, 6000              # what a prompt gets: names of each kind an app, and characters in all
 GONE = "That point isn't waiting any more."
+PRIVATE = "It may be about a private app, so it isn't kept. You can delete it, and paste your own words instead."
 WEEK, YEAR = 7 * DAY, 365 * DAY
 SUGGESTED = 5                                # suggestions of one weekly run at most
 SUMS_CHARS, PURPOSE_CHARS, NOES_CHARS = 12_000, 300, 4000     # of its prompt
@@ -105,7 +110,7 @@ class _Bar:
     exact: set[str] = field(default_factory=set)         # barred names (small letters)
     words: set[str] = field(default_factory=set)         # barred wherever they stand in a name
     said: set[str] = field(default_factory=set)          # strict apps' names and titles, for a line of a note
-    apps: dict[str, set[str]] = field(default_factory=dict)      # the same, by app (small letters)
+    mark: str = ""                                       # one hash of what the strict apps and `[learn] never` bar
 
     def name(self, *given: str) -> None:
         for text in given:
@@ -156,11 +161,19 @@ def _above(place: str) -> set[Path]:
 
 
 def _repositories(place: str) -> list[Path]:
-    """The root of the git repository `place` is in, and a worktree's main one. Claude Code names the memory folder
-    after it, so it can be a strict app's folder with nothing of the app in its name. Only `.git` itself is looked at."""
+    """The root of the git repository `place` is in, as given and resolved, and a worktree's main one. Claude Code names
+    the memory folder after it, so it can be a strict app's folder with nothing of the app in its name. Only `.git`
+    itself is looked at."""
     folder = Path(place)
     if not folder.is_absolute():
         return []
+    forms = [folder]
+    with contextlib.suppress(OSError, ValueError, RuntimeError):
+        forms.append(folder.resolve())
+    return list(dict.fromkeys(root for form in forms for root in _repository(form)))
+
+
+def _repository(folder: Path) -> list[Path]:
     for here in (folder, *folder.parents):
         dotgit = here / ".git"
         try:
@@ -180,9 +193,15 @@ def _repositories(place: str) -> list[Path]:
     return []
 
 
-def _strict(ctx: Context) -> _Bar:
-    """The strict apps: what of theirs is never opened, and what a note may not say. `_Unknown` when the apps or
-    their folders can't all be known."""
+@dataclass(frozen=True)
+class _Strict:
+    name: str
+    said: set[str]                           # its name and titles
+    folders: list[str]                       # the user's
+
+
+def _strict_apps(ctx: Context) -> dict[str, _Strict]:
+    """The strict apps, by name in small letters; `_Unknown` when which they are can't be known."""
     if problem := apps.projects_problem(ctx):
         raise _Unknown(f"{problem} Which apps are private isn't known.")
     listed = {app.name.casefold(): app for app in apps.apps(ctx, sync=False)}
@@ -201,7 +220,7 @@ def _strict(ctx: Context) -> _Bar:
         raise _Unknown(f"The projects folder can't be listed ({type(err).__name__}).") from None
     if apps.projects_problem(ctx):                          # it broke while it was read
         raise _Unknown("projects.toml is being changed.")
-    bar = _Bar()
+    out = {}
     for low, name in names.items():
         if not rules.strict_app(ctx, name):
             continue
@@ -211,21 +230,52 @@ def _strict(ctx: Context) -> _Bar:
         said = [name, *(t for t in (app.title if app else None, record.get("title")) if isinstance(t, str))]
         given: list[Any] = [app.folder if app else None, record.get("folder"),
                             *((section[1].get("path"), section[1].get("folder")) if section else ())]
-        yours = [p for p in given if isinstance(p, str) and p.strip()]
-        for place in (*yours, str(ctx.copies / name), str(ctx.projects_dir / name)):
+        out[low] = _Strict(name, set(said), [p for p in given if isinstance(p, str) and p.strip()])
+    return out
+
+
+def _strict(ctx: Context) -> _Bar:
+    """The strict apps: what of theirs is never opened, and what a note may not say. `_Unknown` when the apps or
+    their folders can't all be known."""
+    bar = _Bar()
+    for app in _strict_apps(ctx).values():
+        for place in (*app.folders, str(ctx.copies / app.name), str(ctx.projects_dir / app.name)):
             bar.starts |= _spellings(place)
-        for place in yours:
+        for place in app.folders:
             for other in (*_above(place), *_repositories(place)):       # that folder alone, not what else is in it
                 bar.exact |= _spellings(other)
-        bar.said.update(said)
-        bar.apps[low] = set(said)
-        bar.name(*said)
+        bar.said |= app.said
+        bar.name(*app.said)
+    parts = (bar.starts, bar.exact, bar.words, bar.said, ctx.config["learn"]["never"])
+    bar.mark = _hash(json.dumps([sorted(part) for part in parts]))
     return bar
 
 
 def strict_names(ctx: Context) -> dict[str, set[str]]:
     """Each strict app (small letters) with its name and titles; ValueError when which apps are strict isn't known."""
-    return _strict(ctx).apps
+    return {low: app.said for low, app in _strict_apps(ctx).items()}
+
+
+def strict_named(ctx: Context, text: str) -> list[str]:
+    """The strict apps a text names, as `strict_said` finds them; ValueError when which apps are strict isn't known."""
+    return [app.name for app in _strict_apps(ctx).values() if _names(app.said, text)]
+
+
+def strict_said(ctx: Context) -> Callable[[str], bool]:
+    """Whether a text names a strict app, by name or title, in any form and without backticks. Every text does while
+    which apps are strict isn't known. They are looked up once, when the first text is asked about."""
+    known: list[str] | None = None
+
+    def says(text: str) -> bool:
+        nonlocal known
+        if known is None:
+            try:
+                known = sorted({word for words in strict_names(ctx).values() for word in words})
+            except _Unknown:
+                return True
+        return _names(known, text)
+
+    return says
 
 
 def _bar_the_rest(ctx: Context, bar: _Bar, home_folder: Path) -> None:
@@ -483,9 +533,14 @@ def _folder_hash(name: str) -> str:
     return _hash(name.casefold())
 
 
-def _private(bar: _Bar, point: dict[str, Any]) -> bool:
-    """Whether it names a strict app, or came from the very folder of one (as far as that is known without a look)."""
-    return _names(bar.said, point["text"]) or point["folder_hash"] in {_hash(x) for x in bar.starts | bar.exact}
+def _private(ctx: Context) -> Callable[[dict[str, Any]], bool]:
+    """Whether a waiting point may be a strict app's: it names one, or it came from a folder that the last look, under the
+    strict apps there are now, didn't find open. `_Unknown` when which apps are strict isn't known."""
+    bar = _strict(ctx)
+    state = _table(ctx, _seen_path(ctx), aside=False)
+    found = state.get("open") if state.get("bar") == bar.mark else None
+    open_folders = {x for x in found if isinstance(x, str)} if isinstance(found, list) else set()
+    return lambda p: _names(bar.said, p["text"]) or bool(p["folder_hash"] and p["folder_hash"] not in open_folders)
 
 
 def _section_marks(ctx: Context) -> set[str]:
@@ -495,10 +550,18 @@ def _section_marks(ctx: Context) -> set[str]:
 
 
 def waiting(ctx: Context) -> list[New]:
-    """What waits for Keep, Change or Delete."""
+    """What waits for Keep, Change or Delete; nothing that may be a strict app's, and nothing at all while which apps
+    are strict isn't known."""
+    points = _load(ctx)[0]
+    if not points:
+        return []
+    try:
+        private = _private(ctx)
+    except _Unknown:
+        return []
     there = _section_marks(ctx)
-    return [New(p["id"], p["text"], p["source"], p["at"]) for p in _load(ctx)[0]
-            if ideas.fingerprint(p["text"]) not in there]
+    return [New(p["id"], p["text"], p["source"], p["at"]) for p in points
+            if ideas.fingerprint(p["text"]) not in there and not private(p)]
 
 
 def _recent(last: Any, now: float) -> bool:
@@ -507,11 +570,15 @@ def _recent(last: Any, now: float) -> bool:
 
 
 def collect(ctx: Context, now: float, *, home: Path | None = None) -> int:
-    """Once a day, the lines of Claude Code's notes about the user that are new; how many. A point that came from a
-    folder which may not be opened now, or names a strict app now, is dropped."""
-    if not _on(ctx, "chats") or _recent(_table(ctx, _seen_path(ctx), aside=False).get("looked"), now):
+    """Once a day, and when the strict apps or `[learn] never` changed since, the lines of Claude Code's notes about the
+    user that are new; how many. A point that came from a folder which may not be opened now, or names a strict app now,
+    is dropped."""
+    if not _on(ctx, "chats"):
         return 0
+    state = _table(ctx, _seen_path(ctx), aside=False)
     try:
+        if _recent(state.get("looked"), now) and state.get("bar") == _strict(ctx).mark:
+            return 0
         bar, found, why = _look(ctx, home)
     except _Unknown:
         return 0
@@ -521,15 +588,16 @@ def collect(ctx: Context, now: float, *, home: Path | None = None) -> int:
     try:
         # the journal's lock: an action copies learn.json before and after, so nothing else may write it in between
         with ctx.lock("journal", timeout=journal.LOCK_TIMEOUT), ctx.lock("learn"):
-            return _merge(ctx, now, bar.said, open_folders, notes, looked=why is None)
+            return _merge(ctx, now, bar, open_folders, notes, looked=why is None)
     except files.Locked:
         return 0
 
 
-def _merge(ctx: Context, now: float, said: set[str], open_folders: set[str] | None,
+def _merge(ctx: Context, now: float, bar: _Bar, open_folders: set[str] | None,
            notes: list[tuple[str, str, str]], *, looked: bool) -> int:
     """Under the locks: drop what may no longer wait, add what is new, and remember what was seen."""
     points, deleted = _load(ctx, aside=True)
+    said = bar.said
     kept = [p for p in points if not _names(said, p["text"])
             and (not p["folder_hash"] or open_folders is None or p["folder_hash"] in open_folders)]
     dropped = {ideas.fingerprint(p["text"]) for p in points if p not in kept}
@@ -552,8 +620,10 @@ def _merge(ctx: Context, now: float, said: set[str], open_folders: set[str] | No
         seen[key] = mark
     if kept != points:
         _save(ctx, kept, deleted)
-    if looked or dropped:
-        files.write_json(_seen_path(ctx), {**state, "seen": seen, **({"looked": now} if looked else {})})
+    after = {**state, "seen": seen, **({"looked": now} if looked else {}),
+             **({"bar": bar.mark, "open": sorted(open_folders)} if open_folders is not None else {})}
+    if looked or after != state:
+        files.write_json(_seen_path(ctx), after)
     return new
 
 
@@ -615,7 +685,8 @@ def _own_words(text: str) -> str:
 
 
 def keep(ctx: Context, id: str, text: str | None = None) -> None:
-    """Put a waiting point into about-me.md, in the user's words when `text` is given. One action. about-me.md is
+    """Put a waiting point into about-me.md, in the user's words when `text` is given; one that may be a strict app's
+    can't be kept in any words, since those of the note may still be in them. One action. about-me.md is
     written first: after a crash in between, the point is in the section and isn't offered again."""
     own = None if text is None else _own_words(text)
     target = about_me.path(ctx)
@@ -623,8 +694,8 @@ def keep(ctx: Context, id: str, text: str | None = None) -> None:
         with ctx.lock("learn"):
             points, deleted = _load(ctx, aside=True)
             point = _find(points, id)
-            if own is None and _private(_strict(ctx), point):                   # strict since it was collected
-                raise ValueError("It is about a private app, so it isn't kept as it is. Change it or delete it.")
+            if _private(ctx)(point):                        # strict since it was collected
+                raise ValueError(PRIVATE)
             line = own or point["text"].rstrip()
             mark = ideas.fingerprint(line)
             if mark not in _section_marks(ctx):
@@ -792,9 +863,13 @@ def use_text(ctx: Context, *, app: str | None = None) -> str:
     """The sums for a prompt: of every app that isn't strict, or of `app` alone (a strict app's own runs)."""
     if not _on(ctx, "use"):
         return ""
-    names = [app] if app is not None else [a.name for a in apps.apps(ctx, sync=False)
-                                           if not rules.strict_app(ctx, a.name)]
-    return "\n\n".join(block for name in names if (block := _use_of(ctx, name)))[:USE_CHARS]
+    if app is not None:
+        return _use_of(ctx, app)[:USE_CHARS]
+    try:
+        found, said = _others(ctx)
+    except _Unknown:
+        return ""
+    return "\n\n".join(_sums(found, said, ctx).values())[:USE_CHARS]
 
 
 def _clean_lists(ctx: Context, now: float) -> None:
@@ -992,12 +1067,16 @@ def _settle(ctx: Context, task: Task, result: RunResult) -> Settled:
             suggestions.add(ctx, name, offered)
         except suggestions.Unreadable:
             unread += 1
+        except files.Locked:                                # what was added before stays, and isn't added twice
+            return Settled(False, BUSY)
     if shelved:
         try:
             with ctx.lock("journal", timeout=journal.LOCK_TIMEOUT):
                 added = shelf.add(ctx, shelved, shelf.BY_CLAUDE)
         except ideas.IdeaError as err:
             return Settled(False, str(err))
+        except files.Locked:
+            return Settled(False, BUSY)
         if added:
             history.commit(ctx, "ideas", "Ideas for the shelf from your apps' use", [shelf.path(ctx)])
     with ctx.lock("learn"):

@@ -679,7 +679,6 @@ What SPEC and the recipe left open, or what this brief changes in them. Please l
 
 - **The web step that records an edit of an idea (its journal action):** `ideas\wishes\<key>.json` and `ideas\wishes\<key>\` are among its paths, or Take it back brings back the line without its answers (step 109).
 - **Step 70 (Do it now):** on an idea that still needs its guesses the button starts `wishes`, not `propose`. A hold on `propose:*` should say whether it holds the guesses too.
-- **The group check of G5:** the guesses don't see what is attached to an idea, so a point can ask what an attachment answers. Is naming the files in `guess.md` enough?
 - **The web step with the play button (65 or 70):** taking back a play *message* that has its answer already removes both from the conversation and leaves the points it settled, without a button to take those back. It should take the answer's action back too, or refuse.
 - **The group check of G5, on step 110:** `known.json` is one file for all ideas, so Take it back on an answer is refused once an answer about another idea has been recorded (`change_answer` still works). Good enough?
 - **Step 42 (the plan and what follows), safety:** work is built only while its proposal says APPROVED, and never for an app whose `app.json` still has `approving`. An app built here that has neither a folder nor a copy yet gives `code_folder` nothing to start a later change from: say where that code is.
@@ -770,3 +769,20 @@ The checks are `G5-check-A.md`, `G5-check-B.md` and `G5-check-C.md`, with the an
 - **Step 45, safety:** a shared start is dropped when the app's privacy changed while it ran (`bases.step_base`). Its test for a build step presses Strict while the first run works.
 - **Step 55:** it clears `refresh_copy`; a Strict on that is finished by a second press marks the copy again.
 - **Step 85, safety:** `V1.projects()` counts a project as strict when any of its work is, so `strict` can be used as it is. Looking through the copies for data stays that step's own.
+
+**Steps 35, 109, 110, 37, 111 and 112** (part A):
+
+- **Every text that leaves for a prompt, a notification or a file all runs read** is asked of `learn.strict_said(ctx)`: does it name a strict app, by name or title, in any form, without backticks. While that isn't known, every text does.
+- **Every settle that writes a file the journal follows** takes the journal's lock first; when it can't have it, it returns `registry.BUSY`, a failed try.
+- **Step 35, `note_decisions`:** a change from REVISE to anything but PROPOSED that no button of the user's wrote is set to PROPOSED, and the user is asked again; a word typed by hand too.
+- **Step 35, decisions for `learned.md`:** left out are those whose proposal is gone or whose words name a strict app. A run about a strict idea isn't asked for any.
+- **Step 36:** which strict apps a new app's proposal names is asked of `learn.strict_named`, so an app known by its `rules.json` alone counts.
+- **Step 37, `shelf.add`:** a line that is written up already, by its idea's line or its title, isn't added; an offer of Claude's that names a strict app is dropped.
+- **Step 109:** a guess also gets the names of the attached files with the user's notes on them.
+- **Step 110:** a play that comes back after Just write it takes nothing in, and says so.
+- **Step 111:** a point of an app that turned strict is out of sight, and can't be kept in any words, from that moment on; it is dropped at the next pass, which looks again whatever the day says.
+
+**For later steps:**
+
+- **Step 65 (an idea's page):** its questions are `wishes.asked(wishes.for_user(ctx, key))`, never of `load`.
+- **Any later flow** with a settle: the journal's lock and `BUSY`, as above; any later text for a prompt or a notification: `strict_said`.

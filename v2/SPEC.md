@@ -231,7 +231,7 @@ sections, and a merge says every clash, connections included.
 | `ideas\known.json` | `{kind: [the last 20: right or not, idea, date]}` over a fixed closed list of non-3.3 kinds (E78) | flows.wishes |
 | `projects\<name>\suggestions.json` | `[{id, text, source, now, later, dearer, rests_on, state, reason, at}]`; `at` is when it was offered, for a no when it was said (E82, E84) | flows.suggestions |
 | `projects\<name>\use.json` | the weekly sum of the app's use log: validated slug screens/buttons, counts, minutes; no raw timestamps or event lines (E81) | flows.learn |
-| `state\learn.json`, `state\learn_seen.json` | `learn.json`: `{waiting: [{id, text, source, at, folder_hash}], deleted: [fingerprint]}` (points waiting for Keep/Change/Delete; no chat text); `learn_seen.json`: `{looked, summed, seen: {note: fingerprint}}` (when the notes were looked at, and when the use logs were summed) kept separate so daily collection doesn't break Take it back on Keep/Delete (E83) | flows.learn |
+| `state\learn.json`, `state\learn_seen.json` | `learn.json`: `{waiting: [{id, text, source, at, folder_hash}], deleted: [fingerprint]}` (points waiting for Keep/Change/Delete; no chat text); `learn_seen.json`: `{looked, summed, seen: {note: fingerprint}, bar, open}` (when the notes were looked at, and when the use logs were summed; `bar`: one hash of what the strict apps and `[learn] never` bar, `open`: the hashes of the folders that look could open, so a point of an app that turned strict is out of sight at once) kept separate so daily collection doesn't break Take it back on Keep/Delete (E83) | flows.learn |
 | `state\approval.json` | an approval into an existing app that isn't finished yet (3.3); not there otherwise | flows.approval |
 | `state\stash\<run_id>\` | untracked covered files temporarily stashed outside `cwd`/`add_dirs` during a terminal run, restored on end or crash recovery and skipped by `copy-data` (section 13) | flows.build |
 | Work item files of the recipe | `steps\acceptance\` with `MANIFEST.json`, `.tries\`, `catches.json`, `process.json`, and `item.json`'s `family`, `estimate`, `stop_at`, `owed` and `unchecked` (5.11) | flows.build, flows.check |
@@ -330,9 +330,9 @@ v1 split each of these three ways, across lab.py, idle_runner.py and webui.py.
 |---|---|---|
 | `registry.py` | The `Flow` protocol and the list of flows (section 7) | 200 |
 | `proposal.py` | Propose, revise, the shelf and the weekly suggestion run (D2, E30), approve (3.3), reject, ask for changes, learning from decisions | 750 |
-| `wishes.py` | What the user wants from an idea: the guesses, the open points, the pretend user and its hits, playing the app in words, and the final-check pretend-user runner called by `build.py` (5.14) | 650 |
-| `learn.py` | The sums of the use logs and the weekly run on them; the notes the AIs keep about the user, collected without a model, and Keep, Change and Delete (5.14) | 400 |
-| `suggestions.py` | An app's list of suggestions: where they come from, when they are shown, yes and no (5.14) | 300 |
+| `wishes.py` | What the user wants from an idea: the guesses, the open points, the pretend user and its hits, playing the app in words, and the final-check pretend-user runner called by `build.py` (5.14) | 990 |
+| `learn.py` | The sums of the use logs and the weekly run on them; the notes the AIs keep about the user, collected without a model, and Keep, Change and Delete (5.14) | 1120 |
+| `suggestions.py` | An app's list of suggestions: where they come from, when they are shown, yes and no (5.14) | 330 |
 | `build.py` | A work item's phases from form to report, as `Phase` entries | 1,100 |
 | `gates.py`, `checks.py`, `acceptance.py` | Beside `build.py`: an app's gates and how they are judged (E60, E46); who checks, the plan, brief, group and final checks with their fixes, owed checks (E19, E38, E51, E52); acceptance tests from writing to sealing (E45, E86) | 350, 600, 300 |
 | `form.py` | What an app becomes (page, Windows program, Android app) and its build environment | 350 |
@@ -346,10 +346,10 @@ v1 split each of these three ways, across lab.py, idle_runner.py and webui.py.
 | `manual.py`, `taste.py` | The manual of an app; folding picks into the Taste section | 350, 200 |
 | `reply.py` | The reply run (5.6) | 400 |
 | `investigate.py` | Stuck steps, `INVESTIGATE.md`, "Calls I made" and "Reverse this" (D7) | 350 |
-| `rules.py` | Rules per app and per work: commands, internet, sites, tools, never-read, privacy and the user's own words, per work and per app; the rules in prompts | 700 |
-| `reads.py` | Which files a run may read: deny rules, data files, the folders of a reply, and the last look at a run before it starts | 350 |
-| `rule_card.py`, `privacy.py` | A rule change to press Apply on, from the conversation or a message (E31); the switches on About (E36, E41) | 260, 220 |
-| `shelf.py`, `about_me.py`, `pictures.py` | The shelf (E30); the sections of `about-me.md`; the names of the drawings a cover can show | 220, 90, 60 |
+| `rules.py` | Rules per app and per work: commands, internet, sites, tools, never-read, privacy and the user's own words, per work and per app; the rules in prompts | 600 |
+| `reads.py` | Which files a run may read: deny rules, data files, the folders of a reply, and the last look at a run before it starts | 930 |
+| `rule_card.py`, `privacy.py` | A rule change to press Apply on, from the conversation or a message (E31); the switches on About (E36, E41) | 370, 440 |
+| `shelf.py`, `about_me.py`, `pictures.py` | The shelf (E30); the sections of `about-me.md`; the names of the drawings a cover can show | 340, 120, 40 |
 | `trials.py` | Trials: the record, building both ways, the comparison, Mad Scientist (5.13) | 500 |
 | `intake.py` | "Add a folder" (D16): name, checks, copy first, then `projects.toml` | 400 |
 | `costs.py` | API-price cost of runs and chats, per app and per week, never opening strict folders | 400 |
@@ -878,7 +878,8 @@ RECIPE 20.7 and 20.8 say what happens and why. Here is how the app does it.
 Propose this on (proposals about an existing app go straight to `propose`, since the app already exists):
 - **`guess`**: `[wishes] guesses` (5) short, one-turn (no-tool) runs of the fast model (following `propose`'s player choice; strict-marked ideas
   stay on Claude), each with the idea, `about-me.md`, `learned.md` and the sums of **non-strict** apps' use (`use.json`), and none with another's
-  answer. A run of the strong model then lines them up into points tagged with a kind from a fixed closed list (`looks`, `layout`, `flow`,
+  answer. Each also gets the names of the files attached to the idea, with the user's notes on them, never the files; nothing of it when one names a
+  strict app. A run of the strong model then lines them up into points tagged with a kind from a fixed closed list (`looks`, `layout`, `flow`,
   `timing`, `wording`, `defaults`, `scope`, `data_shape`, plus 3.3 kinds `money`, `privacy`, `deleting`, `installing`, `reach`, `irreversible`):
   settled, open, or had by only one (kept in `wishes\<key>.json`'s `suggestions`, seeded into `projects\<name>\suggestions.json` at approval).
 - **`pretend`**: one fast-model run answers the open points, each with `sure` (yes or no) and what it rests on. The answer is stored before the

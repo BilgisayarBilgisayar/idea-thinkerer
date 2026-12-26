@@ -4,14 +4,16 @@ import support  # noqa: F401
 
 import json
 import unittest
+from dataclasses import replace
 from unittest import mock
 
 from thinkerer import config
 from thinkerer.context import Context
 from thinkerer.engine import claude, phases
+from thinkerer.engine.decide import Task
 from thinkerer.engine.phases import RunResult
-from thinkerer.flows import needs, pictures, proposal, registry, rules
-from thinkerer.store import apps, files, ideas, runs
+from thinkerer.flows import approval, needs, pictures, proposal, registry, rules
+from thinkerer.store import apps, files, ideas, journal, runs
 
 NOW = support.NOW
 PIANO = "A piano practice app"
@@ -106,6 +108,25 @@ class Next(Base):
         self.assertEqual(self.tasks(), [])
         self.assertEqual(proposal.link_found(self.ctx), 1)
         self.assertIn(line, ideas.links(self.ctx))
+
+
+    def test_a_name_windows_keeps_for_a_device(self):
+        """I009: no file can be called con.md, so such an idea gets a number and can be written up."""
+        for word in ("Con", "nul", "COM1", "Lpt9"):
+            with self.subTest(word):
+                self.inbox(f"{word}: a conference planner")
+                task, = self.tasks()
+                self.assertEqual(task.data["file"], f"{word.lower()}-2.md")
+                self.assertIn(task.data["file"], self.spec(task).prompt)
+
+    def test_an_audit_setup_is_not_revised_here(self):
+        """Q045: an audit setup the user sent back is the audits'."""
+        self.inbox()
+        path = self.root / "ideas" / "proposals" / "a.md"
+        files.write_text(path, text("x", status="REVISE", extra="Kind: audit setup"))
+        self.assertEqual(self.tasks(), [])
+        files.write_text(path, text("x", status="REVISE"))
+        self.assertEqual([t.kind for t in self.tasks()], ["revise"])
 
 
 class Run(Base):
@@ -234,7 +255,109 @@ class Decisions(Base):
         self.assertNotIn("secret.md", prompt.lower())
 
 
+    def quiet_lab(self):
+        self.app("quiet_lab", privacy="strict")
+        apps.save_app(self.ctx, {"name": "quiet_lab", "title": "Night Watch", "kind": "your_folder"})
+
+    def test_a_decision_that_names_a_strict_app(self):
+        """I009: by name or title, in any form, in any of its words, whether it is about a new app or an app."""
+        self.quiet_lab()
+        self.decide("open-one")
+        folder = self.root / "ideas" / "proposals"
+        for name, words in (("by-title", "Like the night  WATCH."), ("by-name", "It reads quiet-lab's list.")):
+            self.decide(name)
+            files.write_text(folder / f"{name}.md", text("x", status="REJECTED", title="Plain") + words)
+        self.decide("in-demo", app="demo")
+        files.write_text(self.root / "projects" / "demo" / "proposals" / "in-demo.md",
+                         text("x", status="REJECTED") + "For Night Watch too.")
+        self.decide("quiet-lab-helper")
+        block, clause = proposal._decisions_block(self.ctx)
+        self.assertIn("open-one.md", block)
+        self.assertTrue(clause)
+        for name in ("by-title", "by-name", "in-demo", "helper"):
+            self.assertNotIn(name, block)
+        files.write_text(self.root / "ideas" / "learned.md", "- by-title.md and open-one.md: no\n")
+        proposal._mark_learned(self.ctx)
+        self.assertEqual({n for n, learned in self.learned().items() if learned}, {"open-one.md"})
+
+    def test_a_strict_ideas_run_is_not_asked_for_decisions(self):
+        """M1: it reads a strict app's records, and learned.md goes to every run; the next ordinary run is asked."""
+        with mock.patch.object(proposal, "_pending", return_value=[
+                ({"proposal": "a.md", "title": "A", "from": "PROPOSED", "to": "APPROVED", "at": NOW},
+                 ideas.parse_proposal("a.md", text(PIANO)), text(PIANO))]):
+            for privacy, told in (("strict", False), ("normal", True)):
+                task = Task("propose", PIANO, 1.0, privacy=privacy)
+                block, clause = proposal._decisions_block(self.ctx, task)
+                self.assertEqual(("a.md" in block, "learned.md" in clause), (told, told), privacy)
+            task, = [t for t in self.tasks() if t.kind == "propose"]
+            for privacy, told in (("strict", False), ("normal", True)):
+                asked = proposal._prompt(self.ctx, replace(task, privacy=privacy))
+                self.assertEqual("record the user's recent decisions" in asked, told, privacy)
+
+    def test_a_decision_whose_proposal_is_gone(self):
+        """I009: nothing says whose it was, so no run is asked to record it, this one or a later one."""
+        self.decide("secret-export", app="quiet", strict=True)
+        (self.root / "projects" / "quiet" / "proposals" / "secret-export.md").unlink()
+        self.decide("mine")
+        (self.root / "ideas" / "proposals" / "mine.md").unlink()
+        for line in (PIANO, TUNER):
+            task = next(t for t in self.tasks() if t.data["line"] == line)
+            prompt = self.spec(task).prompt.lower()
+            for word in ("secret-export", "mine.md", "append to `learned.md`"):
+                self.assertNotIn(word, prompt)
+            self.written(task)
+            self.assertTrue(self.settle(task).ok)
+        self.assertFalse((self.root / "ideas" / "learned.md").exists())
+
+    def test_decisions_wait_while_the_strict_apps_are_unknown(self):
+        """I009: with projects.toml broken none is recorded or marked; once it is right again they are."""
+        self.decide("zeta")
+        files.write_text(self.root / "ideas" / "learned.md", "- zeta.md: too big\n")
+        files.write_text(self.root / "projects.toml", "[projects")
+        self.assertEqual(proposal._decisions_block(self.ctx), ("", ""))
+        proposal._mark_learned(self.ctx)
+        self.assertEqual(self.learned(), {"zeta.md": False})
+        files.write_text(self.root / "projects.toml", "")
+        self.assertIn("zeta.md", proposal._decisions_block(self.ctx)[0])
+
+    def test_a_longer_name_is_another_file(self):
+        """I009: `zeta.md-old` in learned.md doesn't say that zeta.md was learned."""
+        self.decide("zeta")
+        files.write_text(self.root / "ideas" / "learned.md", "- zeta.md-old: x\n")
+        proposal._mark_learned(self.ctx)
+        self.assertEqual(self.learned(), {"zeta.md": False})
+
+
 class Settling(Base):
+    def test_a_link_made_while_a_button_ends_is_not_taken_back(self):
+        """E33: what a run's settle and the upkeep write can't get into the copy an action of the user's compares."""
+        for how in ("settle", "upkeep"):
+            with self.subTest(how):
+                (self.root / "ideas" / "inbox.json").unlink(missing_ok=True)
+                self.inbox(TUNER, PIANO)
+                files.write_text(self.root / "ideas" / "proposals" / "piano.md", text(PIANO, title=f"Piano {how}"))
+                self.assertEqual(proposal.link_found(self.ctx), 1)
+                task, = self.tasks()
+                self.written(task, title="Tuner")
+                other = (lambda: self.settle(task).ok) if how == "settle" else (lambda: proposal.link_found(self.ctx))
+                self.assertTrue(support.as_an_action_ends(lambda: proposal.approve(self.ctx, "piano"), other))
+                with self.assertRaisesRegex(journal.JournalError, "inbox.json"):
+                    journal.take_back(self.ctx, journal.actions(self.ctx)[0].id)
+                self.assertIn(TUNER, ideas.links(self.ctx))
+                (self.root / "ideas" / "proposals" / task.data["file"]).unlink()
+
+    def test_a_settle_that_cannot_have_the_lock_loses_nothing(self):
+        """E33: the record says so, and the next upkeep links the proposal the run wrote."""
+        task, = self.tasks()
+        self.written(task)
+        with support.journal_held(self.ctx):
+            got = self.settle(task)
+            self.assertEqual((got.ok, got.note), (False, registry.BUSY))
+            self.assertEqual(proposal.link_found(self.ctx), 0)
+        self.assertEqual(ideas.links(self.ctx), {})
+        self.assertEqual(self.tasks()[0].data["line"], TUNER)           # it isn't written up again
+        self.assertEqual(proposal.link_found(self.ctx), 1)
+
     def test_history_in_both_repositories(self):
         """I002: an app's proposal is committed in projects, the link in ideas."""
         self.app("demo")
@@ -337,14 +460,80 @@ class OnlyTheUserDecides(Base):
         self.assertEqual(ideas.find_proposal(self.ctx, "a-piano-practice-app").status, "APPROVED")
 
     def test_which_changes_are_decisions(self):
-        """I008: from PROPOSED, REJECTED or APPROVED; not a first sight, not from REVISE."""
+        """I008: from PROPOSED, REJECTED or APPROVED; not a first sight, not from REVISE: that is asked again."""
         path = self.root / "ideas" / "proposals" / "a.md"
         for status, expected in (("APPROVED", 0), ("REJECTED", 1), ("APPROVED", 2), ("REVISE", 3),
                                  ("REJECTED", 3), ("APPROVED", 4)):
             files.write_text(path, text("x", status=status))
             proposal.note_decisions(self.ctx)
             self.assertEqual(len(self.decisions()), expected, status)
-            self.assertEqual(ideas.load_seen(self.ctx)["a.md"]["status"], status)
+            self.assertEqual(ideas.load_seen(self.ctx)["a.md"]["status"], "PROPOSED" if expected == 3
+                             and status == "REJECTED" else status)
+
+    def sent_back(self):
+        """A waiting proposal the user sent back with the button, and its revision's run started."""
+        path = self.root / "ideas" / "proposals" / "a.md"
+        files.write_text(path, text(PIANO))
+        self.upkeep()
+        proposal.ask_changes(self.ctx, "a", "make it simpler")
+        task = next(t for t in self.tasks() if t.kind == "revise")
+        phases.build_spec(self.ctx, phases.REGISTRY.get("revise"), task, failures=0)
+        self.assertEqual(ideas.load_seen(self.ctx)["a.md"]["status"], "REVISE")
+        return path
+
+    def test_a_word_a_dead_revision_left_is_not_the_users(self):
+        """I008: whatever the run wrote over REVISE before it died, the user is asked again and nothing is decided."""
+        support.git("init", "-q", cwd=self.root / "ideas")
+        for status in ("REJECTED", "APPROVED", "DONE", ""):
+            with self.subTest(status):
+                for path in (*self.ctx.state.glob("*.json"), self.root / "ideas" / "inbox.json"):
+                    path.unlink(missing_ok=True)
+                path = self.sent_back()
+                files.write_text(path, text(PIANO, status=status))
+                self.upkeep()
+                self.assertEqual(ideas.find_proposal(self.ctx, "a").status, "PROPOSED")
+                thing, = proposal.FLOW.things(self.ctx)
+                self.assertEqual(proposal.FLOW.stage(self.ctx, thing).waits_for, "user")
+                self.assertEqual(self.decisions(), [("PROPOSED", "REVISE")])
+                self.assertEqual(apps.apps(self.ctx, sync=False), [])
+                self.assertEqual(support.git("status", "--porcelain", "--", "proposals", cwd=self.root / "ideas").stdout, "")
+
+    def test_a_word_that_could_not_be_set_back_yet(self):
+        """I008: while the journal is held the proposal stays as it is, and the next pass sets it back."""
+        path = self.sent_back()
+        files.write_text(path, text(PIANO, status="REJECTED"))
+        with support.journal_held(self.ctx):
+            proposal.note_decisions(self.ctx)
+        self.assertEqual(ideas.load_seen(self.ctx)["a.md"]["status"], "REVISE")
+        proposal.note_decisions(self.ctx)
+        self.assertEqual(ideas.find_proposal(self.ctx, "a").status, "PROPOSED")
+
+    def test_a_button_after_a_revise_that_was_taken_back(self):
+        """I008: the last pass saw REVISE, but a button wrote what stands there now, so it is the user's."""
+        self.sent_back()
+        journal.take_back(self.ctx, journal.actions(self.ctx)[0].id)
+        proposal.reject(self.ctx, "a", note="no")
+        self.upkeep()
+        self.assertEqual(ideas.find_proposal(self.ctx, "a").status, "REJECTED")
+        journal.take_back(self.ctx, journal.actions(self.ctx)[0].id)
+        seen = ideas.load_seen(self.ctx)
+        ideas.save_seen(self.ctx, {**seen, "a.md": {"status": "REVISE", "since": NOW}})
+        name = proposal.approve(self.ctx, "a")
+        self.upkeep()
+        found = ideas.find_proposal(self.ctx, "a")
+        self.assertEqual((found.app, found.status), (name, "APPROVED"))
+
+    def test_an_approval_that_is_not_finished_stays_one(self):
+        """I008: an approval cut short once its copies were made left no journal; it is finished, not asked again."""
+        self.sent_back()
+        journal.take_back(self.ctx, journal.actions(self.ctx)[0].id)
+        with mock.patch.object(approval.ideas, "link", side_effect=OSError("the power went")), \
+                self.assertRaises(approval.SettingUp):
+            proposal.approve(self.ctx, "a")
+        self.upkeep()
+        found = ideas.find_proposal(self.ctx, "a")
+        self.assertEqual((found.app is not None, found.status), (True, "APPROVED"))
+        self.assertTrue((self.root / "projects" / found.app / "work" / "a" / "item.json").exists())
 
     def test_a_wrong_inbox_line_is_set_right(self):
         """I009: the settled file names the task's line, in the template's form; the run's other lines stay."""
@@ -393,6 +582,32 @@ class OnlyTheUserDecides(Base):
         self.assertIn("Open thing", told["Open thing"])
         self.assertNotIn("Secret", str(told))
 
+    def test_a_strict_apps_name_or_title_in_any_form_stays_out_of_notifications(self):
+        """E32: no backticks are needed, it holds for an app's proposal too, and for all while the apps are unknown."""
+        self.app("quiet_lab", privacy="strict")
+        apps.save_app(self.ctx, {"name": "quiet_lab", "title": "Night Watch", "kind": "your_folder"})
+        self.app("demo")
+        folder = self.root / "ideas" / "proposals"
+        files.write_text(folder / "a.md", text("x", title="Night  watch dashboard"))
+        files.write_text(folder / "b.md", text("Read quiet-lab's list", title="Canary"))
+        files.write_text(folder / "c.md", text("y", title="Open thing"))
+        theirs = self.root / "projects" / "demo" / "proposals"
+        theirs.mkdir()
+        files.write_text(theirs / "d.md", text("z", title="Like Quiet Lab"))
+        told = str([(w.title, w.text) for w in needs.for_notify(self.ctx, [proposal.FLOW])]).lower()
+        self.assertIn("open thing", told)
+        for word in ("night", "canary", "quiet"):
+            self.assertNotIn(word, told)
+        files.write_text(self.root / "projects.toml", "[projects")
+        self.assertNotIn("open thing", str(needs.for_notify(self.ctx, [proposal.FLOW])).lower())
+
+    def test_an_idea_that_names_a_strict_app_without_backticks_is_a_strict_task(self):
+        """E32: the task of a new proposal and of a revision."""
+        self.app("quiet", privacy="strict")
+        self.inbox("A page for Quiet")
+        files.write_text(self.root / "ideas" / "proposals" / "a.md", text("x", status="REVISE") + "Like Quiet.")
+        self.assertEqual([(t.kind, t.privacy) for t in self.tasks()], [("revise", "strict"), ("propose", "strict")])
+
 
 class Stages(Base):
     def test_stages_by_status(self):
@@ -407,6 +622,14 @@ class Stages(Base):
         found = {t.key: proposal.FLOW.stage(self.ctx, t) for t in proposal.FLOW.things(self.ctx)}
         self.assertEqual({k: s.name for k, s in found.items()}, {"a": "proposal", "b": "app", "c": "done"})
         self.assertEqual((found["a"].link, found["a"].since), ("/idea/a#decide", 0.0))
+
+    def test_the_link_of_an_idea_in_quotes(self):
+        """I010: the field gives such a line back without its quotes; the link still leads to the idea."""
+        line = '"Quiet" mode'
+        self.inbox(line)
+        files.write_text(self.root / "ideas" / "proposals" / "a.md", text(line))
+        thing, = proposal.FLOW.things(self.ctx)
+        self.assertEqual(thing.idea, ideas.idea_key(line))
 
     def test_an_apps_link(self):
         """I010: the link of a proposal about an app."""

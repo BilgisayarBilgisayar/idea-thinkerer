@@ -12,7 +12,7 @@ from thinkerer.context import Context
 from thinkerer.engine import phases, queue
 from thinkerer.engine.phases import RunResult
 from thinkerer.flows import registry, shelf
-from thinkerer.store import files, ideas, journal, runs, state
+from thinkerer.store import apps, files, ideas, journal, runs, state
 
 NOW = support.NOW
 WEEK = 7 * 86400
@@ -178,6 +178,14 @@ class Moving(Base):
         self.inbox()
         self.assertEqual(shelf.add(self.ctx, ["A walk map"], "Claude"), 0)
 
+    def test_what_is_written_up_is_not_offered_again(self):
+        """E30: a proposal's idea, by its line or its title, also when the line has left the inbox."""
+        for folder, line, title in ((self.root / "ideas" / "proposals", "A tea timer", "Kettle"),
+                                    (self.root / "projects" / "demo" / "proposals", "Week view", "Weeks")):
+            files.write_text(folder / f"{title.lower()}.md", f'# {title}\nStatus: APPROVED\nInbox line: "{line}"\n')
+        self.assertEqual(shelf.add(self.ctx, ["a tea timer.", "Kettle", "week view", "WEEKS", "New"], "Claude"), 1)
+        self.assertEqual(self.lines()[-1], "New")
+
     def test_a_broken_taken_off_list_is_kept_aside(self):
         path = self.root / "state" / "shelf.json"
         files.write_text(path, "{")
@@ -251,6 +259,39 @@ class TheRun(Base):
         self.assertEqual(spec.kind, "suggest")
         self.assertIn(spec.writable[0], spec.prompt)
         self.assertNotIn("{{", spec.prompt)
+        for name in ("inbox.md", "about-me.md", "shelf.md"):
+            self.assertTrue([d for d in spec.deny if d.startswith("Edit(") and d.endswith(f"/ideas/{name})")], name)
+
+    def test_nothing_that_names_a_strict_app(self):
+        """E32: by name or title, in any form; and nothing at all while which apps are strict isn't known."""
+        apps.save_app(self.ctx, {"name": "quiet_lab", "title": "Night Watch", "kind": "built_here"})
+        files.write_text(self.root / "projects.toml", "[projects.quiet_lab]\nprivacy = \"strict\"\n")
+        body = "- A page for quiet-lab\n- Like the night  WATCH\n- Plain\n"
+        self.run_with(body)
+        self.assertEqual(self.lines(), ["Plain"])
+        self.now += 8 * 86400
+        files.write_text(self.root / "projects.toml", "[projects")
+        self.assertFalse(self.run_with("- Other\n")[1].ok)
+        self.assertEqual(self.lines(), ["Plain"])
+
+    def test_ideas_added_while_an_action_ends(self):
+        """E33: Take it back on Take off never takes the run's new line away."""
+        shelf.add(self.ctx, ["Old one"], "Claude")
+        task = self.task()
+        done = support.as_an_action_ends(lambda: shelf.take_off(self.ctx, "Old one"),
+                                         lambda: self.run_with("- Brand new\n", task=task)[1])
+        self.assertTrue(done.ok)
+        with self.assertRaises(journal.JournalError):
+            journal.take_back(self.ctx, journal.actions(self.ctx)[0].id)
+        self.assertEqual(self.lines(), ["Brand new"])
+
+    def test_a_settle_that_cannot_have_the_lock(self):
+        """The record says so, and the run is still due."""
+        task = self.task()
+        with support.journal_held(self.ctx):
+            _spec, done = self.run_with("- One\n", task=task)
+        self.assertEqual((done.ok, done.note, self.lines()), (False, registry.BUSY, []))
+        self.assertEqual(len(self.tasks()), 1)
 
     def test_three_at_most(self):
         _spec, done = self.run_with("Here:\n- One\n- Two\n- Three\n- Four\n")

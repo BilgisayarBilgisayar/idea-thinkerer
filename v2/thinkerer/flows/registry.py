@@ -48,6 +48,8 @@ NOT_FLOWS: Mapping[str, str] = {
     "rules": "what the runs may do; the other flows ask it",
     "suggestions": "a list the other flows fill; shown on pages, never a stage",
 }
+# a settle that couldn't have the journal's lock in time: the run is done again
+BUSY = "something you did was still being written, so nothing was taken from the run; its answer is in its log"
 _NAMED = ("/idea", "/app")            # pages that are one thing's: they need its name in the path
 _LINK = re.compile(r"(?P<path>[^?#]*)(?:\?tab=(?P<tab>[^#]*))?(?:#(?P<anchor>[A-Za-z0-9_-]+))?")
 _PLACEHOLDER = re.compile(r"\{(\w+)\}")

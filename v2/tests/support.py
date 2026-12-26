@@ -10,8 +10,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
+from unittest import mock
 
 TESTS = Path(__file__).resolve().parent
 CODE = TESTS.parent                 # v2\
@@ -22,6 +24,7 @@ if str(CODE) not in sys.path:
 
 from thinkerer.engine import notify  # noqa: E402
 from thinkerer.flows import learn  # noqa: E402
+from thinkerer.store import journal  # noqa: E402
 
 NOW = 1_800_000_000.0               # a fixed moment, for clocks in tests
 
@@ -77,6 +80,32 @@ def git(*args: str, cwd: Path = REPO) -> subprocess.CompletedProcess | None:
                               encoding="utf-8", errors="replace", timeout=60)
     except (OSError, subprocess.SubprocessError):
         return None
+
+
+def as_an_action_ends(act, other):
+    """`act()` makes one journal action; `other()` starts right after its body, before the journal looks at what the action
+    left. What `other` gave, once both have ended."""
+    got = []
+    real = journal._record_after
+    thread = threading.Thread(target=lambda: got.append(other()))
+
+    def record(*args):
+        if not thread.ident:
+            thread.start()
+            thread.join(1.0)                    # one that waits for the journal's lock is still there after it
+        real(*args)
+
+    with mock.patch.object(journal, "_record_after", record):
+        act()
+    thread.join()
+    return got[0]
+
+
+@contextlib.contextmanager
+def journal_held(ctx):
+    """Somebody else holds the journal's lock, and nobody waits long for it."""
+    with mock.patch.object(journal, "LOCK_TIMEOUT", 0.05), ctx.lock("journal"):
+        yield
 
 
 def in_repository() -> bool:

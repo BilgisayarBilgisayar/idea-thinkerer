@@ -184,6 +184,22 @@ class TurnedStrict(Bed):
             self.yes(self.named)
         self.assertEqual((self.bytes_of(), self.messages()), (kept, sent))
 
+    def test_a_yes_while_the_app_turns_strict(self):
+        """E84: it is looked at again inside the action: no message goes and the suggestion isn't marked."""
+        rules_file = self.root / "projects" / "other" / "rules.json"
+        kept_rules = rules_file.read_bytes()
+        rules_file.unlink()
+        kept, sent = self.bytes_of(), self.messages()
+        real = suggestions.reply.send
+
+        def send(*args, **kwargs):                          # the first look is over, the action hasn't begun
+            files.write_bytes(rules_file, kept_rules)
+            return real(*args, **kwargs)
+
+        with mock.patch.object(suggestions.reply, "send", send), self.assertRaisesRegex(ValueError, suggestions.NOT_OPEN):
+            self.yes(self.named)
+        self.assertEqual((self.bytes_of(), self.messages()), (kept, sent))
+
     def test_the_next_add_drops_the_open_ones(self):
         """E82: a yes and a no stay, so a no is still never offered again."""
         self.add(found("A new one"))

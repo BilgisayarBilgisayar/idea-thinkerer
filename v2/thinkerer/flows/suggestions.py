@@ -276,7 +276,8 @@ def _answered(ctx: Context, app: str, id: str, state: str, *, was: str = "open",
 def yes(ctx: Context, app: str, id: str, **as_a_message: Any) -> int:
     """The user's yes: its text is their message to the app, sent as any other (`reply.send` with what the page gives a
     message: `wish`, `paths`, `task`), and it is marked inside that action, before the page's `wish`, so two presses
-    give one message and Take it back opens it again. The message's seq; ValueError when it isn't open."""
+    give one message and Take it back opens it again. The message's seq; ValueError when it isn't open. Whether it names
+    an app that is strict now is looked at again inside the action."""
     name = _listed(ctx, app)
     if name is None:
         raise ValueError(NOT_OPEN)
@@ -290,6 +291,8 @@ def yes(ctx: Context, app: str, id: str, **as_a_message: Any) -> int:
 
     def mark(act: journal.Action) -> None:
         nonlocal marked
+        if _withdrawn(_open(_read(ctx, name), id), _other_strict(ctx, name)):
+            raise ValueError(NOT_OPEN)
         _answered(ctx, name, id, "yes")
         marked = True
         if wish is not None:

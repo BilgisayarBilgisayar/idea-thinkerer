@@ -220,8 +220,10 @@ def send(ctx: Context, owner: lanes.Owner, text: str, *, wish: Callable[[journal
 
 def _idea_line(ctx: Context, key: str) -> tuple[str | None, ideas.Proposal | None]:
     """(the idea's line, its proposal), each None when there is none."""
-    proposal = next((p for p in ideas.load_proposals(ctx) if p.inbox_line and ideas.idea_key(p.inbox_line) == key), None)
     line = next((x for x in ideas.load_inbox(ctx) if ideas.idea_key(x) == key), None)
+    bare = line.strip('"') if line is not None else ""      # as the proposal's field gives a line in quotes back
+    proposal = next((p for p in ideas.load_proposals(ctx)
+                     if p.inbox_line and (ideas.idea_key(p.inbox_line) == key or p.inbox_line == bare)), None)
     return line or (proposal.inbox_line if proposal is not None else None), proposal
 
 
@@ -719,6 +721,8 @@ class Replies:
     stages: Mapping[str, StageKind] = field(default_factory=lambda: {"reply_asks": APP_STAGE})
 
     def things(self, ctx: Context) -> Iterable[Thing]:
+        from . import learn                 # it imports suggestions, which imports this module
+        private = learn.strict_said(ctx)
         for key, entry in lanes.entries(ctx).items():
             owner = lanes.owner_from_key(key)
             if owner is None or entry["asks"] is None:
@@ -726,7 +730,10 @@ class Replies:
             asked = next((e for e in reversed(_talk(ctx, owner))
                           if e.get("kind") == "reply" and e.get("in_reply_to") == entry["seq"]), None)
             at = None if asked is None else asked.get("at")
-            yield _Asking(key, _title(ctx, owner), owner.app, idea=owner.idea,
+            title = _title(ctx, owner)
+            line = _idea_line(ctx, owner.idea)[0] if owner.idea is not None else None
+            yield _Asking(key, title, owner.app, idea=owner.idea,
+                          private=private(f"{title}\n{line or ''}\n{entry['asks']}"),
                           seq=entry["seq"] if asked is None else asked["seq"],
                           since=float(at) if isinstance(at, (int, float)) and 0 < at <= runs.LATEST else entry["at"],
                           question=" ".join(entry["asks"].split()))

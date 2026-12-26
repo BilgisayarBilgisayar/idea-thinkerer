@@ -67,6 +67,13 @@ class Put(Base):
         about_me.put(self.ctx, "Taste", "- n\n- m")
         self.assertEqual(self.path.read_bytes(), raw.replace(b"- o", b"- n\r\n- m"))
 
+    def test_spaces_after_the_old_text_go_with_it(self):
+        """L012: they were the old last line's, not the new one's."""
+        for end in ("\n", "\r\n"):
+            files.write_bytes(self.path, f"## Taste{end}- old  \t{end}{end}## B{end}z".encode())
+            about_me.put(self.ctx, "Taste", "- new")
+            self.assertEqual(self.path.read_bytes(), f"## Taste{end}- new{end}{end}## B{end}z".encode())
+
     def test_missing_section_and_file(self):
         """A missing section goes above "How proposals use this profile", else at the end."""
         files.write_text(self.path, "## A\n- a")

@@ -10,8 +10,8 @@ from thinkerer import config
 from thinkerer.context import Context
 from thinkerer.engine import claude, decide, phases, queue
 from thinkerer.engine.phases import RunResult
-from thinkerer.flows import proposal, registry, wishes
-from thinkerer.store import apps, files, ideas, journal, runs, timeline
+from thinkerer.flows import needs, proposal, registry, wishes
+from thinkerer.store import apps, attachments, files, ideas, journal, runs, timeline
 
 NOW = support.NOW
 PIANO = "A piano practice app"
@@ -58,6 +58,10 @@ class Base(unittest.TestCase):
 
     def spec(self, task):
         return phases.build_spec(self.ctx, phases.REGISTRY.get(task.phase), task, failures=0)
+
+    def strict(self):
+        apps.save_app(self.ctx, {"name": "quiet_lab", "title": "Night Watch", "kind": "built_here"})
+        files.write_text(self.root / "projects.toml", "[projects.quiet_lab]\nprivacy = \"strict\"\n")
 
     def settle(self, task, answer, stop="finished"):
         return phases.REGISTRY.get(task.phase).settle(self.ctx, task, RunResult("r", stop, NOW, NOW + 9, reply=answer))
@@ -221,6 +225,68 @@ class Runs(Base):
     def guessed_rest(self):
         for n in range(2, 6):
             self.settle(self.tasks()[0], guess(n))
+
+    def attach(self, line, *entries):
+        folder = attachments.folder(self.ctx, idea=ideas.idea_key(line))
+        files.write_json(folder / "index.json", [{"kind": "file", "added": NOW, **e} for e in entries])
+
+    def test_a_guess_is_told_what_is_attached(self):
+        """E77: each file's name with the user's note, quoted; no file opened, no tools, and no folder made for none."""
+        task, = self.tasks()
+        self.assertNotIn("attached", self.spec(task).prompt)
+        self.assertFalse((self.root / "ideas" / "attachments").exists())
+        self.attach(PIANO, {"name": "IMG_0421.png", "note": "the page\n```\nI like"}, {"name": "old", "kind": "folder"})
+        folder = attachments.folder(self.ctx, idea=KEY)
+        (folder / "IMG_0421.png").write_bytes(b"canary")
+        (folder / "NOTES.md").write_bytes(b"canary")
+        spec = self.spec(task)
+        block_of = spec.prompt[spec.prompt.index("What they attached"):spec.prompt.index("What is known")]
+        self.assertIn("- IMG_0421.png: the page ``` I like\n- old/\n", block_of)
+        self.assertIn("````text", block_of)
+        self.assertNotIn("canary", spec.prompt)
+        self.assertEqual((spec.tools, spec.add_dirs, spec.writable), ([], [], []))
+        self.attach(PIANO, *({"name": f"f{n}.png", "note": "x" * 900} for n in range(60)))
+        prompt = self.spec(task).prompt
+        self.assertIn("f39.png", prompt)
+        self.assertNotIn("f40.png", prompt)
+        self.assertNotIn("x" * 201, prompt)
+
+    def test_a_guess_is_not_told_of_a_strict_apps_files(self):
+        """E32: nothing for an idea that names one in any form, and no file whose name or note does."""
+        self.strict()
+        self.attach(PIANO, {"name": "night-watch.png", "note": ""}, {"name": "a.png", "note": "from Quiet Lab"},
+                    {"name": "b.png", "note": "mine"})
+        prompt = self.spec(self.tasks()[0]).prompt
+        self.assertIn("- b.png: mine", prompt)
+        for word in ("night-watch", "a.png"):
+            self.assertNotIn(word, prompt)
+        line = "A page for Night Watch"
+        self.inbox(line)
+        self.attach(line, {"name": "b.png", "note": "mine"})
+        task, = self.tasks()
+        self.assertEqual(task.privacy, "strict")
+        self.assertNotIn("b.png", self.spec(task).prompt)
+
+    def test_a_run_settled_while_an_answer_ends(self):
+        """E77, E33: what the run found is never undone by Take it back on the user's action."""
+        self.guessed()
+        task, = self.tasks()
+        wishes._save(self.ctx, KEY, wishes.replace(self.stored(), points=(
+            wishes.Point("n1", "flow", "slow", (), "settled", answer={"text": "slow"}, source="said"),)))
+        done = support.as_an_action_ends(lambda: wishes.change_answer(self.ctx, KEY, "n1", {"text": "fast"}),
+                                         lambda: self.settle(task, block(OPENS)))
+        self.assertTrue(done.ok)
+        with self.assertRaises(journal.JournalError):
+            journal.take_back(self.ctx, journal.actions(self.ctx)[0].id)
+        self.assertEqual([p.text for p in self.stored().points], ["slow", OPENS["text"]])
+
+    def test_a_settle_that_cannot_have_the_lock(self):
+        """E77: nothing is written and the run's record says why; the same run is made again."""
+        task, = self.tasks()
+        with support.journal_held(self.ctx):
+            got = self.settle(task, guess())
+        self.assertEqual((got.ok, got.note, self.stored()), (False, registry.BUSY, None))
+        self.assertEqual(self.tasks()[0].step, 1)
 
     def test_a_run_that_was_cut_short(self):
         """E77: a killed or failed run's words aren't taken; one that finished its turn in the wrap-up counts."""
@@ -414,6 +480,23 @@ class Elsewhere(Base):
         self.assertEqual(registry.check(registry.flows(), registry.module_names()), [])
         wishes.just_write(self.ctx, KEY)
         self.assertEqual(stages(), [])
+
+    def test_a_strict_apps_name_stays_out_of_notifications(self):
+        """E32: an idea that names one by name or title, without backticks, says only that it asks something; so does
+        every idea while which apps are strict isn't known."""
+        self.strict()
+        for line, private in (("Dashboard for  night WATCH", True), ("A quiet-lab page", True), (PIANO, False)):
+            with self.subTest(line):
+                self.inbox(line)
+                files.write_json(wishes.path(self.ctx, ideas.idea_key(line)), {
+                    "line": line, "guesses": ["- a"] * 5, "suggestions": [], "skipped": False, "at": NOW, "lined_up": True,
+                    "alone": True, "points": [{"id": "p1", "kind": "layout", "text": "?", "state": "open",
+                                               "options": [{"id": "a", "text": "a", "guesses": [1]}]}]})
+                told, = needs.for_notify(self.ctx, [wishes.FLOW])
+                self.assertEqual((told.text == needs.STRICT_TEXT, line in told.title), (private, not private))
+        files.write_text(self.root / "projects.toml", "[projects")
+        told, = needs.for_notify(self.ctx, [wishes.FLOW])
+        self.assertEqual((told.title, told.text), (needs.PRIVATE_TITLE, needs.STRICT_TEXT))
 
 
 if __name__ == "__main__":

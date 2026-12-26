@@ -3,7 +3,7 @@
 Someone wrote down this idea for an app:
 
 {{line}}
-
+{{attached}}
 ## What is known about them
 
 {{context}}

@@ -95,9 +95,11 @@ class Base(unittest.TestCase):
 class Knowing(Base):
     def test_the_file(self):
         """E78: the last 20 of a kind are kept, only the guessable kinds; a broken file is set aside and knows nothing."""
-        self.known(layout=right(*[True] * 30) + [{"right": "yes"}, 5], money=right(True))
+        self.known(layout=right(*[True] * 30) + [{"right": "yes"}, 5, {"right": True, "idea": "i", "at": True}],
+                   money=right(True))
         found = wishes.load_known(self.ctx)
         self.assertEqual((list(found), len(found["layout"])), (["layout"], wishes.KEPT))
+        self.assertNotIn(True, [e["at"] is True for e in found["layout"]])
         for broken in ("{", "[]"):
             files.write_text(self.root / "ideas" / "known.json", broken)
             self.assertEqual(wishes.load_known(self.ctx), {})
@@ -150,6 +152,9 @@ class Pretending(Base):
         self.assertEqual(self.tasks(), [])
         thing, = wishes.FLOW.things(self.ctx)
         self.assertIn("7 questions", wishes.FLOW.stage(self.ctx, thing).ask)
+        asked = wishes.asked(wishes.for_user(self.ctx, KEY))            # what the page shows is what Needs you counts
+        self.assertEqual([p.text for p in asked], ["money 8?", *(f"looks {n}?" for n in range(6))])
+        self.assertEqual(wishes.asked(self.stored()), [])
         first = ids["looks 0?"]
         wishes.answer(self.ctx, KEY, {first: {"option": "a"}})
         self.assertEqual([p.source for p in self.stored().points[6:8]], ["decided", "decided"])
@@ -173,6 +178,17 @@ class Pretending(Base):
         other = ideas.idea_key(TUNER)
         theirs = self.pretended(key=other)
         wishes.answer(self.ctx, other, {theirs["money 2?"]: {"option": "a"}})
+        journal.take_back(self.ctx, journal.action_of(self.ctx, seq, idea=KEY).id)
+        self.assertEqual(wishes.load_known(self.ctx), {})
+
+    def test_you_decide_leaves_the_others_to_take_back(self):
+        """E78: "You decide" on a point the pretend user answered records nothing, so known.json isn't in its action."""
+        ids = self.pretended()
+        seq = wishes.answer(self.ctx, KEY, {ids["layout 0?"]: {"option": "a"}})
+        self.inbox(PIANO, TUNER)
+        other = ideas.idea_key(TUNER)
+        theirs = self.pretended(key=other)
+        wishes.answer(self.ctx, other, {theirs["layout 0?"]: {"option": "decide"}})
         journal.take_back(self.ctx, journal.action_of(self.ctx, seq, idea=KEY).id)
         self.assertEqual(wishes.load_known(self.ctx), {})
 
@@ -306,6 +322,55 @@ class Playing(Base):
         last = self.played("I press play", ORDINARY)
         self.assertEqual((last["outcome"], "way" in last), ("confirm", False))
         self.assertIsNone(self.stored())
+
+    def test_an_idea_in_quotes_with_a_proposal_is_not_played(self):
+        """E80: the proposal's field gives such a line back without its quotes; the link counts too."""
+        line = '"Quiet" mode'
+        self.inbox(line)
+        owner = lanes.Owner(idea=ideas.idea_key(line))
+        self.assertTrue(wishes._playable(self.ctx, owner))
+        proposal_file = self.root / "ideas" / "proposals" / "quiet.md"
+        files.write_text(proposal_file, f'# Q\nStatus: PROPOSED\nInbox line: "{line}"\n')
+        self.assertFalse(wishes._playable(self.ctx, owner))
+        self.assertEqual(reply._idea_line(self.ctx, owner.idea)[1].name, "quiet.md")
+        proposal_file.unlink()
+        ideas.link(self.ctx, line, proposal="quiet.md")
+        self.assertFalse(wishes._playable(self.ctx, owner))
+
+    def test_just_write_it_during_a_play(self):
+        """E80: nothing is taken from a play that comes back after it, so it can still be taken back; the answer says so."""
+        self.pretended()
+        before = wishes.path(self.ctx, KEY).read_bytes()
+        wishes.play(self.ctx, KEY, "I open it", spawn=lambda command: None)
+        seq = wishes.just_write(self.ctx, KEY)
+        kept = wishes.path(self.ctx, KEY).read_bytes()
+        reply.run(self.ctx, KEY, trigger.Hooks(),
+                  self.world("What you see: A list.\nAnswers:\n- p1: a\nNoted:\n- flow: one page\n"), lane_wait=0.0)
+        last = self.talk()[-1]
+        self.assertEqual(last["way"], "play")
+        self.assertIn("nothing was taken", last["text"])
+        self.assertNotIn("Taken as", last["text"])
+        self.assertEqual(wishes.path(self.ctx, KEY).read_bytes(), kept)
+        journal.take_back(self.ctx, journal.action_of(self.ctx, seq, idea=KEY).id)
+        self.assertEqual(wishes.path(self.ctx, KEY).read_bytes(), before)
+
+    def test_a_play_that_changes_nothing_leaves_the_others_to_take_back(self):
+        """E80: a reply with nothing taken in doesn't name the idea's file in its action."""
+        ids = self.pretended()
+        seq = wishes.answer(self.ctx, KEY, {ids["money 2?"]: {"option": "a"}})
+        self.played("I open it")
+        journal.take_back(self.ctx, journal.action_of(self.ctx, seq, idea=KEY).id)
+        self.assertEqual(self.point(ids["money 2?"]).state, "open")
+
+    def test_a_play_is_shown_what_the_user_is_asked(self):
+        """E80: with the pretend user given up, the points over the cap are decided in the prompt as on the page."""
+        ids = self.lined_up(*["looks"] * 9)
+        self.use_up()
+        self.played("I open it", f"What you see: a\nAnswers:\n- {ids['looks 8?']}: b\n")
+        prompt = self.specs[-1].prompt
+        listed = prompt[prompt.index("looks 7?"):]
+        self.assertEqual((prompt.count("answered: "), listed.count("answered: ")), (2, 2))
+        self.assertNotIn("Taken as", self.talk()[-1]["text"])
 
     def test_a_reply_without_what_you_see_gives_the_note(self):
         """E80: one try, as any reply."""
