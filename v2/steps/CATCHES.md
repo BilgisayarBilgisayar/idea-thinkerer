@@ -199,6 +199,43 @@ G2 fix review on, planning, checking and fixing run on Opus.
 | 2026-12-26 | 72 | A form outside the page kept its words after they were sent, and a new page didn't start at its top | Claude (Sonnet, the step) | conductor (reading) | both changed; tests |
 | 2026-12-26 | 77 | (safety) A run changes the map while you write in "The map as text": Save would have put the whole old text back without a word | Claude (Opus 5.6, brief S2) and its sealed test | the builder's report (its doubts) | the first press says that it changed and sends nothing; for every form of every page |
 | 2026-12-26 | 78 | A mouse let go outside the map left the part stuck to the pointer; beside an open part the place you are at shrank to nothing on a narrow window | Claude (Sonnet, the step) | conductor (real Edge, pictures) | both changed; a page test |
+| 2026-12-26 | 35 | (safety) What you decided about a proposal that names a strict app went into `learned.md` and later prompts | Claude (Sonnet, the step) | Gemini (group check) | such decisions stay out, also when it can't be told; tests |
+| 2026-12-26 | 35 | (safety) A revision that wrote `Status: REJECTED` and then crashed rejected your proposal without a word | Claude (Sonnet, the step) | Gemini (group check) | only your own word decides; tests |
+| 2026-12-26 | 35 | An idea whose short name is one Windows keeps (`con`) crashed every pass | Claude (Sonnet, the step) | Gemini (group check) | another file name; a test |
+| 2026-12-26 | 109 | (safety) The notification about an idea that waits for answers named a strict app | Claude (Sonnet, the step) | Gemini (group check) | general words; tests |
+| 2026-12-26 | 109 | (safety) The guesses' settle wrote the file of an idea without the journal's lock, so Take it back could lose it | Claude (Sonnet, the step) | Gemini (group check) | the lock; a test |
+| 2026-12-26 | 110 | After the pretend user gave up, Needs you sent you to questions that the page didn't show | Claude (Sonnet, the step) | Gemini (group check) | they are shown; a test |
+| 2026-12-26 | 37 | (safety) The weekly ideas and the taste run wrote `shelf.md` and `about-me.md` without the journal's lock | Claude (Sonnet, the step) | Gemini (group check) | the lock; tests |
+| 2026-12-26 | 111 | (safety) Notes that waited for your yes stayed, and could be kept, up to a day after their app became strict | Claude (Sonnet, the step) | Gemini (group check) | asked at the moment of showing and keeping; tests |
+| 2026-12-26 | 35 | (safety) A proposal that names a strict app in its title counted as not private | Claude (Sonnet, the step) | Gemini (group check) | titles count; a test |
+| 2026-12-26 | 35, 110, 37, 112 | Rules that no test held: 7 taken out by the check, all tests stayed green | Claude (Sonnet, the step) | Gemini (group check) | a test for each |
+| 2026-12-26 | 110 | A play reply still on its way after "Just write it" wrote its points, and Take it back failed | Claude (Sonnet, the step) | Gemini (group check) | nothing is written then; a test |
+| 2026-12-26 | 110 | Play it in words found no proposal for an idea line in quotes | Claude (Sonnet, the step) | Gemini (group check) | the saved link is asked; a test |
+| 2026-12-26 | 37 | An idea already proposed could be offered again in the same words | Claude (Sonnet, the step) | Gemini (group check) | proposals count too; a test |
+| 2026-12-26 | 81 | (safety) A phone's file named as the PC's own but for capitals (`PC-1.jsonl`) was written over, its events lost | Claude (Sonnet, the step) | Gemini (group check) | it is named as a problem and nothing is sent; tests, and the block's three texts |
+| 2026-12-26 | 40 | (safety) With a `work` link that leads nowhere, Strict off said normal while the app still counted as strict | Claude (Sonnet, the step) | Gemini (group check) | both ask the same function; a test |
+| 2026-12-26 | 40 | (safety) A run could miss the stop file: right before its prompt, or when it ended within two seconds | Claude (Sonnet, the step) | Gemini (group check) | looked for at both moments; tests in both families |
+| 2026-12-26 | 39 | (safety) The last look before a run missed the never-read files of single works, and links in a strict app's records | Claude (Sonnet, the step) | Gemini (group check) | the rules and the look come from the same function; tests |
+| 2026-12-26 | 39 | (safety) The last look didn't compare commands and sites with the rules of now | Claude (Sonnet, the step) | Gemini (group check) | `rules.beyond`; tests |
+| 2026-12-26 | 39 | The last look refused every idea run about a strict app because of the program's own conversation files | Claude (Sonnet, the step) | Gemini (group check) | known by their place; a test |
+| 2026-12-26 | 40 | (safety) Strict on that failed halfway couldn't be finished: a second press did nothing | Claude (Sonnet, the step) | Gemini (group check) | the history's word comes last, and a press before it does the whole again; tests |
+| 2026-12-26 | 40 | (safety) Strict for one work made the whole app strict and left the runs on its other work going | Claude (Sonnet, the step) | Gemini (group check) | all are stopped; a test |
+| 2026-12-26 | 39 | The wait of a refused task was named wrongly, and a no for every run was asked task by task | Claude (Opus 5.6, the conductor's addition) | Gemini (group check) | its own kind of no; tests |
+| 2026-12-26 | 40 | Two presses at once wrote two entries; two changes that forbid nothing stopped runs | Claude (Sonnet, the step) | Gemini (group check) | looked at again under the lock; tests |
+| 2026-12-26 | 36 | A power cut while a proposal about an existing app was approved left half of it for good | Claude (Sonnet, the step) | Gemini (group check) | `state\approval.json`, finished by the next pass; tests |
+| 2026-12-26 | 36 | Two protections (a file named only in the note, a file in a git folder) had no test | Claude (Sonnet, the step) | Gemini (group check) | two tests |
+| 2026-12-26 | 83 | The reader of v1's data called two kinds of strict projects normal | Claude (Sonnet, step S1) | Gemini (group check) | spaces, and the rules of the work, count; tests |
+| 2026-12-26 | 49 | The audits of a whole app were forgotten when its part was `.` | Claude (Sonnet, step S1) | Gemini (group check) | a test case |
+| 2026-12-26 | 72 | (safety) A text with Windows' line ends was put back to the old one when the page was drawn again, and Save kept that | Claude (Sonnet, step S2) | Gemini (group check) | compared as the browser gives it; a page test in Edge |
+| 2026-12-26 | 72 | (safety) A choice list without a value of its own didn't notice that somebody else had changed it | Claude (Sonnet, step S2) | Gemini (group check) | what the box shows is remembered; tests |
+| 2026-12-26 | 77 | After a move on the map the page asked again and drew old text over what was just saved | Claude (Sonnet, step S2) | Gemini (group check) | the page is told of the move; tests |
+| 2026-12-26 | 62 | An app that was still being approved had a page before its files were complete | Claude (Sonnet, step S2) | Gemini (group check) | the idea keeps its page until then; a test |
+| 2026-12-26 | 62 | A link inside `static\` led out of it; three protections of the server had no test | Claude (Sonnet, step S2) | Gemini (group check) | a 404; tests for all |
+| 2026-12-26 | 78 | No test held that a saved place like `1e999` is ignored | Claude (Sonnet, step S2) | Gemini (group check) | a test |
+| 2026-12-26 | 39, 45 | (safety) Found while the fix was reviewed: a shared start saved just as Strict was pressed stayed; a Gemini run could be given a link out of its folders | Claude (Sonnet, the step; Opus 5.6, the fix) | the fixer's and the conductor's doubts | both closed, with tests; Claude Code's own rule about links was tried out |
+| 2026-12-26 | 78 | A test in real Edge failed now and then: it measured the left edge of a card that grows a little in the hand, whenever Edge draws a frame | Claude (Sonnet, step S2) | conductor (the suite on part B alone, twice) | it measures the middle; the failure can be made on purpose |
+| 2026-12-26 | 36 | (safety) A new app that names a strict app came out as not private when that app's `app.json` was broken | Claude (Sonnet, the step) | the fixer's doubt, in the group fix | one function for the question; a test |
+| 2026-12-26 | 35 | (safety) A run that reads a strict app's records was also asked to write into `learned.md`, which every run reads | Claude (Sonnet, the step) | the fixer's doubt, in the group fix | it isn't asked; the permission itself goes to the fix check |
 
 The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
 
@@ -212,3 +249,17 @@ The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
   write, clocks against file times. The first three were already silent questions when G2's brief was written
   without them; the last became a gate (RECIPE 17, version 1.1).
 - **Each family's record:** Claude (Sonnet) built G1–G2; Gemini checked. Nothing yet to compare.
+
+## Summary after G5 (2026-12-26)
+
+Counted by a program over the lines above: 229, of them 89 about safety.
+
+- **What catches things:** the group check 83 lines, doubts in the builders' and fixers' own reports 58, the conductor's reading 29, the brief check 27, trying the
+  acceptance tests on a throwaway version 13, gates and own tests 7, real checks 4, the rest 8. For safety the doubts come first (35 lines), then the group check (25) and
+  the brief check (15). So the question "what are you unsure about?" is the cheapest safety check there is.
+- **What found little:** the privacy scan, the size gate and the type check since G3. They cost no tokens, so they stay.
+- **What got through to the user, or into use:** nothing. v2 hasn't run on real data. The real check R1 found two safety faults that nothing before it could see.
+- **Kinds that repeat:** an app's privacy that is asked in more than one way; a write without the lock that Take it back needs; something stopped halfway; links and
+  Windows' names. The first two can become gates (P40).
+- **Each family's record:** nearly all of v2 is built by Claude, so there is nothing to compare for building. Gemini wrote 11 of the mistakes, all in checks of briefs and documents; its
+  checks of code had no false alarm in G4 and G5.

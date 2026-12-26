@@ -60,6 +60,8 @@ quota or a wasted try), *low* (friction).
 | P36 | 2026-12-26 | X1 | The trial's row named what is compared, but not from which difference on the recipe would change, as RECIPE 20.2 asks | Judged as "can't tell"; X3's numbers are written down before its first step | 1 | low (a trial that can't be decided) | Yes: a trial without a number in "what would change the recipe" doesn't start |
 | P37 | 2026-12-26 | G5's group fix | The 5-hour window stood at 90% when the fix was to start, with 36 minutes to go | The conductor waited for the reset with a timer and did the logs and trial X1 meanwhile, so that no fixer is cut off halfway | 1 | low | Yes: the app does it already (`decide.py`) |
 | P38 | 2026-12-26 | G6's split | Step 46 was to build "audits catch-up", which needs a module of steps 58 and 59, two groups later | Moved to step 59, where it joins the build as a phase | 2 (P31) | medium (a step that can't be finished) | Yes, proposed for the next recipe version: a plan's step names the modules it needs, and a program checks that an earlier step makes each |
+| P39 | 2026-12-26 | G5's group fix | A test failed once in a full run. The conductor called it unsteady, found a likely cause (a busy PC) and fixed that; the fix passed every try, and the next full run failed in the same place | Recorded the values, found the real cause in the page's styles, and made the failure happen on purpose, before and after the fix | 1 (an unsteady test of step 111 is close) | medium (a wrong fix looks like a right one) | Half: a program can list each test that failed once and passed later. The rule would be for whoever fixes it: an unsteady failure counts as explained only when it can be made to happen |
+| P40 | 2026-12-26 | G5's group check | Two musts and three relatives were one mistake: a run's settle wrote a file the journal follows without the journal's lock. Three more were another: a text left for a prompt or a notification without being asked whether it names a strict app | One function for the second (`learn.strict_said`), and the lock in every settle | 2 (G2's musts had locks too) | high (safety, and later flows can do it again) | Yes, both: while the tests run, a write to a file the journal follows without its lock fails; and every thing that Needs you or a notification shows says where its `private` comes from |
 
 ## 2. What each part earns
 
@@ -92,7 +94,10 @@ What each part of the pipeline caught, per group. A part that catches nothing fo
 | Trial of the acceptance tests on a throwaway version, before the check (20.5), G5 | 1, ten files | 9 things (P32) | the first time before the check |
 | Brief check (Gemini), G5 | 1 | 9 lines in CATCHES, 5 of them about safety; no question for the user | the brief was 650 lines for ten steps |
 | Conductor's review of G5's brief check, with the same trial | 1 | 4 lines in CATCHES, all about safety; 3 in what the check had added or passed | each new test was seen to fail with its part taken out (9 of 9) |
-| Group check (Gemini), G5 with S1 and S2 | 1, in three parts side by side | 19 must (15 safety), 19 should, 12 nit; no question for the user | the steps built beside G5 had fewer: 81 one must, 72 two, 77 one, the other five none. False alarms: counted after the fix |
+| Group check (Gemini), G5 with S1 and S2 | 1, in three parts side by side | 19 must (15 safety), 19 should, 12 nit; no question for the user | the steps built beside G5 had fewer: 81 one must, 72 two, 77 one, the other five none. No must or should was a false alarm (one half of a should, and three nits, were no problem) |
+| Group fix, G5, in three parts side by side (Opus, effort high) | 1 | all 38 fixed, each with a test that fails without it; part A found six more places with the same mistakes on the way | tokens as reported: A 122,358 (63 tool calls, 26.4 min), B 336,105 (95, 27.5 min), C 287,419 (50, 19.9 min) |
+| Doubts of G5's fixers about safety, settled by the conductor | 8 | 4 real, fixed with 7 tests; for one, what Claude Code does with a link was tried out | P27 |
+| Conductor's own run of the suite on each part alone, in a throwaway checkout | 7 | 1 unsteady test of step 78, in real Edge (in CATCHES) | the conductor's first explanation, a busy PC, was wrong, though its fix passed every try. The next full run showed it. The cause was found by making the failure happen on purpose |
 
 ## 3. When the user was needed
 
@@ -199,6 +204,7 @@ boundary):
 | 2026-12-26 18:30 (step 39 being built) | 66% | 45% | since 17:31: the end of step 112, step 38, the merge of `v2-side`, most of step 39, and another chat |
 | 2026-12-26 19:30 (step 40 being built) | 83% | 48% | since 18:30: the end of step 39 with its fix, most of step 40, answers to the user, and another chat |
 | 2026-12-26 20:30 (before G5's group fix) | 90% | 49% | since 19:30: the end of step 40, the merge of `v2-web`, and the start of this session |
+| 2026-12-26 21:45 (G5's group fix done, part A under review) | 28% (new window since 21:10) | 54% | since 20:30: trial X1, the program for X3, G6's split, and the group fix with its review: about 5% of the week |
 
 The G3 group fix took about 5% of the week and 34% of a 5-hour window, for 7 must and 11 should.
 
