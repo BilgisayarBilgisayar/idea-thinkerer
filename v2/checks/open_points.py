@@ -7,10 +7,14 @@ It lists every must and should without an answer, every must a fix check insists
 user without the user's words after it. A check it can't read this way is listed too, so a new form never hides a finding.
 
 The forms it knows, which every check since G2 has:
-- a finding: `### M1. ...`, `- **M1 ...` or `### NF1 [must, ...] ...`, its weight from its own brackets or from the heading above it;
+- a finding: `### M1. ...`, `- **M1 ...`, `1. M1 ...`, `**M1 and M2:** ...`, `### NF1 [must, ...] ...` or `| **M1** | must | ...`, its weight from its
+  own brackets or cell, or from the heading above it. A name that starts a line and gets no weight anywhere is listed as unreadable;
 - a ruling of a fix check: `| **M4** ... | **insist** |` or `- **M4: insist.**`;
 - an answer: a line that starts with the finding's name, under a heading such as "Claude's answers" or "The fixer's answer";
-- a question: an entry under `## Questions for the user`; its answer holds "The user (2026-12-26)" or "The user's answers (...)".
+- a question: an entry under `## Questions for the user`; its answer stands behind it or below: "The user (2026-12-26): ..." or
+  "The user's answers (2026-12-26): ..." for all of them, "The user (2026-12-26) on 1 and 3: ..." for those alone;
+- a check that found nothing: a line "Nothing to change", "Nothing found" or "No findings".
+What stands between ``` lines is an example, and counts for nothing.
 
 No tokens, no internet, and nothing is written. The exit code is 1 when something is open."""
 
@@ -25,15 +29,18 @@ from pathlib import Path
 STEPS = Path(__file__).resolve().parents[1] / "steps"
 QUESTIONS = "Questions for the user"
 OLDER = ("G2-check.md", "G3-check.md")                      # written before a check had that section (20.6)
-NAME = r"(?:NF|[MSN])\d+"
+NAME = r"(?:NF|[MSN])\d{1,2}"                              # S001 to S055 are lines of FEATURES.md
 _HEADING = re.compile(r"^(#{2,6}) +(.*)$")
-_NAMED = re.compile(rf"^(?:#{{3,4}} |- |\| )\**({NAME})\b(.*)$")
+_NAMED = re.compile(rf"^ {{0,3}}(?:(?:#{{3,4}} |[-*+] |\d+[.)] |\| ?)\**|\*\*)({NAME})\b(.*)$")
 _ALSO = re.compile(rf"^(?:, | and )({NAME})\b(.*)$")         # "S1 and S2: fixed"
-_WEIGHT = re.compile(r"\[(must|should|nit)\b", re.IGNORECASE)
+_WEIGHT = re.compile(r"\[(must|should|nit)\b|^[\s*:.\u2014-]*(?:\(|\|[\s*]*)(must|should|nit)\b", re.IGNORECASE)
+_CELL = re.compile(r"\|[\s*]*(accept|insist)(?:ed|s)?\b", re.IGNORECASE)               # a verdict in any column of a table
 _RULING = re.compile(r"^\**\s*(?:\([^)]*\))?[\s*:|\u2014-]*(?:\((?:[^)]*)\)[\s*:|\u2014-]*)?(?:(?:must|should|nit)\b[^|]*\|[\s*]*)?"
                      r"(accept|insist)", re.IGNORECASE)
 _THE_USER = re.compile(r"\bthe user(?:'s (?:own )?(?:answers?|words))?,? *\(20\d\d-\d\d-\d\d", re.IGNORECASE)
-_ENTRY = re.compile(r"^(?:\d+[.)]|[-*]) +\S")
+_ON = re.compile(r"^[^:]*?\bon (\d+(?:(?:, | and )\d+)*)\b")                                      # "The user (...) on 1 and 3: yes"
+_ENTRY = re.compile(r"^(?:(\d+)[.)]|[-*]) +\S")
+_CLEAN = re.compile(r"^\W*(?:nothing (?:to change|found)|no findings)\b", re.IGNORECASE)
 
 
 @dataclass
@@ -43,6 +50,7 @@ class Point:
     name: str
     what: str
     answered: bool = False
+    number: int = 0                                         # a question's, in its section
 
 
 @dataclass
@@ -50,6 +58,7 @@ class Read:
     """What one file holds."""
     points: list[Point] = field(default_factory=list)
     rulings: int = 0
+    clean: bool = False                                     # it says that it found nothing
     asks: bool = False                                      # it has the section for the user's questions
     odd: list[str] = field(default_factory=list)
 
@@ -74,13 +83,21 @@ def _answers(heading: str) -> bool:
 def read(text: str) -> Read:
     """The findings, rulings, answers and questions of one check."""
     out = Read()
-    answers = asking = False
-    weight, level = "", 0
+    answers = asking = fenced = ruled = False
+    weight, level, asked = "", 0, 0
+    bare: dict[str, int] = {}                               # names that start a line and have no weight there
     for number, line in enumerate(text.splitlines(), 1):
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+        if fenced:
+            continue
+        out.clean = out.clean or bool(_CLEAN.match(line))
         if heading := _HEADING.match(line):
             depth, words = len(heading[1]), heading[2]
             if depth == 2:
                 asking = words.strip().lower() == QUESTIONS.lower()
+                asked = 0
+                ruled = "ruling" in words.lower()               # words on an answer, not a finding of its own
                 out.asks = out.asks or asking
                 answers = False
             answers = answers or _answers(words)
@@ -88,30 +105,39 @@ def read(text: str) -> Read:
                 said = re.search(r"\b(must|should|nit)s?\b", words, re.IGNORECASE)
                 if said or depth <= level:
                     weight, level = (said[1].lower() if said else ""), depth
-        if _THE_USER.search(line):
+        entry = _ENTRY.match(line) if asking and line.strip("-*. ").lower() != "none" else None
+        said = _THE_USER.search(line, line.rfind("?") + 1 if entry else 0)        # before a "?" it is a part of the question
+        if said and not (entry and "?" in line):
+            on = _ON.match(line[said.end():])
+            which = [int(n) for n in re.findall(r"\d+", on[1])] if on else []
             for point in out.points:
-                point.answered = point.answered or point.what == "question"
+                point.answered = point.answered or (point.what == "question" and (not which or point.number in which))
         if asking:
-            if _ENTRY.match(line) and line.strip("-*. ").lower() != "none":
-                out.points.append(Point(number, " ".join(line.split())[:70], "question", bool(_THE_USER.search(line))))
+            if entry and not (said and "?" not in line):
+                asked = int(entry[1]) if entry[1] else asked + 1
+                out.points.append(Point(number, " ".join(line.split())[:70], "question", bool(said), asked))
             continue
         names, rest = _names(line)
         if not names:
             continue
-        if ruling := _RULING.match(rest):
+        row = line.lstrip().startswith("|")
+        if ruling := _RULING.match(rest) or (_CELL.search(rest) if row else None):
             out.rulings += 1
             if ruling[1].lower() == "insist":
-                out.points.append(Point(number, names[0], "must, insisted on"))
+                out.points += [Point(number, name, "must, insisted on") for name in names]
         elif answers:
             for point in out.points:
                 point.answered = point.answered or point.name in names
-        elif not line.startswith("|"):
+        else:
             own = _WEIGHT.search(rest)
-            what = own[1].lower() if own else weight
-            if what:
-                out.points.append(Point(number, names[0], what))
-            elif line.startswith("#"):
-                out.odd.append(f"line {number}: {names[0]} has no weight")
+            what = (own[1] or own[2]).lower() if own else "" if row else weight
+            for name in names:
+                if what:
+                    out.points.append(Point(number, name, what))
+                elif not ruled:
+                    bare.setdefault(name, number)
+    known = {point.name for point in out.points}
+    out.odd += [f"line {number}: {name} has no weight" for name, number in bare.items() if name not in known]
     return out
 
 
@@ -125,7 +151,7 @@ def open_in(name: str, text: str) -> list[str]:
     if brief:
         return out
     out += [f"{name}: can't be read this way: {odd}" for odd in found.odd]
-    if not found.points and not found.rulings:
+    if not found.points and not found.rulings and not found.clean:
         out.append(f"{name}: can't be read this way: no finding and no ruling was found in it")
     if not found.asks and name not in OLDER:
         out.append(f"{name}: has no section \"{QUESTIONS}\" (RECIPE 20.6)")

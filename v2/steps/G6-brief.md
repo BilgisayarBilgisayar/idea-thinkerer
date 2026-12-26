@@ -42,8 +42,8 @@ The "Rules for every step" of `G1-brief.md` to `G5-brief.md` hold unchanged. In 
 - **A settle that writes into `projects\`** takes `with ctx.lock("journal", timeout=journal.LOCK_TIMEOUT)` first and the work's lock (`work_store.lock_key`) inside it, never the
   other way round. When it can't have it, it returns `Settled(False, registry.BUSY)`. Locks aren't re-entrant, so what a settle calls takes none itself: `work_runs.written`, `checks.checked`,
   `checks.take_questions`, `form.settle` and `guide.agreed` change files under `projects\` and their docstrings say "the caller holds the journal's lock and the work's". These five get a line in the gate's
-  `UNDER_THE_LOCK` in the step that makes them; `form.prepare` (`.build-env\`, never tracked by the journal) and `starts.windows`/`starts.android` (removing old build output in `app\`/`repo\` before rebuilding)
-  get lines in `APART`. Those lines are agreed with this brief. Functions that write under `projects\` outside a settle (`briefs.family`, `briefs`'s block copy, `acceptance.seal`, `acceptance.activate`, `acceptance.reopen`, `group_checks`'s `.check\` diff) take `ctx.lock("journal")` themselves.
+  `UNDER_THE_LOCK` in the step that makes them; those lines are agreed with this brief. Functions that write a work's own files outside a settle (`briefs.family`, `briefs`'s block copy, `acceptance.seal`, `acceptance.activate`, `acceptance.reopen`)
+  take `ctx.lock("journal")` themselves. What lies in `app\`, `repo\`, `.build-env\`, `.build-cache\`, `.trial\`, `.check\` and `.tries\` of a work needs no lock: no action names it, and the gate leaves it out.
 - **A part only reads.** The page and `STATUS.md` ask the parts too, so a part never writes, deletes or starts anything: that is for a phase's setup and settle, or for the upkeep.
 - **What a settle compares with** (a file's text before the run) is put into `task.data` by the phase's setup, as `proposal` does; the settle gets the same `Task`. Nothing new in `state\`.
 - **Which phase is a check:** only `plan_check`, `brief_check`, `group_check` and `fix_check` set `Phase.checks` ("plan", "brief", "group", "group"); the runs that write a plan or a brief don't.
@@ -369,7 +369,7 @@ Pins: **B044, B045, Q048, Q049, Q050, Q051**. Modules: `v2\thinkerer\flows\work_
 
 ```python
 # flows\work_runs.py
-class NotNow(Exception): ...                                       # a work that can't be built now, in the user's words
+class NotNow(phases.CantStart): ...                                # a work that can't be built now, in the user's words; no run and no try (step 41, rule 3)
 @dataclass(frozen=True)
 class Build: work: Work; title: str; priority: int | None; approved: float      # approved: when the user said yes
 def builds(ctx) -> list[Build]                                     # Q051's order; the finished ones too
@@ -451,7 +451,8 @@ def usual(text: str) -> str                                        # a path or n
    - a map without `maps.problems` and `maps.tag_problems` (these two, and "there already" by the work's `kind`, are asked in `plan.problems`, which has the files; `plans.problems` gets text alone).
 4. **`Makes` and `Needs`** (RECIPE 21.2). The plan format gets two lines in each step, in place of "Uses":
    `- **Makes:** ` paths and names later steps rely on, each in backticks; `- **Needs:** ` each in backticks with its step, "`store.py` (01), `P2` (03)", or `none`. A program checks: every need is among the `Makes` or the promises of the step it names, and that step has a lower number. "(there already)" is allowed only in a work on an app that exists (`kind` "repo"), and only for a path
-   that is in the code folder (`exists`, through `files.safe`; no link). Text outside backticks isn't checked, and a step whose line has text and no backticks is a problem: "Needs names nothing in backticks". `Files:` stays as it is.
+   that is in the code folder (`exists`, through `files.safe`; no link). Text outside backticks isn't checked, and a step whose line has text other than `none` and no backticks is a problem: "Needs names nothing in backticks". `Files:` stays as it is, and a path in backticks there counts as made too,
+   so nobody has to write it twice.
 5. **The use log is a promise** (E81): one promise whose text begins with "It keeps a log of its own use", with a step that makes it. The plan format says what it is, in words a builder can follow: which screens and buttons (commands and flag names for a command-line tool), when and for how long; that something was typed, never what; no names, contents or paths; at most 1 MB, the oldest half dropped;
    on the user's devices only, and looked at, switched off and deleted by the user in the app. Its line is what `learn.sum_use` reads (step 111): one JSON object, `{"time": <epoch>, "screen": "<slug>", "control": "<slug>"}` and `"typed": true` at most, no other key; a slug is `learn._SLUG`'s form. Build facts name the file, inside the app's folder: `- Use log: use.jsonl`
    (step 56 puts that name in `app.json`'s `use_log` when the app goes home). A library without a user says `- Use log: none: <why>`, and then needs no such promise.
@@ -504,7 +505,7 @@ def brief_check_part(ctx, cfg, work) -> Task | Wait | None         # phase "brie
    `reach`, `irreversible`, `feature` in the brackets; or `none`." `asked` reads the last such section, whatever stands after it. Not there, or a line it can't read: a row in `gaps`, which the next group check's prompt names (step 118), and the check still counts. A question about anything else than those kinds is a gap too, not a question. At most 7 are taken, each text cut to 500 characters; an id is `<key>-<number>`, counted on over the whole work.
 6. **They wait for the user** as the stage `asks` ("The check of {title}'s {what} asks: {question}", the `{advice}` shown with it, where `{what}` names the check — `plan`, `brief`, `group check`, or `guide book`), before the next part of the build. `answer` is one journal action (kind `answer`): the answer goes into `questions[n]` and as a note into `PROGRESS.md` (`append_note`: "The user, on <question>: <answer>"), and with `timeline.append` into the app's conversation. "What you
    advise" is an answer too. An id that isn't open, an empty answer or one over 2,000 characters: `WorkError`. An answer that changes the plan is taken in by whoever runs next: the guide's prompt and the brief's get the notes. A question of a strict app is never a notification's text (`private`).
-7. **The prompt** (`execute_check.md`): v1's, with the folder in v2's words, the section of rule 5, E85's sentence ("a claim that a safety rule rests on, yours too, is tried out or quoted; one from memory is a finding"), what a must is (E89, RECIPE 21.4: `checks.WEIGHT`, one text, which step 118's prompts take too), the plan's `problems` list if any are left, and for a plan its fixed form: `Makes`, `Needs`, promises. The section heading it asks for is
+7. **The prompt** (`execute_check.md`): v1's, with the folder in v2's words, the section of rule 5, E85's sentence ("a claim that a safety rule rests on, yours too, is tried out or quoted; one from memory is a finding"), what a must is (E89, RECIPE 21.4: `checks.WEIGHT`, one text, which step 118's prompts take too: what counts, the three things that always do, "if the proposal says that other people will use the app too, what they would really do counts", and should and nit as RECIPE 7.1 has them), the plan's `problems` list if any are left, and for a plan its fixed form: `Makes`, `Needs`, promises. The section heading it asks for is
    `## Checked by {{checker}} ({{date}})`; `asked`'s goes after it.
 8. **The council's leftovers** (D1): no code asks for a review of its own. A v1 work with `GEMINI-REVIEW.md` or `council` in its `item.json` is left as it is: the file is protected and nothing reads it. X063: strict on turns the checks off through `privacy` (step 40), tested here for a plan's check. G037–G040 and X044–X046 are satisfied by there being no such card and no such text: their tests here hold that no
    prompt of a check holds "Your notes" of another app, and that a strict app's plan reaches no other family while its switch is off.
@@ -548,13 +549,14 @@ def step_numbers(numbers: Sequence[int]) -> str
    different one is refused: "The guide book has changed since you opened it. Read it again." It writes `.guide\state.json` with the hash of the guide and of the map, a line in the app's conversation, and a commit in `projects`. Taking it back is refused once a brief was written (the journal's `task` rule).
 6. **The other family's checks of a new strict app, safety.** "Before you approve" asks whether the other family may check it (step 116). `approve(checks=True or False)` sets `gemini_checks` through `privacy.set_switch`, and only for a strict app. A yes gives runs more, so the page shows what `privacy.asked(ctx, app, "gemini_checks", True)` says beside the choice and sends its `h`; `approve` presses the switch first (`confirmed=True, h=h`), an action of its own with its own Take it back, and approves only when that went well. **It is asked, never assumed:** with `checks=None` nothing is set. SPEC 5.5 has "a new strict app: on, and its guide book says so"; that holds only when `app.json` has no
    `strict_from`: there the page shows the choice already on, and where the app is strict because of another one's data, it shows nothing chosen, and approving without a choice is refused.
+   The plan was written before anyone had been asked, so its check stands as `"skipped"` then. With a yes `approve` takes that row out of `checks` and puts `plan` into `owed`: the first group's check reads the plan with it (118, rule 6).
 7. **What the page gets:** `split`, `gaps`, `waits` and `state` are pure or read-only, and escape nothing: the text is Markdown for the page's own renderer.
 
 **Silent questions:** *A guide of 5 MB, or not UTF-8?* Over 512 KB or unreadable: not finished, and the run's file goes to the draft. *A heading with a part's name in Turkish letters?* `casefold` on both sides, and only against the map's own names. *Two `## Part:` sections for one part?* The second is `loose` and still shown (W010). *Approve pressed twice?* The second says "It is approved already." and writes nothing. *Two
 devices?* The journal's lock, and the look at `state` inside it. *A link at `.guide`?* `files.safe`. *Migration?* No format changes. *Time?* The injected clock. *Packages, keys, offline:* n/a.
 
 ### Tests of step 43
-v1's guide cases ported (`test_lab.py`, `test_guide.py`); v1's hash on five texts; a migrated `state.json`; the draft, and the run after it; each reason of `waits`; `approve`: twice, with an old hash, with a map that changed since, taken back; a strict app with `strict_from` and no choice, with a yes, with a yes to something that has changed since; the switch is set through `privacy` and its line stands in the conversation; no build run is planned while the guide waits.
+v1's guide cases ported (`test_lab.py`, `test_guide.py`); v1's hash on five texts; a migrated `state.json`; the draft, and the run after it; each reason of `waits`; `approve`: twice, with an old hash, with a map that changed since, taken back; a strict app with `strict_from` and no choice, with a yes, with a yes to something that has changed since; a yes makes the skipped plan check owed; the switch is set through `privacy` and its line stands in the conversation; no build run is planned while the guide waits.
 
 ---
 ## Step 116: What the guide book asks (about 4%; X3: with)
@@ -577,7 +579,7 @@ def missing(ctx, work, text: str) -> list[str]                     # what of thi
    - what the finished app may reach: files, the network, each Android permission in words;
    - keys: which, and where they will be kept ("Windows' own password store", "typed by you each time"), never in the code, its history, a prompt or a log;
    - for an app whose data the runs may not read: the made-up sample ("I'll make a sample like ... ; is its shape right?") or that it is built blind without one;
-   - whether the other family checks it, and what it then reads; an owed plan check: "The plan hasn't been checked yet: Gemini's week is used up. It is checked as soon as it can";
+   - whether the other family checks it, and what it then reads; an owed plan check: "The plan hasn't been checked yet: Gemini's week is used up. It is checked as soon as it can"; a new strict app's: "The plan hasn't been checked, since you hadn't been asked. With your yes it is checked with the first steps";
    - the estimate and where the build stops to ask (rule 2); that it keeps a log of its use, what is in it, and how to switch it off (E81);
    - a phone app: rule 3.
    A line for something the plan leaves out isn't written: `plans.problems` has asked for it already.
@@ -706,7 +708,7 @@ def owed_part(ctx, cfg, work) -> Task | Wait | None                # what `owed`
 ```
 
 1. **When there is one** (E38): for the group that was built last, before the next group's brief. The first group has nothing before it; an item with one group has none at all, and the last group's is the final check (step 47). A Look group is checked with the final check. Its file is `steps\<NN-MM>-check.md`, and `state` is read from the files and `item.json`'s `checks`, never kept anywhere else.
-2. **What it reads:** every commit of the code folder since the last group check (`git log` and the diff are written for it into `.check\` by the program under `ctx.lock("journal")`, since it gets no shell; at most 400 KB, the rest is named as not read), the reports with their calls first, the brief, the acceptance results, `gaps` and `unchecked`, reports without a section. It is the other family's from the **group's builder** (`item.json`'s
+2. **What it reads:** every commit of the code folder since the last group check (`git log` and the diff are written for it into `.check\` by the program, since it gets no shell; at most 400 KB, the rest is named as not read), the reports with their calls first, the brief, the acceptance results, `gaps` and `unchecked`, reports without a section. It is the other family's from the **group's builder** (`item.json`'s
    `family`), role `check`, and may write its own file only.
 3. **What it writes:** findings as `### M1 (must, safety): <file:line>: <what is wrong>` with the case (`checks.WEIGHT` says in the prompt what a must is), `### S1 (should): ...`, `### N1 (nit): ...`; `## What I didn't read`; `## Questions for the user` (step 115). `findings` returns None for a file without one of these headings and without "Nothing found": the check isn't finished. What it didn't read gives at most one follow-up run on that alone (marked `unread_done` on `checks["group-NN"]` so it never loops), then `unchecked`. A `group_check` or `fix_check` that fails twice falls through to `unchecked` (never holding up the build).
 4. **The fix** (E51): only when there is a must or a should. The other family from the checker (so the builder's), strong model, with commands in the sandbox; its `setup` records pre-existing untracked files in `task.data`; the prompt is RECIPE 19.5's: each finding, "look for the same mistake elsewhere", E85's sentence, "answer every must and should at the end of the file, under `## Answers (<who>, <day>)`: `- M1: fixed: <what>, <test>` or `- M1: not a problem, because <why>`". Then the program:
@@ -858,3 +860,12 @@ Agree with all 21 calls — **1, 2, 3, 4, 5, 6 (settled), 7, 8, 9, 10, 11, 12, 1
 ## Questions for the user
 
 none
+
+## Reviewed by Claude (2026-12-27)
+
+- Gemini's changes are kept. Checked in the code: a `CantStart` from a phase's setup would have been counted as a crash and a try (`trigger._execute`); `wsl.bash` ends after 120 s; approving writes the conversation and not `decisions.json`; a run lost in a power cut
+  does leave its phase and `ok: false` in `last_run` (`recover_lost_runs`), which the plan's and the guide's new rules rely on.
+- **A line in the conversation counts as the user's yes** (step 125, rule 1): safe, since no run may write `timeline.jsonl` (each phase's `writable` names its own files, and a build's lie in its work folder), a yes that was taken back is not among its entries any more, and a build needs the work folder that only an approval makes.
+- **Changed after it:** `NotNow` is a `CantStart` in the code block too; a build's own files need no lock (the gate leaves them out now), so there are no lines for `APART`; a yes to the checks of a new strict app makes the skipped plan check owed (43, 116); `none` under `Needs:`, and `Files:` counts as made (42);
+  what `checks.WEIGHT` says (115).
+- **The four changed tests** failed at first on the throwaway version, three of them exactly where Gemini had added a rule. With those three rules in it all 101 tests of the twelve files pass. No test had to be changed.

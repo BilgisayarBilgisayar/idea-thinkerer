@@ -111,6 +111,32 @@ class Checks(unittest.TestCase):
         one = done.replace("deleted?", "deleted? **The user (2026-12-26):** no.")
         self.assertEqual(len(open_in(one)), 1)
 
+    def test_other_ways_to_write_a_must(self) -> None:
+        """Gemini's check of recipe 1.6, M1: each of these was passed over in silence."""
+        section = "\n## Findings\n\n"
+        for line, names in (("* **M4** (must): a file is lost", ["M4"]), ("1. M4 (must) a file is lost", ["M4"]), ("**M4 [must]:** it is lost", ["M4"]),
+                            ("  - M4 (must): it is lost", ["M4"]), ("| **M4** | must | it is lost |", ["M4"]), ("|M4|must|it is lost|", ["M4"]),
+                            ("- **M4 and M5** (must): lost", ["M4", "M5"]), ("| **M4** | bar.py:20 | **insist** | why |", ["M4"]),
+                            ("| **M4** | bar.py:20 | insisted, since it fails |", ["M4"])):
+            found = open_in(CHECK + ANSWERS + section + line + "\n")
+            self.assertEqual([x.split(": ", 1)[1].split(" (")[0] for x in found], names, line)
+        self.assertIn("M4 has no weight", open_in(CHECK + ANSWERS + section + "- M4: a file is lost\n")[0])
+        self.assertIn("M4 has no weight", open_in(CHECK + ANSWERS + section + "| M4 | a file is lost |\n")[0])
+        self.assertEqual(open_in(CHECK + ANSWERS + section + "M4 of the older check stands in a sentence.\n- **S055** is a line of FEATURES.\n"), [])
+
+    def test_an_example_and_a_check_without_findings(self) -> None:
+        self.assertEqual(open_in(CHECK + ANSWERS + "\n## Must\n```\n### M7. An example\n```\n"), [])
+        clean = "# A check\n\n- Nothing to change.\n\n## Questions for the user\n\nnone\n"
+        self.assertEqual(open_in(clean), [])
+        self.assertEqual(open_in(clean.replace("Nothing to change", "No findings")), [])
+
+    def test_each_question_by_itself(self) -> None:
+        ask = CHECK.replace("none\n", "1. May it go, as the user (2026-12-26) said of the other?\n2. Which colour?\n3. When?\n") + ANSWERS
+        self.assertEqual(len(open_in(ask)), 3)
+        left = open_in(ask + "\n**The user (2026-12-27) on 1 and 3:** yes, today.\n")
+        self.assertEqual([line.rsplit(": ", 1)[1] for line in left], ["2. Which colour?"])
+        self.assertEqual(open_in(ask + "\n**The user (2026-12-27):** yes to all.\n"), [])
+
     def test_what_it_cannot_read_is_said(self) -> None:
         self.assertIn("no finding and no ruling", open_in("# A check\n\nAll is well.\n\n## Questions for the user\n\nnone\n")[0])
         self.assertIn("has no section", open_in(CHECK.replace("## Questions for the user", "## Other") + ANSWERS)[0])

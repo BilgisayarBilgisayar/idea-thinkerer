@@ -28,7 +28,7 @@ and requests, A audits, T attachments, V conversation, N Needs you, U pages, K c
 safety and recovery, X rules and privacy, F data formats. Z is behaviour with no v1 test, and E is
 what's new in v2.
 
-Counts: 832 tested behaviours, plus 36 with no test (Z) and 87 new in v2 (E). Of the 832,
+Counts: 832 tested behaviours, plus 36 with no test (Z) and 89 new in v2 (E). Of the 832,
 731 are keep, 89 are change and 12 are drop. Of the changes, 31 come from section
 4, 57 follow the user's answers of 2026-12-17 and 1 the first real check (S008). Every drop has the user's yes.
 
@@ -155,7 +155,7 @@ keep line.
 | E86 | A group's acceptance tests (excluding Look groups) pass once on a sandboxed throwaway version, and fail on the code as it is before the step, before they are sealed; if the brief check changed them, they re-run on that throwaway first (0 tokens) and re-run the fast model only on failure (capped at one planner fix + re-trial before flagging for the check). The throwaway is deleted before step 1 so no builder sees it | RECIPE 20.5 |
 | E87 | Every check ends with its questions for the user, or "none". A missing section is named as a gap, as with a step's report. A question that is the user's (RECIPE 3.3) becomes one in Needs you, with a recommendation | RECIPE 20.6 |
 | E88 | Each step of a plan names what it needs of other steps, and a program checks that an earlier step makes it; a plan that fails goes back to its planner before the plan check | RECIPE 21.2 |
-| E89 | The prompts of all checks say what a must is: its case can happen in ordinary use (what the user would really do, a mistake a run makes by itself, a text from the internet that a run reads, a power cut or a lost connection). Anything else is a nit and gets no rule, test or code. Always a must: data of a strict app leaves the PC, a run deletes or overwrites a file of the user's, work is lost | RECIPE 21.4; the user, 2026-12-27 |
+| E89 | The prompts of all checks say what a must is: its case can happen in ordinary use (what the user would really do, a mistake a run makes by itself, a text from the internet that a run reads, a power cut or a lost connection). What needs an attacker, a run that cheats on purpose or a file edited by hand in a strange way is a nit, and gets no rule, test or code. Always a must: data of a strict app leaves the PC, a run deletes or overwrites a file of the user's, work is lost. For an app that other people will use too (its proposal says so), what they would really do counts. Shoulds and nits stay as RECIPE 7.1 has them | RECIPE 21.4; the user, 2026-12-27 |
 
 ## Behaviours by area
 

@@ -183,7 +183,7 @@ belong to step 59 now, as phases that join the build there.
 | Step | What it builds and tests | Done when | Lines | ≈ % |
 |---|---|---|---|---|
 | 49 The map | `flows\maps.py`: parse, render, edit operations, three-way merge, problems, tags | v1's maps tests' cases pass | 19 | 7 |
-| 50 Map runs and the draft | draft save and discard, map runs for apps, what changed, Leave it out for map changes (E03): it needs its own words, not `merge`'s; the brief takes the lines "For step 50's brief" at the end of step 49 in `S1-brief.md` | Leave it out takes only that work's map changes out | 19 | 7 |
+| 50 Map runs and the draft | draft save and discard, map runs for apps, what changed, Leave it out for map changes (E03): it needs its own words, not `merge`'s; the brief takes the lines "For step 50's brief" at the end of step 49 in `S1-brief.md` | Leave it out takes only that work's map changes out | 20 | 7 |
 | 51 Changes: asking | `flows\change.py`: wishes, options, CHANGE.md, attachments to planned work, the change prompt | a wish while building pauses the build as v1's | 11 | 7 |
 | 52 Changes: settling | one settle for work and apps, undo, snapshots, briefs set aside, bigger change offers, looks outcome, rule changes; a change that adds steps is checked like a group (E54) | v1's settle_change and settle_project_change cases pass through one function | 26 | 8 |
 | 53 Three looks | `flows\looks.py`: the looks run (every screen), settle, pictures (`shots`; it waits for the picture to be written before the page's folder goes, since Edge 159 ends at once and saves it a moment later, where v1 found none; when one browser takes none, the next is tried), app looks; the drawings of an idea's open points, up to three points in one run (5.14, E77) | a looks run that writes DESIGN.md early has it removed; a point's drawings show only what is where, in grey | 17 | 8 |
@@ -194,10 +194,10 @@ belong to step 59 now, as phases that join the build there.
 | Step | What it builds and tests | Done when | Lines | ≈ % |
 |---|---|---|---|---|
 | 55 The app's copies | `flows\handover.py`: ensure, refresh, view, problems, the strict copy check; changes made outside the app (E74, SPEC 5.12) | v1's copies cases pass; `_claude` is used in place; a changed date alone takes nothing over; a data file is never opened | 9 | 7 |
-| 56 Hand-over | results, Put it in a new folder (registers a built-here app: E04), Update my folder, Leave it out, delivered results, folder checks by path parts | a sibling folder like `_claude-old` is accepted; one path for every result | 41 | 9 |
+| 56 Hand-over | results, Put it in a new folder (registers a built-here app: E04), Update my folder, Leave it out, delivered results, folder checks by path parts | a sibling folder like `_claude-old` is accepted; one path for every result | 42 | 9 |
 | 57 Requests | `flows\requests.py`: batches, the fresh copy, settle, try again, discard; the request run's diff check and its skip rule (E55) | v1's request cases pass | 10 | 8 |
 | 58 Audits: setup and refresh | `flows\audits.py`: units by rule, setup proposal, setup run, refresh, notes | v1's audits cases pass | 15 | 7 |
-| 59 Audits: checks and growth | verify, the two pins, grown folders (add or leave), Check now, audits in work folders (catching up before a brief, the second check before the report); which part uses which, updating upward, the whole app's audit (E73, SPEC 5.12) | a grown folder can be left and leaves Needs you; an audit that tells others nothing new stops the way up; parts that use each other end | 16 | 9 |
+| 59 Audits: checks and growth | verify, the two pins, grown folders (add or leave), Check now, audits in work folders (catching up before a brief, the second check before the report); which part uses which, updating upward, the whole app's audit (E73, SPEC 5.12) | a grown folder can be left and leaves Needs you; an audit that tells others nothing new stops the way up; parts that use each other end | 18 | 9 |
 | 60 Add a folder | `flows\intake.py` (D16): names, checks, the copy first, then projects.toml | v1's intake cases pass, including the '..' and case fixes | 10 | 5 |
 | 61 Costs | `flows\costs.py`: API-price cost of runs and chats, per app and per week, never opening strict folders; the cost stop at twice the estimate, and step splits (E50); the estimate with its fixes, worked out again after each group (E69); a model newer than the price table has no price, never an older one's | v1's costs cases pass; strict chats are never opened; a new estimate never moves the stop the user approved | 15 | 7 |
 
@@ -208,13 +208,13 @@ Every page's data as JSON, and every action.
 | Step | What it builds and tests | Done when | Lines | ≈ % |
 |---|---|---|---|---|
 | 62 The server | `web\server.py`: routes, the shell, security headers, Origin and token, static files, the app and idea file routes (pictures — including idea open-point PNG drawings — and attachment downloads only, never raw look/attachment HTML), `/manual/...` under `MANUAL_CSP`, `POST /api/attach/...`, old URL redirects | v1's security cases pass (Origin null refused, paths and look HTML refused) | 30 | 8 |
-| 63 Side panel and live | `web\live.py`, `views\side.py`: the week column, chips, Gemini, cost, Pause, counts (E22); the 5-hour line and Now on every page but Home (E71) | counts and Needs you agree in one view | 23 | 6 |
+| 63 Side panel and live | `web\live.py`, `views\side.py`: the week column, chips, Gemini, cost, Pause, counts (E22); the 5-hour line and Now on every page but Home (E71) | counts and Needs you agree in one view | 25 | 6 |
 | 64 Home | `views\home.py`: the showpiece's data (D4, E28): tonight's sky with what ran, Right now and Next, and the 5-hour window's use, reset and the reading's age (E71); ▶ Do it now on every Next row (D18, E29); Needs you cards; the apps of tonight; the idea box and the week's shelf | the fixture of every Needs-you case shows on Home; every Next row starts its own task; the 5-hour figure is on Home once, and what runs now only in the sky and as a mark on its app's cover | 6 | 7 |
 | 65 Ideas and an idea | `views\ideas.py`, `views\idea.py`, their actions (add, edit, decide), what v2 understood and the open points (E77, E80) | an approved idea's page sends you to its app | 15 | 8 |
 | 66 Apps and an app: top and conversation | `views\apps.py`, `views\app.py`: covers, tiles and rows, Only what's being worked on, the + tile (D3, D14, D16: E27), Right now and Last done, the Conversation tab | every app in the fixture is on Apps once; the filter hides exactly the apps with nothing being done | 14 | 8 |
-| 67 An app: Work and Map tabs | the track, steps, guide book (with "only what v2 decided" filter: E79) and first visual manual, picker, design, suggestions under "Try the app", with the report and at group end (E84), hand-over, Earlier work, the map tab's data and "Read the manual" (opening the app's manual from Map) | each stage of the build flow shows on the Work tab | 53 | 9 |
+| 67 An app: Work and Map tabs | the track, steps, guide book (with "only what v2 decided" filter: E79) and first visual manual, picker, design, suggestions under "Try the app", with the report and at group end (E84), hand-over, Earlier work, the map tab's data and "Read the manual" (opening the app's manual from Map) | each stage of the build flow shows on the Work tab | 54 | 9 |
 | 68 An app: About tab and the paperclip | About: audits (with both update buttons and what isn't committed yet: E73, E74), Privacy and Gemini switches (E36), rules (D9), suggestions list (E84), cost, activity, requests and results; the 📎's panel of the app's files (D8: the one attachment place) | the 📎's panel lists every attachment of the app; adding and removing work | 21 | 6 |
-| 69 Settings and Activity | `views\settings.py` (with held back: E25; "New from your chats" with Keep/Change/Delete, the text for Gemini and its box, and switches for chats and use: E83), `views\activity.py` | every setting v1 had is settable | 28 | 8 |
+| 69 Settings and Activity | `views\settings.py` (with held back: E25; "New from your chats" with Keep/Change/Delete, the text for Gemini and its box, and switches for chats and use: E83), `views\activity.py` | every setting v1 had is settable | 30 | 8 |
 | 70 Actions on an app | messages (start a reply), map draft, undo, Leave it out, requests, hand-over, audits (including both update buttons: E73), pick, guide approval (including changing a `knew` point as a miss: E78), answers, suggestion yes/no+reason (E84), Privacy and Gemini switches (E36: server-verified confirmation on loosening, 409 while a run is active) | every action checks its input and target | 31 | 8 |
 | 71 Take it back | every writing action goes through the journal; Take it back on messages, decisions, picks and answers, and its refusals (SPEC 5.10, E33) | each kind of action can be taken back before its run starts, and not after | 0 | 5 |
 
@@ -225,7 +225,7 @@ Drawn from the view models; tests on the fixtures (SPEC 2).
 | Step | What it builds and tests | Done when | Lines | ≈ % |
 |---|---|---|---|---|
 | 72 Build and base | `web\build.sh`, `main.ts` (router, fetch, notices, live), `parts.ts`, the fixture contract test | `node --test` runs in Ubuntu; the shapes test passes on both sides, and `src\views.ts` is what Python writes | 2 | 7 |
-| 73 Side panel and Home | `side.ts`, Home as a showpiece in Tonight (D4, E28) | Home draws every fixture | 8 | 8 |
+| 73 Side panel and Home | `side.ts`, Home as a showpiece in Tonight (D4, E28) | Home draws every fixture | 10 | 8 |
 | 74 Ideas and an idea | `pages\ideas.ts`, `pages\idea.ts`, the open points and Play it in words | the decision buttons post the right actions | 0 | 7 |
 | 75 Apps and the conversation | `pages\apps.ts` (covers, tiles, rows, the filter, the + tile), `pages\app.ts` Conversation (Make this a rule, Take it back, the 📎 with its panel) | the reply's buttons and the message box work on fixtures | 0 | 8 |
 | 76 Work tab and picker | the Work tab (including guide "only what v2 decided" filter and suggestions: E79, E84) and `picker.ts` (one look at a time, keys, ticks: E05) | the picker steps with arrow keys and keeps each note | 0 | 7 |
@@ -448,15 +448,15 @@ need only a step that is built before it, or a module that is there or that such
 | 41 What it becomes | `flows.rules`, `engine.wsl` |
 | 113 The gates of an app: its tests and checks | 41, `engine.wsl`, `store.work` |
 | 123 It starts, and what it reaches | 41, 113 |
-| 114 No covered file beside a terminal | `flows.reads`, `engine.patterns` |
+| 114 No covered file beside a terminal | 41, 113, `flows.reads`, `flows.approval`, `flows.needs`, `engine.patterns` |
 | 125 The flow of a build | 41, 114, `flows.approval`, `flows.reads`, `flows.learn`, `engine.phases`, `engine.queue` |
 | 42 Form and plan | 41, 113, 125, `flows.maps` |
-| 115 Who checks, and the plan check | 42, 125, `engine.queue`, `flows.privacy` |
-| 43 The guide book | 42, 115, `flows.maps`, `flows.rules` |
-| 116 What the guide book asks | 43, 115, `flows.wishes` |
-| 44 Briefs | 43, 115, `flows.maps`, `store.work` |
-| 117 Acceptance tests | 44, 113, 115 |
-| 118 The group check and its fix | 44, 115, 117 |
+| 115 Who checks, and the plan check | 42, 113, 125, `engine.queue`, `flows.privacy` |
+| 43 The guide book | 42, 115, 125, `flows.maps`, `flows.rules`, `flows.privacy` |
+| 116 What the guide book asks | 41, 42, 43, 113, 115, `flows.wishes`, `flows.rules` |
+| 44 Briefs | 42, 43, 115, 125, `flows.maps`, `store.work` |
+| 117 Acceptance tests | 44, 113, 114, 115, 125 |
+| 118 The group check and its fix | 44, 113, 114, 115, 117, 125 |
 | 45 Steps | 44, 113, 114, 117, 123, `engine.bases` |
 | 119 Blocked steps, calls and doubts | 45, 118 |
 | 46 Retries and unstuck | 45, 115, 119 |

@@ -1,6 +1,6 @@
 # The build recipe
 
-**Version 1.5 (2026-12-26), in effect from group G6; version 1.6 (four rules, section 21) from G6 too, once Gemini has checked it with G6's brief.** The user approved version 1.0 on 2026-12-19, after
+**Version 1.5 (2026-12-26), in effect from group G6; version 1.6 (four rules, section 21) from G6 too; Gemini checked it with G6's brief on 2026-12-27.** The user approved version 1.0 on 2026-12-19, after
 Gemini's check and Claude's review. Version 1.1 added the first two checks that section 11 made from the catch
 log. Version 1.2 adds the process log and the rules that came out of building G3 (section 18); Gemini checked it
 and the user approved it on 2026-12-21, with one change (18.1). Version 1.3 adds real checks, fixed report sections and
@@ -124,8 +124,8 @@ any other app's.
 
 - Building a strict app stays on Claude, unless its "Let Gemini work on it too" is on (X037, E36).
 - **Separate check switch on About** (distinct from "Let Gemini work on it too", which covers
-  building): for a **new** strict app, the guide book says it will be checked (3.2) and the switch
-  can turn checks off; for an **existing** registered strict app (which has no new-app guide book),
+  building): for a **new** strict app, the guide book asks (3.2; "on" stands there already, unless the
+  app is strict because of another app's data; SPEC 5.5), and until the answer nothing goes to the other family; for an **existing** registered strict app (which has no new-app guide book),
   checks start **off** until the user turns them on.
 
 One difference remains: who receives the code, Anthropic or Google, each under its own terms. Where
@@ -213,7 +213,7 @@ starts only when the one before it has passed its gate.
     app's reach;
   - **New:** **the promise list** (6.4).
 - **Gate:** a plan without its language line is sent back (step 42). **New:** so is one without its
-  test command or its promise list.
+  test command or its promise list, or with a step whose needs no earlier step makes (21.2).
 - **If it fails:** the tries policy (4.4).
 
 **3. Plan check**
@@ -457,6 +457,7 @@ pass:
 | `test_features`: report mode, strict at the end (V2-PROMPT 8) | a promised behaviour that no test names |
 | `OnlyFilesWrites`: only `store\files.py` writes files | writes that skip atomic saves, locks and line endings |
 | `test_clocks`: a file's `st_mtime` is compared only with `time.time()` (version 1.1, from the catch log) | an injected clock judging real file times |
+| `journal_gate` and `SaysIfPrivate` (21.3), `test_plan_order` (21.2) | a write that "Take it back" would wipe out; a notification that names something private; a step planned before what it needs |
 | From G10 on: `tsc --strict` and `node --test` in Ubuntu | the same, for the pages (SPEC 2, 12) |
 
 Before every commit, the conductor also scans the diff for private data.
@@ -657,8 +658,9 @@ says "n/a". The checker checks that none is missing.
    - A broken file is set aside, never overwritten (as `runs.json` and `settings.json` are).
    - A number read from a file may be NaN, Infinity, a bool or far out of range (Python's `json` reads `NaN`
      and `Infinity`). Which values are accepted, and what happens to the rest? (Added from the catch log, 11.)
-2. **Outside input:** what does a hostile or huge input do? For example, a 2 GB file, a name with
-   `..` in it, or a page with a script.
+2. **Outside input:** what does a text from the internet, a file the user attaches or another program's output do
+   when it is huge, odd or holds instructions? For example, a 2 GB file, a name with `..` in it, or a page with a
+   script. (What needs an attacker is a nit: 21.4.)
 3. **Limits:** is each limit "less than" or "at most"? In which unit?
 4. **Repeated calls:** does a second call with the same input replace, merge or refuse?
 5. **At the same time:** which lock is held? What if two threads, two lanes or two devices do this
@@ -875,7 +877,7 @@ book asks.
 - **Why:** a builder reading the open web can be told what to do by a page it reads. The package
   hosts give an attacker nowhere to send the code.
 - **Android:** its build hosts (Google's Maven and Gradle's plugins) join the package list, plus
-  `localhost` for the emulator and `adb` (B017).
+  `localhost` for the emulator and `adb` (B017). The emulator itself keeps the PC's network, as in v1 (the user, 2026-12-26: SPEC 13).
 
 ### 14.5 A waiting app keeps its slot
 
@@ -952,7 +954,7 @@ lines, then the G2 group check's findings and what came of them.
 | 2026-12-25 | **Version 1.3:** section 19. The user approved its parts, and Gemini checked it with SPEC.md, PLAN.md and FEATURES.md (E67–E70), which carry it, the same day. In effect from G4 | Claude Opus 5.6's review of v2 on 2026-12-25, and the user's answers to it |
 | 2026-12-25 | **Version 1.4:** section 20, trials (E75, E76) and three rules from G4 (20.4 to 20.6); on 2026-12-26 also finding out what the user wants (20.7) and ideas on the way (20.8). Carried into SPEC.md, PLAN.md and FEATURES.md (E77–E87) that day. Checked by Gemini and approved by the user on 2026-12-26. In effect from G5 | the user's decisions of 2026-12-25 and 2026-12-26; P19, P20, P23, P24 and P25 of the process log |
 | 2026-12-26 | **Version 1.5:** a claim that a safety rule rests on is tried out or quoted, whoever makes it and whatever it is about (20.4). Approved by the user on 2026-12-26, on Claude's recommendation. Carried into SPEC.md 5.11 and FEATURES.md (E85) the same day. Checked by Gemini the same day; its three clarifications are in 20.4. In effect from G6 | P34 of the process log, after P19 and P25 |
-| 2026-12-26 | **Version 1.6:** section 21: what no one has answered is listed when a session starts, a plan's steps name what they need, and two repeated mistakes become gates. Approved by the user on 2026-12-26, on Claude's recommendation in the summary after G5. Carried into SPEC.md 5.11, PLAN.md (step 42) and FEATURES.md (E88) the same day. On 2026-12-27 a fourth, also approved by the user: a must happens in ordinary use (21.4; SPEC.md 5.11, PLAN.md's step 115, E89). In effect from G6, once Gemini has checked it (13.2) | P28, P31, P38, P40 and P43 of the process log |
+| 2026-12-26 | **Version 1.6:** section 21: what no one has answered is listed when a session starts, a plan's steps name what they need, and two repeated mistakes become gates. Approved by the user on 2026-12-26, on Claude's recommendation in the summary after G5. Carried into SPEC.md 5.11, PLAN.md (step 42) and FEATURES.md (E88) the same day. On 2026-12-27 a fourth, also approved by the user: a must happens in ordinary use (21.4; SPEC.md 5.11, PLAN.md's step 115, E89). Checked by Gemini on 2026-12-27 (`v2\steps\G6-brief-check-2.md`); what it asked to make clearer is in 2.3, 4.1, 5.1, 8, 14.4 and 21.4, and changes no rule. In effect from G6 | P28, P31, P38, P40 and P43 of the process log |
 
 ---
 
@@ -1318,13 +1320,13 @@ The user's decision of 2026-12-26. While something is built, new ideas come from
 
 ## 21. Version 1.6: three rules from G5, and one from G6's brief
 
-Approved by the user on 2026-12-26, and 21.4 on 2026-12-27 (13.1). In effect from G6, once Gemini has checked it (13.2). The first three are programs, so they cost no tokens; the fourth saves some.
+Approved by the user on 2026-12-26, and 21.4 on 2026-12-27 (13.1). Gemini checked it on 2026-12-27 (13.2); in effect from G6. The first three are programs, so they cost no tokens; the fourth saves some.
 
 ### 21.1 What no one has answered is listed when a session starts
 
 **Now (building v2):** a program reads the check files of `v2\steps\` and lists every must and should without an answer, every must that a fix check insists on without one, and
 every question for the user without the user's words under it. The conductor runs it first in each session, and before it calls a group closed. A file it can't read this way is
-listed too. It is `v2\checks\open_points.py`. **In the app** nothing new is needed: a question stands in Needs you (20.6), and what is unchecked stands at the top of the report (4.7).
+listed too. It is `v2\checks\open_points.py`; how a finding, an answer and the user's words are written stands at its top. **In the app** nothing new is needed: a question stands in Needs you (20.6), and what is unchecked stands at the top of the report (4.7).
 
 **Why:** after G4's fix check two safety musts and three questions lay open for a day, and nobody was told (P28).
 
@@ -1351,7 +1353,8 @@ An exception stands in the gate's own list with its reason. A step doesn't add o
 
 The case of a must (7.1) can happen while the app is used for what it is for: the user does something they would really do, a run makes a mistake by itself, a run reads a text from the internet, or
 the power or the connection goes at that moment. What needs an attacker, a run that cheats on purpose, or a file that somebody edited by hand in a strange way is a nit: one line, and no rule, test
-or code comes from it. A brief keeps to the same: it has no rule and no test for such a case alone.
+or code comes from it. (Cheating on purpose means a way out of the sandbox that is built for it. A test made weaker, a gate file changed, `Status: APPROVED` written into a file, a command asked to run outside the
+sandbox: these are the ordinary mistakes of a run, and count.) A brief keeps to the same: it has no rule and no test for such a case alone.
 
 **Three things always count:** data of a strict app leaves the PC, a run deletes or overwrites a file of the user's, work is lost.
 
@@ -1424,3 +1427,11 @@ What is built already stays. An app that other people will use too (its proposal
 
 ## Reviewed by Claude (2026-12-26)
 - All three are in 20.4 now, in SPEC 5.11, in E85, and in PLAN's steps 42 and 118 (the plan's and the fix's prompt were missing there). They change what no one decided: the rule the user approved is the same.
+
+## Checked by Gemini Neon (2026-12-27), version 1.6 (its text is in `v2\steps\G6-brief-check-2.md`)
+- The four rules can be followed. About 5 of the 45 musts of G2 to G5 would be nits under 21.4, and none of those would have hurt the user.
+- Asked for: E89 had lost the sentence about apps that other people use, and read as if a should were a nit; silent question 2 asked for hostile input, which 21.4 leaves out; what "cheats on purpose" means;
+  2.3 behind SPEC 5.5; and faults in the four programs of 21.1 to 21.3.
+
+## Reviewed by Claude (2026-12-27)
+- All of it is in, here and in SPEC, FEATURES, the brief and the programs. The rules the user approved are the same. The answers stand at the end of Gemini's file.

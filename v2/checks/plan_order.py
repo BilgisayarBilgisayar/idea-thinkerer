@@ -20,7 +20,9 @@ ROOT = Path(__file__).resolve().parents[1]
 PLACES = ("flows", "engine", "store", "migrate", "web", "shadow")
 _GROUP = re.compile(r"^### (G\d+[a-z]?)\. ")
 _ROW = re.compile(r"^\| (\d{2,3}) ([^|]+)\|([^|]*)\|(.*)$")
-_FILE = re.compile(rf"\b({'|'.join(PLACES)})\\(\w+)\.py\b")
+_FILE = re.compile(rf"\b((?:{'|'.join(PLACES)}|views)(?:\\\w+)+)\.py\b")          # `flows\form.py`; G9 writes `views\home.py` for web's
+_MODULE = re.compile(rf"(?:{'|'.join(PLACES)})(?:\.\w+)+")               # `flows.reads`, `web.views.home`
+_NONE = ("none", "-", "\u2014")
 _ORDER = re.compile(r"^\*\*Built in this order:\*\* (.+?)\.?$", re.MULTILINE)
 _NEEDS = "## Appendix: what each step needs"
 
@@ -47,28 +49,29 @@ def read(text: str) -> Plan:
         elif group and (row := _ROW.match(line)):
             plan.groups.setdefault(group, []).append(row[1])
             plan.names[row[1]] = row[2].strip()
-            plan.makes[row[1]] = {f"{a}.{b}" for a, b in _FILE.findall(row[3])}
+            made = {name.replace("\\", ".") for name in _FILE.findall(row[3])}
+            plan.makes[row[1]] = {f"web.{name}" if name.startswith("views.") else name for name in made}
     said = _ORDER.search(after)
     for part in re.split(r"[,\s]+", said[1]) if said else []:
-        first, _, last = part.partition("\u2013")
+        first, _, last = part.replace("-", "\u2013").partition("\u2013")
         steps = plan.groups.get(part) or [n for n in plan.names if last and int(first) <= int(n) <= int(last)] \
             or ([part] if part in plan.names else [])
         if not steps:
             plan.odd.append(f"the order names {part}, which is no group and no step")
         elif part.startswith("G"):                                      # a step the order names by itself isn't meant here
-            alone = {n for other in re.findall(r"(?<![G\d])\d+(?:\u2013\d+)?", said[1] if said else "") for n in _span(other)}
+            alone = {n for other in re.findall(r"(?<![G\d])\d+(?:[\u2013-]\d+)?", said[1] if said else "") for n in _span(other)}
             steps = [n for n in steps if n not in alone]
         plan.order += steps
     for line in after.split("\n## ", 1)[0].splitlines():
         if row := re.match(r"^\| (\d{2,3}) ([^|]+)\|([^|]*)\|$", line):
-            plan.needs[row[1]] = [x.strip(" `") for x in row[3].split(",") if x.strip()]
+            plan.needs[row[1]] = [x.strip(" `") for x in row[3].split(",") if x.strip() and x.strip().lower() not in _NONE]
             if row[2].strip() != plan.names.get(row[1]):
                 plan.odd.append(f"step {row[1]} has another name in the table of needs")
     return plan
 
 
 def _span(part: str) -> list[str]:
-    first, _, last = part.partition("\u2013")
+    first, _, last = part.replace("-", "\u2013").partition("\u2013")
     return [f"{n:02d}" for n in range(int(first), int(last or first) + 1)]
 
 
@@ -99,7 +102,7 @@ def problems(plan: Plan, there: Callable[[str], bool] = _there, built: Callable[
                     out.append(f"step {step} needs step {need}, which isn't in the plan")
                 elif need not in done:
                     out.append(f"step {step} needs step {need}, which is built later")
-            elif not re.fullmatch(rf"(?:{'|'.join(PLACES)})\.\w+", need):
+            elif not _MODULE.fullmatch(need):
                 out.append(f"step {step} needs {need!r}, which is no step and no module")
             elif need not in made and not there(need):
                 out.append(f"step {step} needs {need}, which isn't there and no earlier step makes")

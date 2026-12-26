@@ -76,6 +76,14 @@ class PlanOrder(unittest.TestCase):
         self.assertEqual(problems(PLAN.replace("| 04 Last | 02,", "| 04 Last | the pages,")),
                          ["step 04 needs 'the pages', which is no step and no module"])
 
+    def test_what_g9_needs_to_say(self) -> None:
+        """Gemini's check of recipe 1.6, S3: the views, a step that needs nothing, and a plain hyphen."""
+        text = PLAN.replace("`flows\\last.py`", "`views\\home.py`").replace("| 05 After it | 04 |", "| 05 After it | `web.views.home` |")
+        self.assertEqual(order.read(text).makes["04"], {"web.views.home"})
+        self.assertEqual(problems(text), [])
+        self.assertEqual(problems(PLAN.replace("| 05 After it | 04 |", "| 05 After it | none |")), [])
+        self.assertEqual(order.read(PLAN.replace("G1, G2, 05.", "G1, 04-05.")).order, ["01", "03", "02", "04", "05"])
+
     def test_a_step_left_out(self) -> None:
         self.assertEqual(problems(PLAN.replace("| 04 Last | 02, `store.files` |\n", "")), ["step 04 has no row of what it needs"])
         self.assertEqual(problems(PLAN.replace("G1, G2, 05.", "G1, 05.")),

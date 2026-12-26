@@ -234,7 +234,7 @@ sections, and a merge says every clash, connections included.
 | `projects\<name>\use.json` | the weekly sum of the app's use log: validated slug screens/buttons, counts, minutes; no raw timestamps or event lines (E81) | flows.learn |
 | `state\learn.json`, `state\learn_seen.json` | `learn.json`: `{waiting: [{id, text, source, at, folder_hash}], deleted: [fingerprint]}` (points waiting for Keep/Change/Delete; no chat text); `learn_seen.json`: `{looked, summed, seen: {note: fingerprint}, bar, open}` (when the notes were looked at, and when the use logs were summed; `bar`: one hash of what the strict apps and `[learn] never` bar, `open`: the hashes of the folders that look could open, so a point of an app that turned strict is out of sight at once) kept separate so daily collection doesn't break Take it back on Keep/Delete (E83) | flows.learn |
 | `state\approval.json` | an approval into an existing app that isn't finished yet (3.3); not there otherwise | flows.approval |
-| `state\stash\<name>\` | untracked covered files moved out of `cwd`/`add_dirs` while a run with commands goes, with `list.json` (`[{from, to}]`, written before the first move); put back at its end or after a crash, and skipped by `copy-data` (section 13). `<name>` is the run's time and 4 hex digits, since its id isn't known yet | flows.stash |
+| `state\stash\<name>\` | untracked covered files moved out of `cwd`/`add_dirs` while a run with commands goes, with `list.json` (`{pid, at, files: [{from, to, kept}]}`, written before the first move); put back at its end or after a crash, and skipped by `copy-data` (section 13). `<name>` is the run's time and 4 hex digits, since its id isn't known yet | flows.stash |
 | Work item files of the recipe | `steps\acceptance\` with `MANIFEST.json`, `.tries\`, `catches.json`, `process.json`, and `item.json`'s `written_by`, `checks`, `owed`, `unchecked`, `questions`, `gaps`, `problems`, `family`, `recipe`, `estimate`, `stop_at` and `left_out` (5.11) | flows.work_runs, flows.plan, flows.checks, flows.briefs, flows.guide, flows.acceptance, flows.group_checks |
 
 ### 3.6 The two git repositories
@@ -353,6 +353,7 @@ v1 split each of these three ways, across lab.py, idle_runner.py and webui.py.
 | `reply.py` | The reply run (5.6) | 400 |
 | `investigate.py` | Stuck steps, `INVESTIGATE.md`, "Calls I made" and "Reverse this" (D7) | 350 |
 | `rules.py` | Rules per app and per work: commands, internet, sites, tools, never-read, privacy and the user's own words, per work and per app; the rules in prompts | 600 |
+| `approval.py` | Approving, rejecting and taking back: a new app's folder, a work's own folder and its code folder (3.3, 3.5) | 850 |
 | `reads.py` | Which files a run may read: deny rules, data files, the folders of a reply, and the last look at a run before it starts | 930 |
 | `rule_card.py`, `privacy.py` | A rule change to press Apply on, from the conversation or a message (E31); the switches on About (E36, E41) | 370, 440 |
 | `shelf.py`, `about_me.py`, `pictures.py` | The shelf (E30); the sections of `about-me.md`; the names of the drawings a cover can show | 340, 120, 40 |
@@ -543,7 +544,8 @@ choices. **"low" is the default for every writing job** (RECIPE 14.1, E39). The 
 - **Strict apps** (E41): building stays on Claude unless "Let Gemini work on it too" is on (X037, E36). Checks
   by the other family have their own switch on About:
   - a new strict app: its guide book asks. "On" is chosen already, but not where the app is strict because of another app's data (`strict_from`): there nothing is chosen, and
-    the guide can't be approved without a choice;
+    the guide can't be approved without a choice. The plan is written before anyone was asked, so its check is skipped then; with the user's yes it is owed, and made with the
+    first group's (E52);
   - work on an app that isn't strict, whose proposal or attached files name one that is: that work stays on Claude and its checks are skipped;
   - a registered strict app: off until the user turns it on;
   - an app under a rule about the code itself: off (skipped, not owed).
@@ -756,7 +758,8 @@ Where the app keeps what RECIPE.md needs, per work item (`projects\<app>\work\<i
   any changed tests re-run on it first at 0 tokens (a second fast-model run starts only if a changed test fails), and is deleted before step 1 starts.
   A failure gets at most one planner fix pass and one re-trial before being flagged in the brief check's prompt (E86, RECIPE 20.5).
 - **A plan's steps name what they need** of other steps; a program checks that an earlier step makes it, or the plan goes back (E88, RECIPE 21.2).
-- **A must happens in ordinary use:** the check prompts say what counts, and which three things always do (E89, RECIPE 21.4).
+- **A must happens in ordinary use:** the check prompts say what counts, which three things always do, and that for an app other people will use too, what they would really do
+  counts as well (E89, RECIPE 21.4).
 - **A brief that depends on another program** quotes its documentation with the page and the day (E85, RECIPE 20.4).
   A claim that a safety rule rests on is tried out or quoted too, whatever it is about and whoever makes it, or marked "not known: take the safer reading"; the
   plan, brief, check, fix and step prompts say so. A trial counts only for the system it ran on, and a passing test that holds the claim is a quote.
@@ -772,7 +775,9 @@ Where the app keeps what RECIPE.md needs, per work item (`projects\<app>\work\<i
   - `family`: the group's builder (E40);
   - `estimate` (approved, and as it is now: E69) and `stop_at`, in 5-hour-window %, both families counted (E50);
   - `owed` (checks that couldn't run: E52) and `unchecked` (what the report names at the top);
-  - `recipe`: the version each brief follows. A change to the recipe applies from the next group (E56).
+  - `recipe`: the version each brief follows. A change to the recipe applies from the next group (E56);
+  - `written_by`, `checks` (who wrote and who checked a plan or a brief), `questions` (a check's, for the user: E87), `gaps` (a section that is missing), `problems` (what a program
+    found wrong, for the next try) and `left_out` (how many covered files the code folder was made without: section 13).
 - **`catches.json`:** the catch log of the work item, one record per mistake found, with what caught it
   (E57).
 - **`process.json`:** the process log of the work item (E61, RECIPE 18.2):
@@ -838,7 +843,7 @@ never mutates the copy or `seen.json`:
   one side and edited on the other) isn't taken: the copy is stuck, with its reason (P017). While files are still changing (the
   newest is under 10 minutes old, compared against real `time.time()`), nothing is taken.
 - **A file under a data rule** (or `.mat`/`.gcf`) is compared by size and date only, is never opened, is never copied into any
-  app's copy (strict or not), and never triggers an audit refresh. **Open until step 55's brief:** 5.4 (Strict off brings the
+  app's copy (strict or not), and never triggers an audit refresh. **Open until step 55's brief:** 8.2 (Strict off brings the
   data files back into the copy), X035 and X053 leave them out of a strict app's copy only. Until the user has chosen, this
   stricter line holds for whatever is built.
 - Secrets (`.env`, private keys: X048), symlinks/junctions (never followed) and build/cache folders are skipped, as when the

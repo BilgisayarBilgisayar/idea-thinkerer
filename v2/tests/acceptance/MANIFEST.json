@@ -1,5 +1,5 @@
 {
-  "recipe": "1.4",
+  "recipe": "1.6",
   "sealed": true,
   "files": {
     "test_step14.py": {
@@ -160,63 +160,51 @@
     },
     "test_step41.py": {
       "step": "41",
-      "sha256": "84d4aef987b3eed933724c53de8d20635b14dd0f802262a0497c391299396c3c",
-      "sealed": false
+      "sha256": "84d4aef987b3eed933724c53de8d20635b14dd0f802262a0497c391299396c3c"
     },
     "test_step113.py": {
       "step": "113",
-      "sha256": "c75f79baf2e0ef1898802a607e58eab53858575f60f5ee302c23f40d79eefaa2",
-      "sealed": false
+      "sha256": "c75f79baf2e0ef1898802a607e58eab53858575f60f5ee302c23f40d79eefaa2"
     },
     "test_step123.py": {
       "step": "123",
-      "sha256": "3c671a68f4bc2968288c54fc94490a0261d0cbc18e12a4282507a483cdfe7822",
-      "sealed": false
+      "sha256": "3c671a68f4bc2968288c54fc94490a0261d0cbc18e12a4282507a483cdfe7822"
     },
     "test_step114.py": {
       "step": "114",
-      "sha256": "73957515596b8738674f5a9cc742c86abc8c0ed070edb4eebb4c2b6a49a0abe9",
-      "sealed": false
+      "sha256": "73957515596b8738674f5a9cc742c86abc8c0ed070edb4eebb4c2b6a49a0abe9"
     },
     "test_step125.py": {
       "step": "125",
-      "sha256": "816e831c3b6f5704dcb4a62380fb3cdd83e835a2b55acd3d2973827f3d53c1b1",
-      "sealed": false
+      "sha256": "816e831c3b6f5704dcb4a62380fb3cdd83e835a2b55acd3d2973827f3d53c1b1"
     },
     "test_step42.py": {
       "step": "42",
-      "sha256": "6f08b148daae4a9588ea6616534f1ca68b2f9277790378ca4930d9d66ee612b3",
-      "sealed": false
+      "sha256": "6f08b148daae4a9588ea6616534f1ca68b2f9277790378ca4930d9d66ee612b3"
     },
     "test_step115.py": {
       "step": "115",
-      "sha256": "0a7c1ea2a06119dc1d8625247e6377d32157d6785366b1e316b66540d764848e",
-      "sealed": false
+      "sha256": "0a7c1ea2a06119dc1d8625247e6377d32157d6785366b1e316b66540d764848e"
     },
     "test_step43.py": {
       "step": "43",
-      "sha256": "dac86cc3e340460d42bdbdc13a0be883587038e5023e034e156d4c4507a622ec",
-      "sealed": false
+      "sha256": "dac86cc3e340460d42bdbdc13a0be883587038e5023e034e156d4c4507a622ec"
     },
     "test_step116.py": {
       "step": "116",
-      "sha256": "4a286e56c5356c8f15b6ca6316e0c0f62efd7dfd4af6d8145147ea0ba6cbc055",
-      "sealed": false
+      "sha256": "4a286e56c5356c8f15b6ca6316e0c0f62efd7dfd4af6d8145147ea0ba6cbc055"
     },
     "test_step44.py": {
       "step": "44",
-      "sha256": "3bd7938d3718e4bb218ae91cc7b81e5816a0efac84ac17d3e26acc6e26e176d6",
-      "sealed": false
+      "sha256": "3bd7938d3718e4bb218ae91cc7b81e5816a0efac84ac17d3e26acc6e26e176d6"
     },
     "test_step117.py": {
       "step": "117",
-      "sha256": "a43dd1ef3085e584aae26703cf709ad317f50577be1df5f0a30918ba8d3e297f",
-      "sealed": false
+      "sha256": "a43dd1ef3085e584aae26703cf709ad317f50577be1df5f0a30918ba8d3e297f"
     },
     "test_step118.py": {
       "step": "118",
-      "sha256": "418b0c30979f5a3dde9a6da5c486176621638310932a24b3bbfefdde6c3fdae3",
-      "sealed": false
+      "sha256": "418b0c30979f5a3dde9a6da5c486176621638310932a24b3bbfefdde6c3fdae3"
     }
   }
 }

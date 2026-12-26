@@ -238,3 +238,19 @@ Most of the recent edits agree well with `PLAN.md` and `RECIPE.md` (`3.3` cut-sh
 
 ## Questions for the user
 none
+
+---
+
+## Claude's answers (2026-12-27)
+
+- **M1: fixed.** `open_points.py` reads every form named here (other bullets, numbers, bare bold, two names on one line, `(must)`, table rows, a verdict in any column), and a name that starts a line and gets no weight anywhere is listed as unreadable, so a new form can't hide one. A question that quotes an older decision isn't answered by it, and "The user (<day>) on 1 and 3" answers those two alone. `test_other_ways_to_write_a_must`, `test_each_question_by_itself`.
+- **M2: fixed** in E89, SPEC 5.11 and step 115, rule 7: the sentence about apps that other people use too, and should and nit as RECIPE 7.1 has them. `checks.WEIGHT` stays one text; the sentence says when it holds ("if the proposal says ...").
+- **M3: fixed.** Nothing about a new strict app goes to the other family before the user has said yes, so the plan's check stands as skipped until then. The yes in the guide book makes it owed, and the first group's check reads the plan with it (SPEC 5.5, steps 43 and 116, with a test there). RECIPE 2.3 follows SPEC 5.5 now. `reads.CHECK_PHASES` is in step 118.
+- **S1: fixed,** but for two parts. Arguments by name, a mock around the program, `shutil.copy2`, `copytree` and `rmtree`, and switching it off in one thread alone; a build's own files (`app\`, `repo\`, `.build-env\`, `.build-cache\`, `.trial\`, `.check\`, `.tries\`) need no lock, since no action names them, so the brief's lines for `APART` are gone. Not a problem: `open_log` writes logs, the program's paths are never relative, and the data folder always has `state\`; an exception in `APART` for one file of a function would add words for a mistake nobody has made. Tests in `test_gates_of_g6.py`.
+- **S2: fixed.** A check that says it found nothing is fine, and what stands between ``` lines is skipped. The user's words without a day stay unrecognised on purpose: the question is then listed once too often, never too seldom. The form stands at the top of the program, and RECIPE 21.1 says so. `test_an_example_and_a_check_without_findings`.
+- **S3: fixed** for the views of G9, `none` and a plain hyphen (`test_what_g9_needs_to_say`). Not a problem: a file that a row only mentions. Of all modules that two rows name, one isn't there yet (`flows.build`, steps 125 and 45), and 125 comes first.
+- **S4: fixed.** Only modules in `flows\` are looked at, so a class of the same name elsewhere is none; `Stage` is made by `registry.make` alone, which passes `private` on; `key=` is read by name too. Not a problem: `needs.py`'s exception for all of its stages. Its words are the program's own, and `NOTICES` holds a sentence for each that isn't.
+- **S5: fixed.** The rows of steps 114 to 118, 43 and 44, and the counts of the seven steps that aren't built. The table of costs had 132 for the briefs already (a9615bb).
+- **S6: fixed.** Silent question 2 asks for a text from the internet, a file of the user's or another program's output, and 21.4 says what cheating on purpose is.
+- **S7: fixed.** `none` is no problem, and a path under `Files:` counts as made.
+- **N1, N2, N3: done:** the wrong numbers and lists in SPEC, a pointer in RECIPE 4.1, 5.1 and 14.4, the count in FEATURES, a line in the catch log. `test_step35.py` stays as it is, since `test_proposal.py` holds the other half.
