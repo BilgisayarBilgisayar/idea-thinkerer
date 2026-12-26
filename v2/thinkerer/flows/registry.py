@@ -39,6 +39,7 @@ PAGES: Mapping[str, tuple[str, ...]] = {
 NOT_FLOWS: Mapping[str, str] = {
     "registry": "the registry itself",
     "rules": "only the pattern functions until step 38",
+    "maps": "the map of an app as data; its runs and draft come with step 50",
 }
 _NAMED = ("/idea", "/app")            # pages that are one thing's: they need its name in the path
 _LINK = re.compile(r"(?P<path>[^?#]*)(?:\?tab=(?P<tab>[^#]*))?(?:#(?P<anchor>[A-Za-z0-9_-]+))?")
