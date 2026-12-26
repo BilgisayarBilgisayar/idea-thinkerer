@@ -1,0 +1,39 @@
+{
+ "kind": "project",
+ "target": "Demo",
+ "title": "Tally",
+ "subtitle": "",
+ "top": [
+  "tally"
+ ],
+ "parts": [
+  {
+   "id": "tally",
+   "name": "Tally",
+   "line": "counts what you tap",
+   "note": "",
+   "code": [],
+   "parent": "",
+   "children": [],
+   "depth": 0,
+   "hue": "cobalt",
+   "own": "cobalt",
+   "done": 0,
+   "total": 0,
+   "steps": [],
+   "extra": []
+  }
+ ],
+ "connections": [],
+ "whole": {
+  "done": 0,
+  "total": 0
+ },
+ "loose": [],
+ "look": "board",
+ "editable": true,
+ "draft": null,
+ "text": "# Map: Tally\n\n## Parts\n- tally: Tally | counts what you tap\n",
+ "h": "2feafb52f714",
+ "problems": []
+}

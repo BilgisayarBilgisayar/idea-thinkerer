@@ -1,0 +1,160 @@
+{
+ "kind": "project",
+ "target": "Demo",
+ "title": "Home inventory",
+ "subtitle": "",
+ "top": [
+  "town",
+  "search"
+ ],
+ "parts": [
+  {
+   "id": "town",
+   "name": "Town",
+   "line": "every map you keep",
+   "note": "",
+   "code": [],
+   "parent": "",
+   "children": [
+    "street"
+   ],
+   "depth": 0,
+   "hue": "cobalt",
+   "own": "cobalt",
+   "done": 0,
+   "total": 0,
+   "steps": [],
+   "extra": []
+  },
+  {
+   "id": "street",
+   "name": "Street",
+   "line": "one part of the town",
+   "note": "",
+   "code": [],
+   "parent": "town",
+   "children": [
+    "house"
+   ],
+   "depth": 1,
+   "hue": "cobalt",
+   "own": "pink",
+   "done": 0,
+   "total": 0,
+   "steps": [],
+   "extra": []
+  },
+  {
+   "id": "house",
+   "name": "House",
+   "line": "one address on the street",
+   "note": "",
+   "code": [],
+   "parent": "street",
+   "children": [
+    "floor"
+   ],
+   "depth": 2,
+   "hue": "cobalt",
+   "own": "sun",
+   "done": 0,
+   "total": 0,
+   "steps": [],
+   "extra": []
+  },
+  {
+   "id": "floor",
+   "name": "Floor",
+   "line": "one storey of the house",
+   "note": "",
+   "code": [],
+   "parent": "house",
+   "children": [
+    "room",
+    "shelf"
+   ],
+   "depth": 3,
+   "hue": "cobalt",
+   "own": "mint",
+   "done": 0,
+   "total": 0,
+   "steps": [],
+   "extra": []
+  },
+  {
+   "id": "room",
+   "name": "Room",
+   "line": "one room, with its things",
+   "note": "",
+   "code": [],
+   "parent": "floor",
+   "children": [],
+   "depth": 4,
+   "hue": "cobalt",
+   "own": "grape",
+   "done": 0,
+   "total": 0,
+   "steps": [],
+   "extra": []
+  },
+  {
+   "id": "shelf",
+   "name": "Shelf",
+   "line": "what stands on it",
+   "note": "",
+   "code": [],
+   "parent": "floor",
+   "children": [],
+   "depth": 4,
+   "hue": "cobalt",
+   "own": "tangerine",
+   "done": 0,
+   "total": 0,
+   "steps": [],
+   "extra": []
+  },
+  {
+   "id": "search",
+   "name": "Search",
+   "line": "where did I put it",
+   "note": "",
+   "code": [],
+   "parent": "",
+   "children": [],
+   "depth": 0,
+   "hue": "pink",
+   "own": "pink",
+   "done": 0,
+   "total": 0,
+   "steps": [],
+   "extra": []
+  }
+ ],
+ "connections": [
+  {
+   "a": "shelf",
+   "b": "search",
+   "label": "tells what is there",
+   "note": "",
+   "both": false
+  },
+  {
+   "a": "room",
+   "b": "search",
+   "label": "asks",
+   "note": "",
+   "both": false
+  }
+ ],
+ "whole": {
+  "done": 0,
+  "total": 0
+ },
+ "loose": [],
+ "look": "board",
+ "editable": true,
+ "draft": null,
+ "text": "# Map: Home inventory\n\n## Parts\n- town: Town | every map you keep\n  - street: Street | one part of the town\n    - house: House | one address on the street\n      - floor: Floor | one storey of the house\n        - room: Room | one room, with its things\n        - shelf: Shelf | what stands on it\n- search: Search | where did I put it\n\n## Connections\n- shelf -> search: tells what is there\n- room -> search: asks\n",
+ "h": "106866c8ae75",
+ "problems": []
+}

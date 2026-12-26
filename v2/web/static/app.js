@@ -1,0 +1,441 @@
+// The app: which page is shown, what a click and a form do, and the look at the server every 10 seconds
+// (S2 brief, step 72, rule 7). The browser comes in through `Env`, so that tests bring their own.
+import { address, segment, viewUrl } from "./address.js";
+import { changed, crossed, el, forget, mount, typed, uncross } from "./dom.js";
+export const POLL = 10_000;
+const HOPS = 3; // how often one wish may be sent on
+const NOT_DRAWN = "This page couldn't be drawn.";
+const NOT_SENT = "Not connected, so this was not sent. What you typed is still here.";
+const CROSSED = "This changed while you were writing, so nothing was sent. What you typed is still here: look at the page again and press once more.";
+const NOT_READ = "The answer couldn't be read. Look at the page before you press again.";
+const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+const wordOrNull = (v) => v === null || typeof v === "string";
+function isAnswer(v) {
+    return isObject(v) && typeof v["page"] === "string" && "view" in v && "side" in v && typeof v["live"] === "string"
+        && typeof v["theme"] === "string" && typeof v["token"] === "string" && wordOrNull(v["notice"]) && wordOrNull(v["go"]);
+}
+/** Another page, or another app's or idea's page, is another identity: it starts empty. */
+function identity(a) {
+    return JSON.stringify([a.page, a.page === "app" ? a.query["name"] : a.page === "idea" ? a.query["key"] : null]);
+}
+/** The element and its ancestors, up to but without `top`. */
+function upTo(from, top) {
+    const found = [];
+    for (let n = from; n !== null && n !== top; n = n.parentNode)
+        if (n.nodeType === 1)
+            found.push(n);
+    return found;
+}
+function dataFields(element) {
+    try {
+        const found = JSON.parse(element.getAttribute("data-fields") ?? "{}");
+        return isObject(found) ? found : {};
+    }
+    catch {
+        return {};
+    }
+}
+/** The named, enabled boxes of a form; a button only when it is the one pressed. */
+function formFields(form, submitter) {
+    const fields = {};
+    for (const box of Array.from(form.elements)) {
+        const off = box.disabled || upTo(box, form).some((n) => n.tagName === "FIELDSET" && n.hasAttribute("disabled"));
+        if (box.name === "" || off)
+            continue;
+        const type = box.type;
+        if (type === "file" || type === "fieldset" || type === "output")
+            continue;
+        if (type === "submit" || type === "button" || type === "reset" || type === "image") {
+            if (box === submitter)
+                fields[box.name] = box.value;
+        }
+        else if (type === "checkbox") {
+            fields[box.name] = box.checked;
+        }
+        else if (type !== "radio" || box.checked) {
+            fields[box.name] = box.value;
+        }
+    }
+    return fields;
+}
+export function createApp(env, pages, side) {
+    let token = env.token;
+    let wish = 0; // the latest place you asked for
+    let settled = 0; // the latest one that has come or failed
+    let generation = 0; // how many places have been drawn
+    let asked = 0; // requests sent, so that an older answer never draws over a newer one
+    let applied = 0;
+    let version = null; // the live version of what is drawn
+    let shown = null;
+    let polling = false;
+    const sending = new Set();
+    const islands = new Map();
+    const styled = new Map();
+    const say = (words) => mount(env.notice, words, env.doc);
+    function style(name) {
+        let done = styled.get(name);
+        if (done === undefined) {
+            done = Promise.resolve(env.style(name)).catch(() => undefined); // one that doesn't come holds nothing up
+            styled.set(name, done);
+        }
+        return done;
+    }
+    // ---- asking the server ------------------------------------------------------------------------
+    async function ask(url, fits, init) {
+        let reply;
+        try {
+            reply = await env.fetch(url, init);
+        }
+        catch {
+            env.offline.hidden = false;
+            return { kind: "silent" };
+        }
+        env.offline.hidden = true;
+        let body;
+        try {
+            body = await reply.json();
+        }
+        catch {
+            return { kind: "no", words: NOT_READ, status: reply.status };
+        }
+        if (reply.ok && fits(body))
+            return { kind: "ok", value: body };
+        const words = !reply.ok && isObject(body) && typeof body["error"] === "string" ? body["error"] : NOT_READ;
+        return { kind: "no", words, status: reply.status };
+    }
+    const view = (at) => ask(viewUrl(at), isAnswer);
+    // ---- drawing ----------------------------------------------------------------------------------
+    function closeIslands(keep) {
+        for (const [host, island] of islands) {
+            if (keep.has(host))
+                continue;
+            islands.delete(host);
+            try {
+                island?.close();
+            }
+            catch { /* a page's own code */ }
+        }
+    }
+    function clearPage() {
+        closeIslands(new Set());
+        mount(env.page, [], env.doc);
+    }
+    function problem(words) {
+        clearPage();
+        mount(env.page, el("div", { class: "problem" }, el("p", null, words), el("p", null, el("a", { href: "/" }, "Home"))), env.doc);
+        env.title("");
+    }
+    function drawIslands(page, data) {
+        const found = new Set();
+        const walk = (node) => {
+            for (const child of Array.from(node.childNodes)) {
+                if (child.nodeType !== 1)
+                    continue;
+                const element = child;
+                const name = element.getAttribute("data-island");
+                if (name === null) {
+                    walk(element);
+                    continue;
+                }
+                found.add(element);
+                try {
+                    const island = islands.get(element);
+                    if (island !== undefined)
+                        island?.update(data);
+                    else {
+                        islands.set(element, null); // once, also when its code throws
+                        const make = page.islands?.[name];
+                        if (make !== undefined)
+                            islands.set(element, make(element, data, app));
+                    }
+                }
+                catch { /* the rest of the page stands */ }
+            }
+        };
+        walk(env.page);
+        closeIslands(found);
+    }
+    /** Draw an answer for `at`. The address is already the page's own. */
+    function draw(at, url, answer) {
+        token = answer.token;
+        version = answer.live;
+        env.theme(answer.theme);
+        if (side !== null && answer.side !== null) {
+            try {
+                mount(env.side, side.draw(answer.side), env.doc);
+            }
+            catch {
+                mount(env.side, [], env.doc);
+            }
+        }
+        if (shown === null || identity(shown.at) !== identity(at))
+            clearPage();
+        shown = { at, url };
+        generation++;
+        const page = pages[at.page];
+        if (page === undefined) {
+            problem(NOT_DRAWN);
+            return;
+        }
+        try {
+            mount(env.page, page.draw(answer.view, app), env.doc);
+            env.title(page.title(answer.view));
+            drawIslands(page, answer.view);
+        }
+        catch {
+            problem(NOT_DRAWN);
+        }
+    }
+    /** The page's own styles are there before it is drawn. */
+    async function styles(at) {
+        const names = pages[at.page]?.styles ?? [];
+        if (names.length > 0)
+            await Promise.all(names.map(style));
+    }
+    // ---- going somewhere --------------------------------------------------------------------------
+    /** A wish: the newest one wins. `how`: what the history does when the page is there. */
+    async function load(url, how) {
+        const at = address(url);
+        if (at === null)
+            return;
+        const mine = ++wish;
+        let target = url;
+        let where = at;
+        let hops = 0;
+        let came = await view(where);
+        while (mine === wish && came.kind === "ok" && came.value.go !== null && hops < HOPS) {
+            const next = address(came.value.go);
+            if (next === null)
+                break;
+            token = came.value.token;
+            target = came.value.go;
+            where = next;
+            hops++;
+            came = await view(where);
+        }
+        if (mine !== wish)
+            return;
+        if (came.kind === "ok")
+            await styles(where);
+        if (mine !== wish)
+            return;
+        settled = mine;
+        const first = shown === null;
+        if (came.kind === "silent")
+            return; // what is shown stays; the poll tries again
+        const seq = ++asked;
+        applied = seq;
+        if (how === "push") {
+            if (target === env.here())
+                env.replace(target);
+            else {
+                env.push(url);
+                if (hops > 0)
+                    env.replace(target);
+            }
+        }
+        else if (hops > 0 || how === "replace") {
+            env.replace(target);
+        }
+        if (came.kind === "ok") {
+            draw(where, target, came.value);
+        }
+        else {
+            problem(came.words);
+            shown = { at: where, url: target };
+            version = null;
+            generation++;
+        }
+        const mark = target.indexOf("#");
+        const id = mark < 0 ? "" : segment(target.slice(mark + 1)) ?? "";
+        if (how === "push" || (first && id !== ""))
+            env.arrived?.(id);
+    }
+    /** The same page again, in place. No wish: it stops nothing, and is dropped when you went elsewhere since. */
+    async function refresh() {
+        if (shown === null || settled !== wish)
+            return;
+        const { at, url } = shown;
+        const seq = ++asked;
+        const then = { wish, generation };
+        const still = () => wish === then.wish && generation === then.generation && seq > applied;
+        const came = await view(at);
+        if (!still() || came.kind === "silent")
+            return;
+        if (came.kind === "no") {
+            // Gone: its words take the page's place. Anything else leaves the page and your words, and is asked again.
+            if (came.status !== 404)
+                return;
+            applied = seq;
+            problem(came.words);
+            version = null;
+            return;
+        }
+        if (came.value.go !== null) {
+            await load(came.value.go, "replace"); // load looks at it, and does nothing if it is no address
+            return;
+        }
+        await styles(at);
+        if (!still())
+            return;
+        applied = seq;
+        // The same place drawn again is no new one: an action on its way still finds it.
+        const before = generation;
+        draw(at, url, came.value);
+        generation = before;
+    }
+    async function tick() {
+        if (polling)
+            return;
+        polling = true;
+        try {
+            const came = await ask("/api/live", (v) => isObject(v)
+                && typeof v["live"] === "string" && typeof v["theme"] === "string");
+            if (came.kind !== "ok" || settled !== wish)
+                return;
+            env.theme(came.value.theme);
+            if (shown === null)
+                await load(env.here(), "stay");
+            else if (address(env.here()) !== null && viewUrl(address(env.here())) !== viewUrl(shown.at))
+                await load(env.here(), "stay");
+            else if (version === null)
+                version = came.value.live;
+            else if (version !== came.value.live)
+                await refresh();
+        }
+        finally {
+            polling = false;
+        }
+    }
+    // ---- doing something --------------------------------------------------------------------------
+    async function send(action, target, fixed, more, form) {
+        const press = JSON.stringify([action, target, fixed]);
+        if (sending.has(press))
+            return false;
+        // A page drawn again by itself brings the new hash, so the server can't see that you wrote on the old words.
+        if (form !== null && crossed(form)) {
+            uncross(form);
+            say(CROSSED);
+            return false;
+        }
+        sending.add(press);
+        let heard = false;
+        try {
+            const before = form === null ? [] : typed(form);
+            const then = { wish, generation, settled: settled === wish };
+            const seq = ++asked;
+            say("");
+            const came = await ask("/api/act", isAnswer, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "X-Token": token },
+                body: JSON.stringify({ action, target, fields: { ...fixed, ...more }, at: shown?.url ?? env.here() }), // where it was pressed
+            });
+            if (came.kind === "silent") {
+                say(NOT_SENT);
+                return false;
+            }
+            heard = true;
+            if (came.kind === "no") {
+                say(came.words);
+                await refresh(); // a fresh hash and token; what you typed stays
+                return false;
+            }
+            const answer = came.value;
+            token = answer.token;
+            if (answer.notice !== null)
+                say(answer.notice);
+            // Sent words leave their box, unless you changed something in it meanwhile.
+            if (form !== null && upTo(form, env.body).some((n) => n.parentNode === env.body) && !changed(form, before))
+                forget(form);
+            if (!then.settled || wish !== then.wish || generation !== then.generation || shown === null)
+                return true;
+            if (answer.go !== null) {
+                if (address(answer.go) !== null)
+                    await load(answer.go, "push");
+            }
+            else if (answer.view === null || seq < applied) {
+                await refresh();
+            }
+            else {
+                const { at, url } = shown;
+                await styles(at);
+                if (wish !== then.wish || generation !== then.generation)
+                    return true;
+                applied = seq;
+                draw(at, url, answer);
+            }
+            return true;
+        }
+        finally {
+            if (heard && form !== null)
+                uncross(form); // its own answer changed it, or the refusal has said so
+            sending.delete(press);
+        }
+    }
+    const act = (action, target, fields) => send(action, target, fields, {}, null);
+    function actOn(element, form, submitter) {
+        const more = form === null ? {} : formFields(form, submitter);
+        void send(element.getAttribute("data-act") ?? "", element.getAttribute("data-target") ?? "", dataFields(element), more, form);
+    }
+    function click(e) {
+        if (e.defaultPrevented)
+            return;
+        for (const element of upTo(e.target, env.body)) {
+            const tag = element.tagName.toUpperCase();
+            if (element.hasAttribute("data-act")) {
+                if (tag !== "FORM" && !element.hasAttribute("disabled")) {
+                    e.preventDefault();
+                    actOn(element, null, null);
+                }
+                return;
+            }
+            if (tag !== "A")
+                continue;
+            const href = element.getAttribute("href");
+            const held = e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey;
+            if (held || href === null || address(href) === null || element.hasAttribute("download") || element.hasAttribute("target"))
+                return;
+            e.preventDefault();
+            say("");
+            void load(href, "push");
+            return;
+        }
+    }
+    function submit(e) {
+        const form = e.target;
+        if (e.defaultPrevented || !form.hasAttribute("data-act"))
+            return;
+        e.preventDefault();
+        actOn(form, form, e.submitter);
+    }
+    function back() {
+        const at = address(env.here());
+        if (at === null)
+            return;
+        if (settled === wish && shown !== null && viewUrl(at) === viewUrl(shown.at))
+            return; // only the "#..." changed
+        say("");
+        void load(env.here(), "stay");
+    }
+    const app = {
+        env,
+        act,
+        async go(url) {
+            if (address(url) === null)
+                return;
+            say("");
+            await load(url, "push");
+        },
+        async start() {
+            env.body.addEventListener("click", (e) => click(e));
+            env.body.addEventListener("submit", (e) => submit(e));
+            env.onBack(back);
+            env.every(POLL, () => void tick());
+            if (address(env.here()) === null)
+                problem(NOT_DRAWN);
+            else
+                await load(env.here(), "stay");
+        },
+    };
+    return app;
+}

@@ -1,0 +1,322 @@
+{
+ "kind": "build",
+ "target": "Demo",
+ "title": "Recipe box",
+ "subtitle": "Recipe box, next version",
+ "top": [
+  "shelf",
+  "kitchen",
+  "shopping",
+  "store"
+ ],
+ "parts": [
+  {
+   "id": "shelf",
+   "name": "Recipe shelf",
+   "line": "your recipes, by when you cooked them",
+   "note": "only your own recipes; nothing is fetched from the web",
+   "code": [
+    "app/shelf/"
+   ],
+   "parent": "",
+   "children": [],
+   "depth": 0,
+   "hue": "cobalt",
+   "own": "cobalt",
+   "done": 1,
+   "total": 1,
+   "steps": [
+    {
+     "n": 1,
+     "title": "A shelf that lists your recipes",
+     "optional": false,
+     "done": true,
+     "own": true,
+     "part": "shelf"
+    }
+   ],
+   "extra": []
+  },
+  {
+   "id": "kitchen",
+   "name": "Cooking view",
+   "line": "one recipe, step by step",
+   "note": "",
+   "code": [],
+   "parent": "",
+   "children": [
+    "reader",
+    "timers"
+   ],
+   "depth": 0,
+   "hue": "pink",
+   "own": "pink",
+   "done": 1,
+   "total": 2,
+   "steps": [
+    {
+     "n": 3,
+     "title": "Read one step at a time",
+     "optional": false,
+     "done": true,
+     "own": false,
+     "part": "reader"
+    },
+    {
+     "n": 4,
+     "title": "Timers that can run side by side",
+     "optional": false,
+     "done": false,
+     "own": false,
+     "part": "timers"
+    }
+   ],
+   "extra": []
+  },
+  {
+   "id": "reader",
+   "name": "Step reader",
+   "line": "big type, tap to go on",
+   "note": "",
+   "code": [
+    "app/cook/reader.py"
+   ],
+   "parent": "kitchen",
+   "children": [],
+   "depth": 1,
+   "hue": "pink",
+   "own": "sun",
+   "done": 1,
+   "total": 1,
+   "steps": [
+    {
+     "n": 3,
+     "title": "Read one step at a time",
+     "optional": false,
+     "done": true,
+     "own": true,
+     "part": "reader"
+    }
+   ],
+   "extra": [
+    {
+     "title": "In the guide book",
+     "text": "It shows **one step** at a time, in big type."
+    },
+    {
+     "title": "Calls made here",
+     "text": "",
+     "items": [
+      {
+       "text": "Step 03: **no swiping**, a tap goes on",
+       "note": "Made up for this picture.",
+       "button": {
+        "label": "Reverse this",
+        "action": "call.reverse",
+        "target": "Demo",
+        "fields": {
+         "call": "03-1"
+        }
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "timers",
+   "name": "Timers",
+   "line": "several at once, each with its name",
+   "note": "",
+   "code": [],
+   "parent": "kitchen",
+   "children": [],
+   "depth": 1,
+   "hue": "pink",
+   "own": "mint",
+   "done": 0,
+   "total": 1,
+   "steps": [
+    {
+     "n": 4,
+     "title": "Timers that can run side by side",
+     "optional": false,
+     "done": false,
+     "own": true,
+     "part": "timers"
+    }
+   ],
+   "extra": []
+  },
+  {
+   "id": "shopping",
+   "name": "Shopping list",
+   "line": "what a week of meals needs",
+   "note": "",
+   "code": [],
+   "parent": "",
+   "children": [
+    "merge",
+    "aisles"
+   ],
+   "depth": 0,
+   "hue": "sun",
+   "own": "sun",
+   "done": 0,
+   "total": 2,
+   "steps": [
+    {
+     "n": 5,
+     "title": "Add up the week's shopping",
+     "optional": false,
+     "done": false,
+     "own": false,
+     "part": "merge"
+    },
+    {
+     "n": 6,
+     "title": "Sort the list by your shop's aisles",
+     "optional": true,
+     "done": false,
+     "own": false,
+     "part": "aisles"
+    }
+   ],
+   "extra": []
+  },
+  {
+   "id": "merge",
+   "name": "Adding up",
+   "line": "one line for each thing you need",
+   "note": "",
+   "code": [],
+   "parent": "shopping",
+   "children": [],
+   "depth": 1,
+   "hue": "sun",
+   "own": "mint",
+   "done": 0,
+   "total": 1,
+   "steps": [
+    {
+     "n": 5,
+     "title": "Add up the week's shopping",
+     "optional": false,
+     "done": false,
+     "own": true,
+     "part": "merge"
+    }
+   ],
+   "extra": []
+  },
+  {
+   "id": "aisles",
+   "name": "Aisles",
+   "line": "in the order of your shop",
+   "note": "",
+   "code": [],
+   "parent": "shopping",
+   "children": [],
+   "depth": 1,
+   "hue": "sun",
+   "own": "grape",
+   "done": 0,
+   "total": 1,
+   "steps": [
+    {
+     "n": 6,
+     "title": "Sort the list by your shop's aisles",
+     "optional": true,
+     "done": false,
+     "own": true,
+     "part": "aisles"
+    }
+   ],
+   "extra": []
+  },
+  {
+   "id": "store",
+   "name": "Storage",
+   "line": "keeps everything on this PC",
+   "note": "",
+   "code": [
+    "app/store.py"
+   ],
+   "parent": "",
+   "children": [],
+   "depth": 0,
+   "hue": "mint",
+   "own": "mint",
+   "done": 1,
+   "total": 1,
+   "steps": [
+    {
+     "n": 2,
+     "title": "Keep recipes on this PC",
+     "optional": false,
+     "done": true,
+     "own": true,
+     "part": "store"
+    }
+   ],
+   "extra": []
+  }
+ ],
+ "connections": [
+  {
+   "a": "shelf",
+   "b": "reader",
+   "label": "opens a recipe",
+   "note": "",
+   "both": false
+  },
+  {
+   "a": "reader",
+   "b": "timers",
+   "label": "starts a timer",
+   "note": "when a step names a time",
+   "both": false
+  },
+  {
+   "a": "shelf",
+   "b": "merge",
+   "label": "sends the week's meals",
+   "note": "",
+   "both": false
+  },
+  {
+   "a": "merge",
+   "b": "aisles",
+   "label": "hands on the list",
+   "note": "",
+   "both": false
+  },
+  {
+   "a": "store",
+   "b": "shelf",
+   "label": "keeps the recipes",
+   "note": "",
+   "both": true
+  }
+ ],
+ "whole": {
+  "done": 3,
+  "total": 7
+ },
+ "loose": [
+  {
+   "n": 7,
+   "title": "Tidy up and write the manual",
+   "optional": false,
+   "done": false,
+   "own": false,
+   "part": ""
+  }
+ ],
+ "look": "board",
+ "editable": true,
+ "draft": null,
+ "text": "# Map: Recipe box\n\n## Parts\n- shelf: Recipe shelf | your recipes, by when you cooked them\n  code: app/shelf/\n  note: only your own recipes; nothing is fetched from the web\n- kitchen: Cooking view | one recipe, step by step\n  - reader: Step reader | big type, tap to go on\n    code: app/cook/reader.py\n  - timers: Timers | several at once, each with its name\n- shopping: Shopping list | what a week of meals needs\n  - merge: Adding up | one line for each thing you need\n  - aisles: Aisles | in the order of your shop\n- store: Storage | keeps everything on this PC\n  code: app/store.py\n\n## Connections\n- shelf -> reader: opens a recipe\n- reader -> timers: starts a timer | when a step names a time\n- shelf -> merge: sends the week's meals\n- merge -> aisles: hands on the list\n- store <-> shelf: keeps the recipes\n",
+ "h": "cdccb52c6441",
+ "problems": []
+}

@@ -1,0 +1,112 @@
+{
+ "kind": "rough",
+ "target": "Demo",
+ "title": "Garden planner",
+ "subtitle": "",
+ "top": [
+  "beds",
+  "plants",
+  "calendar",
+  "journal"
+ ],
+ "parts": [
+  {
+   "id": "beds",
+   "name": "Beds",
+   "line": "where each bed is and how big",
+   "note": "",
+   "code": [],
+   "parent": "",
+   "children": [],
+   "depth": 0,
+   "hue": "cobalt",
+   "own": "cobalt",
+   "done": 0,
+   "total": 0,
+   "steps": [],
+   "extra": []
+  },
+  {
+   "id": "plants",
+   "name": "Plants",
+   "line": "what likes what, and when to sow",
+   "note": "",
+   "code": [],
+   "parent": "",
+   "children": [],
+   "depth": 0,
+   "hue": "pink",
+   "own": "pink",
+   "done": 0,
+   "total": 0,
+   "steps": [],
+   "extra": []
+  },
+  {
+   "id": "calendar",
+   "name": "Calendar",
+   "line": "what to do this week",
+   "note": "",
+   "code": [],
+   "parent": "",
+   "children": [],
+   "depth": 0,
+   "hue": "sun",
+   "own": "sun",
+   "done": 0,
+   "total": 0,
+   "steps": [],
+   "extra": []
+  },
+  {
+   "id": "journal",
+   "name": "Journal",
+   "line": "what grew well last year",
+   "note": "",
+   "code": [],
+   "parent": "",
+   "children": [],
+   "depth": 0,
+   "hue": "mint",
+   "own": "mint",
+   "done": 0,
+   "total": 0,
+   "steps": [],
+   "extra": []
+  }
+ ],
+ "connections": [
+  {
+   "a": "beds",
+   "b": "calendar",
+   "label": "what is planted where",
+   "note": "",
+   "both": false
+  },
+  {
+   "a": "plants",
+   "b": "calendar",
+   "label": "when to sow and pick",
+   "note": "",
+   "both": false
+  },
+  {
+   "a": "journal",
+   "b": "plants",
+   "label": "what to try again",
+   "note": "",
+   "both": false
+  }
+ ],
+ "whole": {
+  "done": 0,
+  "total": 0
+ },
+ "loose": [],
+ "look": "board",
+ "editable": false,
+ "draft": null,
+ "text": "# Map: Garden planner\n\n## Parts\n- beds: Beds | where each bed is and how big\n- plants: Plants | what likes what, and when to sow\n- calendar: Calendar | what to do this week\n- journal: Journal | what grew well last year\n\n## Connections\n- beds -> calendar: what is planted where\n- plants -> calendar: when to sow and pick\n- journal -> plants: what to try again\n",
+ "h": "f31a082272eb",
+ "problems": []
+}

@@ -1,0 +1,10 @@
+{
+ "page": "idea",
+ "view": null,
+ "side": null,
+ "live": "made-up-server-1800000000",
+ "theme": "day",
+ "token": "made-up-token",
+ "notice": "Approved. It is an app now.",
+ "go": "/app/Piano"
+}

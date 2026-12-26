@@ -13,6 +13,7 @@ from .context import Context, DataRootError
 from .engine import decide, schedule, trigger
 from .flows import registry, reply
 from .store import apps
+from .web import server
 
 TASK_KINDS = decide.TASK_KINDS      # v1's 14 main-queue kinds
 REPLY_KIND = "reply"          # the reply lane (SPEC 5.6): also accepted by --only
@@ -28,8 +29,7 @@ FORCE_MESSAGE = ("--model, --effort, --only, --projects, --target, --ubuntu and 
                  "need --force or --dry-run")
 
 # Commands not built yet: the step that builds them. They exit 3, so a scheduled task fails loudly.
-BUILT_IN_STEP = {"web": "62",
-                 "migrate": "85-86", "unmigrate": "87", "facts": "84", "shadow": "97"}
+BUILT_IN_STEP = {"migrate": "85-86", "unmigrate": "87", "facts": "84", "shadow": "97"}
 
 
 def _used(args: argparse.Namespace, name: str) -> bool:
@@ -173,6 +173,22 @@ def run_pass(args: argparse.Namespace) -> int:
     return trigger.main(ctx, args, hooks)
 
 
+def run_web(args: argparse.Namespace) -> int:
+    """`web`: serve the pages from the data root. No data folder is exit 1 with the reason; under pythonw, which has no
+    stderr, it is said in a message box."""
+    try:
+        data = Context.load(args.data).data
+        if not data.is_dir():                   # `load` accepts a --data that isn't there
+            raise DataRootError(f"There is no data folder at {data}")
+    except DataRootError as err:
+        if sys.stderr:
+            print(f"web: {err}", file=sys.stderr)
+        else:
+            server.tell(f"web: {err}")
+        return 1
+    return server.main(lambda: Context.load(str(data)), port=args.port, browser=not args.no_browser)
+
+
 def run_schedule(args: argparse.Namespace) -> int:
     """`schedule <action>`: the context (a data root is needed: the task's command names it), then `schedule.main`, with the
     task's `--name` and `--args`. The tasks are only made, shown, started or removed by what the user typed."""
@@ -205,6 +221,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_copy_data(args)
     if args.command == "pass":
         return run_pass(args)
+    if args.command == "web":
+        return run_web(args)
     if args.command == "schedule":
         return run_schedule(args)
     if args.command == "shortcut":

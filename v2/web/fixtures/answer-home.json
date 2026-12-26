@@ -1,0 +1,14 @@
+{
+ "page": "home",
+ "view": {
+  "words": "A made-up page's data."
+ },
+ "side": {
+  "apps": 2
+ },
+ "live": "made-up-server-1800000000",
+ "theme": "day",
+ "token": "made-up-token",
+ "notice": null,
+ "go": null
+}

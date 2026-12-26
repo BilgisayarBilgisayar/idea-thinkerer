@@ -1,0 +1,97 @@
+/* Mind palace (step 78): v1's palace.js styles, every rule under the stage. A card's colour comes from data-hue. */
+.mp-stage.look-palace{--wall:#1B1713;--speck1:#ffffff0d;--speck2:#0000004d;--paper:#F1EADA;--paper2:#E6DCC6;--ink:#29241F;--ink2:#4A4237;
+--rule:#C9D5E4;--yarn:#B8352B;--yarn-hot:#E0483A;--pinc:#D2402F;--pencil:#8D8574;--stampc:#2E56A6;background:var(--wall)}
+:root.day .mp-stage.look-palace{--wall:#B48F5E;--speck1:#ffffff26;--speck2:#5a3d1a40;--pencil:#5E4E37}
+:root.day .mp-stage.look-palace .hint{color:#3B2A17}
+.mp-stage.look-palace .view{background-color:var(--wall);
+background-image:radial-gradient(circle at 30% 40%,var(--speck1) 0 1px,transparent 1.6px),radial-gradient(circle at 70% 70%,var(--speck2) 0 1.2px,transparent 1.8px),
+radial-gradient(circle at 50% 20%,var(--speck2) 0 .8px,transparent 1.3px);background-size:220px 220px}
+.mp-stage.look-palace .view::after{content:"";position:absolute;inset:0;pointer-events:none;
+background:radial-gradient(ellipse at 50% 48%,transparent 35%,#0000008c 100%)}
+:root.day .mp-stage.look-palace .view::after{background:radial-gradient(ellipse at 50% 48%,transparent 45%,#3a250f59 100%)}
+.mp-stage.look-palace .spot{position:absolute;width:1100px;height:900px;margin:-450px 0 0 -550px;border-radius:50%;pointer-events:none;opacity:0;
+background:radial-gradient(closest-side,#F2C46D3d,#F2C46D14 55%,transparent);transition:opacity .6s}
+.mp-stage.look-palace .spot.on{opacity:1}
+.mp-stage.look-palace .web{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}
+.mp-stage.look-palace .tie{fill:none;stroke:var(--pencil);stroke-width:1.4;stroke-dasharray:1 5;stroke-linecap:round;opacity:.8;transition:opacity .4s}
+.mp-stage.look-palace .tie.hot{opacity:1;stroke-width:2}
+.mp-stage.look-palace .thread{transition:opacity .4s}
+.mp-stage.look-palace .thread .yarn{fill:none;stroke:var(--yarn);stroke-width:2.2;stroke-linecap:round}
+.mp-stage.look-palace .thread .shade{fill:none;stroke:#00000059;stroke-width:2.4;stroke-linecap:round}
+.mp-stage.look-palace .thread .dir{fill:none;stroke:var(--yarn);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.mp-stage.look-palace .thread .hit{fill:none;stroke:transparent;stroke-width:16;pointer-events:stroke;cursor:help}
+.mp-stage.look-palace .thread.lit .yarn,.mp-stage.look-palace .thread.lit .dir{stroke:var(--yarn-hot);stroke-width:3}
+.mp-stage.look-palace .focused .thread:not(.hot):not(.lit){opacity:.16}
+.mp-stage.look-palace .focused .tie:not(.hot){opacity:.25}
+
+.mp-stage.look-palace .mcard{--px:16px;position:absolute;padding:18px var(--px) 12px;background:var(--paper);color:var(--ink);cursor:grab;
+user-select:none;touch-action:none;overflow-wrap:anywhere;box-shadow:0 1px 0 #00000026,0 10px 22px #00000073;transform:rotate(var(--tilt));
+transition:transform .3s cubic-bezier(.3,.7,.2,1),box-shadow .3s,opacity .5s,filter .5s}
+.mp-stage.look-palace .mcard.d0{--px:18px;padding:20px var(--px) 14px}
+.mp-stage.look-palace .mcard.pile{box-shadow:5px 6px 0 -1px var(--paper2),10px 12px 0 -2px #D8CCB2,0 12px 26px #00000080}
+.mp-stage.look-palace .mcard:hover{transform:rotate(0) scale(1.03);z-index:2}
+.mp-stage.look-palace .mcard.lift{transform:rotate(0) scale(1.07);box-shadow:0 26px 50px #000000a6;z-index:4;cursor:grabbing}
+.mp-stage.look-palace .mcard.sel{transform:rotate(0) scale(1.1);z-index:3;box-shadow:0 0 0 3px #F2C46D,0 22px 48px #000000a6}
+.mp-stage.look-palace .mcard.far{opacity:.3;filter:saturate(.3) brightness(.75)}
+.mp-stage.look-palace .mcard .pin{position:absolute;left:50%;top:-6px;width:14px;height:14px;margin-left:-7px;border-radius:50%;
+background:radial-gradient(circle at 35% 35%,#FF9A8A,var(--pinc) 45%,#7E1A12);box-shadow:1px 3px 3px #00000066;z-index:1}
+.mp-stage.look-palace .mcard .tape{position:absolute;left:-14px;top:8px;width:58px;height:18px;transform:rotate(-38deg);
+background:color-mix(in srgb,var(--h) 70%,transparent);opacity:.85;box-shadow:0 1px 2px #00000033}
+.mp-stage.look-palace .mcard h3{font-family:"Sitka Display","Sitka Heading",Georgia,serif;font-weight:600;font-size:25px;line-height:1.05;
+color:var(--ink);margin:0 calc(-1 * var(--px)) 4px;padding:0 var(--px) 8px;border-bottom:1px solid #D98A8A}
+.mp-stage.look-palace .mcard.d1 h3{font-size:22px}
+.mp-stage.look-palace .mcard.d2 h3{font-size:20px}
+.mp-stage.look-palace .mcard p{font-family:"Courier New",Courier,monospace;font-size:13.5px;line-height:22px;margin:0 calc(-1 * var(--px));
+padding:0 var(--px);color:var(--ink2);background:repeating-linear-gradient(transparent 0 21px,var(--rule) 21px 22px);
+display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.mp-stage.look-palace .mcard.d1 p,.mp-stage.look-palace .mcard.d2 p{font-size:12.5px}
+.mp-stage.look-palace .mcard .cfoot{display:flex;align-items:center;gap:8px;margin-top:8px;min-height:22px;flex-wrap:wrap}
+.mp-stage.look-palace .tally path{fill:none;stroke-linecap:round;stroke-width:1.8}
+.mp-stage.look-palace .tally .on{stroke:var(--ink)}
+.mp-stage.look-palace .tally .off{stroke:#9B917F;stroke-dasharray:2 2.5}
+.mp-stage.look-palace .hand{font-family:"Segoe Print","Ink Free","Comic Sans MS",cursive;font-size:12.5px;color:#5B4F40;line-height:1.2}
+.mp-stage.look-palace .hand.faint{color:#8A7E6C}
+.mp-stage.look-palace .mcard .inside{display:block;margin-top:4px;color:#8A3A2C}
+.mp-stage.look-palace .stamp{display:inline-block;font:700 11.5px/1 "Segoe UI Variable Text","Segoe UI",sans-serif;color:var(--stampc);
+border:2px solid var(--stampc);border-radius:4px;padding:3px 7px;transform:rotate(-7deg);opacity:.82;letter-spacing:.02em}
+.mp-stage.look-palace .tag{position:absolute;transform:translate(-50%,-50%) rotate(var(--a,0deg));white-space:nowrap;pointer-events:none;
+font-family:"Segoe Print","Ink Free",cursive;font-size:max(13px,calc(10.5px * var(--inv,1)));color:#3A2F25;background:#EFE5CF;
+padding:1px 9px 2px;box-shadow:0 3px 8px #00000066;opacity:0;transition:opacity .25s;z-index:5}
+.mp-stage.look-palace .tag.on{opacity:1}
+
+/* the case notes: the card of the part as a page of the case file, written out line by line */
+.mp-stage.look-palace .panel{--text:#29241F;--mist:#6A5F50;--dim:#8A7E6C;--card2:#E6DCC6;--line:#BFB39C;--code:#E6DCC6;--tide:#2E6F5B;
+background:#F3ECDC;color:var(--ink);border:0;border-radius:3px;box-shadow:0 24px 60px #000000a6;
+background-image:repeating-linear-gradient(transparent 0 27px,#D3DCE8 27px 28px);background-position:0 14px}
+.mp-stage.look-palace .panel .path,.mp-stage.look-palace .panel .prog{color:#6A5F50}
+.mp-stage.look-palace .panel .path a:hover{color:var(--ink)}
+.mp-stage.look-palace .panel h2{color:#1F1B17}
+.mp-stage.look-palace .panel .line{font-family:"Courier New",Courier,monospace;font-size:15px;line-height:1.55}
+.mp-stage.look-palace .panel .prog b{color:var(--ink)}
+.mp-stage.look-palace .panel .keep{background:#F7E17A;color:#4A3B10;border-radius:0;transform:rotate(-1.2deg);box-shadow:0 6px 14px #00000033;
+font-family:"Segoe Print","Ink Free",cursive;font-size:14px}
+.mp-stage.look-palace .panel .keep small{color:#8A6A10;font-family:inherit}
+.mp-stage.look-palace .panel h3{font-family:"Segoe Print","Ink Free",cursive;font-size:14px;font-weight:400;color:#8A3A2C}
+.mp-stage.look-palace .panel .links a{background:none;border-left:3px solid var(--yarn);border-radius:0;color:var(--ink);
+font-family:"Courier New",Courier,monospace;font-size:14px;padding:5px 10px}
+.mp-stage.look-palace .panel .links a:hover{background:#0000000d}
+.mp-stage.look-palace .panel .links small{color:#5F5446}
+.mp-stage.look-palace .panel .links .dir{color:#8A3A2C}
+.mp-stage.look-palace .panel .chips a{background:#E6DCC6;color:var(--ink)}
+.mp-stage.look-palace .panel .steps li{color:#7A6E5E}
+.mp-stage.look-palace .panel .steps li.done{color:var(--ink)}
+.mp-stage.look-palace .panel .steps .ck{color:#2E7D5B}
+.mp-stage.look-palace .panel code{background:#E6DCC6;color:var(--ink)}
+.mp-stage.look-palace .panel .close{background:#E6DCC6;color:#5F5446}
+.mp-stage.look-palace .panel .btn{border-color:#BFB39C;color:var(--ink)}
+.mp-stage.look-palace .panel.open .mp-about>*{animation:mp-written .5s both}
+.mp-stage.look-palace .panel.open .mp-about>:nth-child(2){animation-delay:70ms}
+.mp-stage.look-palace .panel.open .mp-about>:nth-child(3){animation-delay:140ms}
+.mp-stage.look-palace .panel.open .mp-about>:nth-child(4){animation-delay:210ms}
+.mp-stage.look-palace .panel.open .mp-about>:nth-child(5){animation-delay:280ms}
+.mp-stage.look-palace .panel.open .mp-about>:nth-child(6){animation-delay:350ms}
+.mp-stage.look-palace .panel.open .mp-about>:nth-child(7){animation-delay:420ms}
+.mp-stage.look-palace .panel.open .mp-about>:nth-child(8){animation-delay:490ms}
+.mp-stage.look-palace .panel.open .mp-about>:nth-child(9){animation-delay:560ms}
+.mp-stage.look-palace .panel.open .mp-about>:nth-child(n+10){animation-delay:630ms}
+@keyframes mp-written{from{opacity:0;translate:0 6px}to{opacity:1;translate:0 0}}

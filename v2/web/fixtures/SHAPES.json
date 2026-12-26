@@ -1,0 +1,263 @@
+{
+ "Answer": {
+  "page": {
+   "is": "string"
+  },
+  "view": {
+   "is": "unknown"
+  },
+  "side": {
+   "is": "unknown"
+  },
+  "live": {
+   "is": "string"
+  },
+  "theme": {
+   "is": "string",
+   "one_of": [
+    "day",
+    "night"
+   ]
+  },
+  "token": {
+   "is": "string"
+  },
+  "notice": {
+   "is": "string",
+   "null": true
+  },
+  "go": {
+   "is": "string",
+   "null": true
+  }
+ },
+ "Count": {
+  "done": {
+   "is": "number"
+  },
+  "total": {
+   "is": "number"
+  }
+ },
+ "Live": {
+  "live": {
+   "is": "string"
+  },
+  "theme": {
+   "is": "string",
+   "one_of": [
+    "day",
+    "night"
+   ]
+  }
+ },
+ "MapButton": {
+  "label": {
+   "is": "string"
+  },
+  "action": {
+   "is": "string"
+  },
+  "target": {
+   "is": "string"
+  },
+  "fields": {
+   "is": "unknown",
+   "map": true
+  }
+ },
+ "MapConnection": {
+  "a": {
+   "is": "string"
+  },
+  "b": {
+   "is": "string"
+  },
+  "label": {
+   "is": "string"
+  },
+  "note": {
+   "is": "string"
+  },
+  "both": {
+   "is": "boolean"
+  }
+ },
+ "MapDraft": {
+  "changes": {
+   "is": "string",
+   "list": true
+  },
+  "after": {
+   "is": "string"
+  },
+  "busy": {
+   "is": "boolean"
+  }
+ },
+ "MapExtra": {
+  "title": {
+   "is": "string"
+  },
+  "text": {
+   "is": "string"
+  },
+  "items": {
+   "is": "MapExtraItem",
+   "list": true,
+   "optional": true
+  }
+ },
+ "MapExtraItem": {
+  "text": {
+   "is": "string"
+  },
+  "note": {
+   "is": "string",
+   "optional": true
+  },
+  "button": {
+   "is": "MapButton",
+   "optional": true
+  }
+ },
+ "MapPart": {
+  "id": {
+   "is": "string"
+  },
+  "name": {
+   "is": "string"
+  },
+  "line": {
+   "is": "string"
+  },
+  "note": {
+   "is": "string"
+  },
+  "code": {
+   "is": "string",
+   "list": true
+  },
+  "parent": {
+   "is": "string"
+  },
+  "children": {
+   "is": "string",
+   "list": true
+  },
+  "depth": {
+   "is": "number"
+  },
+  "hue": {
+   "is": "string"
+  },
+  "own": {
+   "is": "string"
+  },
+  "done": {
+   "is": "number"
+  },
+  "total": {
+   "is": "number"
+  },
+  "steps": {
+   "is": "MapStep",
+   "list": true
+  },
+  "extra": {
+   "is": "MapExtra",
+   "list": true
+  }
+ },
+ "MapStep": {
+  "n": {
+   "is": "number"
+  },
+  "title": {
+   "is": "string"
+  },
+  "optional": {
+   "is": "boolean"
+  },
+  "done": {
+   "is": "boolean"
+  },
+  "own": {
+   "is": "boolean"
+  },
+  "part": {
+   "is": "string"
+  }
+ },
+ "MapView": {
+  "kind": {
+   "is": "string",
+   "one_of": [
+    "build",
+    "project",
+    "rough"
+   ]
+  },
+  "target": {
+   "is": "string"
+  },
+  "title": {
+   "is": "string"
+  },
+  "subtitle": {
+   "is": "string"
+  },
+  "top": {
+   "is": "string",
+   "list": true
+  },
+  "parts": {
+   "is": "MapPart",
+   "list": true
+  },
+  "connections": {
+   "is": "MapConnection",
+   "list": true
+  },
+  "whole": {
+   "is": "Count"
+  },
+  "loose": {
+   "is": "MapStep",
+   "list": true
+  },
+  "look": {
+   "is": "string",
+   "one_of": [
+    "board",
+    "calm",
+    "palace"
+   ]
+  },
+  "editable": {
+   "is": "boolean"
+  },
+  "draft": {
+   "is": "MapDraft",
+   "null": true
+  },
+  "text": {
+   "is": "string"
+  },
+  "h": {
+   "is": "string"
+  },
+  "problems": {
+   "is": "string",
+   "list": true
+  }
+ },
+ "Problem": {
+  "error": {
+   "is": "string"
+  },
+  "why": {
+   "is": "string"
+  }
+ }
+}
