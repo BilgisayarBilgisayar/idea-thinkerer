@@ -13,7 +13,7 @@ if not (support.CODE / "steps" / "40-report.md").exists():
 
 from thinkerer import config  # noqa: E402
 from thinkerer.context import Context  # noqa: E402
-from thinkerer.engine import queue  # noqa: E402
+from thinkerer.engine import queue, watch  # noqa: E402
 from thinkerer.engine.decide import Task  # noqa: E402
 from thinkerer.flows import privacy, reads, rule_card, rules  # noqa: E402
 from thinkerer.store import apps, files, journal, timeline  # noqa: E402
@@ -168,10 +168,17 @@ class Switches(Bed):
             self.assertFalse(rules.strict_app(self.ctx, app))
 
     def test_while_a_run_is_going_on_the_app(self):
-        """Looser waits; stricter never does."""
+        """Looser waits; stricter never does, and stops the run that is going."""
+        run_dir = self.ctx.state / "run-files" / "r"
+        run_dir.mkdir(parents=True)
         files.write_json(self.ctx.state / "current_run.json", {"pid": os.getpid(), "run_id": "r", "app": "here", "work": "one"})
         privacy.set_switch(self.ctx, "here", "strict", True)
         self.assertTrue(rules.strict_app(self.ctx, "here"))
+        self.assertTrue((run_dir / "stop").is_file())
+        w = watch.Watch(started=NOW)
+        self.assertEqual(watch.tick(watch.limits(self.ctx.config), w, NOW + 1, user_active=False, paused=False,
+                                    stop_reason=(run_dir / "stop").read_text(encoding="utf-8").strip()), "kill")
+        self.assertTrue(w.stop.startswith(watch.KILLED))
         ask = privacy.asked(self.ctx, "here", "strict", False)
         with self.assertRaises(privacy.Busy):
             privacy.set_switch(self.ctx, "here", "strict", False, confirmed=True, h=ask.h)

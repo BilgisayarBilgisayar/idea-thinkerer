@@ -213,7 +213,7 @@ code path re-renders `MAP.md` or `GUIDE.md` unless it means to change them.
 | runs.json entry: `app`, `work`, `phase`, `cost_key`, `lane` | the app and work it ran on, its phase, its cost type, `main` or `reply` | engine.trigger, from the task |
 | runs.json entry: `model_id`, `program` (E67), `past_pace` (E66) | the full id of the model that answered (from the first answer event, falling back to the init event; `model` stays the name that was asked for), the program with its version (`claude 2.1.357`, `agy 1.5.30`), and `past_pace: true` on reply runs that started past the weekly pace line | engine.claude, engine.agy, engine.lanes |
 | `current_run.json`: `app`, `work` | the same, for "Right now" | engine.claude, engine.agy |
-| `ideas\shelf.md` | `- line (from Claude, date)` bullets (D2, E30) | flows.shelf |
+| `ideas\shelf.md`, `state\shelf.json` | `- line (from Claude, date)` bullets in `shelf.md` (D2, E30); `state\shelf.json` holds `taken_off` fingerprints (separate from `state\meta.json` so background meta writes don't break Take it back on Take off) | flows.shelf |
 | `projects\<name>\rules.json` | the app's own rules, in the format of a work's `rules.json`: `{"rules": {...}, "history": [...]}`; for an app in `projects.toml`, `privacy`, `commands`, `internet`, `sites`, `tools`, `allow_gemini` and `gemini_checks` stand there, and here their history and the rules in the user's words (E31) | flows.rules |
 | `app.json`: `refresh_copy` | `true` while the app's copy must be made again under new data rules; no run on the app before | flows.privacy; cleared by flows.handover |
 | `state\notified.json` | `{stage key: epoch}`: the waiting stages a notification was shown for (E32) | engine.notify |
@@ -224,11 +224,11 @@ code path re-renders `MAP.md` or `GUIDE.md` unless it means to change them.
 | `projects\<name>\audit_cascade.json` | in-progress upward audit cascade across passes (`pending`, `visited`, `changes`, `app_due`), cleared when done (E73, 5.12) | flows.audits |
 | `projects\<name>\routine.json` | an app-only routine won by a Mad Scientist trial on this app, never applied to other apps (E76, 5.13) | flows.trials |
 | `state\trials\<id>.json`, `<data>\trials\<id>\` | a trial: its question, both ways, what would count as better, its builds and their numbers; and the folders it builds in (E75) | flows.trials |
-| `ideas\wishes\<key>.json`, `ideas\wishes\<key>\`, then `projects\<name>\wishes.json` | `{points: [{id, kind, text, seen, guesses, pretend, answer, source, drawings}], suggestions: [...], at}`; `source` is `said`, `knew` or `decided`, `pretend` holds its answer, how sure it is, what from and when, always written before `answer`; `ideas\wishes\<key>\` holds optional PNG drawings (E77–E80) | flows.wishes |
+| `ideas\wishes\<key>.json`, `ideas\wishes\<key>\`, then `projects\<name>\wishes.json` | `{line, guesses, points: [{id, kind, text, options, state, visual, pretend, answer, source}], suggestions: [...], skipped, lined_up, at}`; `source` is `said`, `knew` or `decided`, `pretend` holds its answer, how sure it is, what from and when, always written before `answer`; `ideas\wishes\<key>\` holds optional PNG drawings (E77–E80) | flows.wishes |
 | `ideas\known.json` | `{kind: [the last 20: right or not, idea, date]}` over a fixed closed list of non-3.3 kinds (E78) | flows.wishes |
-| `projects\<name>\suggestions.json` | `[{id, text, why, source, cost_now, cost_later, at, shown, answer, reason}]` (E82, E84) | flows.suggestions |
+| `projects\<name>\suggestions.json` | `[{id, text, source, now, later, dearer, rests_on, state, reason, at}]` (E82, E84) | flows.suggestions |
 | `projects\<name>\use.json` | the weekly sum of the app's use log: validated slug screens/buttons, counts, minutes; no raw timestamps or event lines (E81) | flows.learn |
-| `state\learn.json` | `{seen: {note: fingerprint}, waiting: [{text, source, at}], deleted: [fingerprint]}`: the points from chats until the user keeps or deletes them; no chat text (E83) | flows.learn |
+| `state\learn.json`, `state\learn_seen.json` | `learn.json`: `{waiting: [{id, text, source, at, folder_hash}], deleted: [fingerprint]}` (points waiting for Keep/Change/Delete; no chat text); `learn_seen.json`: `{looked, seen: {note: fingerprint}}` kept separate so daily collection doesn't break Take it back on Keep/Delete (E83) | flows.learn |
 | `state\stash\<run_id>\` | untracked covered files temporarily stashed outside `cwd`/`add_dirs` during a terminal run, restored on end or crash recovery and skipped by `copy-data` (section 13) | flows.build |
 | Work item files of the recipe | `steps\acceptance\` with `MANIFEST.json`, `.tries\`, `catches.json`, `process.json`, and `item.json`'s `family`, `estimate`, `stop_at`, `owed` and `unchecked` (5.11) | flows.build, flows.check |
 
@@ -1157,7 +1157,7 @@ replaces the copy. It:
 - skips virtual environments, `node_modules`, `.build-cache`, `lock.json`, `reply.lock`,
   `current_run.json`, `current_reply.json`, `gate.json`, `agy-gate.json`, `gate-*.json`,
   `settings-*.json`, the run-settings files (`run-settings.json`, `agy-run-settings.json`),
-  `state\phone\` (pairing key), `state\learn.json`, `state\stash\` and `*.tmp`. Writes `PAUSE` in the copy so dry tests never run live.
+  `state\phone\` (pairing key), `state\learn.json`, `state\learn_seen.json`, `state\stash\` and `*.tmp`. Writes `PAUSE` in the copy so dry tests never run live.
 - writes a list of what it copied and skipped to `v2-data\COPIED.md`.
 
 ### 9.2 Forward (`migrate`)
@@ -1559,3 +1559,4 @@ side stays Python's standard library only.
   tests in pytest" had no place).
 - 8.2: making an app stricter never waits for a run that is going, and stops it. Only loosening is refused meanwhile. Turning Strict on turns `gemini_checks` off too.
 - 5.14: the drawings of open points come with step 53 and the pretend user's final check with step 48, where what they need is built.
+- 3.5, 9.1 (Gemini's check, 2026-12-26): aligned `wishes\<key>.json` and `suggestions.json` field lists with G5's brief and acceptance tests, split `state\learn_seen.json` (also skipped by `copy-data`) from `state\learn.json`, and added `state\shelf.json` for `taken_off` fingerprints so background writes don't break Take it back.

@@ -68,21 +68,21 @@ class Wishing(unittest.TestCase):
     def settle(self, task, answer, stop="finished"):
         return phases.REGISTRY.get(task.phase).settle(self.ctx, task, RunResult("r", stop, NOW, NOW + 9, reply=answer))
 
-    def through(self, *points):
+    def through(self, *points, key=KEY):
         """Five guesses, the line-up, and the pretend user when it is there."""
         for n in ALL:
             task, = self.tasks()
-            self.assertEqual((task.phase, task.step, task.target), ("guess", n, KEY))
+            self.assertEqual((task.phase, task.step, task.target), ("guess", n, key))
             self.assertTrue(self.settle(task, guess(n)).ok)
         task, = self.tasks()
         self.assertEqual(task.phase, "lineup")
         self.assertTrue(self.settle(task, lineup(*points)).ok)
         for task in self.tasks():
             self.assertEqual(task.phase, "pretend")
-            still = [p.id for p in wishes.load(self.ctx, KEY).points if p.state == "open"]
+            still = [p.id for p in wishes.load(self.ctx, key).points if p.state == "open"]
             self.assertTrue(self.settle(task, "```json\n" + json.dumps({"answers": [
                 {"point": i, "option": "a", "sure": False, "from": "a guess"} for i in still]}) + "\n```").ok)
-        return wishes.load(self.ctx, KEY)
+        return wishes.load(self.ctx, key)
 
     def test_what_the_program_makes_of_five_guesses(self):
         """E77: all agree: settled; they differ: open; only one had it: a suggestion; money is asked even when all agree."""
@@ -110,15 +110,17 @@ class Wishing(unittest.TestCase):
             self.assertIn(f"marker-{n}", spec.prompt)
 
     def test_seven_at_most_and_what_is_always_asked_is_never_decided(self):
-        """Nine money points: seven are asked, two are left for the guide book. Nine others: two are decided."""
+        """Nine money points: seven are asked, two are left for the guide book. Nine others with money: three are decided."""
         w = self.through(*[point("money", f"Money {n}?", ("a", [1, 2]), ("b", [3, 4, 5])) for n in range(9)])
         self.assertEqual(len(wishes.asked(w)), 7)
         self.assertEqual([p.state for p in w.points].count("later"), 2)
         self.assertFalse([p for p in w.points if p.source == "decided"])
-        points, _ = wishes.parse_lineup(lineup(*[point("flow", f"Flow {n}?", ("a", [1, 2]), ("b", [3, 4, 5]))
-                                                 for n in range(9)], COSTS), 5)
-        asked = wishes.asked(wishes.Wishes(PIANO, (), tuple(points), (), False, NOW))
-        self.assertEqual([p.text for p in asked], [COSTS["text"], *(f"Flow {n}?" for n in range(6))])
+        tuner = "A guitar tuner"
+        self.inbox(tuner)
+        w2 = self.through(*[point("flow", f"Flow {n}?", ("a", [1, 2]), ("b", [3, 4, 5])) for n in range(9)], COSTS,
+                          key=ideas.idea_key(tuner))
+        self.assertEqual([p.text for p in wishes.asked(w2)], [COSTS["text"], *(f"Flow {n}?" for n in range(6))])
+        self.assertEqual([p.text for p in w2.points if p.source == "decided"], [f"Flow {n}?" for n in range(6, 9)])
 
     def test_a_line_up_that_cannot_be_right(self):
         """A program decides, so what it can't read it sends back."""

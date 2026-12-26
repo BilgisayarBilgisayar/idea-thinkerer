@@ -96,10 +96,11 @@ class Chats(Bed):
     def test_a_strict_apps_folder_is_never_opened(self):
         """In the Windows, the WSL and the small-letter spelling, inside it, beside it, in its copy, and in an old place."""
         self.app("hush", "C:\\Work\\Quiet Lab", "strict")
+        self.app("quiet_lab", "C:\\Work\\Other", "strict")
         strict = [activity.transcript_folder("C:\\Work\\Quiet Lab"), activity.transcript_folder("C:\\Work\\Quiet Lab\\src"),
                   activity.transcript_folder(wsl.to_linux("C:\\Work\\Quiet Lab")), activity.transcript_folder("c:\\work\\quiet lab"),
                   activity.transcript_folder(self.ctx.copies / "hush"), activity.transcript_folder(self.ctx.projects_dir / "hush" / "work"),
-                  "D--Old-hush", "D--Old-hush-worktree", "C--Never-this"]
+                  "D--Old-hush", "D--Old-hush-worktree", "D--Old-quiet-lab", "C--Never-this"]
         for n, name in enumerate(strict):
             self.memory(name, a=note("user", f"private {n}"))
         self.memory("C--Work-app", a=note("user", "plays the piano"))

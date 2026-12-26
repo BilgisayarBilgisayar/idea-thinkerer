@@ -106,9 +106,14 @@ class Proposing(unittest.TestCase):
         self.assertEqual(ideas.links(self.ctx)[PIANO]["proposal"], task.data["file"])
 
     def test_a_broken_link_file_stops_all_proposals(self):
+        files.write_text(self.root / "ideas" / "proposals" / "a-piano-practice-app.md", text(PIANO))
         (self.root / "ideas" / "inbox.json").write_text("{", encoding="utf-8")
         self.assertEqual(self.tasks(), [])
+        self.assertEqual(proposal.link_found(self.ctx), 0)
         self.assertEqual((self.root / "ideas" / "inbox.json").read_text(encoding="utf-8"), "{")
+        stages = [proposal.FLOW.stage(self.ctx, t) for t in proposal.FLOW.things(self.ctx)]
+        self.assertTrue(any(s.name == "alert" and s.waits_for == "user" and s.urgency == 1 and s.ask == ideas.BROKEN_LINKS
+                            for s in stages))
 
     def test_no_more_than_the_open_ones_allowed_and_no_third_try(self):
         """I009, I010: max_open_proposals holds all; an idea that failed twice is passed over."""

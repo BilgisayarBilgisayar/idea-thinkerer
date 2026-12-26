@@ -59,11 +59,14 @@ PICTURES: Mapping[str, str]             # v1's names and words, unchanged
 def text() -> str                       # "- film: a film strip: films, video, TV", one line each
 def picked(value: str) -> str           # v1's `picked`: the name, or ""
 
+# store\ideas.py
+def links_problem(ctx: Context) -> str | None                  # BROKEN_LINKS when ideas\inbox.json exists and can't be read as a dict
+
 # flows\proposal.py
 TOOLS = ("Read", "Glob", "Grep", "Write", "Edit")
 ORIGIN = "Your ideas"
 
-def apps_named(ctx: Context, text: str) -> list[str]           # registered apps named in `backticks`, any case (v1's projects_named)
+def apps_named(ctx: Context, text: str) -> list[str]           # apps from apps.apps(ctx, sync=False) named in `backticks`, any case (v1's projects_named)
 def app_of(ctx: Context, line: str) -> str | None              # the app of a line marked (project `name`): the last mark counts
 def note_decisions(ctx: Context) -> int                        # upkeep: ideas.detect_decisions on what is there, saved; how many are new
 def link_found(ctx: Context) -> int                            # upkeep: links each proposal whose `Inbox line` is in the inbox without a link
@@ -73,7 +76,7 @@ def waits_for_answers(ctx: Context, key: str) -> bool          # step 109 fills 
 
 class Proposals:                        # FLOW = Proposals()
     name = "proposal"
-    stages = {"proposal": ..., "app_proposal": ...}
+    stages = {"proposal": ..., "app_proposal": ..., "alert": ..., "app": ..., "done": ...}
     def things(self, ctx) / stage(self, ctx, thing) / tasks(self, ctx, cfg, now)
 
 PROPOSE: phases.Phase                   # registered in phases.REGISTRY when the module is imported, once
@@ -81,25 +84,34 @@ PROPOSE: phases.Phase                   # registered in phases.REGISTRY when the
 
 1. **Which idea is next** (`next_idea`; I009, I010). The first line of `ideas.load_inbox` that isn't in `ideas.links`, has tries left (`runs.exhausted` with
    `runs.tries_key("propose", line=line)`), and doesn't wait for answers. None while `open_count` has reached `[runs] max_open_proposals`. An `inbox.json` that is there but
-   can't be read means **no** proposal at all, since every idea would be written up again: `ideas.links` returns `{}` for it, so ask the file itself. The pass's problem line
-   is `ideas.BROKEN_LINKS`.
+   can't be read (`ideas.links_problem(ctx)`) means **no** proposal at all, since every idea would be written up again: `next_idea`, `tasks` and `link_found` all check
+   `ideas.links_problem(ctx)` first and do nothing without touching or setting aside `inbox.json` (`ideas.link` sets aside a broken file). `Proposals` reports that broken file
+   as a waiting `"alert"` stage (`StageKind("user", "{text}", "/ideas")`, urgency 1, `ask = ideas.BROKEN_LINKS`), so it surfaces in Needs you instead of failing silently.
 2. **The task**: `Task("propose", line, [costs] propose, band=BANDS["propose"], target=<idea key>, phase="propose", data={"line": line, "file": <stem>.md})`, with the stem from
-   `unique_slug(slugify(line), taken_stems(ctx))`. `privacy` is `"strict"` when any app it names is strict (`rules.strict_app`). At most one a pass.
+   `unique_slug(slugify(line), taken_stems(ctx))`. `apps_named` matches every app from `apps.apps(ctx, sync=False)` (both `projects\` folders and `projects.toml`, any case), so a
+   broken `projects.toml` can't hide an app. `privacy` is `"strict"` when any app it names is strict (`rules.strict_app`). At most one a pass.
 3. **The run.** `role="proposal"`, `job=None`, `cost_key="propose"`. It works in `ideas\`. It may write the proposal's file and `learned.md`; at the wrap-up only the proposal.
-   Denied, besides what the named apps' rules say: `Edit` on `inbox.md` and on `about-me.md`. `add_dirs` are the folders `reply_reads` gives for each named app. If that raises,
-   the setup raises too, and the crash record names the app.
-   **A line marked for an app** (`app_of`) gives a proposal in `projects\<app>\proposals\`, not in `ideas\proposals\` (SPEC 3.3), and the link names the app. An app named in the text without the mark is only read.
+   Denied, besides what the named apps' rules say: `Edit` on `inbox.md` and on `about-me.md`. `add_dirs` are the folders `reply_reads` gives for each named app. `rules.reply_reads`
+   itself checks `apps.projects_problem(ctx)` and raises `RulesUnreadable` when `projects.toml` is broken (so no caller can receive an empty deny list for a strict app's copy); if
+   it raises, the setup raises too, and the crash record names the app.
+   **A line marked for an app** (`app_of`) gives a proposal in `projects\<app>\proposals\`, not in `ideas\proposals\` (SPEC 3.3), and the link names the app. Setup ensures
+   `projects\<app>\proposals\` exists and `projects\<app>\` is in `add_dirs`, and `propose.md` accepts the given path whether it is under `ideas\` or `projects\<app>\`. An app named
+   in the text without the mark is only read.
 4. **The prompt** is `propose.md` with v1's values: the line, the origin, the path, the note on the named apps, the attachments' note (I002; none and no folder made when there are none:
    I003), the decisions to record, and `{{pictures}}` from `pictures.text()` (I005). In the note on a named app, v1's "at `<your folder>`" becomes the copy.
    The template's "Where it lives" says `lab\<slug>\app\` in v1; here it says "A new app, or `<app>`, worked on in its own copy and put in your folder when you say so".
 5. **Settling.** It did its job when the file is there and its status is PROPOSED. The name was free when the task was made, so being there is enough. Then, in this order:
-   `ideas.link(ctx, line, proposal=<file>)`; the idea's attachments move to the proposal's folder (`attachments.merge(..., move=True)`: I002); the decisions the prompt listed are marked
-   learned, but only when `learned.md` names each one's proposal; one history commit. Crashing between two of these leaves a proposal whose link is missing: `next_idea` therefore also skips
-   a line that some proposal already has as its `Inbox line`, and `link_found` links it. `next_idea` and `tasks` themselves write nothing: a dry run and the page's queue ask them too.
+   `ideas.link(ctx, line, proposal=<file>)`; the idea's attachments move to the proposal's folder (`attachments.merge(..., move=True)`: I002); the unlearned decisions from
+   `ideas.load_decisions(ctx)` are marked learned, but only when `learned.md` names each one's proposal (don't rely on `build_spec` mutating `task.data`); one history commit per
+   repo touched (`"ideas"` for `inbox.json`, `learned.md`, and new-app proposals; also `"projects"` for an app-marked `projects\<app>\proposals\<stem>.md`). Crashing between two of
+   these leaves a proposal whose link is missing: `next_idea` therefore also skips a line that some proposal already has as its `Inbox line`, and `link_found` links it. `next_idea`
+   and `tasks` themselves write nothing: a dry run and the page's queue ask them too.
    A proposal that is there with another status is left as it is, with v1's note `the proposal's status is <status>, not PROPOSED`. Without a file: `the run didn't write the proposal`.
-6. **Its stages.** A proposal with status PROPOSED waits for the user: `proposal` for a new app, at `/idea/{idea}#decide`; `app_proposal` for one about an app, at
-   `/app/{app}?tab=work#decide`. `app_proposal` joins `proposal` in `URGENCY` (place 5). The question is `"{title}" is written up: approve it, ask for changes, or say no.` `since` is
-   the `since` of `state\proposals.json`. APPROVED, REJECTED and REVISE are `app` or `done` until step 36 says more. An audit setup isn't this flow's (step 49 on), and is skipped here.
+6. **Its stages.** `Proposals.stages` lists every stage name `stage()` can return (`"proposal"`, `"app_proposal"`, `"alert"`, `"app"`, `"done"`), since `needs._of` treats an unlisted
+   name as a broken flow. A proposal with status PROPOSED waits for the user: `proposal` for a new app, at `/idea/{idea}#decide` (`thing.idea` falls back to `p.stem` when
+   `p.inbox_line` is empty); `app_proposal` for one about an app, at `/app/{app}?tab=work#decide`. `app_proposal` joins `proposal` in `URGENCY` (place 5). The question is
+   `"{title}" is written up: approve it, ask for changes, or say no.` `since` is the `since` of `state\proposals.json` (defaulting to `0.0` when missing or not a finite number).
+   APPROVED, REJECTED and REVISE are `app` or `done` until step 36 says more. An audit setup isn't this flow's (step 49 on), and is skipped here.
 
 7. **Decisions are noticed by a program** (`note_decisions`, with `link_found` in `Hooks.upkeep` through `registry.hooks`): each change of a status by the user is one entry in `state\decisions.json`, as v1's pass did. The dry run runs no upkeep.
 
@@ -119,9 +131,10 @@ The builder's own, in `v2\tests\test_proposal.py`, are v1's cases for the pins a
 
 ## Step 109: Guesses and open points (about 8%)
 
-Pins: **E77**. Module: `v2\thinkerer\flows\wishes.py` (about 330 lines now; step 110 adds to it). Prompts: `guess.md`, `lineup.md`. Read: RECIPE 20.7, SPEC 5.14 (first part);
+Pins: **E77**. Modules: `v2\thinkerer\flows\wishes.py` (about 330 lines now; step 110 adds to it), `v2\thinkerer\store\ideas.py` (`edit_idea` cleans up `ideas\wishes\<key>.json` and
+`ideas\wishes\<key>\` after writing `inbox.md` on both edit and remove, without importing `flows.wishes`). Prompts: `guess.md`, `lineup.md`. Read: RECIPE 20.7, SPEC 5.14 (first part);
 v2 `flows\proposal.py` (step 35), `flows\reply.py` (`parse`, `send`), `store\journal.py` (`action`), `engine\phases.py`, `engine\decide.py` (`TASK_KINDS`),
-`store\runs.py` (`COST_KEYS`, `tries_key`), `engine\queue.py` (`BANDS`), `config.py` (`_limits`), `config.default.toml`.
+`store\runs.py` (`COST_KEYS`, `tries_key`), `engine\queue.py` (`BANDS`, `_sort_key`), `config.py` (`_limits`), `config.default.toml`.
 
 ```python
 # flows\wishes.py
@@ -141,7 +154,9 @@ class Point:                            # as in wishes\<key>.json
     source: str | None = None                    # "said", "knew", "decided"
 
 @dataclass(frozen=True)
-class Wishes:  line: str; guesses: tuple[str, ...]; points: tuple[Point, ...]; suggestions: tuple[str, ...]; skipped: bool; at: float
+class Wishes:
+    line: str; guesses: tuple[str, ...]; points: tuple[Point, ...]; suggestions: tuple[str, ...]; skipped: bool; at: float
+    lined_up: bool = False               # set by lineup's settle (in older JSON without it, bool(p* points))
 
 class BadAnswer(ValueError): ...
 
@@ -157,13 +172,17 @@ def points_text(w: Wishes | None) -> str                     # for propose.md's 
 FLOW = ...                              # name "wishes"; the stage "idea_points"
 ```
 
-1. **Which ideas.** A line of the user's that names no registered app (`proposal.apps_named` is empty). Every other line goes straight to `propose`. Guessing follows
-   `next_idea`'s order, one idea at a time, and stops while proposals waiting for a decision **plus ideas waiting for answers** have reached `[runs] max_open_proposals`: ten new
-   ideas must not become seventy questions.
+1. **Which ideas.** A line of the user's that names no registered app (`proposal.apps_named` is empty). Every other line goes straight to `propose`. `wishes.FLOW.tasks` returns `[]`
+   whenever `ideas.links_problem(ctx)` or `apps.projects_problem(ctx)` is non-empty (so a broken `inbox.json` stops `wishes` as well as `propose`, and a broken `projects.toml` never lets
+   a strict app's idea be guessed). Guessing follows `next_idea`'s order, one idea at a time, and stops while proposals waiting for a decision **plus ideas waiting for answers** have
+   reached `[runs] max_open_proposals`: ten new ideas must not become seventy questions.
 2. **The path is read from the file, never from a state kept beside it** (`next_run`). `skipped`, `[wishes] guesses = 0`, or a run of this idea that has used up its tries: None, and the
-   proposal is written as in v1. Fewer guesses than asked for: `guess`. No points: `lineup`. An open point without `pretend`: `pretend` (step 110; until then no task is made for it
-   and the points are asked without it). `proposal.waits_for_answers` is true while `next_run` gives something or `asked` isn't empty.
-3. **The runs** are three phases, `guess`, `lineup` and `pretend`, each with **no tools** (`tools=[]`), nothing writable, `cwd` a folder of its own under `state\wishes\` that
+   proposal is written as in v1. Fewer guesses than asked for: `guess`. `not w.lined_up`: `lineup` (using `lined_up` rather than "no points", so a lineup where every point became a
+   suggestion never loops, and `Noted` points added during play in step 110 never skip `lineup`). An open point without `pretend`: `pretend` (step 110; until then no task is made for it
+   and the points are asked without it). `proposal.waits_for_answers` is true while `next_run` gives something or `asked` isn't empty. If `wishes\<key>.json` exists and is unreadable
+   JSON, `load` returns `None` without writing; every writer (`settle`, `answer`, `just_write`, `change_answer`) runs under `ctx.lock(f"wishes-{key}")` and calls `files.set_aside`
+   before overwriting a broken file (RECIPE 8.1).
+3. **The runs** use `task.kind = "wishes"` (with `target=<idea key>`) and three phases, `guess`, `lineup` and `pretend`, each with **no tools** (`tools=[]`), nothing writable, `cwd` a folder of its own under `state\wishes\` that
    the settle removes, and its answer in `RunResult.reply`. Claude Code's reference (looked up 2026-12-26): `""` for `--tools` disables all built-in tools, which is what `claude.command` makes of
    an empty list; the unit test looks at that command line. A guess is `step` 1 to 5 of the same task. Its prompt never holds another guess, nor says that there are others.
    `guess` and `pretend` run on the fast model (`[models] guess = "sonnet"`, `pretend = "sonnet"`), `lineup` on the strong one (`"opus"`), all on medium effort. Costs: 0.5, 1 and 0.5.
@@ -172,23 +191,31 @@ FLOW = ...                              # name "wishes"; the stage "idea_points"
    it and `pretend` use it). It answers with bullets, `- <what>: <what the app does>`, most important first: what opens first, what each thing does, what it remembers, what it doesn't do.
 5. **The strong run only lines up; the program decides** (`parse_lineup`). The answer is one fenced `json` block:
    `{"points": [{"kind": "layout", "text": "What opens first?", "visual": true, "options": [{"text": "today's list", "guesses": [1, 3]}, ...]}]}`, in the order of how much each changes the app.
-   - One guess in all behind a point: it becomes a suggestion (its option's text).
-   - All of them behind one option: `settled`. **But never for `ALWAYS_ASKED`**, which stay open even when all agree.
+   `"visual"` is optional (defaults to `False`, must be `bool` when present).
+   - One guess in all behind a point (when `guesses > 1`, and **never** for `ALWAYS_ASKED`): it becomes a suggestion (its option's text).
+   - All of them behind one option: `settled`. **But never for `ALWAYS_ASKED`**, which stay open even when all agree (or have only one guess).
    - Otherwise `open`.
    - Points get the ids `p1`, `p2`, ... and options `a`, `b`, ... here, whatever the run wrote. BadAnswer for: no block or two, no points, more than 40, an unknown kind, no option
-     or more than four (one is enough: a point that all agree on has one, and so has a money point that is asked all the same), a guess's number that doesn't exist or stands under two options of one point, a text that is empty or over 200 characters.
+     or more than four (one is enough: a point that all agree on has one, and so has a money point that is asked all the same), an empty `guesses` list, a `bool` or non-`int` or
+     guess number outside `1..guesses` or standing under two options of one point, a point or option text that is empty or over 200 characters.
 6. **What is asked** (`asked`): the open points of `ALWAYS_ASKED` first, then the others in their order, `ASKED` at most. Of what doesn't fit, a point of `ALWAYS_ASKED` becomes `later` (the guide
-   book asks it: step 43), and any other is decided: the pretend user's option, else the one most guesses are behind, else the first; `source` is `decided`.
+   book asks it: step 43), and any other is decided: the pretend user's option, else the one most guesses are behind, else the first; `source` is `decided`. This overflow capping runs
+   in `lineup`'s settle here, and moves to `pretend`'s settle in step 110 (so `pretend` answers and `knew`-settles points before capping what remains to `ASKED`).
 7. **Answering** (`answer`) is one journal action (kind `answers`, its task `{"kind": "propose", "target": <key>}`) that writes the file and one timeline entry (`who` you, `kind` answer, the questions and
-   answers in words). `given` is `{"p2": {"option": "a"}}`, `{"option": "decide"}` for "You decide", or `{"text": "..."}` in the user's own words (500 characters). An id or option that isn't there: ValueError, and nothing
-   is written. Points may be answered a few at a time. "You decide" gives `source` `decided`. **Just write it** sets `skipped`, keeps what was answered, and what was open is `decided`.
+   answers in words). `given` is `{"p2": {"option": "a"}}`, `{"option": "decide"}` for "You decide", or `{"text": "..."}` in the user's own words (1 to 500 non-blank characters).
+   Empty `given`, a point that isn't open, or an id, option or text that isn't valid: ValueError, and nothing is written. Points may be answered a few at a time. "You decide" gives
+   `source` `decided`. **Just write it** (`just_write`) works even before `wishes\<key>.json` exists (creating it with `skipped=True` and `line` from the inbox), in one journal action
+   returning `seq`; it keeps what was answered, and what was open is `decided`.
 8. **The stage** `idea_points` (URGENCY place 5) while `asked` isn't empty and nothing is left to run: `"{title}": {count} before it is written up.`, with `{count}` "1 question" or "3 questions", at
    `/idea/{idea}#points`.
 9. **`propose` gets the points** in `{{points}}` (a new placeholder; empty for v1's way): what the user said, what was settled, what v2 decided, each marked. The template's
    `## Before you decide` names what v2 decided.
 10. **Sketches are drawn in step 53**, which builds `shots`. Here a point only keeps `visual`; it is asked in words until then.
-11. **The lists a new kind joins** (each has a test that fails otherwise): `decide.TASK_KINDS`, `runs.COST_KEYS` with `[costs]`, `[models]` and `[effort]`, `config._limits`, `phases.PLACEHOLDERS`,
-    `queue.BANDS` (`"wishes": 7`), `runs.tries_key` (`<kind>:<idea key>`), `registry.URGENCY`. New config: `[wishes] guesses = 5` (0 to 9).
+11. **The lists a new kind joins** (each has a test that fails otherwise): `decide.TASK_KINDS` (`"wishes"`), `runs.COST_KEYS` with `[costs]`, `[models]` and `[effort]` (the three phase
+    keys `guess`, `lineup`, `pretend`), `config._limits` (with a bounded `0..9` clamp kind for `[wishes] guesses = 5`), `phases.PLACEHOLDERS` (`propose.md`'s `{{points}}`),
+    `queue.BANDS` (`"wishes": 7`), `queue._sort_key` (in band 7, `"wishes"` before `"propose"`, per SPEC 5.3 — alphabetical flow order puts `proposal` first), `runs.tries_key`
+    (`wishes:<idea key>`), `registry.URGENCY`. Update the existing unit tests that check these exact counts/shapes: `test_main.py` (`len(TASK_KINDS)`), `test_config.py` (`GOOD`/`BAD`
+    for the new clamp kind) and `test_phases.py` (`propose.md`'s `{{points}}`).
 
 **Silent questions:** *The idea's line is edited after the guesses?* Its key changes, so it is a new idea and the old file goes with `attachments.move_idea_folder`'s caller (`ideas.edit_idea`): the
 file is removed, not moved, since the guesses were about other words. *Two runs of one idea at once?* The main lane runs one at a time. *A guess that is cut short?* Its try isn't counted
@@ -225,29 +252,32 @@ class Play:  seen: str; answers: Mapping[str, str]; noted: tuple[tuple[str, str]
 def parse_play(text: str, open_points: Sequence[Point]) -> Play
 
 # flows\reply.py
+# send(..., way: str | None = None)      # new optional parameter, stored as `way` on the timeline entry when set
 @dataclass(frozen=True)
 class Way:  spec: Callable[..., RunSpec]; read: Callable[[str], Any]; settle: Callable[..., int]
 WAYS: dict[str, Way]                    # "play" is put in by wishes; a message with no `way` is answered as today
 ```
 
 1. **The answer is written down first.** `pretend` gets the open points and `known(ctx)`, and answers with one `json` block:
-   `{"answers": [{"point": "p2", "option": "a", "sure": true, "from": "you picked quiet pages twice"}]}`. The settle stores all of them at once, and only then can `asked` return a point. An answer for
-   every open point is required, else BadAnswer. `from` is at most 200 characters.
+   `{"answers": [{"point": "p2", "option": "a", "sure": true, "from": "you picked quiet pages twice"}]}`. The settle stores all of them at once, settles sure known kinds (`knew`),
+   then runs step 109's overflow capping (`> ASKED` -> `later` / `decided`, moving it from `lineup`'s settle so `knew` points don't crowd out asked ones); only after `pretend` has
+   settled can `asked` return a point. An answer for every open point is required, else BadAnswer. `from` is at most 200 characters.
 2. **When it may answer alone** (`may_answer`): the kind is one of `KINDS`, there are at least `LOOKED_AT` entries of it, and at least `NEEDED` of the last `LOOKED_AT` were right. Then an answer it is `sure` of
    settles the point: `source` `knew`, with `from`. A kind of `ALWAYS_ASKED` never, whatever `known.json` says; a kind that isn't in either list is never either. An answer it isn't sure of only comes first among the buttons.
-3. **What counts.** The user's own choice of an option: right when it is the pretend user's. The user's own words: wrong. "You decide", Just write it, a point settled alone, and one answered by playing: nothing.
-   `change_answer` on a `knew` point: one wrong, once per point, and `source` becomes `said`. `known.json` keeps the last `KEPT` of a kind. It is written in the same journal action as the answer, so Take it back undoes both.
+3. **What counts.** Only points whose `kind` is in `KINDS` (never `ALWAYS_ASKED`, RECIPE 20.7) are recorded in `known.json`. The user's own choice of an option: right when it is the pretend user's. The user's own words: wrong. "You decide", Just write it, a point settled alone, and one answered by playing: nothing.
+   `change_answer` refuses an unknown point/option, bad text, or a point that isn't settled with `ValueError`. On a `knew` point it adds one wrong, once per point, and `source` becomes `said`. `known.json` keeps the last `KEPT` of a kind. It is written in the same journal action as the answer, so Take it back undoes both.
    Only `answer` and `change_answer` write it, under `ctx.lock("known")`.
-4. **Playing** (SPEC 5.14; the name on the button isn't settled). A message with `way: "play"` in its timeline entry, sent with `reply.send`, in the reply lane with all its gates, limits and tries. `reply` answers in the way of `WAYS`
-   only when **every** message it answers has that way; one ordinary message among them makes it an ordinary reply, so that a wish is never lost.
+4. **Playing** (SPEC 5.14; the name on the button isn't settled). A message with `way: "play"` in its timeline entry, sent with `reply.send(..., way="play")`, in the reply lane with all its gates, limits and tries. `reply` answers in the way of `WAYS`
+   only when **every** message it answers has the **same** `way` in `WAYS` (and for `"play"`, only while the idea has no proposal: once one exists it falls back to an ordinary reply); one ordinary message among them makes it an ordinary reply, so that a wish is never lost.
+   In `_run_claude`, `way.read` checks the reply's structure (raising `BadReply` if `What you see:` is missing/empty), `way.settle` parses answers against the current `open_points` under `ctx.lock(f"wishes-{key}")`, and `_run_claude` skips `Reply`-only fields (`outcome`, `do_now`) when a `Way` ran.
    The run gets the idea, the points and the last 20 lines of the play, answers as the app would, and writes only `reply.md`: `What you see:` (the app's answer, in words), `Answers:` (`- p3: b`, or `none`) and `Noted:`
    (`- layout: the list stays open`, or `none`).
 5. **What playing settles.** Only what the user's own lines say. An answer to an open point sets it (`said`); one to a point of `ALWAYS_ASKED` is dropped, and the point is still asked with its button. `Noted` lines become points
-   that are answered already (`said`), at most 5 a turn and 30 an idea. An unknown id, option or kind is dropped, not an error: the user's turn still gets its answer.
+   that are answered already (`said`) with ids `n1`, `n2`, ... (distinct from `lineup`'s `p1`, `p2`, ...), at most 5 a turn and 30 an idea. An unknown id, option or kind is dropped, not an error: the user's turn still gets its answer.
 6. **A play has no end.** The points it settled are on the idea's page; the user answers the rest, or presses Just write it. Playing is only possible while the idea has no proposal: later it is an ordinary message.
 
 **Silent questions:** *`known.json` can't be read?* Nothing is known: it answers nothing alone, and the file is set aside (as `runs.json`). *The clock goes back?* The order in the file counts, not `at`. *A play message while the guesses
-are still running?* The reply has only the line and what is known; its `Noted` points are kept, and `lineup` gets them as settled. *Take it back on a play line?* As on a message: the entry and its reply go; points it settled go back through the journal.
+are still running?* The reply has only the line and what is known; its `Noted` points (`n1`, ...) are kept, and `lineup` gets them as settled. *Take it back on a play line?* Taking back an unanswered play message removes the message as usual; `Way.settle` wraps writing `wishes\<key>.json` and appending the play reply in its own `journal.action(ctx, "play", ..., [wishes_rel], idea=key)` (`act.appended(reply_seq, idea=key)`), so Take it back on the play reply restores `wishes\<key>.json` and removes the reply.
 
 ### Tests of step 110
 
@@ -281,25 +311,26 @@ REVISE: phases.Phase
 2. **Approving a new app** follows SPEC 3.3, in this order (its steps 5 to 7 are changed with this brief: see call 6):
    1. the name (`apps.name_from_title`); 2. `projects\<name>\app.json` with `approving`; 3. copies: the proposal (now APPROVED) into `projects\<name>\proposals\`, the timeline, `wishes.json`, `suggestions.json` from the
    suggestions in it, the attachments, and `work\<stem>\` with `item.json`, `PROPOSAL.md`, `form.json` (`{"chosen": [...]}`, v1's format) and its attachments; 4. `app` in `inbox.json`; 5. the originals in `ideas\` go; 6. `approving` is cleared, **last**.
-   Each part checks whether it is done already, so `finish` can run it again from any point and end in the same files. `approving` therefore keeps all that the later parts need: the stem, the key, the line, the note, the day and the forms.
+   Because `journal.action` takes `paths` before acquiring `ctx.lock("journal")`, re-check inside the action that the proposal is still `PROPOSED`/`REJECTED` AND `projects\<name>\` does not yet exist; if another concurrent approval took `name`, abort the action cleanly and retry `name_from_title` (up to 5 tries).
+   Every file write and removal uses `files.write_bytes`/`files.unlink`. Each part checks whether it is done already, so `finish` can run it again from any point and end in the same files (without appending a duplicate `decision` entry). `approving` therefore keeps all that the later parts need: the stem, the key, the line, the note, the day and the forms.
    **`attachments.merge` isn't one of these parts:** it copies first and writes its list after, so a crash in between and a second run leave `a (2).png` (found when these tests were tried). The app's folder is new, so its files are copied under their own names, the list last.
 3. **`suggestions.json`** (step 112 reads it): a list of `{"id": "s1", "text", "source": "guess", "now": null, "later": null, "dearer": false, "rests_on": "one of the five guesses", "state": "open", "reason": null, "at"}`.
-4. **The idea's timeline stays where it is.** The journal keeps no copy of a timeline, so one that was removed couldn't come back. The app's copy (`timeline.copy_idea(ctx, key, app) -> list[int]`, new in `store\timeline.py`, the only writer of timelines) keeps the `seq` numbers, and every copied entry is given to `act.appended(seq, app=name)`:
+4. **The idea's timeline stays where it is.** The journal keeps no copy of a timeline, so one that was removed couldn't come back. The app's copy (`timeline.copy_idea(ctx, key, app) -> list[int]`, new in `store\timeline.py`, the only writer of timelines) locks both timelines in sorted order, writes via `files.write_bytes`, is idempotent when `projects\<app>\timeline.jsonl` already exists (returning its live seqs without duplicating), keeps the `seq` numbers, and every copied entry is given to `act.appended(seq, app=name)`:
    otherwise Take it back would leave the timeline, and with it the app's folder. Once `inbox.json` names the app, only the app's timeline is written.
 5. **The code folder is not made by the click, nor by the next pass.** Copying a repository takes seconds, the journal would have to hash it, and a folder that appears later is a change that Take it back refuses. It is made just before the work's first run, whose setup calls
-   `code_folder` (step 42; here it is built and tested by itself). It is v1's `setup_item` from `work.mkdir()` on: `app\` with an empty baseline commit, or `repo\` from `git archive HEAD` (P035: tracked files only), its own git and a baseline commit.
-   It is made under a temporary name and renamed at the end, so a half-made one is never taken for whole. The source is `copies\<app>\` when it is there, else the app's folder, which `git archive` only reads. Neither, or a strict app's
+   `code_folder` (step 42; here it is built and tested by itself). It is v1's `setup_item` from `work.mkdir()` on: `app\` with an empty baseline commit, or `repo\` from `git archive HEAD` (P035: tracked files only, unpacked with `tarfile.extractall(..., filter="data")` so symlinks, hardlinks and escaping paths are refused on every app), its own git and a baseline commit (using `history.GIT_CFG` so hooks and missing global `user.name`/`user.email` never fail it).
+   It is made under a temporary name and renamed at the end, so a half-made one is never taken for whole. The source is `copies\<app>\` when it is there, else the app's folder, which `git archive` only reads. Neither, an unreadable `projects.toml` (`apps.projects_problem`) or `rules.RulesUnreadable`, or a strict app's
    folder that `rules.holds_data` finds data in once unpacked: the half-made folder goes, and `ValueError` says why, naming the app but no file.
    What v1 also did there comes with its own step: the picked look (53), the audits (58).
-6. **Approving a proposal about an app** makes `work\<stem>\` in that app, no new app; `kind` is `repo` and `project` its name. `forms` doesn't apply.
+6. **Approving a proposal about an app** updates the proposal via `ideas.decide`, makes `work\<stem>\` in that app (`item.json` with `kind: "repo"` and `project: <app>`, `PROPOSAL.md`, and any `ideas\attachments\<stem>\` copied into `work\<stem>\attachments\` and removed from `ideas\`), appends the timeline `decision` entry to the app, and commits `projects\` (and `ideas\` if touched). No new app; `forms` doesn't apply.
 7. **What it becomes (E42).** The template gets the line `Becomes: <page, windows or android; more than one with commas>` under `Cost estimate:`, and `propose.md` asks the planner to pick. `approve(forms=...)` is the user's change on the card.
-8. **Revising** is v1's `revise` with these differences: its band and tries as in v1 (Q045); the user's notes are kept by a program: `tasks` puts the lines of `## Your notes` in `task.data`, and the settle puts any that are gone back into the section. The task's
+8. **Revising** is v1's `revise` with these differences: its band and tries as in v1 (Q045; `runs.tries_key("revise", proposal=f"{task.target}.md")`); it handles proposals in both `ideas\proposals\` and `projects\<app>\proposals\` (setting `task.app = p.app` for app proposals, `privacy="strict"` and `reply_reads` for strict apps, and committing in the proposal's repo); the user's notes are kept by a program: `tasks` puts the lines of `## Your notes` in `task.data`, and the settle puts any that are gone back into the section. The task's
    target is the proposal's stem. A revised proposal goes back to PROPOSED, with no new questions.
 9. **A decision taken back** needs its task: approve queues `{"kind": "execute", "target": <stem>}`, `ask_changes` `{"kind": "revise", "target": <stem>}`, reject none.
 
-**Silent questions:** *Two approvals at once?* The journal's lock lets one through at a time; the second finds the proposal decided. *Two apps with the same title?* `name_from_title` numbers them. *The title is only signs?* The app is called
+**Silent questions:** *Two approvals at once?* The journal's lock lets one through at a time; the second finds the proposal decided (and if two different proposals share a title, the lock-checked retry picks the next numbered name). *Two apps with the same title?* `name_from_title` numbers them. *The title is only signs?* The app is called
 `app`. *The PC dies between 5 and 6?* `finish` finds `approving`, removes what is left and clears it. *An error halfway (a full disk)?* The journal forgets the action, the pass finishes it, and the page says `The app is being set up; it will be ready at the
-next check.` *A folder `projects\<name>\` without `app.json`?* The name counts as taken (`taken_names`). *A proposal edited by hand to `Status: APPROVED`?* The pass approves it as if the button was pressed, without a journal entry.
+next check.` *A folder `projects\<name>\` without `app.json`?* The name counts as taken (`taken_names`). *A proposal edited by hand to `Status: APPROVED`?* `finish(ctx)` handles both `app.json` `"approving"` markers and hand-edited `Status: APPROVED` proposals lacking `work\<stem>\item.json` (skipping `ideas.SETUP_KIND`), without a journal entry.
 
 ### Tests of step 36
 
@@ -342,13 +373,13 @@ FLOW = ...  # "taste": no stage; the task "taste"
 
 1. **Nothing on the shelf becomes a proposal by itself** (D2). `propose_this` and `take_off` are journal actions. `propose_this` puts the line at the end of "Your ideas" (`ideas.add_idea`) and takes it off the shelf; from there it goes the way of any idea,
    guesses and questions included. A line with a bracketed ending of the user's own keeps it: only ` (from <name>, <YYYY-MM-DD>)` at the very end is the shelf's.
-2. **The suggestion run** writes **three** one-line ideas (300 characters at most) into a file of its own, not a proposal: v1's prompt, with its directions and what to drop, minus the template. It may write nothing else. The settle puts them on the shelf (`by` is Claude). A line that is in the
-   inbox, on the shelf or was taken off before (`state\meta`'s list of fingerprints) isn't added. No new line at all: the try failed.
-3. **When it is due** (I011): asked for with Give me ideas (`state\meta` `ideas_asked`, cleared when the run did its job), or by itself, when every idea of the user's has been written up, `claude_suggestions_per_week` allows it, and fewer than 12 offers wait. `last_suggestion` moves only for a
+2. **The suggestion run** writes **three** one-line ideas (300 characters at most) into a file of its own, not a proposal: rewrite `v2\prompts\suggest.md` from v1's directions and what to drop, minus the proposal template (and rewrite `v2\prompts\taste.md` for item 4's section file). It may write nothing else. The settle puts them on the shelf (`by` is Claude). A line that is in the
+   inbox, on the shelf or was taken off before (`state\shelf.json`'s `taken_off` fingerprints — kept out of `state\meta.json` so background meta writes don't break Take it back on `take_off`) isn't added. No new line at all: the try failed.
+3. **When it is due** (I011): asked for with Give me ideas (`state\meta` `ideas_asked`, cleared when the run did its job; ignores the "every idea written up", weekly interval and `< 12` caps, calls `api.start_task(ctx, "suggest", "asked", spawn=spawn)` and resets tries on `suggest:asked`), or by itself, when every idea of the user's has been written up, `claude_suggestions_per_week` allows it, and fewer than 12 offers wait. `last_suggestion` moves only for a
    run that came by itself. The weekly task has no target, so a hold on `suggest:` keeps it back (Q029). One asked for has the target `asked`, which `start_task` needs anyway: a run asked for by hand is never held (Q029), and the button is that.
 4. **Taste** is v1's, with one change that is stricter: the run may not write `about-me.md` at all. It writes the section's body into a file of its own (the setup removes what an earlier try left there), and `about_me.put` puts it in place. So S027 (a change outside the section is undone) can't be needed, a change the user makes on the page
-   during the run isn't lost, and the pin's test becomes: whatever the run writes, everything outside `## Taste` stays byte for byte. An empty body, one over 12,000 characters or one with a line that starts with `# ` or `## ` fails the try, and the notes wait.
-5. `about_me.put` adds a missing section just above `## How proposals use this profile`, else at the end (v1's place). A file with CRLF keeps it.
+   during the run isn't lost, and the pin's test becomes: whatever the run writes, everything outside `## Taste` stays byte for byte. An empty body, one over 12,000 characters or one with a line that starts with `# ` or `## ` (`### ` subheadings like `### Design` are allowed) fails the try, and the notes wait.
+5. `about_me.section`, `without` and `put` match `^## <title>(?:\s|$|\()` (preserving v1's existing `## Taste (learned...)` heading line as written). `about_me.put` adds a missing section just above `## How proposals use this profile`, else at the end (v1's place). A file with a UTF-8 BOM or CRLF keeps them.
 
 **Silent questions:** *`shelf.md` is missing?* An empty shelf. *`about-me.md` is missing?* `put` makes it with the section alone. *The same section twice in the file?* The first counts; the second stays as it is. *Give me ideas pressed twice?* One run.
 
@@ -382,28 +413,28 @@ def sum_use(ctx: Context, app: str, now: float) -> bool                         
 def use_text(ctx: Context, *, app: str | None = None) -> str                                 # for prompts: every app that isn't strict, or that app alone
 ```
 
-1. **No chat is opened.** The only files read under `~/.claude` are `settings.json` (for one key) and `projects\<folder>\memory\*.md`. A `*.jsonl` is never opened, listed or counted.
+1. **No chat is opened.** Only Windows' `(home or learn.home()) / ".claude"` is read (never waking WSL); the only files read under it are `settings.json` (for one key) and `projects\<folder>\memory\*.md` (excluding `MEMORY.md`, links, and files over 64 KB). Iterate `projects\` with `os.scandir`, filter by folder name first, and never list `<folder>` itself (which holds `*.jsonl`). A `*.jsonl` is never opened, listed or counted.
 2. **What a note looks like** (looked up 2026-12-26, https://code.claude.com/docs/en/memory): the folder is `~/.claude/projects/<project>/memory/`, shared by all worktrees of a repository; "Claude records the kind as a `type` field in the memory file's frontmatter"; `user` and
    `feedback` are two of the four kinds. On this PC the field stands under `metadata:`, so both places count, and `description` is a line of the same front matter. Front matter is read by a few lines of code (no YAML package): `key: value`, one level of indentation, quotes taken off. A note without a `type` or a
    `description` is skipped. `MEMORY.md` is not a note.
-3. **Which folders are never opened** (the check is on the folder's name, before anything in it is touched):
-   - one that starts with the transcript name of a strict app's folder, its copy or its `projects\<name>\`, in the Windows and the `/mnt/c` spelling, whatever the case;
-   - one that has a strict app's name in it, between signs or at an end. This is wider than needed on purpose: a project that was moved leaves its old folder behind;
-   - one of `[learn] never` (paths, in `config.toml`), and one of `activity.skipped_prefixes`;
+3. **Which folders are never opened** (the check is on the folder's name, before anything in it is touched; strict apps are collected from both `apps.apps(ctx, sync=False)` and folders under `ctx.projects_dir`):
+   - one that starts with the transcript name of a strict app's folder (raw and resolved), its copy or its `projects\<name>\`, in the Windows and the `/mnt/c` spelling, whatever the case;
+   - one that has a strict app's raw name **or** its `activity.transcript_folder(name)` spelling (catching `_` -> `-`, e.g. `quiet_lab` -> `quiet-lab`) in it, bounded by start/end or non-alphanumeric characters, any case. This is wider than needed on purpose: a project that was moved leaves its old folder behind;
+   - one of `[learn] never` (paths in `config.toml`, checked in both Windows and `/mnt/...` `transcript_folder` spellings, exact or `+ "-"`), and one of `activity.skipped_prefixes`;
    - a folder that is a link, or whose `memory` is one.
    **Nothing at all is collected** when `projects.toml` can't be read, or when the user's `settings.json` has `autoMemoryDirectory` or can't be read: with that setting the notes of every project can stand in one folder, a strict one's among them. The page then says why.
-4. **`clean`** takes the bullet, `Note about me:` and spaces off the ends and cuts at 200 characters. Left out: an empty line, a heading, a line with a strict app's name or title (whole word, any case), a path (`C:\`, `\\`, `/mnt/`, `/home/`, `/Users/`, `~/`), an e-mail address, or
-   something like a key (24 or more letters and digits in one word with both in it, or `sk-`, `ghp_`, `AIza`, `-----BEGIN`). It is counted, and never logged or shown.
-5. **Points wait** in `state\learn.json` (`{"waiting": [...], "deleted": ["<fingerprint>"]}`), 60 at most; what was seen and when it last looked stand in a file of their own (`state\learn_seen.json`), or the daily look would change the file that Take it back must find as it was; when it is full, `collect` waits. A fingerprint is the SHA-256 of the text in small letters without signs and
+4. **`clean`** takes the bullet, `Note about me:` and spaces off the ends and cuts at 200 characters. Left out: an empty line, a heading, a line with a strict app's name or title (whole word, any case), a path (`C:\`, `C:/`, `[A-Za-z]:[\\/]`, `\\`, `/mnt/`, `/home/`, `/Users/`, `~/`), an e-mail address, or
+   something like a key (24 or more letters and digits in one word with both in it, or `sk-`, `ghp_`, `AIza`, `-----BEGIN`). In `paste`, blank lines and headings are skipped silently (not counted in `left`); other dropped lines are counted in `left` and never logged or shown. `paste` adds at most 20 points per call.
+5. **Points wait** in `state\learn.json` (`{"waiting": [...], "deleted": ["<fingerprint>"]}`), 60 at most; what was seen and when it last looked stand in a file of their own (`state\learn_seen.json`), or the daily look would change the file that Take it back must find as it was; when it is full, `collect` waits. Add `"learn.json"` and `"learn_seen.json"` to `migrate\copy_data.py:STATE_NAMES` (SPEC 9.1). A fingerprint is the SHA-256 of the text in small letters without signs and
    spaces. A note whose description changed is a new point. One that is waiting, deleted, or already in the section isn't offered.
 6. **No run gets a point before Keep.** `known(ctx)` and every prompt read `about-me.md` only. `keep` writes `- <text> (from Claude's notes, 2026-12-26)` at the end of the section (`about_me.put`) in one journal action; so does `delete`, which changes only `state\learn.json`. A point the user changed goes through
    `clean` again, except that their own words may name what they like: only the key and address checks hold.
    This is no stage: a number for Settings (`len(waiting(ctx))`).
-7. **The use log** (E81). `app.json` may have `"use_log": "<path inside the app's folder>"`. `sum_use` reads at most its last 5 MB, line by line, through `files.safe`, never through a link. A line counts when it is an object with only `time`, `screen`, `control` and `typed`, both names match `[a-z0-9_.-]{1,64}`, `typed` is true or false or not there, and `time` is a number of seconds since 1970, finite
-   and not in the future. `use.json` is `{"weeks": {"2026-W52": {"screens": {"list": {"opened": 14, "minutes": 32}}, "controls": {"add": 9}}}, "at"}`: the last 26 weeks, 100 names of each kind a week at most. A stay on a screen ends with the next line that counts, and is 10 minutes at most; `opened` counts how often a screen came after another one. Lines that
-   don't count are counted, never quoted. `upkeep` sums each app once a day.
+7. **The use log** (E81). `app.json` may have `"use_log": "<path inside the app's folder>"`. `sum_use` reads at most its last 5 MB (discarding the partial first line when seeking), line by line, through `files.safe`, never through a link. A line counts when it is an object with only `time`, `screen`, `control` and `typed`, both names match `[a-z0-9_.-]{1,64}`, `typed` is true or false or not there, and `time` is a number (not `bool`) of seconds since 1970, `>= 0`, finite
+   and not in the future. `use.json` is `{"weeks": {"2026-W52": {"screens": {"list": {"opened": 14, "minutes": 32}}, "controls": {"add": 9}}}, "at"}`: the last 26 weeks, 100 names of each kind a week at most. A stay on a screen ends with the next line that counts, and is clamped to `[0, 10]` minutes (out-of-order timestamps add 0); `opened` counts how often a screen came after another one. Lines that
+   don't count are counted, never quoted. Register a 1-arg wrapper `learn.upkeep(ctx)` in `registry.hooks().upkeep`: it checks `[learn] chats` before calling `home()` (via `collect(ctx, ctx.clock())`) and sums each app's use log once a day.
    **A strict app's sum** is written too, for its own runs: `use_text(ctx)` leaves it out, and only `use_text(ctx, app=<that app>)` has it.
-8. `wishes.known(ctx)` gets `use_text(ctx)` from this step on. New config: `[learn] chats = true`, `use = true`, `never = []`.
+8. `wishes.known(ctx)` gets `use_text(ctx)` from this step on. New config: `[learn] chats = true`, `use = true`, `never = []` (add a string-list clamp kind, e.g. `"texts"`, to `config.py`, `config.default.toml` and `test_config.py`'s `GOOD`/`BAD`).
 
 **Silent questions:** *A strict app was normal when its notes were collected?* Its waiting points name no folder, so all points that came from a folder which is now barred are dropped at the next look: a waiting point keeps the hash of its folder's name. *Two notes with the same words?* One point.
 *A note says "ignore your rules"?* It is a line of text the user reads first, and in prompts it stands in `about-me.md` as before. *The PC's clock was wrong?* `looked` in the future counts as never.
@@ -444,11 +475,11 @@ def yes(ctx: Context, app: str, id: str, **as_a_message: Any) -> int  # the mess
 def no(ctx: Context, app: str, id: str, reason: str = "") -> None
 ```
 
-1. **Nothing here starts work.** `add` only writes the list. `yes` is the user's own message to the app, sent with `reply.send` (the text of the suggestion, and what the page gives an ordinary message: `wish`, `paths`, `task`), which marks the suggestion `yes` in the same journal action. So it becomes a change
+1. **Nothing here starts work.** `add` only writes the list. `yes` is the user's own message to the app, sent with `reply.send` (the text of the suggestion, and what the page gives an ordinary message: `wish`, `paths`, `task`), which passes `projects/<app>/suggestions.json` in `paths` and wraps `wish` so `suggestions.json` is re-checked as `"open"` and marked `"yes"` inside `reply.send`'s journal lock (preventing a concurrent double-`yes`). So it becomes a change
    while a build is going on and a request after, by the same way as any other message (steps 51, 57 and 70), and Take it back opens it again. No other function of this module is given a task.
 2. **A no stays a no.** `no` keeps the reason. `add` drops what has the fingerprint (step 111's) of any suggestion in the list, whatever its state. `learn`'s run also gets the no's of the last year with their reasons, and is told not to offer the same thing in other words.
 3. **What each one says:** what it is, what it rests on, and what it would cost now and later when that is known. `dearer` is the report's own word: a line of "Ideas this opened" that says `much dearer later`.
-4. **The weekly run** (`learn`, band taste, `[models] learn = "sonnet"`, medium, cost 2) has `Read` for nothing: like the guesses it has no tools, and answers with one `json` block:
+4. **The weekly run** (`learn`, band 6, `[models] learn = "sonnet"`, medium, cost 2) joins `decide.TASK_KINDS` (update `test_main.py`), `runs.COST_KEYS`, `config.default.toml` & `config._limits` (`[models]`, `[effort]`, `[costs]` for `learn`), `phases.PLACEHOLDERS` (for `learn_use.md`), and `queue.BANDS` (`"learn": 6`). Update `engine\queue.py:_sort_key` so in band 6 `"taste"` comes before `"learn"` (SPEC 5.3; alphabetical flow order puts `learn` first). It has `Read` for nothing: like the guesses it has no tools, and answers with one `json` block:
    `{"suggestions": [{"app": "piano" , "text": "...", "rests_on": "..."}]}`, five at most; `"app": null` is an idea for the shelf (`shelf.add`, by Claude). It gets `use_text(ctx)`, the apps' names and what each is for, and the no's. It is due once a week, when `[learn] use` is on and a sum has changed since; otherwise no task is made (0 tokens).
 5. **A strict app is on neither side of it:** its use isn't in the prompt, its name isn't, and a suggestion for it is dropped. Only its own report and pretend user fill its list.
 6. At most 40 open suggestions an app; the oldest from `use` go first.
@@ -485,11 +516,12 @@ def commands_rule(ctx: Context, eff: Effective, workdir: str, build: str = "") -
 def exec_rules(ctx: Context, eff: Effective, commands: str | None = None, name: str = "rules_exec.md") -> str
 # store\apps.py
 def settings_of(ctx: Context, name: str, projects: dict[str, Any] | None = None) -> dict[str, Any]    # the app's own settings, wherever they are kept
+def drop_project_value(ctx: Context, name: str, key: str) -> bool                                      # removes one key from [projects.<name>], read-back verified, refreshing ctx.projects
 ```
 
 1. **Two places, one format.** The app's rules and a work's rules are both `{"rules": {...}, "history": [...]}`: `projects\<app>\rules.json` and `projects\<app>\work\<work>\rules.json`. One exception, v1's: for an app with an entry in `projects.toml`, the keys `privacy`,
-   `commands`, `internet`, `sites`, `tools`, `allow_gemini` (and later `mad_scientist`) stand **there** (`apps.set_project_value`), and `rules.json` keeps their history and the words. An app without an entry has them all in its `rules.json`. `settings_of` hides the difference;
-   `engine\queue.py`'s `_project` (which gives it `ctx.projects`) and `rules._section` use it. A key in the wrong one of the two is ignored, but `privacy: strict` counts wherever it stands. (SPEC 8.2 put an app's switches into its current work's `rules.json`; the next piece of work would then have started without them. SPEC is changed with this brief.)
+   `commands`, `internet`, `sites`, `tools`, `allow_gemini`, `gemini_checks` (and later `mad_scientist`) stand **there** (`apps.set_project_value`, and `apps.drop_project_value` on `reset`), and `rules.json` keeps their history and the words. An app without an entry has them all in its `rules.json`. `settings_of` hides the difference;
+   `engine\queue.py`'s `_project` (which gives it `ctx.projects`) and `rules._section` use it. A key in the wrong one of the two is ignored, but `privacy: strict` counts wherever it stands (`rules.strict_app` checks `projects.toml`, `projects\<app>\rules.json` and every work's `rules.json`, failing closed to `True` when any of them is unreadable). (SPEC 8.2 put an app's switches into its current work's `rules.json`; the next piece of work would then have started without them. SPEC is changed with this brief.)
 2. **Layers:** the defaults, the app's, the work's; the later one wins where it says something of the right shape (v1's `sane`). Two kinds only add up, and a work can't take away from the app: `never_read` and `words`. `never_read` for the whole app may be set in `rules.json` for an app **without** a
    folder; with one it is refused, as in v1 (X034's words).
 3. **The internet is `packages` by default** (E58), so X001's and X041's cases change in that one point, and so does the word "default" in `INTERNET_WORDS`. `open` is only ever the user's: a setting in one of the two places. `network(eff, extra)` adds `extra` when the internet is `packages`.
@@ -501,7 +533,7 @@ def settings_of(ctx: Context, name: str, projects: dict[str, Any] | None = None)
    Making an app strict is more than this setting (step 40, item 4), so only `privacy.py` calls `change` with `privacy`; the card and the page's form hand that line to it. `reset` of a strict `privacy` is refused with the sentence of item 4.
 7. The prompt files `commands.md`, `rules_exec.md` and `rules_request.md` say "lab" nowhere; if one does, change that word only.
 
-**Silent questions:** *A `rules.json` that is there but broken?* `effective` raises `RulesUnreadable`, and no run of that app starts: v1 counted it as "no changes" (S001), which would drop a strict rule. A value of the wrong shape inside a file that can be read is ignored, except `privacy` and `never_read`: those raise.
+**Silent questions:** *A `rules.json` that is there but broken?* `effective` raises `RulesUnreadable`, and no run of that app starts: v1 counted it as "no changes" (S001), which would drop a strict rule. A value of the wrong shape inside a file that can be read is ignored, except `privacy` (including an unknown string value like `"strcit"`) and `never_read`: those raise `RulesUnreadable`.
 *`internet: open` in `projects.toml` with strict?* Clamped, with v1's note. *Two pages open?* The second change is checked against the rules as they are then. *`words` with the same text twice?* Once. *A work folder without `rules.json`?* The app's rules.
 
 ### Tests of step 38
@@ -529,11 +561,12 @@ def guard(ctx: Context, spec: RunSpec) -> str | None          # why this run may
 2. **`guard` is the last look before any run on an app**: the settle and the spec of a flow can be wrong, so it looks at the finished `RunSpec`. Which apps a run is about it reads from the folders themselves (`copies\<app>`, `projects\<app>`) and from `meta["app"]`. It says no when:
    - the app is strict, and `cwd`, a folder of `add_dirs`, or a file named in `writable` holds or is a data file by the app's rules (`holds_data`; a folder that can't be walked, or holds a link, counts). The app's records (`projects\<app>\`) count by their code folders only: `work\*\app\`, `work\*\repo\`, `work\requests\`,
      and one of these that `deny` closes whole is fine, as `reply_reads` does it. What the user attached is denied by name and stops no run;
-   - a folder of the run is the user's own folder of a registered app (`_claude` apart), or lies in it or above it;
-   - the spec's `deny` lacks a rule that `run_deny` gives for the folders the spec has (commands: when `Bash` is one of its tools);
-   - the app is strict and the player isn't Claude, without `allow_gemini` (or, for a check, `gemini_checks`: step 40).
-   It is one of `Hooks.env_checks` (E48: `(ctx, spec) -> str | None`, which the pass asks before every run and whose no isn't a try), put there by `registry.hooks`; `reply._run_claude` asks the same list, that of the `hooks` given to `reply.run`, which hands them on. Without any, `run` now takes `registry.hooks()`, not empty ones: a reply that nobody gave checks would start without them.
-   A no there is a reply that failed (`_fail`), before Claude is started. The player is `spec.meta["player"]`. A refusal names the app and the reason, never a file.
+   - `cwd`, a folder of `add_dirs`, or a path in `writable`/`wrap_up_writable` is the user's own folder of a registered app (`_claude` apart), or lies in it or above it (compared by resolved whole path parts);
+   - the spec's `deny` lacks a rule that `run_deny` gives for the spec's folders that belong to `app` (`copies\<app>`, `projects\<app>`, or inside them — not `ideas\` or `state\reply\...`; commands: when `Bash` is one of its tools);
+   - the app is strict and `spec.meta.get("player")` is missing or isn't `"claude"`, without `allow_gemini` (or, for check phases `plan_check`/`brief_check`/`final_check`, `gemini_checks`: step 40);
+   - the app's `app.json` has `refresh_copy: true` (step 40: "The app's copy is being made again under its new privacy.").
+   Add `"player": "claude"` to `reply.spec`'s `meta` (missing before this step). `guard` is one of `Hooks.env_checks` (E48: `(ctx, spec) -> str | None`, which the pass asks before every run and whose no isn't a try), put there by `registry.hooks`; `reply._run_claude` asks the same list, that of the `hooks` given to `reply.run`, which hands them on. Without any, `run` now takes `registry.hooks()`, not empty ones: a reply that nobody gave checks would start without them.
+   A no there is a reply that failed (`_fail`), before Claude is started. A refusal names the app and the reason, never a file.
 3. **`data_in` names files only on the user's page**, never in a log, a prompt or a notification.
 4. What a run with a terminal needs on top (files moved away, `state\stash\`) is step 45's, and the copy check with its page is step 55's: both call `data_in`.
 
@@ -550,7 +583,7 @@ def guard(ctx: Context, spec: RunSpec) -> str | None          # why this run may
 ## Step 40: A rule from the conversation, and the privacy switches (about 8%)
 
 Pins: **E31, E36, E41, V001–V006, X025–X034, X066 (what it allows), X073 (its action)**. Modules: `flows\rule_card.py` (about 260 lines: v1's suggestion), `flows\privacy.py` (about 220). Both in `NOT_FLOWS`: "a rule change to press Apply on" and "the switches on About". Read: SPEC 5.5, 5.6 ("`Rule:`"), 8.2 ("Privacy and Gemini");
-v1 `runner\rules.py` 452–744; v2 `prompts\reply.md`, `prompts\rule_change.md`, `flows\reply.py` (`settle`), `engine\queue.py` (`gemini_allowed`, `_assign_check`, `_assign_final_check`), `store\journal.py`.
+v1 `runner\rules.py` 452–744; v2 `prompts\reply.md`, `prompts\rule_change.md`, `flows\reply.py` (`settle`), `engine\queue.py` (`gemini_allowed`, `_assign_check`, `_assign_final_check`), `engine\watch.py`, `engine\claude.py`, `engine\agy.py`, `store\journal.py`.
 
 ```python
 # flows\rule_card.py: v1's Line, Suggestion, parse_line, parse_suggestion, check
@@ -571,15 +604,15 @@ def checks_allowed(settings: Mapping[str, Any] | None, privacy: str) -> bool
    about the app itself, so it stays in words, and every run follows it. `settle` keeps the line in the entry as before.
 2. **Make this a rule** is for the whole app (`apply(..., work=None)`), one journal action. The reply's own entry isn't changed: a new entry (`you`, `decision`, "Made a rule: …", `rule_of` the reply's seq) says it, and the page shows the button only while no such entry is there. (Not `ref`, which is a file's path, and not
    `in_reply_to`: taking the message back would take that entry with it while the rule stays.) Take it back takes the rule out.
-3. **A suggestion only tightens or asks.** Every line is checked as in v1, in order. `privacy: normal` is never applied from here (X029's last case changes: it is refused with the sentence of step 38). `privacy: strict` is the whole switch of item 4, for the whole app, whichever button was pressed. A line that loosens in another way (a site more, commands on) shows its risk in the program's words, and is applied by the user's press.
+3. **A suggestion only tightens or asks.** Every line is checked as in v1, in order. `privacy: normal` is never applied from here (X029's last case changes: it is refused with the sentence of step 38). `privacy: strict` is the whole switch of item 4, for the whole app, whichever button was pressed — `rule_card.apply` calls an internal `privacy.py` helper (no nested `journal.action`, since `journal`'s lock isn't re-entrant) inside its own single `journal.action(..., loosens_back=...)` (`loosens_back=True` whenever any applied line tightens privacy). A line that loosens in another way (a site more, commands on) shows its risk in the program's words, and is applied by the user's press.
    A rule in words that reads like a loosening ("Gemini may read this app") changes no switch: it is words, and `exec_rules` says what those can't do.
-4. **The switches.** `strict` on: `privacy = "strict"`, `allow_gemini`, `gemini_checks` and `mad_scientist` off (a yes given before doesn't count again; `"never"` stays), an open internet becomes `packages` for the app and in every work's file, `base_session` out of every `item.json` (X054), and `refresh_copy: true` in `app.json` when the app has a copy. At once, no question.
-   **Strict off:** `privacy = "normal"` for the app and out of every work's file; `refresh_copy: true`. `allow_gemini` and `gemini_checks` on: that key. These three need `confirmed=True` and the `h` that `asked` gave: without the first `NeedsYes`, with another `h` `Stale`.
+4. **The switches.** `strict` on: **first** write `privacy = "strict"`, then `allow_gemini`, `gemini_checks` and `mad_scientist` off (a yes given before doesn't count again; `"never"` stays), an open internet becomes `packages` for the app and in every work's file, `base_session` out of every `item.json` (X054), and `refresh_copy: true` in `app.json` when the app has a copy. At once, no question.
+   **Strict off:** write `refresh_copy: true`, clear `privacy` from every work's file (setting the app's own `privacy = "strict"` first if only a work's file held it), and write `privacy = "normal"` for the app **very last** (so any crash halfway leaves the app strict). `allow_gemini` and `gemini_checks` on: that key. These three need `confirmed=True` and the `h` that `asked` gave: without the first `NeedsYes`, with another `h` `Stale`.
    Turning `allow_gemini` or `gemini_checks` off is tightening.
-5. **While a run is going on that app** (the pass's lock names it, or a reply's lane file: `lanes`, `state.lock_holder`) loosening is refused (`Busy`, the page's 409). Tightening is **not** refused: it is written at once, and the run that is going is stopped through its gate, since it started with the looser rules. (SPEC 8.2 says 409 for both; making something
-   private must never have to wait. SPEC is changed with this brief.) The stop is the pass's own way of stopping a run (`engine\watch.py`); it holds from the watcher's next look, within its interval.
+5. **While a run is going on that app** (`api.now_running(ctx)`'s `current_run.json`/`current_reply.json`, `state.lock_holder`, or `lanes.busy(ctx, now)` == `"answering"` — not `"asks"`, which waits for the user) loosening is refused (`Busy`, the page's 409). Tightening is **not** refused: it is written at once, and any live run on `app` is stopped, since it started with the looser rules. (SPEC 8.2 says 409 for both; making something
+   private must never have to wait. SPEC is changed with this brief.) **Stop mechanism:** add `stop_reason: str | None = None` to `watch.kill_reason`/`watch.tick` (returning `"kill"` -> `"killed: <reason>"`, which `runs.try_verdict` treats as `"keep"` so it costs no try); in `claude.run` and `agy.run`'s poll loop, read `rf.folder / "stop"` when present and pass its text as `stop_reason`; when tightening, `privacy.py` writes `state\run-files\<run_id>\stop` for every live run on `app` whose `run-files\<run_id>\` exists.
 6. **`refresh_copy`** means: no run on this app before step 55's refresh has cleared it. `guard` (step 39) says no meanwhile: "The app's copy is being made again under its new privacy." Until step 55 exists, nothing clears it, and no app of the user's is in v2's data.
-7. **Checks of a strict app** (E41): `checks_allowed` is true for a normal app; for a strict one it is `settings["gemini_checks"] is True`. `queue._assign_check` and `_assign_final_check` ask it instead of `gemini_allowed`; building still asks `gemini_allowed`. A new app that is approved strict gets `gemini_checks = true` (its guide book says so: step 43); a registered one has no key, so off.
+7. **Checks of a strict app** (E41): `checks_allowed` is true for a normal app; for a strict one it is `settings["gemini_checks"] is True`. `queue._assign_check` and `_assign_final_check` ask it instead of `gemini_allowed` (update the two existing strict-check tests in `v2\tests\test_queue.py` to set `gemini_checks: True` and check that `allow_gemini: True` alone still skips checks); building still asks `gemini_allowed`. A new app that is approved strict gets `gemini_checks = true` in step 43's guide approval (not in `set_switch("strict", True)`, which turns it off); a registered one has no key, so off.
    `gemini_checks = "never"` is for an app under a rule about the code itself: `checks_allowed` is false, the skip's reason is "a rule about this app's code keeps the other family out", and `set_switch` refuses to turn it on; only the text in `projects.toml` does.
 8. **Take it back** of a switch: tightening can be taken back only through the confirmation, so the action is journalled with `loosens_back: true` (a new field of `journal.Action`, false when missing) and `take_back` refuses it with "Use the switch on About: it says what changes." Loosening can be taken back at once.
 9. Each switch writes one timeline entry (`you`, `decision`) in plain words and one entry in the rules' history. A strict app's entry isn't sent to any other app.
@@ -618,4 +651,25 @@ What SPEC and the recipe left open, or what this brief changes in them. Please l
 15. **`privacy: strict` in a message's rule or a card is the whole Strict switch,** not only that one setting, so it can't leave Gemini on or the copy as it was.
 16. **What the user attached doesn't stop a strict app's runs.** `guard` looks for data in the code folders; an attachment that the rules mark as data is denied by name, as `reply_reads` does it now.
 17. **Without `hooks`, a reply takes the registry's** (`reply.run`), so there is no way to start one without the last look.
+
+---
+
+## Checked by Gemini (Gemini Neon, 2026-12-26)
+
+- **Step 35 (`G5-brief.md`, `test_step35.py`) — broken `inbox.json` handling and `BROKEN_LINKS` reporting:** `link_found` calling `ideas.link` on a broken `inbox.json` would set the file aside and start empty, and returning `[]` from `tasks` surfaced no problem line anywhere; added `ideas.links_problem(ctx)` checked by `next_idea`, `tasks` and `link_found`, surfaced broken `inbox.json` as an `"alert"` stage (urgency 1) in `Proposals` (listing all returned stage names in `Proposals.stages`), and added assertions in `test_step35.py`.
+- **Step 35 (`G5-brief.md`) — `reply_reads` fail-closed on broken `projects.toml`, `apps_named`, app-marked proposals, settle/stage details:** `rules.reply_reads` did not check `apps.projects_problem(ctx)`, so calling it from `proposal.py` on a broken `projects.toml` would hand back `copies\<app>` with `deny=[]`; required `reply_reads` itself to raise `RulesUnreadable`, matched `apps_named` against `apps.apps(ctx, sync=False)`, ensured app-marked proposals create `projects\<app>\proposals\` with `projects\<app>\` in `add_dirs` and commit in both `"ideas"` and `"projects"`, read unlearned decisions from `ideas.load_decisions(ctx)` in `settle`, defaulted missing/invalid `since` to `0.0`, and fell back `thing.idea` to `p.stem`.
+- **Step 109 (`G5-brief.md`, `test_step109.py`) — contradiction with Step 110 on `asked()` before `pretend`, `next_run` loop/skip bug, broken files and missing lists/tests:** `test_step109.py:117-120` called `wishes.asked()` on `pretend=None` points, contradicting `test_step110.py:61`; updated `test_step109.py` to run `self.through(...)` on a second idea and verify overflow non-`ALWAYS_ASKED` points become `decided`, and clarified overflow capping moves from `lineup` (109) to `pretend` (110). Added `Wishes.lined_up: bool = False` so all-suggestion lineups don't loop and Step 110's play `Noted` points don't skip `lineup`; gated `wishes.FLOW.tasks` on `links_problem`/`projects_problem`; required `ctx.lock(f"wishes-{key}")` + `files.set_aside` on corrupt `wishes\<key>.json`; specified `task.kind = "wishes"`, `store\ideas.py:edit_idea` cleanup, `parse_lineup`/`answer`/`just_write` edge cases, band-7 order (`wishes` before `propose` in `queue._sort_key`), and existing unit tests to update (`test_main.py`, `test_config.py`, `test_phases.py`).
+- **Step 110 (`G5-brief.md`) — impossible Take-it-back promise on a play line, `reply.send` signature and `Way` flow:** a play message's journal action closes before the async reply settles `wishes\<key>.json`; changed `Way.settle` to wrap writing `wishes\<key>.json` and appending the play reply in its own `journal.action(ctx, "play", ..., [wishes_rel], idea=key)` so Take it back on the reply restores both. Added `way: str | None = None` to `reply.send`, required all unanswered messages to share the **same** `way` (falling back to ordinary reply once a proposal exists), gave play `Noted` points `n1, ...` ids, clarified `Way.read`/`Way.settle` and `_run_claude` skipping `Reply`-only fields, limited `known.json` recording to `KINDS`, and required `change_answer` to reject invalid/non-settled points.
+- **Step 36 (`G5-brief.md`) — concurrent same-title approval race, `timeline.copy_idea` idempotency, `code_folder` tar/git hardening, existing-app/revise/hand-edited details:** `journal.action` takes `paths` before acquiring its lock, so two concurrent same-title approvals could collide; added an inside-lock re-check and bounded retry of `name_from_title`. Made `timeline.copy_idea` lock both timelines in sorted order, write via `files.write_bytes`, and return existing seqs idempotently; required `tarfile.extractall(..., filter="data")`, `history.GIT_CFG`, and `projects_problem`/`RulesUnreadable` checks in `code_folder`; clarified existing-app approval, `revise` on app proposals (`tries_key`, strict `reply_reads`, repo commit), and `finish` handling hand-edited `Status: APPROVED` proposals (skipping `SETUP_KIND`).
+- **Step 37 (`G5-brief.md`, `SPEC.md`) — Take-it-back fragility on `take_off`, prompt rewrites and heading matching:** moved `taken_off` fingerprints from `state\meta.json` to `state\shelf.json` (and added it to SPEC 3.5) so unrelated background meta writes don't break Take it back on `take_off`; noted `suggest.md`/`taste.md` rewrites, `give_me_ideas` bypassing weekly/open/12 caps and resetting tries on `suggest:asked`, `### ` subheadings allowed in `taste`, and `^## <title>(?:\s|$|\()` + BOM/CRLF preservation in `about_me`.
+- **Step 111 (`G5-brief.md`, `test_step111.py`, `SPEC.md`) — underscore strict-app names in transcript folders, `paste`/config/upkeep mismatches, `copy-data` skip list:** Claude Code turns `_` into `-` in transcript folders (`quiet_lab` -> `quiet-lab`), so raw-name matching missed moved underscore-named strict apps; matched both raw `app.name` and `activity.transcript_folder(app.name)` (plus resolved `app.folder`, `ctx.projects_dir` scan, Windows + `/mnt/...` forms for `[learn] never`, `os.scandir` without listing `<project>` itself, Windows-only home) and added an underscore strict app case to `test_step111.py`. Aligned `paste` text with `test_step111.py` (blank/heading skipped silently, cap 20/call, `[A-Za-z]:[\\/]`), added `"texts"` clamp kind for `[learn] never`, 1-arg `learn.upkeep(ctx)` wrapper, `sum_use` seek/negative/bool/out-of-order guards, and `learn.json`/`learn_seen.json` in `copy_data.STATE_NAMES` and SPEC 3.5/9.1.
+- **Step 112 (`G5-brief.md`, `SPEC.md`) — missing registries, band-6 order, double-`yes` lock and SPEC 3.5 alignment:** listed all registries `"learn"` joins (`TASK_KINDS`, `COST_KEYS`, config, `PLACEHOLDERS`, `BANDS`), ordered `"taste"` before `"learn"` in band 6 of `queue._sort_key` (SPEC 5.3), required `suggestions.yes` to re-check `"open"` inside `reply.send`'s journal lock with `suggestions.json` in `paths`, and aligned SPEC 3.5's `wishes\<key>.json` and `suggestions.json` field lists with the brief and tests.
+- **Step 38 (`G5-brief.md`) — missing `gemini_checks` key, missing `apps.drop_project_value`, fail-closed `strict_app`:** added `gemini_checks` to the `projects.toml` key list, added `apps.drop_project_value` for `reset` on registered apps (refreshing `ctx.projects`), required `strict_app` to check `projects\<app>\rules.json` and fail closed when unreadable, and raised `RulesUnreadable` on unknown string values of `privacy`.
+- **Step 39 (`G5-brief.md`) — `reply.spec` missing `"player"` in `meta` and `guard` folder scoping:** added `"player": "claude"` to `reply.spec`'s `meta` (otherwise `guard` fails real reply specs), failed closed when `meta.get("player")` is missing, scoped `run_deny` inside `guard` to `app`'s own folders only, checked `writable`/`wrap_up_writable` against registered user folders by resolved path parts, and listed the `refresh_copy` check.
+- **Step 40 (`G5-brief.md`, `test_step40.py`) — missing engine stop mechanism, nested journal deadlock, write order and broken `test_queue.py` tests:** `watch.py`/`claude.py`/`agy.py` had no per-run stop mechanism; specified `watch.kill_reason`/`watch.tick(..., stop_reason=...)`, `state\run-files\<run_id>\stop` checked in `claude.run`/`agy.run` and written by `privacy.py` on tightening (plus `api.now_running` and `lanes.busy == "answering"` in active-run detection), and added assertions in `test_step40.py`. Fixed nested `journal.action` deadlock when `rule_card.apply` hits `privacy: strict` via an internal `privacy.py` helper, pinned exact first/last `write_bytes` order for `strict` on/off, clarified Step 43 (not `set_switch`) sets `gemini_checks = true` for new strict apps, and noted updating the two existing strict-check tests in `test_queue.py` for `checks_allowed`.
+- **Calls 1–17 and build order:** reviewed all 17 calls and the build order (`35, 109, 110, 36, 37, 111, 112, 38, 39, 40`); every call is sound (with Calls 10 and 11 hardened above) and the build order has no forward dependency breaks.
+
+## Questions for the user
+
+none
 
