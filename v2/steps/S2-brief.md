@@ -92,7 +92,7 @@ def main(make: Callable[[], Context], *, port: int, browser: bool, open_browser:
    segment, percent-decoded strictly as UTF-8: a `%` without two hex digits, bytes that aren't UTF-8, a `/`, `\` or control character in it, `.` and `..` make it no address. The same holds for a text that doesn't start with exactly one `/`,
    holds a backslash or control character anywhere, or is longer than 2,000 characters. What follows `#` is left out. The query is a table of the first value of each key (`+` is a space, an empty value stays), and the path's name goes in as `name` or `key` over
    one of the same name. `web\fixtures\ROUTES.json` holds the cases, `[{"url", "page", "query"}]`: exactly those of `test_step62.Addresses.CASES`, in their order. Both languages are tested on it.
-2. **`GET` of a page** answers the shell, the same for each page. `there` decides 404: the app is one of `apps.apps(ctx, sync=False)` with exactly this name; the idea is the key of a line in the inbox, or the stem of a proposal in `ideas\proposals\` (not one starting with `_`, such as `_template.md`: S043).
+2. **`GET` of a page** answers the shell, the same for each page. `there` decides 404: the app is one of `apps.apps(ctx, sync=False)` with exactly this name; the idea is the key of a line in the inbox, or the stem of a proposal in `ideas\proposals\` (not one starting with `_`, such as `_template.md`: S043) or of one in an app's folder that isn't approved.
    The shell is this text, with only the theme and the token filled in (both escaped). No other script, no style in it, no `http-equiv`:
 
    ```html
@@ -106,7 +106,7 @@ def main(make: Callable[[], Context], *, port: int, browser: bool, open_browser:
    A 404 is a small page of its own ("Nothing here." and a link to Home): no script, no token.
 3. **`GET /api/view/<page>?...`** answers an `Answer` as JSON: the view's data, the side panel's (`null` without one), the live version, the theme and the token; `notice` and `go` are `null`. The query is the address's own (`/api/view/app?name=Piano&tab=map`),
    read as in rule 1. A known page nobody has built yet is a 404 `Problem` ("This page isn't built yet."); a page that doesn't exist and a name that isn't there are 404 `Problem`s too. When `moved` says the idea became an app, `view` and `side` are `null` and `go` is the app's address.
-4. **An idea's page after the approval** (`moved`): its line's link in `inbox.json` names an app that exists (by the line's key, or by the link's `proposal`), or its proposal is in `projects\<app>\proposals\`, or an app's `from` holds the stem. The page answers 303 to `/app/<app>`.
+4. **An idea's page after the approval** (`moved`): **a proposal that isn't approved has moved nowhere**, wherever it lies: one about an app you have is written into that app's folder, and its line names the app from the start. Otherwise: its line's link in `inbox.json` names an app that exists (by the line's key, or by the link's `proposal`), or its proposal is in `projects\<app>\proposals\`, or an app's `from` holds the stem. The page answers 303 to `/app/<app>`.
 5. **v1's addresses** (`old`), each a 303, tried when rule 1 finds no address or the app or idea it names isn't there: `/project/<name>` to `/app/<name>`; `/work/<slug>` and `/idea/<slug>` of a piece of work to its app's Work tab; `/work/<stem>` of a proposal to `/idea/<stem>`, or to its app (rule 4).
    Their `tab` becomes: `map` stays `map` and keeps `in` and `part`, encoded anew; `requests`, `audits` and `rules` become `about`; `proposal`, `guide` and `progress` become `work`; `conversation` and any other, no tab (for a piece of work: `work`).
    `done`, `err` and every other word go. The place is always built from names that exist, never from the request's text.
@@ -442,3 +442,12 @@ Every finding is accepted, and every change but one is kept. The throwaway versi
 - **The list for PLAN's appendix** names one step for each id, where the check left some open.
 
 The four files are sealed with this commit.
+
+## Settled after each step (the conductor)
+
+### Step 62
+
+- **A waiting proposal about an app keeps its own page** (rules 2 and 4 changed). Rule 4 sent the page of an idea to its app as soon as the proposal lay in the app's folder or the link named the app; step 35 does both when the proposal is written, so it could never have been decided. The builder's doubt. The tests are in `test_web_routes.py`; no sealed test said otherwise.
+- **A request without an HTTP version** is refused with 400 like any other without a Host; it stumbled and wrote an error to the log. Found by the conductor's own requests (32 hostile ones, 12 at once, 5 hang-ups: nothing else).
+- **For step 66:** the Ideas page and the app's page must both lead to `/idea/<stem>` for a waiting proposal about an app.
+- **Agreed:** the builder's calls in `62-report.md`, among them that `/idea/<slug>` of a piece of work leads to the Work tab, and up to a second of reading after a refusal.

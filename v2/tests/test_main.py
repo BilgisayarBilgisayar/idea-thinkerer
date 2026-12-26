@@ -139,8 +139,7 @@ class ForceOrDryRunTests(unittest.TestCase):
 
 
 class NotBuiltTests(unittest.TestCase):
-    CASES = [(["web"], "62"),
-             (["migrate"], "85"), (["unmigrate"], "87"), (["facts", "."], "84"),
+    CASES = [(["migrate"], "85"), (["unmigrate"], "87"), (["facts", "."], "84"),
              (["shadow"], "97")]
 
     def test_a_command_not_built_exits_3_and_writes_nothing(self):
