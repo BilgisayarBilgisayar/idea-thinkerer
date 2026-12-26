@@ -7,8 +7,10 @@ A proposal for a new app is written into `ideas\\proposals\\`; a line marked (pr
 tasks writes nothing (a dry run and the page's queue ask too); the upkeep links a proposal whose run ended before its
 link, and then notices the user's decisions. A run never decides: only a change seen to begin at a proposal that waited
 for the user, or that they had decided, is theirs, and what stands after a REVISE is only when a button of theirs wrote
-it; anything else is set back to PROPOSED. While `inbox.json` can't be read, nothing is proposed or linked: every idea
-would be written up again.
+it since a run last had the file (`_by_a_button`); anything else is set back to PROPOSED. While `inbox.json` can't be
+read, nothing is proposed or linked: every idea would be written up again.
+
+Whether an idea or a proposal is private is one question, `names_private`: it looks at all a run would be told of it.
 
 What the journal follows (a proposal, inbox.json, the attachments) is written under the journal's lock, taken first, so
 Take it back on a button never undoes a run's part. A run that couldn't have it in time has written its proposal all the
@@ -35,9 +37,10 @@ from ..engine import claude, phases, queue
 from ..engine.decide import Task
 from ..engine.phases import RunResult, RunSetup, Settled
 from ..store import apps, attachments, files, history, ideas, journal, runs
+from ..store import work as work_store
 from . import learn, pictures, registry, rules
 from .approval import BECOMES as BECOMES
-from .approval import STEM, rewrite, see_waiting
+from .approval import HALF, STEM, _attached, _idea_of, _sources, rewrite, see_waiting
 from .approval import approve as approve, ask_changes as ask_changes, becomes as becomes, code_folder as code_folder
 from .approval import finish as finish, reject as reject
 from .registry import BUSY, Stage, StageKind, Thing
@@ -61,6 +64,8 @@ STAGES: Mapping[str, StageKind] = {
     "done": StageKind("done"),
 }
 DECIDED_FROM = ("PROPOSED", "REJECTED", "APPROVED")     # not a first sight (I008), not from REVISE (a run writes it)
+RUN = "run"                     # in a proposal's entry of state\proposals.json: when its last revision began
+CHANGED = "the proposal changed since its revision was planned; the next pass looks at it again"
 _MARK = re.compile(r"\(project `([^`]+)`\)", re.IGNORECASE)
 
 
@@ -78,26 +83,56 @@ def app_of(ctx: Context, line: str) -> str | None:
     return marked[-1] if marked else None
 
 
-def _set_by_a_button(ctx: Context, p: ideas.Proposal) -> bool:
-    """Whether the proposal's file is byte for byte as the user's own approve or reject left it."""
+def _at(value: Any) -> float | None:
+    """A time that one of our files holds; None for anything else."""
+    good = isinstance(value, (int, float)) and not isinstance(value, bool) and 0 < value <= runs.LATEST
+    return float(value) if good else None
+
+
+def _same(value: Any, name: str | None) -> bool:
+    return isinstance(value, str) and name is not None and value.casefold() == name.casefold()
+
+
+def _cut_short(ctx: Context, p: ideas.Proposal) -> bool:
+    """Whether an approval of `p` has begun and not ended: the mark in its app, or the one in `state\\`, names it."""
+    if p.app is None:
+        return False
+    app, half = apps.load_app(ctx, p.app), files.read_json(ctx.state / HALF, {})
+    return (app is not None and app.approving is not None and _same(app.approving.get("proposal"), p.stem)) \
+        or (_same(half.get("app"), p.app) and _same(half.get("stem"), p.stem))
+
+
+def _by_a_button(ctx: Context, p: ideas.Proposal, after: float) -> bool:
+    """Whether the word in the proposal's file is the user's: their approve or reject left the file so, byte for byte, no
+    earlier than `after`, when a run last began that may write there (it can put an old text back). An approval that ended
+    in a power cut wrote no action, but its mark is there (no run begins while it is: `_revisions`), or the work it made.
+    No run writes in `state\\`, in `app.json` or in a work's `item.json`."""
+    if p.status == "APPROVED" and p.app is not None:
+        made = work_store.load_item(work_store.work_dir(ctx, p.app, p.stem)) or {}
+        if _cut_short(ctx, p) or (_at(made.get("created")) or -math.inf) >= after:
+            return True
     rel = f"projects/{p.app}/proposals/{p.name}" if p.app else f"ideas/proposals/{p.name}"
     mark = hashlib.sha256(files.read_bytes(ideas.proposal_path(ctx, p.stem, p.app))).hexdigest()
-    return any(act.kind in ("approve", "reject") and any(
+    return any(act.kind in ("approve", "reject") and act.at >= after and any(
         digest == mark and os.path.normcase(name) == os.path.normcase(rel) for name, digest in act.after.items())
         for act in journal.actions(ctx))
 
 
-def _ask_again(ctx: Context, p: ideas.Proposal) -> ideas.Proposal | None:
-    """`p` was seen as REVISE and says another word than PROPOSED now. Unless a button of the user's wrote that, or an
-    approval that isn't finished, it is the run's: it becomes PROPOSED. None when that couldn't be written now."""
-    app = apps.load_app(ctx, p.app) if p.app else None
-    if app is not None and app.approving is not None:
-        return p
+def _last_run(entry: Mapping[str, Any]) -> float:
+    """From when on a word in a proposal seen as REVISE can't be a run's: that was seen then, or its last revision began.
+    Never, when the entry doesn't say."""
+    since, run = _at(entry.get("since")), _at(entry.get(RUN, entry.get("since")))
+    return math.inf if since is None or run is None else max(since, run)
+
+
+def _ask_again(ctx: Context, p: ideas.Proposal, after: float) -> ideas.Proposal | None:
+    """`p` was seen as REVISE and says another word than PROPOSED now. Unless a button of the user's wrote that since
+    `after`, it is the run's: it becomes PROPOSED. None when that couldn't be written now."""
     path = ideas.proposal_path(ctx, p.stem, p.app)
     try:
         with ctx.lock("journal", timeout=journal.LOCK_TIMEOUT):
             now = ideas.parse_proposal(p.name, files.read_text(path) or "", p.app)
-            if now.status in ("REVISE", "PROPOSED") or _set_by_a_button(ctx, now):
+            if now.status in ("REVISE", "PROPOSED") or _by_a_button(ctx, now, after):
                 return now
             rewrite(ctx, path, lambda text: ideas.set_field(text, "Status", "PROPOSED"))
     except (OSError, ValueError, files.Locked) as err:
@@ -110,29 +145,70 @@ def _ask_again(ctx: Context, p: ideas.Proposal) -> ideas.Proposal | None:
 
 def note_decisions(ctx: Context) -> int:
     """Upkeep: each change of a proposal's status by the user is one entry in state\\decisions.json; how many are new.
-    Every status is noted as seen; only a change from one of `DECIDED_FROM` is a decision. What a revision's run wrote over
-    the user's REVISE before it died is set back to PROPOSED here (`_ask_again`), so the user is asked. A yes or a no taken back is one
-    too, so an old approval is never the newest word on a proposal that waits again."""
+    Every status is noted as seen; only a change from one of `DECIDED_FROM` is a decision. A yes or a no taken back is one
+    too, so an old approval is never the newest word on a proposal that waits again. What a revision's run wrote over the
+    user's REVISE before it died is set back to PROPOSED here (`_ask_again`), so the user is asked."""
+    at = ctx.clock()                    # before anything is read: what a button writes over it is later
     seen = ideas.load_seen(ctx)
     # one per name: while an approval is half done the proposal is in two places, and the app's copy (the later) counts
     proposals = {p.name: p for p in ideas.load_proposals(ctx)}
     held = {}
     for p in list(proposals.values()):
         entry = seen.get(p.name)
+        # an audit setup is the audits', but not one that says so only since a revision's run had it
         if isinstance(entry, dict) and entry.get("status") == "REVISE" and p.status not in ("REVISE", "PROPOSED") \
-                and p.kind != ideas.SETUP_KIND:
-            if (now := _ask_again(ctx, p)) is None:
+                and (p.kind != ideas.SETUP_KIND or RUN in entry):
+            if (now := _ask_again(ctx, p, _last_run(entry))) is None:
                 held[p.name] = entry                    # still to be set back: the next pass tries again
                 del proposals[p.name]
             else:
                 proposals[p.name] = now
-    now_seen, new = ideas.detect_decisions(proposals.values(), seen, ctx.clock())
+    now_seen, new = ideas.detect_decisions(proposals.values(), seen, at)
+    for name, entry in now_seen.items():
+        if entry["status"] == "REVISE" and RUN in seen.get(name, {}):
+            entry[RUN] = seen[name][RUN]
     now_seen.update(held)
     new = [d for d in new if d["from"] in DECIDED_FROM]
     ideas.add_decisions(ctx, new)                   # first: a crash between the two repeats one, and loses none
     if now_seen != seen:
         ideas.save_seen(ctx, now_seen)
     return len(new)
+
+
+# ---- what is private ------------------------------------------------------------------------------------
+
+def names_private(ctx: Context, line: str, text: str = "", *, stem: str = "", app: str | None = None,
+                  says: Callable[[str], bool] | None = None) -> bool:
+    """E32: whether anything a run is told of an idea or its proposal names a strict app, or is a strict app's: its line,
+    the proposal's `text`, each attached file's name, note and source, and all that is kept in its wishes. The one question
+    every task and prompt made from an idea or a proposal asks. Yes, when a part of it can't be read. `says`: a
+    `learn.strict_said` to ask more than once."""
+    from . import wishes                # wishes imports this module
+    says = says or learn.strict_said(ctx)
+    key = ideas.idea_key(line) if line else stem
+    said = [line, text]
+    try:
+        if app is not None and rules.strict_app(ctx, app):
+            return True
+        sources = _sources(ctx, stem or key, key)
+        for folder in sources:
+            listed = files.read_json(folder / attachments.INDEX, None)
+            if not isinstance(listed, list) and os.path.lexists(folder / attachments.INDEX):
+                return True
+        said += _attached(sources)
+        kept = wishes.load(ctx, key) if line else None
+        if kept is not None:
+            said += wishes.words(kept)
+        elif line and os.path.lexists(wishes.path(ctx, key)):
+            return True
+    except (OSError, ValueError, RecursionError):
+        return True
+    return says("\n".join(said))
+
+
+def _private(ctx: Context, p: ideas.Proposal, text: str, says: Callable[[str], bool]) -> bool:
+    """`names_private` of a proposal whose words are `text`."""
+    return names_private(ctx, _idea_of(ctx, p)[0], text, stem=p.stem, app=p.app, says=says)
 
 
 def _line_of(line: str) -> str:
@@ -168,8 +244,9 @@ def _unlinked(ctx: Context) -> list[tuple[str, ideas.Proposal]]:
 
 def link_found(ctx: Context) -> int:
     """Upkeep: link each proposal whose `Inbox line` is in the inbox without a link (a run ended between the file and
-    the link); how many. One that was never noted as seen is a lost run's: the user hasn't seen it, so whatever status
-    the run left, it is set to PROPOSED. Any other is linked as it is: its status may be the user's answer."""
+    the link); how many. One that was never noted as seen is a lost run's, so whatever status the run left, it is set to
+    PROPOSED, unless the user has pressed a button on it already. Any other is linked as it is: its status may be the
+    user's answer."""
     if ideas.links_problem(ctx) or not _unlinked(ctx):
         return 0
     try:
@@ -189,7 +266,7 @@ def _link_them(ctx: Context) -> list[tuple[str | None, Path]]:
     for line, p in _unlinked(ctx):
         path = ideas.proposal_path(ctx, p.stem, p.app)
         if p.name not in ideas.load_seen(ctx):
-            if p.status != "PROPOSED":
+            if p.status != "PROPOSED" and not _by_a_button(ctx, p, 0.0):        # its name was free: no older button
                 ctx.log.warning("the proposal %s was left with status %s; set to PROPOSED", p.name, p.status)
                 try:
                     rewrite(ctx, path, lambda text: ideas.set_field(text, "Status", "PROPOSED"))
@@ -274,22 +351,34 @@ def _setup(ctx: Context, task: Task) -> RunSetup:
     seen = ideas.load_seen(ctx)
     if seen.pop(str(task.data["file"]), None) is not None:
         ideas.save_seen(ctx, seen)
+    if names_private(ctx, str(task.data["line"]), app=task.app):        # again: a file may be attached since
+        task.privacy = "strict"
     return _reading(ctx, task)
 
 
 def _revise_setup(ctx: Context, task: Task) -> RunSetup:
-    """A revision's run. The user's REVISE is noted first: whatever word the run writes then follows a REVISE, which is
-    never taken for the user's. The proposal is committed as it is: a run that dies before its settle may have dropped
-    a note, and one written by hand is in no commit yet."""
+    """A revision's run. The user's REVISE is noted first, and when the run began: whatever word it writes then follows a
+    REVISE, which is never taken for the user's, and nor is an old answer of theirs that it puts back. One that isn't as it
+    was planned (they took their REVISE back) gets no run. The proposal is committed as it is: a run that dies before its
+    settle may have dropped a note, and one written by hand is in no commit yet."""
     note_decisions(ctx)
-    _save_history(ctx, f"Before the revision: {task.title}", [(task.app, _target(ctx, task))])
+    path = _target(ctx, task)
+    seen = ideas.load_seen(ctx)
+    entry = seen.get(path.name)
+    if files.read_text(path) != task.data["before"] or not isinstance(entry, dict):
+        raise ValueError(CHANGED)
+    ideas.save_seen(ctx, {**seen, path.name: {**entry, RUN: ctx.clock()}})
+    _save_history(ctx, f"Before the revision: {task.title}", [(task.app, path)])
+    before = str(task.data["before"])
+    if _private(ctx, ideas.parse_proposal(path.name, before, task.app), before, learn.strict_said(ctx)):
+        task.privacy = "strict"
     return _reading(ctx, task)
 
 
 def _pending(ctx: Context) -> list[tuple[dict[str, Any], ideas.Proposal, str]]:
     """The decisions not yet in learned.md that this run is asked to record, each with its proposal and that one's text.
-    Those of a strict app, and of any proposal whose words name one, are left out: the user's notes on it don't go into
-    learned.md, which other runs read. So are all of them while which apps are strict isn't known, and one whose proposal
+    Those of a strict app, and of any proposal that is private (`names_private`), are left out: the user's notes on it don't
+    go into learned.md, which other runs read. So are all of them while which apps are strict isn't known, and one whose proposal
     is gone: nothing says whose it was, and there is nothing left to read. No run is asked for that one, now or later."""
     by_name = {p.name: p for p in ideas.load_proposals(ctx)}
     private = learn.strict_said(ctx)
@@ -298,18 +387,17 @@ def _pending(ctx: Context) -> list[tuple[dict[str, Any], ideas.Proposal, str]]:
         if not isinstance(d, dict) or d.get("learned") or not isinstance(d.get("proposal"), str):
             continue
         found = by_name.get(d["proposal"])
-        if found is None or (found.app is not None and rules.strict_app(ctx, found.app)):
+        if found is None:
             continue
         text = files.read_text(ideas.proposal_path(ctx, found.stem, found.app))
-        if text is not None and not private(f"{found.name}\n{d.get('title')}\n{text}"):
+        if text is not None and not _private(ctx, found, f"{found.name}\n{d.get('title')}\n{text}", private):
             out.append((d, found, text))
     return out
 
 
-def _when(at: Any) -> str:
-    if isinstance(at, bool) or not isinstance(at, (int, float)) or not math.isfinite(at) or not 0 < at <= runs.LATEST:
-        return "at a time not known"
-    return time.strftime("%Y-%m-%d %H:%M", time.localtime(at))
+def _when(value: Any) -> str:
+    at = _at(value)
+    return "at a time not known" if at is None else time.strftime("%Y-%m-%d %H:%M", time.localtime(at))
 
 
 def _decisions_block(ctx: Context, task: Task | None = None) -> tuple[str, str]:
@@ -396,10 +484,10 @@ def _mark_learned(ctx: Context) -> None:
 
 def _settle(ctx: Context, task: Task, result: RunResult) -> Settled:
     """The job is done when the file is there with status PROPOSED (its name was free when the task was made). A file
-    that is there is made a waiting proposal of the task's line either way, since a run never decides and the user can't
-    have seen it: status PROPOSED, the task's `Inbox line`, noted as seen. When the run had written another status, the
-    job isn't done and the upkeep links the file. Otherwise the attachments, the link, what was learned and the history
-    follow; a broken inbox.json is left alone, and the upkeep links later."""
+    that is there is made a waiting proposal of the task's line either way, since a run never decides: status PROPOSED, the
+    task's `Inbox line`, noted as seen. Only an answer the user gave on the page while the run was ending stays. When the
+    run had written another status, the job isn't done and the upkeep links the file. Otherwise the attachments, the link,
+    what was learned and the history follow; a broken inbox.json is left alone, and the upkeep links later."""
     return _under_the_journal(ctx, task, "Propose", _put_in_place)
 
 
@@ -423,9 +511,10 @@ def _put_in_place(ctx: Context, task: Task, path: Path) -> tuple[Settled, str]:
         return Settled(False, NO_FILE), ""
     found = ideas.parse_proposal(path.name, text, task.app)
     line = str(task.data["line"])
+    waits = found.status == "PROPOSED" or _by_a_button(ctx, found, 0.0)         # as in `_link_them`
 
     def waiting(text: str) -> str:
-        if found.status != "PROPOSED":
+        if not waits:
             text = ideas.set_field(text, "Status", "PROPOSED")
         if found.inbox_line != _line_of(line):              # step 36 finds the idea by it
             text = ideas.set_field(text, "Inbox line", f'"{line}"')
@@ -433,7 +522,7 @@ def _put_in_place(ctx: Context, task: Task, path: Path) -> tuple[Settled, str]:
 
     rewrite(ctx, path, waiting)
     see_waiting(ctx, path.name)
-    if found.status != "PROPOSED":
+    if not waits:
         ctx.log.warning("the proposal %s was written with status %s; set to PROPOSED", path.name, found.status)
         return Settled(False, f"the proposal's status is {found.status}, not PROPOSED"), found.title
     if ideas.links_problem(ctx) is None:
@@ -465,7 +554,8 @@ def _keep_notes(text: str, notes: Sequence[str]) -> str:
 
 def _revise_settle(ctx: Context, task: Task, result: RunResult) -> Settled:
     """The job is done when the run changed the file and left it PROPOSED. The user's notes and the `Inbox line` are put
-    back, and since a run never decides, any status but REVISE and PROPOSED becomes PROPOSED. Still REVISE: not done."""
+    back, and since a run never decides, any status but REVISE and PROPOSED becomes PROPOSED, unless the user answered on
+    the page while the run was ending. Still REVISE: not done."""
     return _under_the_journal(ctx, task, "Revise", _put_back_in_place)
 
 
@@ -475,12 +565,15 @@ def _put_back_in_place(ctx: Context, task: Task, path: Path) -> tuple[Settled, s
         return Settled(False, NO_FILE), ""
     found = ideas.parse_proposal(path.name, text, task.app)
     line = str(task.data["line"])
+    entry = ideas.load_seen(ctx).get(path.name)
+    waits = found.status == "PROPOSED" or (found.status != "REVISE" and isinstance(entry, dict)
+                                           and _by_a_button(ctx, found, _last_run(entry)))
 
     def kept(text: str) -> str:
         text = _keep_notes(text, task.data["notes"])
         if line and ideas.parse_proposal(path.name, text).inbox_line != line:
             text = ideas.set_field(text, "Inbox line", f'"{line}"')
-        if found.status not in ("REVISE", "PROPOSED"):
+        if not waits and found.status != "REVISE":
             text = ideas.set_field(text, "Status", "PROPOSED")
         return text
 
@@ -488,7 +581,7 @@ def _put_back_in_place(ctx: Context, task: Task, path: Path) -> tuple[Settled, s
     if found.status != "REVISE":
         see_waiting(ctx, path.name)
     _mark_learned(ctx)
-    if found.status != "PROPOSED":
+    if not waits:
         return Settled(False, f"the proposal's status is {found.status}, not PROPOSED"), found.title
     return Settled(True, kept=(str(path),)), found.title
 
@@ -515,9 +608,9 @@ def _revisions(ctx: Context, cfg: Config, proposals: Sequence[ideas.Proposal]) -
                 or runs.exhausted(ctx, runs.tries_key("revise", proposal=p.name), cfg["runs"]["max_attempts"]):
             continue
         before = files.read_text(ideas.proposal_path(ctx, p.stem, p.app))
-        if before is None:
+        if before is None or _cut_short(ctx, p):            # a mark names it: the next pass takes that away first
             continue
-        strict = private(before) or (p.app is not None and rules.strict_app(ctx, p.app))
+        strict = _private(ctx, p, before, private)
         tasks.append(Task("revise", p.title, float(cfg["costs"]["revise"]), band=queue.BANDS["revise"],
                           target=p.stem, app=p.app, phase=REVISE.name, privacy="strict" if strict else "normal",
                           data={"file": p.name, "line": p.inbox_line, "before": before,
@@ -566,13 +659,11 @@ class Proposals:
             if p.kind == ideas.SETUP_KIND:                  # an audit setup is the audits' (step 49 on)
                 continue
             entry = seen.get(p.name)
-            since = entry.get("since") if isinstance(entry, dict) else None
-            good = (isinstance(since, (int, float)) and not isinstance(since, bool) and math.isfinite(since)
-                    and 0 < since <= runs.LATEST)
+            since = _at(entry.get("since")) if isinstance(entry, dict) else None
             yield _Written(f"{p.app}/{p.stem}" if p.app else p.stem, p.title, p.app,
                            idea=ideas.idea_key(whole.get(p.inbox_line, p.inbox_line)) if p.inbox_line else p.stem,
                            name=_stage_name(p),
-                           since=float(since) if good and since is not None else 0.0,
+                           since=since or 0.0,
                            private=private(f"{p.title}\n{p.inbox_line}"))
 
     def stage(self, ctx: Context, thing: Thing) -> Stage:
@@ -595,9 +686,10 @@ class Proposals:
         decided = {str(d.get("proposal")) for d in ideas.load_decisions(ctx) if isinstance(d, dict)}
         devices = {f"{name}.md" for name in attachments.DEVICES}
         stem = ideas.unique_slug(ideas.slugify(line), ideas.taken_stems(ctx) | decided | devices)
-        strict = learn.strict_said(ctx)(line)
+        app = app_of(ctx, line)
+        strict = names_private(ctx, line, app=app)
         return [*revisions, Task("propose", line, float(cfg["costs"]["propose"]), band=queue.BANDS["propose"],
-                     target=ideas.idea_key(line), app=app_of(ctx, line), phase=PROPOSE.name,
+                     target=ideas.idea_key(line), app=app, phase=PROPOSE.name,
                      privacy="strict" if strict else "normal", data={"line": line, "file": f"{stem}.md"})]
 
 

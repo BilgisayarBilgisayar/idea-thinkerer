@@ -31,7 +31,7 @@ from ..store import work as work_store
 from .reads import (FEW_LINKS as FEW_LINKS, FEW_RULES as FEW_RULES, PRIVACY, PUBLISH_DENY as PUBLISH_DENY,
                     RULES_FILE as RULES_FILE, RulesUnreadable as RulesUnreadable, WorkRules as WorkRules, _app_rules,
                     _lock, _own_rules, _section, _texts, anchored as anchored, data_rules as data_rules,
-                    folded as folded, holds_data as holds_data, pattern_rules as pattern_rules,
+                    folded as folded, has_commands, holds_data as holds_data, pattern_rules as pattern_rules,
                     project_deny as project_deny, reply_reads as reply_reads, said_in as said_in,
                     start_strict as start_strict, strict_app as strict_app, unreadable as unreadable,
                     work_rules as work_rules)
@@ -405,12 +405,20 @@ def takes_away(kind: str, before: Any, after: Any, *, internet: str | None = Non
     return kind == "commands" and bool(before) and not after
 
 
+def one_internet(ctx: Context, app: str, work: str | None, eff: Effective) -> str | None:
+    """The internet of every run that the rules `eff` are for, to ask `takes_away` with. None when some work of the app has a
+    setting of its own: the whole app's extra sites may count there, open as the app's internet is."""
+    own = work is None and any("internet" in _own_rules(w.folder / RULES_FILE, f"{w.folder.name}'s {RULES_FILE}")[1]
+                               for w in work_rules(ctx, app))
+    return None if own else str(eff.values["internet"])
+
+
 def _end_looser(ctx: Context, app: str, kind: str, was: Effective, work: str | None) -> None:
     """After a change: what is running started under the rules before it, so a stricter one ends it (E36), and so does one
     that can't be read back."""
     try:
         stricter = takes_away(kind, was.values[kind], _to_change(ctx, app, work).eff.values[kind],
-                              internet=was.values["internet"])
+                              internet=one_internet(ctx, app, work, was))
     except (RulesUnreadable, RuleError):
         stricter = True
     if stricter:                                    # strict anywhere is strict everywhere: every work's runs
@@ -495,7 +503,7 @@ def beyond(ctx: Context, spec: RunSpec, app: str, work: str | None) -> str | Non
     # the git and status commands of an audit, each a fixed text of ours, are no commands of the app's
     audit = bool(spec.shell_allow) and not spec.shell and not spec.ubuntu \
         and all(rule in phases.AUDIT_SHELL_ALLOW for rule in spec.shell_allow)
-    commands = spec.shell or "Bash" in spec.tools
+    commands = has_commands(spec)
     sites = spec.network.get("allowedDomains") or []
     asked = set(sites) - {"localhost"} if commands or spec.meta.get("player") != "claude" else set()
     if not asked and (audit or not commands):

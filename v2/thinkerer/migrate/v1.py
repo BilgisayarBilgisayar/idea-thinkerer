@@ -239,7 +239,8 @@ class V1:
 
     def projects(self) -> list[Project]:
         """projects.toml's in its order, then the folders of projects\\ that aren't in it. One is strict as the new app
-        reads it (`reads.strict_app`): by its table, or by the rules.json of any of its work."""
+        reads it (`reads.strict_app`): by its table, by its own rules.json or that of any of its work, or because its folder
+        is a link or can't be looked into (all are, when `projects\\` itself is)."""
         table, unreadable = self._toml()
         found = []
         for name, value in table.items():
@@ -258,6 +259,9 @@ class V1:
         kept = self.names("projects", folders=True)
         names, folders, every = self._strict_work()
         names |= {name.lower() for name in kept if self._strict_rules(f"projects/{name}/rules.json")}
+        unseen = [m[1] for p in self.problems if (m := re.fullmatch(r"projects(?:/([^/]+))?", p.path))]
+        names |= {name.lower() for name in unseen if name}
+        every = every or None in unseen
         found = [replace(p, strict=p.strict or every or p.name.lower() in names
                          or bool(p.folder.strip()) and _same(p.folder) in folders) for p in found]
         if len(known) < len(found):             # on Windows they share one folder of projects\
@@ -298,7 +302,8 @@ class V1:
                 continue
             item: dict[str, Any] = self.json(f"lab/{slug}/item.json", {})
             project, home = item.get("project"), item.get("home")
-            if not item or not all(x is None or isinstance(x, str) for x in (project, home)):
+            named = _text_or_none(project) or _text_or_none(home) or item.get("kind") == "app"       # a new app names none
+            if not named or not all(x is None or isinstance(x, str) for x in (project, home)):
                 self._problem(rel, WHOSE)
                 every = True
             if text := _text_or_none(project):

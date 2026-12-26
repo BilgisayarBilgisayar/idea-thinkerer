@@ -4,6 +4,7 @@ run would have written, and settle it. Git runs only in the temporary folder."""
 import support  # noqa: F401
 
 import io
+import json
 import tarfile
 import unittest
 from unittest import mock
@@ -314,6 +315,107 @@ class InAnApp(Base):
             proposal.approve(self.ctx, "the-week")
         self.assertEqual(str(why.exception), approval.HALF_LEFT)
         self.assertEqual(proposal.approve(self.ctx, "the-week"), "demo")
+
+    def test_an_error_while_it_is_finished(self):
+        """Fix check NF1: the user's yes and his note outlive it; the next pass goes on from there, and nothing is there twice."""
+        for (module, name), error in zip(self.KILLS, (OSError("in use"), files.Locked("x")) * 2):
+            with self.subTest(name):
+                self.setUp()
+                work = self.root / "projects" / "demo" / "work" / "the-week"
+                self.demo()
+                self.attached()
+                self.killed(approval, "_copy_attachments")
+                for _ in range(2):
+                    with mock.patch.object(module, name, side_effect=error):
+                        self.assertEqual(proposal.finish(self.ctx), [])
+                    self.assertEqual(self.status("the-week"), "PROPOSED")
+                self.assertEqual(len(proposal.finish(self.ctx)), 1)
+                self.assertEqual(self.status("the-week"), "APPROVED")
+                for path in (work / "PROPOSAL.md", self.root / "projects" / "demo" / "proposals" / "the-week.md"):
+                    self.assertEqual(files.read_text(path).count("on Monday first"), 1)
+                entry, = self.decisions_in(app="demo")
+                self.assertIn("on Monday first", entry["text"])
+                self.assertEqual([p.name for p in work.parent.iterdir()], ["the-week"])
+                self.assertEqual([e["name"] for e in files.read_json(work / "attachments" / "index.json", [])], ["a.png"])
+                self.assertFalse((self.root / "state" / approval.HALF).exists())
+                self.assertEqual(proposal.finish(self.ctx), [])
+
+    def test_one_that_can_never_be_finished_locks_nobody_out(self):
+        """Fix check NF1: another proposal can be answered, one that needs the same mark says which holds it up, and an answer
+        to the one itself ends it."""
+        _, path = self.demo()
+        for stem in ("a", "b", "c"):
+            files.write_text(path.with_name(f"{stem}.md"), text(line=WEEK, title=stem))
+        self.written()
+        proposal.note_decisions(self.ctx)
+        self.killed(approval, "_entry")
+        with mock.patch.object(approval, "_work", side_effect=OSError("in use")):
+            self.assertEqual(proposal.finish(self.ctx), [])
+            proposal.reject(self.ctx, "a")
+            proposal.ask_changes(self.ctx, "b", "smaller")
+            with self.assertRaises(ideas.IdeaError) as why:
+                proposal.approve(self.ctx, "c")
+            self.assertEqual(str(why.exception), approval.HALF_OTHER.format(name="the-week"))
+        self.assertEqual([self.status(stem) for stem in ("a", "b", "c", "the-week")],
+                         ["REJECTED", "REVISE", "PROPOSED", "PROPOSED"])
+        with mock.patch.object(approval, "_into_app", side_effect=OSError("in use")):
+            self.assertEqual(proposal.approve(self.ctx, STEM), "piano-practice")            # a new app has a mark of its own
+            proposal.reject(self.ctx, "the-week")
+        self.assertEqual(proposal.approve(self.ctx, "c"), "demo")
+        self.assertEqual(proposal.finish(self.ctx), [])
+        self.assertEqual(self.status("the-week"), "REJECTED")
+
+    def test_a_no_while_it_cannot_be_taken_away(self):
+        """Fix check NF1: a mark that stayed would approve it after the no, so the no isn't taken until it is gone."""
+        self.demo()
+        self.killed(approval, "_entry")
+        for answer in (lambda: proposal.reject(self.ctx, "the-week"), lambda: proposal.ask_changes(self.ctx, "the-week", "x")):
+            with mock.patch.object(approval, "_remove_folder", side_effect=OSError("in use")), \
+                    self.assertRaises(ideas.IdeaError) as why:
+                answer()
+            self.assertEqual(str(why.exception), approval.HALF_LEFT)
+            self.assertEqual(self.status("the-week"), "PROPOSED")
+        proposal.reject(self.ctx, "the-week")
+        self.assertEqual(proposal.finish(self.ctx), [])
+        self.assertEqual(self.status("the-week"), "REJECTED")
+        self.assertEqual([e for e in self.decisions_in(app="demo") if "approves" in e], [])
+
+    def test_a_no_by_hand_meanwhile(self):
+        """Fix check NF1: the status in the file is the user's later word, so his earlier yes isn't carried out."""
+        _, path = self.demo()
+        self.killed(approval, "_entry")
+        self.hand(path, "REJECTED")
+        self.upkeep()
+        self.assertEqual(self.status("the-week"), "REJECTED")
+        self.assertFalse((self.root / "projects" / "demo" / "work" / "the-week").exists())
+        self.killed(approval, "_entry")                         # and a yes to a rejected one is finished as any other
+        self.assertEqual(len(proposal.finish(self.ctx)), 1)
+        self.assertEqual(self.status("the-week"), "APPROVED")
+
+    def test_a_name_in_other_capitals(self):
+        """Fix check NF2: Windows finds the same file, so it is the same proposal, and a no to it isn't a yes."""
+        for answer, status in ((proposal.reject, "REJECTED"), (lambda ctx, stem: proposal.ask_changes(ctx, stem, "x"), "REVISE"),
+                               (proposal.approve, "APPROVED")):
+            with self.subTest(status):
+                self.setUp()
+                self.demo()
+                self.killed(approval, "_entry")
+                answer(self.ctx, "The-Week")
+                self.assertEqual(self.status("the-week"), status)
+                work = self.root / "projects" / "demo" / "work" / "the-week"
+                self.assertEqual(work.exists(), status == "APPROVED")
+                self.assertEqual(len([e for e in self.decisions_in(app="demo")]), 1)
+                self.assertNotIn("on Monday first", str(self.decisions_in(app="demo")))
+                act, = journal.actions(self.ctx)
+                self.assertIn(act.task, (None, {"kind": "revise", "target": "the-week"}, {"kind": "execute", "target": "the-week"}))
+                self.assertEqual(proposal.finish(self.ctx), [])
+                self.assertEqual(self.status("the-week"), status)
+        files.write_text(self.root / "projects" / "demo" / "proposals" / "fix.md", text(line=WEEK, title="a"))
+        files.write_text(self.root / "projects" / "other" / "proposals" / "Fix.md", text(line=WEEK, title="b"))
+        with self.assertRaises(ideas.IdeaError):                # which of the two isn't known
+            proposal.reject(self.ctx, "FIX")
+        proposal.reject(self.ctx, "Fix")
+        self.assertEqual([self.status("fix"), self.status("Fix")], ["PROPOSED", "REJECTED"])
 
     def test_by_hand(self):
         """I012: the user's own APPROVED on an app's proposal makes its work."""
@@ -746,6 +848,20 @@ class WhatElseGoesIn(Base):
         files.write_bytes(self.root / "ideas" / "attachments" / STEM / "from" / "Quiet-Lab notes.txt", b"x")
         proposal.approve(self.ctx, STEM)
         self.assertEqual(self.strict_from(), ["quiet"])
+
+    def test_what_the_list_of_attached_files_says(self):
+        """X024: the user's note on a file and where it came from; a list that can't be read is searched as it is."""
+        clean = {"name": "a.png", "kind": "file", "note": "mine", "source": "D:\\pictures"}
+        for what, text in (("a note", json.dumps([{**clean, "note": "from Quiet Lab"}])),
+                           ("a source", json.dumps([{**clean, "source": "D:\\quiet\\a.png"}])),
+                           ("a broken list", '[{"note": "from Quiet Lab"'), ("nothing", json.dumps([clean]))):
+            with self.subTest(what):
+                self.setUp()
+                self.written()
+                files.write_text(self.root / "ideas" / "attachments" / KEY / "index.json", text)
+                files.write_bytes(self.root / "ideas" / "attachments" / KEY / "a.png", b"x")
+                proposal.approve(self.ctx, STEM)
+                self.assertEqual(self.strict_from(), [] if what == "nothing" else ["quiet"])
 
     def test_a_message_written_between_the_start_and_the_copy(self):
         """X024: the app's own conversation is searched once more, and the app is strict there and then."""

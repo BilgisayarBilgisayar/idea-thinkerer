@@ -641,6 +641,20 @@ class KeepAndDelete(Bed):
         (self.data / "projects.toml").unlink()
         self.assertEqual(self.texts(), ["climbs", "rows"])
 
+    def test_a_strict_app_that_becomes_a_worktree_takes_the_notes_out_of_sight(self):
+        """E83: nothing else about the app changed, but the notes of the repository it belongs to now may be its own."""
+        main, tree = self.root / "work" / "main-repo", self.root / "work" / "tree"
+        (main / ".git" / "worktrees" / "tree").mkdir(parents=True)
+        tree.mkdir()
+        self.app("hush", tree, "strict")
+        self.note_at(main, "climbs")
+        self.collect()
+        self.assertEqual(self.texts(), ["climbs"])
+        (tree / ".git").write_text(f"gitdir: {(main / '.git' / 'worktrees' / 'tree').as_posix()}\n", encoding="utf-8")
+        self.assertEqual(self.texts(), [])
+        self.collect()                                          # at once, though it looked a moment ago
+        self.assertEqual(self.state("learn.json")["waiting"], [])
+
     def test_a_new_never_folder_takes_its_points_out_of_sight(self):
         """E83: `[learn] never` as an app that turned strict."""
         self.memory("C--Work-app", a=note("user", "climbs"))

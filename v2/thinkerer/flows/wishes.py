@@ -478,6 +478,13 @@ def _words(p: Point) -> str:
     return next((o.text for o in p.options if o.id == answer.get("option")), "")
 
 
+def words(w: Wishes) -> list[str]:
+    """Every text of an idea's wishes that a run may be told, for `proposal.names_private`."""
+    return [w.line, *w.guesses, *w.suggestions,
+            *(text for p in w.points
+              for text in (p.text, *(o.text for o in p.options), _words(p), str((p.pretend or {}).get("from") or "")))]
+
+
 def points_text(w: Wishes | None) -> str:
     """For propose.md's {{points}}: what the user said, what was settled, what v2 decided and what is still the user's
     to decide, each marked; "" when there is nothing."""
@@ -517,7 +524,7 @@ def _setup(ctx: Context, task: Task) -> RunSetup:
 
 def _attached(ctx: Context, key: str, line: str) -> str:
     """For a guess: the name of each file attached to the idea with the user's note on it; "" when there is none. No file
-    is opened. Nothing for an idea that names a strict app, and no file whose name or note does."""
+    is opened. Nothing for an idea that names a strict app, and no file whose name, note or source does."""
     private = learn.strict_said(ctx)
     if private(line):
         return ""
@@ -525,7 +532,7 @@ def _attached(ctx: Context, key: str, line: str) -> str:
     for entry in attachments.load(attachments.folder(ctx, idea=key)):
         name = f"{entry['name']}{'/' if entry.get('kind') == 'folder' else ''}"
         note = " ".join(str(entry.get("note") or "").split())[:MAX_TEXT]
-        if not private(f"{entry['name']}\n{entry.get('note')}"):
+        if not private(f"{entry['name']}\n{entry.get('note') or ''}\n{entry.get('source') or ''}"):
             listed.append(f"- {name}" + (f": {note}" if note else ""))
     if not listed:
         return ""
@@ -894,25 +901,46 @@ def _play_read(text: str) -> str:
     return text
 
 
+class _Moved(Exception):
+    """The user did something between the look at the idea and the lock, so the action would name the wrong files."""
+
+
+def _heard(ctx: Context, key: str, line: str | None, got: str) -> tuple[Wishes, Play, list[str]]:
+    """(the idea's wishes with what a play's answer says the user said, the answer, what is new of that in words).
+    Nothing is, once the idea is to be just written."""
+    w = for_user(ctx, key) or _new(ctx, line or "")
+    played = parse_play(got, [p for p in w.points if p.state == "open"])
+    if line is None or w.skipped:
+        return w, played, []
+    new, heard = _played(w, played)
+    return new, played, heard
+
+
 def _play_settle(ctx: Context, owner: lanes.Owner, seqs: Sequence[int], got: str, *, run_id: str, now: float) -> int:
     """What the user said goes into the idea's file and the app's answer into its conversation, as one action, so Take
     it back on the answer undoes both. The answer names what was taken as said. Once the idea is to be just written
     nothing is taken, or Just write it couldn't be taken back any more, and the answer says so. The reply's seq."""
-    key = str(owner.idea)
-    line = _line(ctx, key)
-    target = path(ctx, key)
-    stored = for_user(ctx, key)
-    first = parse_play(got, [p for p in stored.points if p.state == "open"] if stored is not None else ())
-    changes = line is not None and bool(first.answers or first.noted) and not (stored is not None and stored.skipped)
+    while True:
+        try:
+            return _put_play(ctx, str(owner.idea), seqs, got, run_id=run_id, now=now)
+        except _Moved:                      # nothing was written: look again
+            continue
+
+
+def _put_play(ctx: Context, key: str, seqs: Sequence[int], got: str, *, run_id: str, now: float) -> int:
+    """`_play_settle`, once. The action names the idea's file only when it writes it: naming it alone would keep the
+    user from taking an earlier action back. `_Moved` when that is seen to be otherwise under the lock."""
+    line, target = _line(ctx, key), path(ctx, key)
+    writes = bool(_heard(ctx, key, line, got)[2])
     label = f"Played: {(line or 'an idea')[:TITLE_CHARS]}"
-    with journal.action(ctx, "play", label, [target] if changes else [], idea=key,
+    with journal.action(ctx, "play", label, [target] if writes else [], idea=key,
                         task={"kind": "propose", "target": key}) as act:
         with ctx.lock(f"wishes-{key}"):
-            w = for_user(ctx, key) or _new(ctx, line or "")
-            heard_in = parse_play(got, [p for p in w.points if p.state == "open"])
-            new, heard = _played(w, heard_in) if changes and not w.skipped else (w, [])
-            text = heard_in.seen + ("\n\nTaken as what you want:" + "".join(f"\n- {x}" for x in heard) if heard else "")
-            if w.skipped and heard_in.noted:
+            new, played, heard = _heard(ctx, key, line, got)
+            if bool(heard) != writes:
+                raise _Moved
+            text = played.seen + ("\n\nTaken as what you want:" + "".join(f"\n- {x}" for x in heard) if heard else "")
+            if new.skipped and (played.noted or parse_play(got, new.points).answers):       # no point is open any more
                 text += NOT_TAKEN
             before = _bytes(target)
             try:
@@ -984,8 +1012,9 @@ class Guessing:
                 continue
             w = load(ctx, key)
             step = (len(w.guesses) if w is not None else 0) + 1 if run == "guess" else 0
+            strict = proposal.names_private(ctx, line)
             return [Task("wishes", line, float(cfg["costs"][run]), band=queue.BANDS["wishes"], target=key, phase=run,
-                         step=step, privacy="strict" if learn.strict_said(ctx)(line) else "normal", data={"line": line})]
+                         step=step, privacy="strict" if strict else "normal", data={"line": line})]
         return []
 
 

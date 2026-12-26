@@ -5,6 +5,7 @@ import support  # noqa: F401
 
 import json
 import unittest
+from unittest import mock
 
 from thinkerer import config
 from thinkerer.context import Context
@@ -354,6 +355,51 @@ class Playing(Base):
         journal.take_back(self.ctx, journal.action_of(self.ctx, seq, idea=KEY).id)
         self.assertEqual(wishes.path(self.ctx, KEY).read_bytes(), before)
 
+    def test_just_write_it_says_so_whatever_the_play_said(self):
+        """E80: an answer among the options is something said too; an answer that says nothing has nothing to tell."""
+        for said, told in (("Answers:\n- p1: a\nNoted: none\n", True), ("Answers: none\nNoted:\n- flow: one page\n", True),
+                           ("Answers: none\nNoted: none\n", False), ("Answers:\n- p9: a\n", False)):
+            with self.subTest(said=said):
+                if self.stored() is None:
+                    self.pretended()
+                    wishes.just_write(self.ctx, KEY)
+                self.assertEqual("nothing was taken" in self.played("I open it", "What you see: A list.\n" + said)["text"], told)
+
+    def between(self, *steps):
+        """Each step happens once: after a play's answer was looked at and before its action has the journal's lock."""
+        real, left = journal.action, list(steps)
+
+        def action(ctx, kind, *rest, **more):
+            if kind == "play" and left:
+                left.pop(0)()
+            return real(ctx, kind, *rest, **more)
+
+        return mock.patch.object(journal, "action", action)
+
+    def test_pressed_while_the_answer_goes_in(self):
+        """E80: Just write it pressed after the answer was looked at takes nothing in either, and can be taken back; taken
+        back at such a moment, what was said is taken in."""
+        self.pretended()
+        path = wishes.path(self.ctx, KEY)
+        before = path.read_bytes()
+        said = "What you see: A list.\nAnswers:\n- p1: a\nNoted:\n- flow: one page\n"
+        done = []
+        with self.between(lambda: done.append((wishes.just_write(self.ctx, KEY), path.read_bytes()))):
+            last = self.played("I open it", said)
+        (seq, kept), = done
+        self.assertEqual(path.read_bytes(), kept)
+        self.assertIn("nothing was taken", last["text"])
+        self.assertNotIn("Taken as", last["text"])
+        skip = journal.action_of(self.ctx, seq, idea=KEY).id
+        self.assertEqual(journal.can_take_back(self.ctx, skip), (True, ""))
+        with self.between(lambda: journal.take_back(self.ctx, skip)):
+            last = self.played("again", said)
+        self.assertIn("Taken as what you want:", last["text"])
+        self.assertEqual({p.id for p in self.stored().points if p.source == "said"}, {"p1", "n1"})
+        journal.take_back(self.ctx, journal.action_of(self.ctx, last["seq"], idea=KEY).id)
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual([a.kind for a in journal.actions(self.ctx)].count("play"), 1)      # none for the looks in vain
+
     def test_a_play_that_changes_nothing_leaves_the_others_to_take_back(self):
         """E80: a reply with nothing taken in doesn't name the idea's file in its action."""
         ids = self.pretended()
@@ -361,6 +407,16 @@ class Playing(Base):
         self.played("I open it")
         journal.take_back(self.ctx, journal.action_of(self.ctx, seq, idea=KEY).id)
         self.assertEqual(self.point(ids["money 2?"]).state, "open")
+
+    def test_what_is_known_already_is_not_taken_in_again(self):
+        """E80: an answer that only repeats what was said writes nothing, so what was said can still be taken back."""
+        said = "What you see: a\nNoted:\n- wording: pieces are songs\n"
+        first = self.played("one", said)
+        kept = wishes.path(self.ctx, KEY).read_bytes()
+        self.assertNotIn("Taken as", self.played("two", said)["text"])
+        self.assertEqual(wishes.path(self.ctx, KEY).read_bytes(), kept)
+        journal.take_back(self.ctx, journal.action_of(self.ctx, first["seq"], idea=KEY).id)
+        self.assertIsNone(self.stored())
 
     def test_a_play_is_shown_what_the_user_is_asked(self):
         """E80: with the pretend user given up, the points over the cap are decided in the prompt as on the page."""

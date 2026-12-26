@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..config import Config
-from ..store import apps, runs, work as work_store
+from ..store import runs, work as work_store
 from ..store.files import read_text
 from ..store.runs import LATEST, RunRecord
 from ..store.work import Work
@@ -243,7 +243,8 @@ def step_base(ctx: Context, task: Task, work: Work, spec: RunSpec, brief: str, c
     No base (None, None) when `[runs] base_conversation` is off, for a step that isn't Claude's, for a brief that isn't a
     file here, and with one step left (R045). A base cut short (quota, the user) is not saved: (None, record) with a stop
     that isn't "finished", and the step waits for the next pass, which is not a failed try (R043). A base that ran but saved
-    no conversation is (None, record) with a "finished" stop: the step runs without one."""
+    no conversation is (None, record) with a "finished" stop: the step runs without one. So is one whose app became strict
+    while it ran, or whose rules can't be read any more: its conversation goes."""
     if not _enabled(cfg) or task.player != "claude":
         return None, None
     brief_file = work.dir / "steps" / brief
@@ -284,7 +285,8 @@ def step_base(ctx: Context, task: Task, work: Work, spec: RunSpec, brief: str, c
         persist=True, resume=None, shell=False, lane="main",
         meta={"title": title, "app": work.app, "work": work.id, "phase": "base", "step": first, "brief": brief,
               "cost_key": "base", "player": "claude"})
-    privacy = apps.settings_of(ctx, work.app).get("privacy")
+    from ..flows import reads                       # only here: it reads the engine, which knows no flow otherwise
+    was_strict = reads.strict_app(ctx, work.app)
     res = run(base_spec)
     ok = (res.stop == "finished" and res.exit_code == 0 and bool(res.session_id)
           and bool(activity.saved_transcripts(ctx, res.session_id, roots)))
@@ -299,12 +301,15 @@ def step_base(ctx: Context, task: Task, work: Work, spec: RunSpec, brief: str, c
         if spec.deny:
             base["deny"] = list(spec.deny)
         work_store.update_item(ctx, work.app, work.id, {BASE_KEY: base})
-        if apps.settings_of(ctx, work.app).get("privacy") != privacy:       # Strict on, pressed as the run ended, found none
+        if not was_strict and reads.strict_app(ctx, work.app):      # Strict on, pressed as the run ended, found none
             _drop(ctx, work, base, roots)
             base = None
     elif res.session_id:
         activity.drop_transcript(ctx, res.session_id, roots)
-    why = "" if ok else ("cut short; the step waits for the next pass" if not res.stop.startswith("finished")
+    dropped = ok and base is None
+    ok = ok and not dropped
+    why = "" if ok else ("the app became strict meanwhile, so it isn't kept; the step runs without one" if dropped
+                         else "cut short; the step waits for the next pass" if not res.stop.startswith("finished")
                          else "no base conversation saved; the step runs without one")
     record = _record(res, kind="base", title=title, task_target=task.target, work=work, phase="base", ok=ok, note=why,
                      spec=spec, reply_width=200, stderr_width=500)

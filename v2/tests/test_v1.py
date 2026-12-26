@@ -297,7 +297,8 @@ class Projects(Small):
         self.assertEqual(found(), ({**none, "Sea": True}, []))
         self.js("lab/a/item.json", {"project": None, "kind": "app"})
         self.assertEqual(found(), (none, []))
-        for item in ({}, {"project": 5}, {"home": ["x"]}):
+        for item in ({}, {"project": 5}, {"home": ["x"]}, {"id": "req1", "kind": "repo"}, {"slug": "a"},
+                     {"project": " ", "home": "", "kind": "repo"}, {"project": 5, "kind": "app"}):       # fix check NF5
             self.js("lab/a/item.json", item)
             self.assertEqual(found(), (dict.fromkeys(none, True), ["lab/a/rules.json"]), item)
         self.put("lab/a/item.json", "{")
@@ -317,6 +318,35 @@ class Projects(Small):
         reader = self.read()
         self.assertEqual([p.strict for p in reader.projects()], [True])
         self.assertEqual(paths(reader), ["lab/there"])
+
+    def test_a_folder_of_projects_that_cant_be_looked_into(self):
+        """Fix check NF3: its rules.json may say strict, so the project counts as strict; every one when it is projects\\."""
+        self.put("projects.toml", "[projects.Sea]\nprivacy = \"normal\"\n[projects.other]\n")
+        self.js("projects/other/rules.json", {"rules": {"privacy": "normal"}})
+        outside = self.base / "outside"
+        put(outside, "sea/rules.json", '{"rules": {"privacy": "strict"}}')
+
+        def found() -> tuple[dict[str, bool], list[str]]:
+            reader = self.read()
+            return {p.name: p.strict for p in reader.projects()}, paths(reader)
+
+        if not link(outside / "sea", self.root / "projects" / "sea"):
+            self.skipTest("no links here")
+        self.assertEqual(found(), ({"Sea": True, "other": False}, ["projects/sea"]))
+        os.rmdir(self.root / "projects" / "sea")
+        self.assertEqual(found(), ({"Sea": False, "other": False}, []))
+        real = os.scandir
+
+        def closed(path: str | Path = ".") -> object:
+            if Path(path).name == "projects":
+                raise PermissionError("no")
+            return real(path)
+
+        with mock.patch.object(v1.os, "scandir", closed):
+            self.assertEqual(found(), ({"Sea": True, "other": True}, ["projects"]))
+        os.rename(self.root / "projects", self.base / "moved")
+        self.assertTrue(link(self.base / "moved", self.root / "projects"))
+        self.assertEqual(found(), ({"Sea": True, "other": True}, ["projects"]))
 
     def test_names_that_differ_only_in_capitals(self):
         """On Windows they share one folder of projects\\, so one strict makes both strict."""

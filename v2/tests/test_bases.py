@@ -225,8 +225,29 @@ class SharedStart(Fixture):
 
                 base, record = bases.step_base(self.ctx, self.task(2), self.load(), self.step_spec(), BRIEF, self.cfg,
                                                run=pressed, now=time.time(), git=self.git, roots=self.roots)
-                self.assertIsNotNone(record)
                 self.assertEqual((base is not None, "base_session" in self.item(), self.has(sid(self.count))), (kept,) * 3)
+                self.assertEqual((record.stop, record.ok, "became strict" in record.note), ("finished", kept, not kept))
+
+    def test_strict_in_any_way_drops_the_base(self) -> None:
+        """Fix check NF4: by another work's rules, or because projects.toml, which may say it, can't be read any more."""
+        projects = self.ctx.data / "projects.toml"
+        ways = {"another work": (work_store.work_dir(self.ctx, "demo", "w2") / "rules.json", '{"rules": {"privacy": "strict"}}'),
+                "its rules can't be read": (self.dir / "rules.json", "{"), "projects.toml can't be read": (projects, "[projects")}
+        for name, (path, said) in ways.items():
+            with self.subTest(name):
+                self.specs.clear()
+                files.write_text(projects, "[projects.demo]\n")
+
+                def pressed(spec: RunSpec, path: Path = path, said: str = said) -> RunResult:
+                    result = self.fake_run(spec)
+                    files.write_text(path, said)
+                    return result
+
+                base, record = bases.step_base(self.ctx, self.task(2), self.load(), self.step_spec(), BRIEF, self.cfg,
+                                               run=pressed, now=time.time(), git=self.git, roots=self.roots)
+                self.assertEqual((base, "base_session" in self.item(), self.has(sid(self.count))), (None, False, False))
+                self.assertIs(record.ok, False)
+                files.unlink(path)
 
     def test_later_steps_copy_the_same_base(self) -> None:
         """R044: the saved base is reused while its cache lives, with no new run and no record."""

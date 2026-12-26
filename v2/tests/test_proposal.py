@@ -12,8 +12,8 @@ from thinkerer.context import Context
 from thinkerer.engine import claude, phases
 from thinkerer.engine.decide import Task
 from thinkerer.engine.phases import RunResult
-from thinkerer.flows import approval, needs, pictures, proposal, registry, rules
-from thinkerer.store import apps, files, ideas, journal, runs
+from thinkerer.flows import approval, needs, pictures, proposal, registry, rules, wishes
+from thinkerer.store import apps, files, ideas, journal, runs, timeline
 
 NOW = support.NOW
 PIANO = "A piano practice app"
@@ -280,6 +280,25 @@ class Decisions(Base):
         proposal._mark_learned(self.ctx)
         self.assertEqual({n for n, learned in self.learned().items() if learned}, {"open-one.md"})
 
+    def test_a_decision_whose_title_was_changed_since(self):
+        """I009: the title it had when the user decided goes into the prompt, so it counts too."""
+        self.quiet_lab()
+        self.decide("zeta")
+        path = self.root / "ideas" / "proposals" / "zeta.md"
+        self.assertIn("(Zeta)", proposal._decisions_block(self.ctx)[0])
+        decisions = ideas.load_decisions(self.ctx)
+        files.write_json(self.ctx.state / "decisions.json", [{**decisions[0], "title": "Like Night Watch"}])
+        self.assertNotIn("night", path.read_text(encoding="utf-8").lower())
+        self.assertEqual(proposal._decisions_block(self.ctx), ("", ""))
+
+    def test_a_decision_on_a_proposal_with_a_strict_apps_file(self):
+        """I009: the file is what the proposal was built on, so the notes on it aren't learned from."""
+        self.quiet_lab()
+        self.decide("zeta")
+        files.write_json(self.root / "ideas" / "attachments" / "zeta" / "index.json",
+                         [{"name": "a.png", "kind": "file", "note": "from Night Watch"}])
+        self.assertEqual(proposal._decisions_block(self.ctx), ("", ""))
+
     def test_a_strict_ideas_run_is_not_asked_for_decisions(self):
         """M1: it reads a strict app's records, and learned.md goes to every run; the next ordinary run is asked."""
         with mock.patch.object(proposal, "_pending", return_value=[
@@ -523,6 +542,193 @@ class OnlyTheUserDecides(Base):
         found = ideas.find_proposal(self.ctx, "a")
         self.assertEqual((found.app, found.status), (name, "APPROVED"))
 
+    def later(self):
+        """The clock goes on: from here on it is an hour later each time this is called."""
+        at = self.ctx.clock() + 3600
+        self.ctx.clock = lambda: at
+
+    def in_demo(self, status="PROPOSED"):
+        """A waiting proposal about the app demo, seen by a pass."""
+        if not (self.root / "projects" / "demo").exists():
+            self.app("demo")
+        path = self.root / "projects" / "demo" / "proposals" / "a.md"
+        files.write_text(path, text("x", status="PROPOSED"))
+        proposal.note_decisions(self.ctx)
+        if status != "PROPOSED":
+            files.write_text(path, text("x", status=status))
+            proposal.note_decisions(self.ctx)
+        return path
+
+    def revise(self):
+        """The revision of a.md begins."""
+        task, = [t for t in self.tasks() if t.kind == "revise"]
+        phases.build_spec(self.ctx, phases.REGISTRY.get("revise"), task, failures=0)
+        return task
+
+    def test_a_power_cut_in_an_approval_after_a_revise(self):
+        """I008, I012: the last pass saw REVISE, which was taken back, or whose run died with its work done. The approval
+        after it counts wherever the power went: at its mark, or with no mark and no action left. It is finished once."""
+        class Kill(BaseException):
+            pass
+
+        for app, module, name in (("demo", approval, "_drop_sources"), ("demo", journal, "_record_after"),
+                                  (None, journal, "_record_after"), (None, journal, "_write")):
+            for ran in (False, True):
+                with self.subTest(app=app, at=name, ran=ran):
+                    self.setUp()
+                    path = self.in_demo() if app else self.root / "ideas" / "proposals" / "a.md"
+                    files.write_text(path, text("x"))
+                    proposal.note_decisions(self.ctx)
+                    proposal.ask_changes(self.ctx, "a", "make it simpler")
+                    proposal.note_decisions(self.ctx)
+                    self.later()
+                    if ran:
+                        self.revise()
+                        self.later()
+                        files.write_text(path, text("x", title="Simpler"))
+                    else:
+                        journal.take_back(self.ctx, journal.actions(self.ctx)[0].id)
+                    with mock.patch.object(module, name, side_effect=Kill), self.assertRaises(Kill):
+                        proposal.approve(self.ctx, "a", note="on Monday first")
+                    self.later()
+                    for _ in range(2):
+                        proposal.FLOW.finish_approvals(self.ctx)
+                        self.upkeep()
+                    found, = ideas.load_proposals(self.ctx)
+                    self.assertEqual((found.status, found.app is not None), ("APPROVED", True))
+                    folder = self.root / "projects" / found.app
+                    for file in (folder / "proposals" / "a.md", folder / "work" / "a" / "PROPOSAL.md"):
+                        self.assertEqual(files.read_text(file).count("on Monday first"), 1)
+                    self.assertTrue((folder / "work" / "a" / "item.json").exists())
+                    self.assertEqual(sum(e.get("approves") == "a" for e in timeline.read(self.ctx, app=found.app)), 1)
+                    self.assertFalse((self.ctx.state / approval.HALF).exists())
+
+    def test_a_dead_revision_cannot_put_an_old_answer_back(self):
+        """I008: the user's own answer, their REVISE typed over it, and a run that writes the old text again, byte for byte:
+        neither the old button's action nor the work it made says that it is theirs."""
+        for button, word in ((proposal.approve, "APPROVED"), (proposal.reject, "REJECTED")):
+            for journal_kept, seen in ((True, True), (False, True), (True, False)):
+                with self.subTest(word, journal_kept=journal_kept, seen=seen):
+                    self.setUp()
+                    path = self.in_demo("PROPOSED" if seen else "REVISE")
+                    self.later()
+                    files.write_text(path, text("x"))
+                    button(self.ctx, "a")
+                    if seen:                                    # else the last pass saw the REVISE before it
+                        proposal.note_decisions(self.ctx)
+                    old = path.read_bytes()
+                    self.assertIn(word.encode(), old)
+                    self.later()
+                    files.write_bytes(path, old.replace(word.encode(), b"REVISE"))
+                    if not journal_kept:
+                        for act in journal.actions(self.ctx):
+                            journal._rmtree(self.ctx.state / "actions" / act.id)
+                    self.revise()
+                    files.write_bytes(path, old)
+                    self.upkeep()
+                    self.assertEqual(ideas.find_proposal(self.ctx, "a").status, "PROPOSED")
+
+    def test_the_marks_of_other_approvals(self):
+        """I008: only a mark that names this very proposal says that its APPROVED is an approval's, in any case."""
+        self.app("demo")
+        record = self.root / "projects" / "demo" / "app.json"
+        for theirs, half, status in (("other", None, "PROPOSED"), (None, ("demo", "other"), "PROPOSED"),
+                                     (None, ("other", "a"), "PROPOSED"), ("A", None, "APPROVED"),
+                                     (None, ("Demo", "A"), "APPROVED")):
+            with self.subTest(theirs=theirs, half=half):
+                self.in_demo("REVISE")
+                data = files.read_json(record, {})
+                files.write_json(record, {**data, "approving": {"proposal": theirs} if theirs else None})
+                if half:
+                    files.write_json(self.ctx.state / approval.HALF, {"app": half[0], "stem": half[1]})
+                path = self.root / "projects" / "demo" / "proposals" / "a.md"
+                files.write_text(path, text("x", status="APPROVED"))
+                proposal.note_decisions(self.ctx)
+                self.assertEqual(ideas.find_proposal(self.ctx, "a").status, status)
+                (self.ctx.state / approval.HALF).unlink(missing_ok=True)
+
+    def test_no_revision_while_the_mark_of_an_approval_names_it(self):
+        """I008: such a mark says whose an APPROVED is, so no run may have the file while it is there."""
+        self.inbox()
+        self.in_demo("REVISE")
+        self.assertEqual([t.kind for t in self.tasks()], ["revise"])
+        files.write_json(self.ctx.state / approval.HALF, {"app": "demo", "stem": "a"})
+        self.assertEqual(self.tasks(), [])
+
+    def test_a_revision_that_was_taken_back_since_it_was_planned(self):
+        """I008: it doesn't begin. What it wrote over a waiting proposal would pass for the user's answer."""
+        self.in_demo()
+        proposal.ask_changes(self.ctx, "a", "make it simpler")
+        task, = [t for t in self.tasks() if t.kind == "revise"]
+        journal.take_back(self.ctx, journal.actions(self.ctx)[0].id)
+        with self.assertRaises(ValueError) as why:
+            phases.build_spec(self.ctx, phases.REGISTRY.get("revise"), task, failures=0)
+        self.assertEqual(str(why.exception), proposal.CHANGED)
+        self.assertNotIn(proposal.RUN, ideas.load_seen(self.ctx)["a.md"])
+
+    def test_an_action_that_is_no_answer(self):
+        """I008: only the user's approve or reject says that a word is theirs, not any action that left the file so."""
+        path = self.in_demo("REVISE")
+        self.later()
+        with journal.action(self.ctx, "changes", "x", [path]):
+            files.write_text(path, text("x", status="REJECTED"))
+        proposal.note_decisions(self.ctx)
+        self.assertEqual(ideas.find_proposal(self.ctx, "a").status, "PROPOSED")
+
+    def test_an_audit_setup_keeps_its_word(self):
+        """Q045: an audit setup is the audits', so its answer after a REVISE stays; but a revision's run can't make its own
+        proposal into one, to have its word stay."""
+        setup = text("x", status="APPROVED", extra="Kind: audit setup\n")
+        for ran, status in ((False, "APPROVED"), (True, "PROPOSED")):
+            with self.subTest(ran=ran):
+                path = self.in_demo("REVISE")
+                if ran:
+                    self.revise()
+                    proposal.note_decisions(self.ctx)           # another pass, the run's record still going
+                files.write_text(path, setup)
+                proposal.note_decisions(self.ctx)
+                self.assertEqual(ideas.find_proposal(self.ctx, "a").status, status)
+
+    def test_an_answer_given_before_the_runs_end_was_seen(self):
+        """I008: the page shows a proposal as soon as its file is there. An answer given then is the user's, whether the
+        run is settled after it or died."""
+        self.app("demo")
+        self.inbox("Sharper (project `demo`)")
+        for died in (False, True):
+            for button, word in ((proposal.approve, "APPROVED"), (proposal.reject, "REJECTED")):
+                with self.subTest(word, died=died):
+                    for path in (*self.ctx.state.glob("*.json"), self.root / "ideas" / "inbox.json"):
+                        path.unlink(missing_ok=True)
+                    journal._rmtree(self.root / "projects" / "demo" / "work")
+                    journal._rmtree(self.root / "projects" / "demo" / "proposals")
+                    task, = self.tasks()
+                    self.spec(task)
+                    path = self.written(task, app="demo")
+                    button(self.ctx, path.stem, note="so be it")
+                    if not died:
+                        self.assertTrue(self.settle(task).ok)
+                    self.upkeep()
+                    self.assertEqual(ideas.find_proposal(self.ctx, path.stem).status, word)
+                    self.assertEqual(self.decisions(), [("PROPOSED", word)])
+                    self.assertEqual(ideas.links(self.ctx)[task.data["line"]]["proposal"], path.name)
+
+    def test_an_answer_given_while_a_revision_ends(self):
+        """I008: the same for a revision that is settled after it."""
+        for button, word in ((proposal.approve, "APPROVED"), (proposal.reject, "REJECTED")):
+            with self.subTest(word):
+                self.setUp()
+                path = self.in_demo()
+                proposal.ask_changes(self.ctx, "a", "make it simpler")
+                task = self.revise()
+                self.later()
+                files.write_text(path, text("x", title="Simpler"))
+                button(self.ctx, "a")
+                self.assertTrue(phases.REGISTRY.get("revise").settle(
+                    self.ctx, task, RunResult("r1", "finished", NOW, NOW + 60)).ok)
+                self.upkeep()
+                self.assertEqual(ideas.find_proposal(self.ctx, "a").status, word)
+                self.assertEqual(self.decisions(), [("PROPOSED", "REVISE"), ("PROPOSED", word)])
+
     def test_an_approval_that_is_not_finished_stays_one(self):
         """I008: an approval cut short once its copies were made left no journal; it is finished, not asked again."""
         self.sent_back()
@@ -607,6 +813,75 @@ class OnlyTheUserDecides(Base):
         self.inbox("A page for Quiet")
         files.write_text(self.root / "ideas" / "proposals" / "a.md", text("x", status="REVISE") + "Like Quiet.")
         self.assertEqual([(t.kind, t.privacy) for t in self.tasks()], [("revise", "strict"), ("propose", "strict")])
+
+    def test_what_makes_an_idea_or_a_proposal_a_strict_task(self):
+        """E32: all that a run is told of it counts, not its line alone; and what can't be read counts as private."""
+        self.app("quiet_lab", privacy="strict")
+        apps.save_app(self.ctx, {"name": "quiet_lab", "title": "Night Watch", "kind": "your_folder"})
+        key = ideas.idea_key(PIANO)
+        proposed = self.root / "ideas" / "proposals" / "a.md"
+
+        def attach(where, folder=None, **entry):
+            place = self.root / "ideas" / "attachments" / where
+            if folder:
+                files.write_text(place / "old" / folder, "x")
+            files.write_json(place / "index.json", [{"name": "old", "kind": "folder", "note": "", **entry}])
+
+        def wish(**changes):
+            point = wishes.Point("n1", "layout", "one page", (), "settled", answer={"text": "one page"}, source="said")
+            wishes._save(self.ctx, key, wishes.Wishes(PIANO, ("- a",), (replace(point, **changes),), (), False, NOW))
+
+        def broken(path):
+            files.write_text(self.root / "ideas" / path, "{")
+
+        about = {
+            "nothing": (lambda where: None, "normal"),
+            "a clean file": (lambda where: attach(where, "notes.txt", note="mine"), "normal"),
+            "a file's name": (lambda where: attach(where, name="night-watch-export.png"), "strict"),
+            "a note": (lambda where: attach(where, note="from Night Watch"), "strict"),
+            "a source": (lambda where: attach(where, source="D:\\old\\quiet_lab\\list"), "strict"),
+            "a name in a folder": (lambda where: attach(where, "src/quiet-lab.txt"), "strict"),
+            "a list that can't be read": (lambda where: broken(f"attachments/{where}/index.json"), "strict"),
+            "a clean wish": (lambda where: wish(), "normal"),
+            "a point": (lambda where: wish(text="Match Night Watch"), "strict"),
+            "an answer": (lambda where: wish(answer={"text": "as Quiet Lab does"}), "strict"),
+            "an option": (lambda where: wish(options=(wishes.Option("a", "Night Watch's", (1,)),)), "strict"),
+            "wishes that can't be read": (lambda where: broken(f"wishes/{key}.json"), "strict"),
+        }
+        for what, (put, privacy) in about.items():
+            for kind, where in (("propose", key), ("revise", "a"), ("revise", key)):
+                with self.subTest(what, kind=kind, where=where):
+                    for name in ("attachments", "wishes"):
+                        journal._rmtree(self.root / "ideas" / name)
+                    proposed.unlink(missing_ok=True)
+                    self.inbox(PIANO)
+                    if kind == "revise":
+                        files.write_text(proposed, text(PIANO, status="REVISE"))
+                    put(where)
+                    task, = self.tasks()
+                    self.assertEqual((task.kind, task.privacy), (kind, privacy))
+
+    def test_a_file_attached_since_the_task_was_made(self):
+        """E32: it is looked at again when the run is made, and a run about a private idea isn't asked for decisions."""
+        self.app("quiet_lab", privacy="strict")
+        for name in ("z", "a"):
+            files.write_text(self.root / "ideas" / "proposals" / f"{name}.md", text(name))
+        proposal.note_decisions(self.ctx)
+        files.write_text(self.root / "ideas" / "proposals" / "z.md", text("z", status="REJECTED"))
+        files.write_text(self.root / "ideas" / "proposals" / "a.md", text("a", status="REVISE"))
+        proposal.note_decisions(self.ctx)
+        for task in self.tasks():
+            with self.subTest(task.kind):
+                self.assertEqual(task.privacy, "normal")
+                self.assertIn("z.md", self.spec_of(task).prompt)
+                key = "a" if task.kind == "revise" else ideas.idea_key(PIANO)
+                files.write_json(self.root / "ideas" / "attachments" / key / "index.json",
+                                 [{"name": "quiet lab.png", "kind": "file", "note": ""}])
+                self.assertNotIn("z.md", self.spec_of(task).prompt)
+                self.assertEqual(task.privacy, "strict")
+
+    def spec_of(self, task):
+        return phases.build_spec(self.ctx, phases.REGISTRY.get(task.phase), task, failures=0)
 
 
 class Stages(Base):

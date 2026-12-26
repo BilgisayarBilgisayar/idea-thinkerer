@@ -239,8 +239,8 @@ def _link_rules(ctx: Context, folder: Path, links: Sequence[Path], given: Sequen
 
 def _shut_links(ctx: Context, folder: Path, links: Sequence[Path], given: Sequence[Path],
                 deny: Sequence[str]) -> tuple[list[str], list[str]]:
-    """What to deny, as rules name it, for the `links` in one folder a reply is given (the app's records, or its copy) which lead out of
-    it, to a place a rule covers or reaches into, to a folder that holds a denied link, or nowhere sure. A folder with many of
+    """What to deny, as rules name it, for the `links` in one `folder` a run is really given (of a reply: the app's records, or its copy) which
+    lead out of it, to a place a rule covers or reaches into, to a folder that holds a denied link, or nowhere sure. A folder with many of
     them is denied whole, and with very many in all every link is denied, by the folders they are in, the deepest first.
     Where a link leads is denied too, unless a folder the reply works with is in it or around it, or there are too many."""
     if not links:
@@ -736,32 +736,43 @@ def _records_data(records: Path, folder: Path, inside: _Parts, known: _Known, de
             yield from (to if found == "." else f"{to}/{found}" for found in _walk(target, known.patterns))
 
 
-def _open_link(ctx: Context, app: str, folder: Path, known: _Known, spec: RunSpec, needed: Sequence[str],
+def _shut(name: str, deny: Collection[str]) -> bool:
+    """Whether the rules close a link, by its name in them. `Read(x/**)` is what is in x and not x itself, as in gitignore
+    (tried with git, 2026-12-26), so a link to a file needs `Read(x)` too. A folder around it that is closed holds both."""
+    return (f"Read({name})" in deny and f"Read({name}/**)" in deny) \
+        or any(f"Read({name[:m.start()]}/**)" in deny for m in re.finditer("/", name) if m.start())
+
+
+def _open_link(ctx: Context, app: str, folders: Sequence[Path], known: _Known, spec: RunSpec, needed: Sequence[str],
                commands: bool) -> bool:
-    """Whether `folder`, given to a run on a strict app, holds a link of the app's records that `reply_reads` would close
-    and the run's rules leave open (a shell isn't held back by them), or a folder that can't be listed. The code folders
-    are looked at by `_records_data`."""
-    found = _owners(ctx, folder).get(app.casefold())
-    if found is None or found[1] != "records" or not folder.is_dir():
-        return False
+    """Whether one of the `folders` given to a run on a strict app is of the app's records and holds a link that the run's
+    rules leave open (a shell isn't held back by them), or a folder that can't be listed. A link is fine only where it
+    stays in the folder that was given: the records around that one aren't given with it. The code folders are looked at
+    by `_records_data`."""
     records = apps.app_dir(ctx, app)
     code = [records / "work" / "requests", *(w.folder / name for w in known.works for name in ("repo", "app"))]
-    target = records.joinpath(*found[2])
-    if any(_is_link(records.joinpath(*found[2][:n])) for n in range(1, len(found[2]) + 1)):
-        return True
-    if any(_within(_parts(target), _parts(place)) for place in code):
-        return False
-    try:
-        links = _links(target, set(code))
-    except RulesUnreadable:
-        return True
+    given: list[Path] = []
+    for folder in folders:
+        found = _owners(ctx, folder).get(app.casefold())
+        if found is None or found[1] != "records" or not folder.is_dir():
+            continue
+        if any(_is_link(records.joinpath(*found[2][:n])) for n in range(1, len(found[2]) + 1)):
+            return True
+        given.append(records.joinpath(*found[2]))
     closed = [f"Read({form}/**)" for place in code if _closed(place, spec.deny) for form in _forms(place)]
-    names, _leads = _shut_links(ctx, records, links, (spec.cwd, *spec.add_dirs), [*needed, *closed])
-    if commands:
-        return bool(names)
     deny = set(spec.deny)
-    return any(not any(f"Read({name[:end]}/**)" in deny for end in [len(name), *(m.start() for m in re.finditer("/", name))])
-               for name in names)
+    for target in given:
+        around = [*code, *(other for other in given if _parts(other) != _parts(target))]
+        if any(_within(_parts(target), _parts(place)) for place in around):     # a code folder, or seen with the one around it
+            continue
+        try:
+            links = _links(target, set(code))
+        except RulesUnreadable:
+            return True
+        names, _leads = _shut_links(ctx, target, links, (spec.cwd, *spec.add_dirs), [*needed, *closed])
+        if names and (commands or not all(_shut(name, deny) for name in names)):
+            return True
+    return False
 
 
 def _data_in(ctx: Context, app: str, folder: Path, known: _Known, deny: Sequence[str],
@@ -819,6 +830,26 @@ def _writing(named: str) -> Path:
     return Path(*itertools.takewhile(lambda part: not re.search(r"[*?\[]", part), Path(named).parts))
 
 
+def has_commands(spec: RunSpec) -> bool:
+    """Whether a run may use commands: Claude's come with the tool, another family's with `shell` alone (`agy.py`). No
+    `Read` rule holds them back."""
+    return spec.shell or "Bash" in spec.tools
+
+
+def _works_at(records: Path, works: Sequence[WorkRules], paths: Sequence[Path]) -> list[str | None]:
+    """The works a run with these `paths` is on, as they are written and by where links lead: each that a path is in, and
+    each that it holds. With the app's whole `work\\` or its records, the app itself too (None)."""
+    top = _spots(records / "work")
+    placed = [(w.folder.name, _spots(w.folder)) for w in works]
+    out: list[str | None] = []
+    for spots in map(_spots, paths):
+        if any(_within(there, here) for there in top for here in spots):
+            out.append(None)
+        out += [name for name, places in placed
+                if any(_within(here, there) or _within(there, here) for there in places for here in spots)]
+    return list(dict.fromkeys(out))
+
+
 def _app_problem(ctx: Context, spec: RunSpec, app: str) -> str | None:
     """Why this run on `app` may not start."""
     records = apps.app_dir(ctx, app)
@@ -828,7 +859,7 @@ def _app_problem(ctx: Context, spec: RunSpec, app: str) -> str | None:
         if record.get("refresh_copy") not in (None, False):
             return f"The copy of {app} is being made again under its new privacy."
     folders = [folder for folder in (spec.cwd, *spec.add_dirs) if app.casefold() in _owners(ctx, folder)]
-    commands = "Bash" in spec.tools
+    commands = has_commands(spec)
     hidden = f"{app} is strict, and this run would get data of it, a link, or a folder that can't be looked through."
     if spec.meta.get("player") != "claude" and queue.kept_out(apps.settings_of(ctx, app)):
         return f"A rule about the code of {app} keeps Gemini out of it."
@@ -847,18 +878,16 @@ def _app_problem(ctx: Context, spec: RunSpec, app: str) -> str | None:
             return hidden
     meant = spec.meta.get("app")
     work = spec.meta.get("work") if isinstance(meant, str) and meant.casefold() == app.casefold() else None
-    written = {inside[1].casefold() for named in (*spec.writable, *spec.wrap_up_writable)
-               for name, kind, inside in _owners(ctx, _writing(named)).values()
-               if name.casefold() == app.casefold() and kind == "records" and len(inside) > 1
-               and inside[0].casefold() == "work"}
-    works = [work, *(w.folder.name for w in known.works if w.folder.name.casefold() in written and w.folder.name != work)]
-    needed = [rule for one in works for rule in run_deny(ctx, app, one, commands=commands, folders=folders)]
+    works = [work, *_works_at(records, known.works, [_writing(named) for named in (*spec.writable, *spec.wrap_up_writable)])]
+    needed = [rule for one in dict.fromkeys(works) for rule in run_deny(ctx, app, one, commands=commands, folders=folders)]
     if set(needed) - set(spec.deny):
         return f"The run on {app} lacks a rule that keeps it from files it may not read."
-    if known.strict and any(_open_link(ctx, app, folder, known, spec, needed, commands) for folder in folders):
+    if known.strict and _open_link(ctx, app, folders, known, spec, needed, commands):
         return hidden
     from . import rules                             # it reads this module: only here, when both are there
-    return next((why for one in works if (why := rules.beyond(ctx, spec, app, one))), None)
+    # `run_deny` has the files never read of the works in `folders`; what else those works' rules say is asked here
+    works += _works_at(records, known.works, (spec.cwd, *spec.add_dirs))
+    return next((why for one in dict.fromkeys(works) if (why := rules.beyond(ctx, spec, app, one))), None)
 
 
 def _leads_out(ctx: Context, spec: RunSpec, yours: Sequence[_Parts]) -> bool:

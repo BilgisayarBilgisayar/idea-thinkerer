@@ -225,3 +225,140 @@ With G5's observed 1.4x–2.5x overrun over brief guesses, **three steps stand o
 ## Questions for the user
 
 none
+
+---
+
+## Claude's answers (2026-12-26)
+
+By Claude Opus 5.6 (the fixer of part 2). M2, NF1, NF2, NF3, NF5 and S3's second edge are **fixed**, and the six rules of NF4 have
+their tests; none is "not a problem". The conductor has the question about `learned.md`. **How the tests were seen to fail:** each
+rule was taken out by itself in a throwaway copy, and the tests named here failed there: 33 changes in `proposal.py`, 14 in
+`wishes.py`, `learn.py` and `routes.py`, 24 in the pages' code and 4 in real Edge. Two changes in the pages' code made nothing fail:
+`places.clear()` in `load` (an old line; closing the island clears them too), and noting a lost radio on one radio of its group
+instead of on all (it comes to the same). The whole suite after the last change: 2,785 tests, none bad, 3 skipped.
+
+### M2: fixed
+- **What counts as the user's own APPROVED now** (`v2\thinkerer\flows\proposal.py`, `_by_a_button`, `_cut_short`, `_last_run`,
+  `_ask_again`), when the proposal was last seen as REVISE:
+  1. the mark of an approval that hasn't ended: `approving` in the app's `app.json`, or `state\approval.json`, naming this app and
+     this proposal, in any capitals;
+  2. the work the approval made, when its `created` is no earlier than the proposal's last revision;
+  3. an approve or reject action with the same bytes, also no earlier than that. REJECTED has this one only.
+- **Checked, not assumed:** no flow's `writable` holds anything in `state\`, an `app.json` or an `item.json`; `phases.protected` lists a
+  work's `item.json` besides.
+- **An approval from before the REVISE is no proof.** A dead run can write the old text again, byte for byte. So the time a revision
+  begins is noted in the proposal's entry in `state\proposals.json` (`run`), and only what came later counts.
+- **No revision starts** while such a mark names the proposal (`_revisions`), nor when its file changed after the task was made
+  (`_revise_setup`). Else the mark could stand for a run's word.
+- **Found on the way:** the ends of a propose and a revise run, and `link_found`, set back an answer the user gave by a button just
+  before them. They keep it now.
+- **Found on the way:** a revision that writes `Kind: audit setup` and dies kept its own APPROVED. It is set back now.
+- **Tests** (`v2\tests\test_proposal.py`): `test_a_power_cut_in_an_approval_after_a_revise` (both windows, an app you have and a new
+  one; before: the user's yes became PROPOSED), `test_a_dead_revision_cannot_put_an_old_answer_back`,
+  `test_the_marks_of_other_approvals`, `test_no_revision_while_the_mark_of_an_approval_names_it`,
+  `test_a_revision_that_was_taken_back_since_it_was_planned`, `test_an_answer_given_before_the_runs_end_was_seen`,
+  `test_an_answer_given_while_a_revision_ends`.
+
+### NF1: fixed
+- **One question** (`proposal.names_private`): the line, the proposal's text, each attached file's name, note and source, the names in
+  attached folders, all that is kept in the wishes (`wishes.words`), and whether the app itself is strict. What can't be read counts
+  as private.
+- **Who asks it:** the tasks of propose, revise, guess, line-up and pretend, and the choice of decisions a run is shown.
+- **Asked again when the run is made** (`_setup`, `_revise_setup`), so a file attached after the task was made counts.
+- A strict task still runs, on Claude.
+- **Tests:** `test_proposal.test_what_makes_an_idea_or_a_proposal_a_strict_task`, `test_a_file_attached_since_the_task_was_made`,
+  `test_a_decision_on_a_proposal_with_a_strict_apps_file`; `test_wishes.test_a_run_about_a_strict_apps_things_is_a_strict_one`
+  (before: all of them `normal`).
+
+### NF2: fixed
+- **What changed** (`v2\web\src\app.ts`, `moved`): the island's move is the newest wish, so a page that is still on its way is dropped.
+  Nothing is drawn again, so what you typed stays, and a page that fails can't take its place. The old line that drew one page's
+  answer as another's is gone.
+- **Another tab is another page** (`sameTab`). After Back the real map builds its address from the address bar, so its move then
+  carries the other page's or tab's address, and that is where it leads.
+- **The same for a link:** when you press a link and then the map before the page came, you stay on the map.
+- **Tests** (`v2\web\tests\app.test.ts`): "app: you go on with an island while another page is on its way: you stay, and what you typed
+  too" (Back and a link; another page, app and tab; one move and two; the page comes, fails, is gone or silent; before: "This page
+  couldn't be drawn."), "app: a move under the address of another tab, as the map makes one after Back, leads to that tab".
+
+### NF3: fixed
+- **What changed** (`v2\web\src\dom.ts`, `drawBox`, `choose`, new `lost`, `holds`): a choice the page took away is kept apart from
+  `crossed`, with what the box was left with. It is said at Save until you choose again, were told, or the form was sent. Until then
+  the box stays empty: nobody chooses for you.
+- **The same fault, twice more:** a radio you ticked that went without a word when the page had none ticked, or when the ticked one
+  went too (`takeOut`). And radios without a `key`: with "b" gone, the tick of "b" went over to "c". A radio is used again only for the
+  same `value` now, and a tick follows its value.
+- **Tests:** in real headless Edge `test_web_browser.test_words_on_a_page_drawn_again` (select and radio, drawn twice more; before:
+  "Saved." with an empty choice). In `v2\web\tests\dom.test.ts`: "your words: a choice that is no more is told of until you chose again
+  or were told", "your words: a radio you ticked that is no more is told of the same way", "your words: a tick goes with its value, not
+  with its place".
+
+### NF4: fixed
+| Rule | Test that fails without it |
+|---|---|
+| M-A1 | `test_proposal.test_a_decision_whose_title_was_changed_since` |
+| M-A2 | `test_proposal.test_an_action_that_is_no_answer` |
+| M-A3 | `test_learn.test_a_strict_app_that_becomes_a_worktree_takes_the_notes_out_of_sight` |
+| M-A4 | `test_play.test_pressed_while_the_answer_goes_in` (the rule is in `_heard` now) |
+| M-A5 | `test_proposal.test_an_audit_setup_keeps_its_word` |
+| M-C3 | `test_web_routes.test_one_page_at_every_point_without_a_link` |
+
+M-C3 had a reason to survive: the fixture wrote `Inbox-line:`, which is no field (it is `Inbox line:`). It is right now.
+
+### NF5 and S3's second edge: fixed
+- **NF5, `_attached`** (`v2\thinkerer\flows\wishes.py`): no note is no word. A file's source is asked about too.
+  **Test:** `test_wishes.test_a_file_without_a_note_is_told_whatever_an_app_is_called`.
+- **NF5, `_play_settle`:** a play that only answered points says "nothing was taken" too.
+  **Test:** `test_play.test_just_write_it_says_so_whatever_the_play_said`.
+- **S3:** the action names the idea's file only when it writes it (`_put_play`). When that turns out otherwise under the lock, it looks
+  again. **Tests:** `test_pressed_while_the_answer_goes_in`, `test_what_is_known_already_is_not_taken_in_again` (before: Take it back on
+  the earlier action was refused).
+
+### Doubts
+- `safety`, **not mine to change:** `approval._attached` looks at the names of attached files, not at their notes or sources. Tried in a
+  temp folder: a proposal for a new app with `a.png` and the note "from Night Watch" gives an app that isn't strict. `_start` and
+  `_into_app` could add `_texts` of each `index.json`.
+- `safety`: `about-me.md` and `learned.md` still go into every guess, pretend and propose prompt. A strict app's name the user or an
+  older run wrote there goes along, also in a `normal` task. This was accepted for part A.
+- `safety`: a propose or revise run works in `ideas\` and can read the other proposals and attachments there. Its `privacy` speaks of its
+  own idea only. That is fine while these runs are always on Claude; the step that gives them to another player must give them a
+  folder of their own.
+- `safety`: the reply lane's runs (a play, a message about an idea) have no `privacy`; they are always on Claude.
+- An approval cut short is asked again, though it was the user's, when no mark is left and the work's `created` is older than the
+  revision. That needs a work left from an earlier approval of the same proposal.
+- A REJECTED whose power cut came before its action was written is asked again: nothing tells it from a run's word.
+- When the PC's clock is set back between a revision and the answer, the user is asked again.
+- An approval after a REVISE that no pass saw in between leaves no entry in `decisions.json`, as before.
+- You chose again after your choice was gone, and the page's own choice changed too: it is said once although you know.
+- A box that leaves the page altogether takes what you typed in it along, as before. Only choices are told of.
+- `/apps?part=a`: after Back to another page, a click on the map leads to that page with the map's words in the address. It does no
+  harm. `map\stage.ts` could build the address from the last one it saw instead of the address bar.
+- One run of the whole suite had a failure in `acceptance.test_step77` whose words couldn't be printed. It didn't come back in seven
+  runs of that file or in the next whole run; I don't know what it was.
+
+### Unit tests that changed
+- `test_web_routes.test_one_page_at_every_point`: its fixture's field, and its body is shared with the new test.
+- `test_web_browser.test_words_on_a_page_drawn_again`: only added to; its first two posts are compared as before.
+- `dom.test.ts` and `app.test.ts`: only added to.
+
+### Sentences these fixes make untrue
+- **SPEC 4.2:** `wishes.py` has about 1,020 lines (it says 990).
+- **`G5-brief.md`, step 35, item 2 and step 36, item 8:** `privacy` is `strict` when any app *it* names is strict. Also when an attached
+  file (name, note, source) or its wishes name one, or when that can't be read.
+- **`G5-brief.md`, step 35, item 5 and step 36, item 8:** a status a run left is set to PROPOSED. Not when a button of the user's wrote it
+  since the run began.
+- **`G5-brief.md`, "After G5's group check", step 35, `note_decisions`:** "that no button of the user's wrote". An approval that began and
+  was cut short counts as the button. An entry in `state\proposals.json` may hold `run`: when its last revision began.
+- **`G5-brief.md`, "After G5's group check", first line:** a text about an idea or a proposal is asked of `proposal.names_private`.
+- **`G5-brief.md`, step 110, the silent questions:** `journal.action(ctx, "play", ..., [wishes_rel], ...)`. The file is named only when
+  something is taken in.
+- **`S2-brief.md`, step 72, rule 5:** an element is never reused for one with another `type`, `name`, ... A radio neither for one with
+  another `value`.
+- **`S2-brief.md`, "After G5's group check", step 72, rule 5:** the choice that is gone is said for radios too, and until you choose again
+  or were told. **Rule 7:** `moved` also drops a page that is on its way.
+
+### Caught before green
+- My own check of the tests was worthless at first: the throwaway copy left out `steps\`, so the Edge test ended in an error there and
+  every change looked "found". Each run starts with an unchanged copy now, which must pass; everything was run again.
+- That second run found one rule without a test (`_last_run` counts from the revision's begin, not from the REVISE). It has one now.
+- The new test for M-C3 failed at first because of the fixture's wrong field (above).

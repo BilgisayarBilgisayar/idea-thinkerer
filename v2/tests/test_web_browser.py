@@ -103,12 +103,13 @@ import { el } from "./dom.js";
 const button = (id, fields) => el("button", { id, type: "button", act: { action: "theirs", target: "", fields } }, id);
 export const pages = { app: { title: () => "", draw: (v) => [el("p", { id: "count" }, String(v.count)), button("again", {}),
   button("choice", { one: "y" }), button("radio", { pick: "c" }), button("empty", { number: "" }),
+  button("all", { names: ["x", "y", "z"], radios: ["a", "b", "c"], gone: "none", pick: "" }), button("fewer", { names: ["x", "y"], radios: ["a", "b"] }),
   el("form", { id: "f", act: { action: "save", target: "", fields: {} } }, el("input", { type: "hidden", name: "h", value: v.h }),
     el("textarea", { name: "text", value: v.text }), el("input", { type: "text", name: "line", value: v.line }),
     el("input", { type: "number", name: "number", value: v.number }), el("input", { type: "date", name: "date", value: v.date }),
     el("select", { name: "one" }, ["x", "y", "z"].map((o) => el("option", { value: o, selected: v.one === o }, o))),
-    el("select", { name: "gone", value: v.gone }, ["x", "y", "z"].map((o) => el("option", { value: o }, o))),
-    ["a", "b", "c"].map((r) => el("p", { key: r }, el("input", { type: "radio", name: "pick", value: r, checked: v.pick === r }))),
+    el("select", { name: "gone", value: v.gone }, v.names.map((o) => el("option", { value: o }, o))),
+    v.radios.map((r) => el("p", { key: r }, el("input", { type: "radio", name: "pick", value: r, checked: v.pick === r }))),
     el("button", { id: "save", type: "submit" }, "Save"))] } };
 export const side = null;
 
@@ -160,6 +161,29 @@ async function drive() {
   saw.half = [box("number").validity.badInput];
   await press("again");
   saw.half.push(box("number").validity.badInput);
+
+  box("number").value = "";
+  await press("save");
+  const choose = { gone: (o) => { box("gone").value = o; }, pick: (o) => $("f").querySelector(`[value=${o}]`).click() };
+  saw.lost = [];
+  for (const [name, one] of [["gone", "z"], ["pick", "c"]]) {
+    await press("all");
+    choose[name](one);
+    await press("fewer");
+    await press("again");
+    saw.lost.push([box(name).value, refused()]);
+    await press("again");
+    saw.lost.at(-1).push(box(name).value);
+  }
+  await press("all");
+  choose.gone("z");
+  choose.pick("c");
+  await press("fewer");
+  choose.gone("x");
+  choose.pick("a");
+  await press("again");
+  await press("save");
+  saw.chosen = [boxes(), $("notice").textContent];
 }
 drive().catch((e) => { saw.error = String(e?.stack ?? e); }).finally(() => {
   const out = document.createElement("pre");
@@ -438,7 +462,7 @@ class InEdge(unittest.TestCase):
         """S047, U028: in a real browser, what you typed over a text with Windows' line ends (or any value the browser cleans)
         is saved and stays, and a choice made on an older one is said, not sent."""
         now = {"count": 0, "text": "line 1\r\nline 2\r\n", "line": "a\r\nb", "number": "about 5", "date": "2026-1-5", "one": "x", "gone": "none",
-               "pick": "a"}
+               "pick": "a", "names": ["x", "y", "z"], "radios": ["a", "b", "c"]}
         posted = []
 
         def theirs(ctx, target, fields):
@@ -475,11 +499,16 @@ class InEdge(unittest.TestCase):
         self.assertEqual(saw["first"], {"text": "line 1\nline 2\n", "line": "ab", "number": "", "date": "", "one": "x", "gone": "", "pick": "a"})
         mine = {"text": "line 1\nline 2\nline 3", "line": "mine", "number": "7", "date": "2026-02-02", "one": "z", "gone": "y", "pick": "b"}
         self.assertEqual([saw[k] for k in ("mine", "again", "saved", "twice")], [mine] * 4)
-        self.assertEqual((saw["notice"], posted), ("Saved.", [mine, mine]))
+        self.assertEqual((saw["notice"], posted[:2]), ("Saved.", [mine, mine]))
         for what, choice in (("choice", "x"), ("radio", "a")):
             self.assertEqual(saw[what][0], choice)
             self.assertTrue(saw[what][1].startswith("This changed while you were writing"), saw[what])
         self.assertEqual(saw["half"], [True, True])
+        for before, words, after in saw["lost"]:                  # what you chose is no more: said once, however often it is drawn
+            self.assertEqual((before, after), ("", ""), saw["lost"])
+            self.assertTrue(words.startswith("This changed while you were writing"), saw["lost"])
+        chosen = {**mine, "number": "", "one": "y", "gone": "x", "pick": "a"}
+        self.assertEqual((saw["chosen"], len(posted), posted[-1]), ([chosen, "Saved."], 4, chosen))
         self.assertNotIn("Content Security Policy", said)
         self.assertNotRegex(said, r"CONSOLE.*(Uncaught|SyntaxError|TypeError)")
 

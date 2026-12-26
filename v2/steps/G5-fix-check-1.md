@@ -117,3 +117,145 @@ Five privacy/data rules inside `896ba5a` not individually named in the answers' 
 ## Questions for the user
 
 none
+
+## Claude's answers (2026-12-26)
+
+By Claude Opus 5.6 (the fixer of part 1). M4, M5 and NF1 to NF10 are **fixed**; none is "not a problem". For each fix, the fix alone was
+taken out in a throwaway copy, and the tests named under it failed there: 25 such changes, all found. Two fixes differ from what was
+proposed, NF2 and NF10; the reason is said there. The whole suite after the last change: 2,778 tests, none bad, 3 skips. The run
+before it had one failure, `test_step72`, while the web files of part 2 were being written.
+
+### M4: fixed
+- **Case 1, a link inside the app's records** (`v2\thinkerer\flows\reads.py`, `_open_link`): a link is judged by the folder the run is
+  really given, not by the app's whole records. It is fine only where it stays in that folder. A folder that lies in another given one is
+  looked at with that one, so a link between the two stays fine.
+- **Case 2, `shell` without `Bash`** (`reads.py`, new `has_commands`, used by `_app_problem` and by `rules.beyond`): a run has commands
+  when it has the tool or the switch. There is one place that says so now.
+- **Tests** (`v2\tests\test_reads.py`): `test_a_link_to_what_the_run_isnt_given`, `test_a_link_counts_by_the_folders_given`,
+  `test_a_shell_by_its_switch_alone` (before: the guard let all of these runs start).
+
+### M5: fixed
+- **What changed** (`reads.py`, new `_works_at`; `_app_problem`): the works a run is on are also those of the folders it is given (`cwd` and
+  `add_dirs`), each that a folder is in and each that it holds, as written and by where links lead. `rules.beyond` is asked for each, so
+  the strictest one counts. With the app's whole records or `work\`, the app's own rules are asked too, also when `meta` names a work.
+- **Tests** (`test_reads.py`): `test_the_rules_of_a_work_whose_folder_is_given`, `test_the_apps_own_rules_when_all_of_it_is_given`
+  (before: a run in the folder of a work without commands and internet could start with both).
+
+### NF1: fixed
+- **What changed** (`v2\thinkerer\flows\approval.py`, `_into_app`): an error while a cut-short approval is finished takes nothing away. The
+  mark stays, and the next pass tries again.
+- **What that needed as well**, since a mark can stay for long now:
+  - `_settle`: the user's no is refused ("still being put right") when what was begun can't be taken away, or the mark would approve the
+    proposal after the no.
+  - `_Half.was`: a status changed by hand meanwhile is the user's later word, so what was begun is taken away.
+  - `_before`: a mark that can't be finished holds up no answer about another proposal, only another approval into an app. That one's
+    message names the proposal and says how to end it (`HALF_OTHER`).
+- **Tests** (`v2\tests\test_approval.py`): `test_an_error_while_it_is_finished` (before: the approval and its note were gone after the
+  error), `test_a_no_while_it_cannot_be_taken_away`, `test_a_no_by_hand_meanwhile`, `test_one_that_can_never_be_finished_locks_nobody_out`.
+
+### NF2: fixed, another way
+- **What changed** (`approval.py`, `_before`, `_decide`): the name is brought to the file's own spelling first, when exactly one proposal
+  has it in other capitals. After that names are compared exactly. Comparing without capitals inside `_settle`, as proposed, would also
+  take away the approval of another app's proposal whose name differs only in capitals.
+- **The same in `ask_changes`:** the revision run was queued under the name as it was typed. It has the file's name now.
+- **Test** (`test_approval.py`): `test_a_name_in_other_capitals` (before: the no approved it).
+
+### NF3: fixed
+- **What changed** (`v2\thinkerer\migrate\v1.py`, `V1.projects`): a project whose folder in `projects\` has a Problem is strict; when
+  `projects\` itself has one, every project is.
+- **Test** (`v2\tests\test_v1.py`): `test_a_folder_of_projects_that_cant_be_looked_into` (before: `strict` was False).
+
+### NF4: fixed
+- **What changed** (`v2\thinkerer\engine\bases.py`, `step_base`): it asks `reads.strict_app` before the run and after saving, so one work's
+  rules and a broken `projects.toml` count too. A start that is dropped has a record with `ok` False and a note that says why.
+- **Tests** (`v2\tests\test_bases.py`): `test_strict_in_any_way_drops_the_base` (before: the start stayed), and
+  `test_strict_pressed_as_the_run_ends_drops_the_base`, which looks at the record too now (before: `ok` was True).
+
+### NF5: fixed
+- **What changed** (`v1.py`, `_strict_work`): strict work that names neither a project nor a home is a new app only when its `kind` is
+  `app`. Else it can't be told whose it is: a Problem, and every project is strict.
+- **Test** (`test_v1.py`): more cases in `test_work_that_is_strict_makes_its_project_strict` (before: no Problem, nothing strict).
+
+### NF6: fixed
+- **What changed** (`v2\thinkerer\flows\privacy.py`, `_make_strict`): when the history already ends with "strict" while the setting isn't
+  strict, the first write is a line in the history that the setting was changed by hand. So the old word can't stand for this press, and
+  a press that fails halfway is finished by the next.
+- **Test** (`v2\tests\test_privacy_switches.py`): `test_an_old_word_in_the_history_is_no_end` fails the press at each of its writes in turn
+  (before: the second press did nothing).
+
+### NF7: fixed
+- **Tests** (`test_reads.py`): (a) `test_a_link_to_a_code_folder_that_is_closed`; (b) `state\`, `state\run` and the data folder itself in
+  `test_a_link_out_of_the_folders_of_another_family`. Each fails now when its rule is taken out; before, none did. No code changed.
+
+### NF8: fixed
+- **What changed** (`v2\thinkerer\flows\rule_card.py`, `apply`): the text names the strict line also when it only finishes a Strict on that
+  stopped halfway.
+- **Test** (`v2\tests\test_rule_card.py`): more in `test_a_strict_line_finishes_a_switch_that_stopped_halfway` (before: "Made a rule: " and
+  nothing after it).
+
+### NF9: fixed
+- **What changed** (`reads.py`, new `_shut`): a link is closed by both `Read(x)` and `Read(x/**)`, or by a folder around it that is closed.
+  `Read(/**)` doesn't count as one: that is only the run's own folder.
+- **Tests** (`test_reads.py`): `test_a_work_folder_that_is_a_link` and `test_a_link_anywhere_in_a_strict_apps_records` (before: `Read(x/**)`
+  alone was enough).
+
+### NF10: fixed, with one thing more
+- **What changed** (`rule_card.py`, `_tightens_back`): it gives `takes_away` the internet, so taking back a site while the internet is open
+  stops no run.
+- **One thing more** (`v2\thinkerer\flows\rules.py`, new `one_internet`, also used by `_end_looser`): when a work has an `internet` of its own,
+  the app's sites may count there although the app's internet is open. Then a site less does stop the runs. The proposed argument alone
+  would have left such a run going, and `_end_looser` had that hole since S3.
+- **Tests** (`test_rule_card.py`): more in `test_taking_back_what_forbids_nothing_leaves_the_run` (before: the run was stopped), and
+  `test_an_open_internet_that_isnt_every_works`.
+
+### Doubts
+- `safety`, NF1: an approval that can never be finished is told only in the log, and to the user at the next approval into an app. Needs you
+  has no line for it (`needs.py` isn't in this part). Until then other approvals into an app that were set in a file by hand wait as well.
+- `safety`, NF1: taking a cut-short approval away removes the whole work folder it made, also what was put there since. That was so before,
+  but the time between can be longer now.
+- NF1: when an approval fails with an error and taking it away fails too, the next pass finishes it, although the user saw an error. That
+  was so before. The user did say yes.
+- `safety`, M5: a run with commands that is given the app's whole records follows the strictest of all its works, so one work with commands
+  off stops such a run everywhere. Steps 42 and 45 should give a build step its own work's folder only. A work folder that is a link still
+  makes the rules unreadable, and the run doesn't start.
+- M4: a link from one given folder to another one given beside it must be closed too, or the run is refused. No flow built so far gives
+  such a pair to a run on a strict app without closing it.
+- `safety`, NF6: a setting changed by hand to normal and by hand back to strict looks the same as a finished Strict on when the history
+  ends with "strict". A press then finds nothing to do. The files can't tell the two apart.
+- `safety`, NF5: strict work in `lab\` that names a project which isn't in `projects.toml` any more (renamed, removed), or a home that no
+  project has, makes nothing strict and gives no Problem. I left it, since it isn't in the finding. Step 85 should say it to the user.
+- NF3: a linked folder of `projects\` that isn't in `projects.toml` isn't listed as a project. Only its Problem names it.
+- `safety`, NF9: that `x/**` doesn't cover a file named `x` was tried with git's own reading of such rules (`git check-ignore`, made-up files).
+  A link to a file couldn't be made on this PC (it needs rights this account hasn't), and real Claude Code wasn't run. Asking for both
+  rules is the stricter reading either way.
+- NF4: `engine\bases.py` reads `flows\reads.py` inside the function. It is the first place where the engine uses a flow. I chose it over a
+  second copy of the rule for strict.
+- NF2: capitals are compared as Python does (`casefold`), not by Windows' own table. When two proposals match, none is taken, and the user
+  reads that it isn't waiting any more.
+
+### Unit tests that changed
+- `test_reads.py`, `test_a_work_folder_that_is_a_link` and `test_a_link_anywhere_in_a_strict_apps_records`: they said that `Read(x/**)` alone
+  closes a link. They ask for both rules now (NF9).
+- `test_reads.py`, the helper `ruled` asks `reads.has_commands` instead of looking for `Bash` (M4).
+- Only added to: the four named under NF4, NF5, NF8 and NF10, and the one of another family (NF7).
+
+### Sentences these fixes make untrue
+- `steps\G5-brief.md`, step 39, rule 2 ("commands: when `Bash` is one of its tools"): or when it has `shell`. There and in "Steps 42 and 45
+  (a build step's folders)": links are judged by the folders given, not by the records; one is closed by both `Read(x)` and `Read(x/**)`;
+  "with `Bash`" is "with commands".
+- `steps\G5-brief.md`, what holds since the group check:
+  - Step 36: the next pass tries until it can. A status changed by hand, or the user's next answer, takes it away; that answer is refused
+    while it can't be taken away. Other approvals into an app wait meanwhile.
+  - Step 39: to add, that the commands, internet and sites of every work whose folder is given count, and with the whole records the app's own.
+  - Step 40, "the second press changes nothing once the first has ended": but for an app whose setting was changed by hand since.
+  - Step 45, "dropped when the app's privacy changed": when the app became strict in any way, or its rules can't be read. The record isn't `ok`.
+  - Step 85, "when any of its work is": also when `projects\` or the project's folder there is a link or can't be listed.
+- `SPEC.md` 3.3 (the end, `state\approval.json`): the same as step 36.
+- `steps\S1-brief.md`, step 83, on `strict`: add a project's folder, or `projects\`, that is a link or can't be listed, and work that names no
+  project and isn't a new app.
+
+### Caught before green
+- `test_a_name_in_other_capitals`, new, caught the revision run that was queued under the typed name (NF2).
+- `test_a_work_folder_that_is_a_link` and `test_a_link_anywhere_in_a_strict_apps_records` failed after NF9, as they should. They were changed.
+- `test_the_rules_of_a_work_whose_folder_is_given` failed first because of its own made-up files, not the code.
+- The type check and the gates caught nothing.

@@ -135,6 +135,20 @@ class WhatRunsNow(Bed):
         self.assertFalse(stop.exists())
         self.assertTrue(rules.takes_away("sites", ["a.org"], []))                  # the internet not known: a stop
 
+    def test_an_open_internet_that_isnt_every_works(self):
+        """Fix check NF10: the app's sites count for a work that has an internet of its own, so one less ends its run."""
+        rules.change(self.ctx, "here", "internet", "open")
+        rules.change(self.ctx, "here", "internet", "packages", work="one")
+        rules.change(self.ctx, "here", "sites", ["api.example.org"])
+        self.assertEqual(self.values("here", "one")["sites"], ["api.example.org"])
+        stop = self.going()
+        rules.change(self.ctx, "here", "sites", [])
+        self.assertTrue(stop.exists())
+        self.apply("here", "sites: add api.example.org")
+        stop = self.going()
+        journal.take_back(self.ctx, journal.actions(self.ctx)[0].id)
+        self.assertTrue(stop.exists())
+
     def test_strict_for_one_work_ends_the_runs_of_all(self):
         """Group check M8: strict anywhere is strict everywhere."""
         stop = self.going(work="two")
@@ -154,6 +168,17 @@ class WhatRunsNow(Bed):
         stop = self.going()
         journal.take_back(self.ctx, journal.actions(self.ctx)[0].id)
         self.assertFalse(stop.exists())
+        rules.change(self.ctx, "here", "internet", "open")          # the sites give nothing beside it (fix check NF10)
+        for lines, stopped in ((["sites: add c.org"], False), (["internet: none", "sites: add d.org"], False)):
+            self.apply("here", *lines)
+            stop = self.going()
+            journal.take_back(self.ctx, journal.actions(self.ctx)[0].id)
+            self.assertEqual(stop.exists(), stopped, lines)
+        self.assertTrue(rules.change(self.ctx, "here", "internet", "packages"))
+        self.apply("here", "internet: open", "sites: add e.org")
+        stop = self.going()
+        journal.take_back(self.ctx, journal.actions(self.ctx)[0].id)
+        self.assertTrue(stop.exists())
 
     def test_the_card_and_taking_it_back(self):
         """A card's site taken back is a site less; one app's rule leaves a run on another app."""
@@ -376,7 +401,11 @@ class Applying(Bed):
         with mock.patch.object(files, "write_bytes", write), self.assertRaises(OSError):
             self.apply("yours", "privacy: strict")
         self.assertEqual(self.apply("yours", "privacy: strict"), ["privacy"])
+        self.assertEqual(self.talk("yours")[-1]["text"], "Made a rule: privacy: strict")          # fix check NF8
+        self.assertIn("privacy: strict", journal.actions(self.ctx)[0].label)
         self.assertEqual(self.apply("yours", "privacy: strict"), [])
+        self.apply("yours", "privacy: strict", "commands: off")
+        self.assertEqual(self.talk("yours")[-1]["text"], "Made a rule: commands: off")            # strict it was, and done
 
     def test_only_privacy_makes_an_action_one_way(self):
         """E31: another tightening can be taken back at once."""

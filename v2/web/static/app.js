@@ -18,6 +18,8 @@ function isAnswer(v) {
 function identity(a) {
     return JSON.stringify([a.page, a.page === "app" ? a.query["name"] : a.page === "idea" ? a.query["key"] : null]);
 }
+/** The same tab of the same page: only there is an island's address another place of what is drawn. */
+const sameTab = (a, b) => identity(a) === identity(b) && a.query["tab"] === b.query["tab"];
 /** The element and its ancestors, up to but without `top`. */
 function upTo(from, top) {
     const found = [];
@@ -67,7 +69,6 @@ export function createApp(env, pages, side) {
     let applied = 0;
     let version = null; // the live version of what is drawn
     let shown = null;
-    let moves = 0; // how often an island moved
     const places = new Set(); // where the islands of this page have been: they follow Back there themselves
     let owed = []; // done, but the page is still from before
     let polling = false;
@@ -219,7 +220,6 @@ export function createApp(env, pages, side) {
         if (at === null)
             return;
         const mine = ++wish;
-        const from = moves;
         const due = takeOwed();
         let target = url;
         let where = at;
@@ -257,13 +257,7 @@ export function createApp(env, pages, side) {
         else if (hops > 0 || how === "replace") {
             env.replace(target);
         }
-        if (how === "stay" && hops === 0 && moves !== from && shown !== null) {
-            where = shown.at; // an island has moved on meanwhile
-            target = shown.url;
-        }
-        else {
-            places.clear();
-        }
+        places.clear();
         if (came.kind === "ok") {
             due.forEach(clean);
             draw(where, target, came.value);
@@ -461,12 +455,13 @@ export function createApp(env, pages, side) {
             const at = address(url);
             if (at === null)
                 return;
-            if (shown === null || identity(at) !== identity(shown.at)) {
+            if (shown === null || !sameTab(at, shown.at)) {
                 void load(url, "push"); // another page after all
                 return;
             }
+            if (settled !== wish)
+                settled = ++wish; // the newest wish: a page on its way isn't drawn over it
             places.add(viewUrl(shown.at)).add(viewUrl(at));
-            moves++;
             env.push(url);
             shown = { at, url };
         },

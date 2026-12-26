@@ -10,7 +10,7 @@ A new app whose proposal or idea's conversation names a strict app starts strict
 new app is approved while `projects.toml` can't be read, since which apps are private isn't known then.
 
 A mark in `state\\` (no run writes there) says that a work is being made; the next pass finishes what a power cut left of
-it, and the next decision about the same proposal takes it away first (`_settle`).
+it, and tries again on each pass until it can. The next decision about the same proposal takes it away first (`_before`).
 
 A run never decides: `finish` carries out a `Status: APPROVED` it finds in a file only when the newest decision noted
 for that proposal is the user's approval, and sets any other back to PROPOSED.
@@ -52,6 +52,8 @@ SHOWN_IN_LABEL = 60
 STEM = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}")      # what a lock, a timeline and a folder can all be named
 HALF = "approval.json"                         # state\approval.json: the approval into an app that is being written (`_Half`)
 HALF_LEFT = "An approval that was cut short is still being put right; try again in a moment."
+HALF_OTHER = ("The approval of {name} was cut short and can't be finished yet, so no other work can be set up now. Try again "
+              "in a moment, or answer {name} once more: that takes away what is left of it.")
 MAKING = "making"                              # state\making\: a code folder until it is whole; no run reads there
 GIT_TIMEOUT = 600.0
 # Installed packages and caches, never part of a work's history (v1's lab.PACKAGE_EXCLUDES, with buildenv.CACHE). What
@@ -96,6 +98,7 @@ class _Half:
     made: bool                      # the work's folder is this approval's own
     item: bool                      # ... or was there, with its item.json
     after: int                      # the newest entry of the app's conversation then
+    was: str = "PROPOSED"           # the proposal's status then: another one is a later word of the user's
 
 
 # ---- small things -----------------------------------------------------------------------------
@@ -282,9 +285,8 @@ def _texts(value: Any) -> list[str]:
     return [value] if isinstance(value, str) else []
 
 
-def _wished(ctx: Context, key: str) -> list[str]:
-    """What the idea's wishes say (the points, the user's answers); a file that can't be read, as it is."""
-    path = files.safe(ctx.data, f"ideas/wishes/{key}.json")
+def _said_in(path: Path) -> list[str]:
+    """Every text in a JSON file; one that can't be read, as it is; [] when it isn't there."""
     if not path.is_file():
         return []
     text = files.read_bytes(path).decode("utf-8-sig", "replace")
@@ -294,14 +296,20 @@ def _wished(ctx: Context, key: str) -> list[str]:
         return [text]
 
 
+def _wished(ctx: Context, key: str) -> list[str]:
+    """What the idea's wishes say: the points, the user's answers."""
+    return _said_in(files.safe(ctx.data, f"ideas/wishes/{key}.json"))
+
+
 def _attached(sources: Sequence[Path]) -> list[str]:
-    """The names of the attached files and folders."""
+    """The names of the attached files and folders, and what their list says of them: the user's notes, where each came from."""
     names: list[str] = []
     for source in sources:
         if _is_link(source) or not source.is_dir():
             continue
         found, folders = _inside(source)
         names += [path.name for path in (*found, *folders[1:]) if path.name not in (attachments.INDEX, attachments.NOTES)]
+        names += _said_in(source / attachments.INDEX)
     return names
 
 
@@ -523,7 +531,9 @@ def _has_all(dest: Path, source: Path) -> bool:
 
 def _settle(ctx: Context, deciding: str | None = None) -> list[str]:
     """An approval into an app that a power cut or a kill stopped (its mark is still there): finished, as a new app's is.
-    The user decides about the proposal `deciding` now, so what was begun for that one is taken away instead."""
+    An error on the way leaves the mark, for the next pass. The user decides about the proposal `deciding` now, or has given
+    it another status by hand, so what was begun for that one is taken away instead; IdeaError when `deciding`'s can't be,
+    since a mark that is left would approve it after the user's no."""
     if not (ctx.state / HALF).exists():
         return []
     with ctx.lock("journal", timeout=journal.LOCK_TIMEOUT):
@@ -539,13 +549,32 @@ def _settle(ctx: Context, deciding: str | None = None) -> list[str]:
                 sources = []
             written = _drop_sources(ctx, p, sources)
             files.unlink(ctx.state / HALF)
-        elif p is not None and p.status in APPROVABLE and half.stem != deciding:
+        elif p is not None and p.status == half.was and half.stem != deciding:
             written = _into_app(ctx, p, half.key, half.note, None, half)
         else:
-            _undo(ctx, half)
+            if not _undo(ctx, half) and half.stem == deciding:
+                raise ideas.IdeaError(HALF_LEFT)
             return []
         _commit(ctx, f"Approve: {p.title}", written)
         return [f"{p.name}: its approval was cut short; it is finished now, in {half.app}"]
+
+
+def _before(ctx: Context, stem: str) -> str:
+    """Before the user's answer about the proposal `stem`: its name as its file has it (Windows finds the file in any
+    capitals), once nothing is left of an approval of it that was cut short. Another proposal's that can't be finished now
+    holds up no answer but an approval that needs the same mark (`_into_app` says so)."""
+    names = {p.stem for p in ideas.load_proposals(ctx)}
+    alike = [name for name in names if name.casefold() == stem.casefold()]
+    if stem not in names and len(alike) == 1:
+        stem = alike[0]
+    try:
+        _settle(ctx, stem)
+    except Exception as err:
+        half = _begun(ctx)
+        if half is not None and half.stem == stem:
+            raise
+        ctx.log.warning("an approval that was cut short was not finished (%s: %s)", type(err).__name__, err)
+    return stem
 
 
 def _drop_sources(ctx: Context, p: ideas.Proposal, sources: Sequence[Path]) -> list[Path]:
@@ -564,11 +593,12 @@ def _into_app(ctx: Context, p: ideas.Proposal, key: str, note: str, act: journal
               begun: _Half | None = None) -> list[Path]:
     """Approve a proposal about an app: its work first, its status last; the paths written. What was made is removed
     again when it can't be finished. An audit setup gets no work: the audits read its status. `begun`: the mark of an
-    approval that was cut short, to go on from."""
+    approval that was cut short, to go on from. The user's yes to that one stands, so an error leaves the mark and what is
+    made for the next pass, and each part finds what it wrote before."""
     app, stem = p.app, p.stem
     assert app is not None
-    if begun is None and (ctx.state / HALF).exists():       # another one, which `_settle` couldn't end
-        raise ideas.IdeaError(HALF_LEFT)
+    if begun is None and (left := _begun(ctx)) is not None:     # another one, which `_settle` couldn't end
+        raise ideas.IdeaError(HALF_LEFT if left.stem == stem else HALF_OTHER.format(name=left.stem))
     path = ideas.proposal_path(ctx, stem, app)
     day = _day(ctx)
     text, newline = files.read_doc(path)
@@ -577,7 +607,7 @@ def _into_app(ctx: Context, p: ideas.Proposal, key: str, note: str, act: journal
     sources = [] if setup else _sources(ctx, stem, key)
     folder = work_store.work_dir(ctx, app, stem)
     half = begun or _Half(app, stem, key, note, not folder.exists(), (folder / work_store.ITEM).exists(),
-                          max((int(e["seq"]) for e in timeline.read(ctx, app=app)), default=0))
+                          max((int(e["seq"]) for e in timeline.read(ctx, app=app)), default=0), p.status)
     files.write_json(ctx.state / HALF, asdict(half))        # before the first write, and gone after the last
     try:
         if not setup:
@@ -585,7 +615,8 @@ def _into_app(ctx: Context, p: ideas.Proposal, key: str, note: str, act: journal
         _entry(ctx, app, stem, p.title, note, act)
         rewrite(ctx, path, lambda t: ideas.decide(t, "APPROVED", note, day))
     except BaseException:
-        _undo(ctx, half)
+        if begun is None:
+            _undo(ctx, half)
         raise
     written = _drop_sources(ctx, p, sources)
     try:
@@ -621,7 +652,7 @@ def approve(ctx: Context, stem: str, *, note: str = "", forms: Sequence[str] | N
     if forms is not None and (not forms or any(f not in BECOMES for f in forms)):
         raise ideas.IdeaError("An app becomes a page, a Windows program or an Android app.")
     chosen = None if forms is None else list(dict.fromkeys(forms))
-    _settle(ctx, stem)
+    stem = _before(ctx, stem)
     for _ in range(NAME_TRIES):
         found = _waiting(ctx, stem, APPROVABLE)
         if found.app is not None:
@@ -633,16 +664,17 @@ def approve(ctx: Context, stem: str, *, note: str = "", forms: Sequence[str] | N
     raise ideas.IdeaError("Couldn't find a free name for the app; try again.")
 
 
-def _decide(ctx: Context, stem: str, status: str, note: str, kind: str, task: dict[str, str] | None) -> None:
-    """A decision that only changes the proposal: REJECTED or REVISE."""
+def _decide(ctx: Context, stem: str, status: str, note: str, kind: str, run: str | None) -> None:
+    """A decision that only changes the proposal: REJECTED or REVISE. `run`: the kind of run that it queues, if any."""
     note = _note(note)
-    _settle(ctx, stem)
+    stem = _before(ctx, stem)
     found = _waiting(ctx, stem, ("PROPOSED",))
     key = _idea_of(ctx, found)[1]
     app, idea = found.app, None if found.app else key
     path = ideas.proposal_path(ctx, stem, app)
     drawings = files.safe(ctx.data, f"ideas/wishes/{key}")
     paths: list[Any] = [path, drawings] if status == "REJECTED" else [path]
+    task = {"kind": run, "target": stem} if run else None
     day = _day(ctx)
     said = "Rejected" if status == "REJECTED" else "Asked for changes to"
     with journal.action(ctx, kind, f"{said} {found.title}"[:SHOWN_IN_LABEL], paths, app=app, idea=key,
@@ -668,7 +700,7 @@ def ask_changes(ctx: Context, stem: str, note: str) -> None:
     """Send it back with what should change; a revision run is queued."""
     if not note.strip():
         raise ideas.IdeaError(NO_NOTE)
-    _decide(ctx, stem, "REVISE", note, "changes", {"kind": "revise", "target": stem})
+    _decide(ctx, stem, "REVISE", note, "changes", "revise")
 
 
 # ---- what the next pass carries out -------------------------------------------------------------

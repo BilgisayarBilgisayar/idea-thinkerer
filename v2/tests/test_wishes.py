@@ -267,6 +267,43 @@ class Runs(Base):
         self.assertEqual(task.privacy, "strict")
         self.assertNotIn("b.png", self.spec(task).prompt)
 
+    def test_a_file_without_a_note_is_told_whatever_an_app_is_called(self):
+        """E32: no note is no word; and where a file came from counts as its name does."""
+        apps.save_app(self.ctx, {"name": "none", "title": "None", "kind": "built_here"})
+        files.write_text(self.root / "projects.toml", "[projects.none]\nprivacy = \"strict\"\n")
+        self.attach(PIANO, {"name": "a.png"}, {"name": "b.png", "note": "", "source": "D:\\old\\none\\b.png"})
+        prompt = self.spec(self.tasks()[0]).prompt
+        self.assertIn("- a.png\n", prompt)
+        self.assertNotIn("b.png", prompt)
+
+    def test_a_run_about_a_strict_apps_things_is_a_strict_one(self):
+        """E32: whatever each of the three runs is told of the idea counts, not its line alone; it can still be made."""
+        self.strict()
+        clean, named = {"name": "a.png", "note": "mine"}, {"name": "a.png", "note": "from Night Watch"}
+        seen = {}
+        for settle in (self.guessed, lambda: self.settle(self.tasks()[0], block(OPENS)), None):
+            for entry in (clean, named):
+                self.attach(PIANO, entry)
+                task, = self.tasks()
+                seen[task.phase, entry is named] = task.privacy
+                self.assertTrue(self.spec(task).prompt)
+            self.attach(PIANO, clean)
+            if settle is not None:
+                settle()
+        self.assertEqual(seen, {(phase, said): "strict" if said else "normal"
+                                for phase in ("guess", "lineup", "pretend") for said in (False, True)})
+        w = self.stored()
+        known = wishes.replace(w.points[0], id="n1", state="settled", source="knew", answer={"option": "a"})
+        for what, now in (
+                ("a point", {"points": (*w.points, wishes.replace(known, text="Match Night Watch"))}),
+                ("what the pretend user went by", {"points": (*w.points, wishes.replace(
+                    known, pretend={"option": "a", "sure": False, "from": "as Quiet Lab does"}))}),
+                ("a guess", {"guesses": (*w.guesses[:-1], "- opens as Night Watch does")}),
+                ("a suggestion", {"suggestions": ("use quiet_lab's list",)})):
+            with self.subTest(what):
+                wishes._save(self.ctx, KEY, wishes.replace(w, **now))
+                self.assertEqual(self.tasks()[0].privacy, "strict")
+
     def test_a_run_settled_while_an_answer_ends(self):
         """E77, E33: what the run found is never undone by Take it back on the user's action."""
         self.guessed()

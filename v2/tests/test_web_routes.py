@@ -119,8 +119,15 @@ class HalfApproved(Data):
     def test_one_page_at_every_point(self):
         """U025, S054: while an approval is half done, the idea has its page and the app none, until all is copied into
         the app; from then on it is the other way round, also with the original still there."""
-        put(self.root / "ideas" / "proposals" / "clock.md", f"# Clock\nStatus: PROPOSED\nInbox-line: {LINE}\n")
         put(self.root / "ideas" / "inbox.json", json.dumps({LINE: {"proposal": "clock.md", "at": 1}}))
+        self.at_every_point()
+
+    def test_one_page_at_every_point_without_a_link(self):
+        """U025, S054: so it is when the inbox doesn't say yet which proposal the line became: the app's mark names it."""
+        self.at_every_point()
+
+    def at_every_point(self):
+        put(self.root / "ideas" / "proposals" / "clock.md", f"# Clock\nStatus: PROPOSED\nInbox line: {LINE}\n")
         put(self.root / "ideas" / "attachments" / "clock" / "a.txt")
         before = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
         folder = self.root / "projects" / "clock"

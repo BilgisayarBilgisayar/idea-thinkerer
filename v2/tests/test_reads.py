@@ -105,8 +105,7 @@ class Bed(unittest.TestCase):
         folders = [f for f in (spec.cwd, *spec.add_dirs)
                    if any(str(f).casefold() == top or str(f).casefold().startswith(top + os.sep) for top in tops)]
         work = spec.meta.get("work")
-        commands = "Bash" in spec.tools
-        return replace(spec, deny=reads.run_deny(self.ctx, app, work, commands=commands, folders=folders))
+        return replace(spec, deny=reads.run_deny(self.ctx, app, work, commands=reads.has_commands(spec), folders=folders))
 
     def ok(self, spec: RunSpec) -> None:
         self.assertIsNone(reads.guard(self.ctx, spec))
@@ -415,8 +414,9 @@ class Guard(Bed):
         junction(records / "work" / "w1", self.root / "away")
         spec = self.on(cwd=records)
         self.no(spec, "data")
-        self.ok(replace(spec, deny=[*spec.deny,
-                                    *(f"Read({f}/**)" for f in reads._forms(records / "work" / "w1"))]))
+        closed = [*spec.deny, *(f"Read({f}/**)" for f in reads._forms(records / "work" / "w1"))]
+        self.no(replace(spec, deny=closed), "a link")                                   # what is in it, and not the link itself
+        self.ok(replace(spec, deny=[*closed, f"Read({reads._forms(records / 'work' / 'w1')[0]})"]))
 
     def test_the_programs_own_folders(self):
         """X024: a data file in ideas\\ counts; its own documents and what the user attached don't."""
@@ -711,8 +711,10 @@ class GroupCheck(Bed):
         junction(link, self.yours / "hush")
         spec = self.about(add_dirs=[records])
         self.no(spec, "a link")
-        for place in (link, link.parent):
-            closed = [*spec.deny, *(f"Read({form}/**)" for form in reads._forms(place)[:1])]
+        name, around = reads._forms(link)[0], reads._forms(link.parent)[0]
+        for one in (f"Read({name})", f"Read({name}/**)", "Read(/**)"):          # a link to a file is itself, one to a folder what is in it
+            self.no(replace(spec, deny=[*spec.deny, one]), "a link")
+        for closed in ([*spec.deny, f"Read({name})", f"Read({name}/**)"], [*spec.deny, f"Read({around}/**)"]):
             self.ok(replace(spec, deny=closed))
         shell = self.about(add_dirs=[records], tools=["Read", "Bash"])
         self.no(replace(shell, deny=[*shell.deny, *closed]), "a link")
@@ -744,6 +746,7 @@ class GroupCheck(Bed):
         other = {"player": "gemini"}
         self.ok(self.spec(cwd=ideas_, meta=other))
         for target, fine in ((self.data / "projects" / "hush", False), (self.yours / "demo", False),
+                             (self.data / "state", False), (self.data / "state" / "run", False), (self.data, False),
                              (self.yours, False), (ideas_ / "proposals", True), (self.root / "elsewhere", True)):
             with self.subTest(target.name):
                 junction(link, target)
@@ -757,6 +760,118 @@ class GroupCheck(Bed):
         junction(link, self.ctx.copies / "demo")                                    # to a folder it is given anyway
         self.ok(self.on("demo", cwd=ideas_, add_dirs=[self.ctx.copies / "demo"], meta={**other, "app": "demo"}))
         self.no(self.spec(cwd=ideas_, meta=other), "a link")
+
+    def only(self, *deny: str) -> Path:
+        """hush, strict, with the rules `deny` and no others; its records."""
+        files.write_text(self.data / "projects.toml", "")
+        listed = ", ".join(f'"{rule}"' for rule in deny)
+        self.section("hush", f"path = '{self.yours / 'hush'}'\nprivacy = \"strict\"\nextra_deny = [{listed}]\n")
+        return self.data / "projects" / "hush"
+
+    @unittest.skipUnless(os.name == "nt", "junctions are Windows'")
+    def test_a_link_to_what_the_run_isnt_given(self):
+        """Fix check M4: a link that stays in the records but leads out of the folder the run was given; whether it holds data
+        is asked of what is given only, so nobody looked."""
+        for deny in (["Read(*.mat)"], ["Read(/raw/**)"], []):
+            records = self.only(*deny)
+            self.file(records / "work" / "w1" / "repo" / "data.mat")
+            for given in (self.work(work="w2"), records / "sub"):
+                with self.subTest(given=given.name, deny=deny):
+                    junction(given / "shortcut", records / "work" / "w1" / "repo")
+                    for tools in (["Read"], ["Read", "Bash"]):
+                        spec = self.about(cwd=given, tools=tools)
+                        self.no(spec, "a link")
+                        closed = reads._link_rules(self.ctx, given, reads._links(given, ()), [given], spec.deny)
+                        (self.no if "Bash" in tools else self.ok)(replace(spec, deny=[*spec.deny, *closed]))
+                    os.rmdir(given / "shortcut")
+                    self.ok(self.about(cwd=given))
+
+    @unittest.skipUnless(os.name == "nt", "junctions are Windows'")
+    def test_a_link_counts_by_the_folders_given(self):
+        """Fix check M4: it may lead anywhere in the folder that is given, and in the one around it when that is given too."""
+        records = self.only("Read(/raw/**)")
+        inside, w2 = records / "proposals", self.work(work="w2")
+        junction(w2 / "near", w2 / "notes")
+        self.ok(self.about(cwd=w2))
+        junction(w2 / "far", inside)
+        self.no(self.about(cwd=w2), "a link")
+        self.ok(self.about(cwd=w2, add_dirs=[records]))
+        self.no(self.about(cwd=w2, add_dirs=[inside]), "a link")            # beside it: closed, as a reply closes one to the copy
+        given, deny = reads.reply_reads(self.ctx, "hush")
+        self.ok(self.spec(add_dirs=given, deny=deny, meta={"player": "claude", "app": "hush"}))
+
+    @unittest.skipUnless(os.name == "nt", "junctions are Windows'")
+    def test_a_link_to_a_code_folder_that_is_closed(self):
+        """Fix check NF7: a code folder with a link in it is closed whole, so a link to that folder is another way in."""
+        records = self.only()
+        repo = self.work(work="w1") / "repo"
+        junction(repo / "away", self.root / "outside")
+        junction(records / "attachments" / "shortcut", repo)
+        spec = self.about(add_dirs=[records])
+        closed = [*spec.deny, *(f"Read({form}/**)" for form in reads._forms(repo))]
+        self.no(replace(spec, deny=closed), "a link")
+        name = reads._forms(records / "attachments" / "shortcut")[0]
+        self.ok(replace(spec, deny=[*closed, f"Read({name})", f"Read({name}/**)"]))
+        given, deny = reads.reply_reads(self.ctx, "hush")
+        self.ok(self.spec(add_dirs=given, deny=deny, meta={"player": "claude", "app": "hush"}))
+
+    def test_a_shell_by_its_switch_alone(self):
+        """Fix check M4: another family has its terminal by `shell`, without a tool named Bash; no Read rule holds it."""
+        self.assertEqual([reads.has_commands(self.spec(**more)) for more in
+                          ({}, {"shell": True}, {"tools": ["Read", "Bash"]})], [False, True, True])
+        records = self.data / "projects" / "hush"
+        repo = self.work() / "repo"
+        self.file(repo / "a.csv")
+        closed = [f"Read({form}/**)" for form in reads._forms(repo)]
+        spec = self.about(cwd=records)
+        self.ok(replace(spec, deny=[*spec.deny, *closed]))
+        shell = self.about(cwd=records, shell=True)
+        self.no(replace(shell, deny=[*shell.deny, *closed]), "data")
+        plain = reads.run_deny(self.ctx, "demo", None, commands=False)
+        self.no(self.on("demo", shell=True, deny=plain), "lacks")
+        self.ok(self.on("demo", shell=True))
+
+    def test_the_rules_of_a_work_whose_folder_is_given(self):
+        """Fix check M5: a run that only reads in a work, and doesn't say which, follows that work's rules too."""
+        self.work("demo", "w1", commands=False, internet="none")
+        self.work("demo", "w2")
+        rules.change(self.ctx, "demo", "internet", "open")
+        records = self.data / "projects" / "demo"
+        repo = records / "work" / "w1" / "repo"
+        (repo / "sub").mkdir(parents=True)
+        shell: dict[str, Any] = {"tools": ["Read", "Bash"], "network": {"allowedDomains": ["*"]}}
+        self.ok(self.on("demo", **shell))
+        self.ok(self.on("demo", cwd=records / "work" / "w2", **shell))
+        places = {"cwd": {"cwd": repo}, "deeper": {"cwd": repo / "sub"}, "add_dirs": {"add_dirs": [repo.parent]},
+                  "every work": {"add_dirs": [records / "work"]}, "the records": {"add_dirs": [records]},
+                  "another work": {"cwd": records / "work" / "w2", "add_dirs": [repo], "meta": {
+                      "player": "claude", "app": "demo", "work": "w2"}}}
+        if os.name == "nt":
+            junction(self.data / "state" / "door", repo)
+            places["a link"] = {"add_dirs": [self.data / "state" / "door"]}
+        for name, more in places.items():
+            with self.subTest(name):
+                deny = reads.run_deny(self.ctx, "demo", more.get("meta", {}).get("work"), commands=True,
+                                      folders=[more.get("cwd", self.demo), *more.get("add_dirs", [])])
+                self.no(self.on("demo", **{**shell, **more, "deny": deny}), "commands")
+                self.ok(self.on("demo", **more, deny=deny))                             # it reads, and that is all
+                self.ok(self.on("demo", tools=["Read", "Bash"], shell_allow=phases.AUDIT_SHELL_ALLOW, **more, deny=deny))
+        files.write_json(repo.parent / "rules.json", {"rules": {"internet": "none"}})
+        other = {"player": "gemini", "app": "demo"}
+        sites = {"network": {"allowedDomains": ["api.example.org"]}, "meta": other}
+        self.ok(self.on("demo", **sites))
+        self.no(self.on("demo", cwd=repo, **sites), "every site")
+        self.no(self.on("demo", cwd=repo, **shell), "every site")
+
+    def test_the_apps_own_rules_when_all_of_it_is_given(self):
+        """Fix check M5: a work may have more than its app; a run that is given the whole app has the app's."""
+        self.work("demo", "w1", commands=True)
+        rules.change(self.ctx, "demo", "commands", False)
+        records = self.data / "projects" / "demo"
+        meta = {"player": "claude", "app": "demo", "work": "w1"}
+        self.ok(self.on("demo", cwd=records / "work" / "w1", tools=["Read", "Bash"], meta=meta))
+        for given in (records, records / "work"):
+            self.no(self.on("demo", cwd=records / "work" / "w1", add_dirs=[given], tools=["Read", "Bash"], meta=meta), "commands")
 
     def test_the_programs_talks_and_drawings(self):
         """M6: no data of a strict app where the program keeps them; one of the same kind anywhere else in ideas\\ is."""

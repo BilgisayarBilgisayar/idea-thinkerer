@@ -238,7 +238,8 @@ def _mark_copy(ctx: Context, st: _State) -> None:
 
 def _make_strict(ctx: Context, st: _State, by: str) -> None:
     """Strict on. The first write already keeps Gemini out and the internet closed; the last is the history's word that
-    all of it is done, and until it is there a second press does the whole again."""
+    all of it is done, and until it is there a second press does the whole again. So an old word of that kind, from before
+    the setting was changed by hand, is answered in the history before anything else."""
     if st.spelled is None and st.kept is None:     # no place to write it: the app counts as strict as it is
         runs.stop_live(ctx, st.name, runs.PRIVATE)
         raise rules.RuleError(f"{st.name}'s rules.json can't be read, so it can't be changed. The app counts as strict "
@@ -247,6 +248,9 @@ def _make_strict(ctx: Context, st: _State, by: str) -> None:
     if _open(st.settings):
         values["internet"] = "packages"
     try:                                         # whatever fails, what is running ends: it has the looser rules
+        if st.finished and st.kept is not None:
+            st.kept = _with(ctx, st.kept, st.own, "privacy", "strict", st.settings.get("privacy"), "hand")
+            files.write_json(apps.app_dir(ctx, st.name) / reads.RULES_FILE, st.kept)
         _set(ctx, st, values, by, ends=True, noted=False)
         _mark_copy(ctx, st)
         for folder, kept, own in st.works:

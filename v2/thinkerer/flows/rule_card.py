@@ -325,10 +325,12 @@ def _for_work(ctx: Context, name: str, work: str, lines: Sequence[Line]) -> list
 
 
 def _tightens_back(ctx: Context, name: str, writes: Sequence[Write]) -> bool:
-    """Whether taking the writes back would forbid a run something it may do after them. Asked before they are written."""
+    """Whether taking the writes back would forbid a run something it may do after them. Asked before they are written, so
+    the internet is the one that comes back with them."""
     for where, kind, value in writes:
-        was = _own(ctx, name, where).get(kind) or [] if kind in rules.ADDS else rules.effective(ctx, name, where).values[kind]
-        if rules.takes_away(kind, value, was):
+        now = rules.effective(ctx, name, where)
+        was = _own(ctx, name, where).get(kind) or [] if kind in rules.ADDS else now.values[kind]
+        if rules.takes_away(kind, value, was, internet=rules.one_internet(ctx, name, where, now)):
             return True
     return False
 
@@ -351,7 +353,7 @@ def apply(ctx: Context, app: str, s: Suggestion, *, work: str | None, by: str = 
     paths = [*strict, *(_rules_file(ctx, name, where) for where, _kind, _value in writes)]
     if registered and any(where is None and kind in rules.ENTRY_KINDS for where, kind, _value in writes):
         paths.append(ctx.data / "projects.toml")
-    said = "; ".join(x.text for x in lines)
+    said = "; ".join(x.text for x in s.lines if x.ok or (strict and _strictly(x) and not x.error))
     text = f"Made a rule{f' for {work}' if work else ''}: {said}"
     changed: list[str] = []
     with journal.action(ctx, "rule", f"{name}: {text[:120]}", paths, app=name, loosens_back=bool(strict),

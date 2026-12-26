@@ -374,6 +374,56 @@ class On(Bed):
                     self.assertEqual(self.json(app, "rules.json")["history"][-1]["to"], "strict")
                     self.assertEqual(self.strict(app), [])
 
+    def test_an_old_word_in_the_history_is_no_end(self):
+        """Fix check NF6: it says strict from before the setting was changed by hand, or before the app got its entry in
+        projects.toml. Whichever write fails, the app has no more than before, and the next press does the rest."""
+        def by_hand(app):
+            self.set(app, "privacy", "normal")
+
+        def registered(app):
+            path = self.root / "projects.toml"
+            files.write_text(path, files.read_text(path) + f"[projects.{app}]\n")
+
+        for app, how in (("here", by_hand), ("yours", by_hand), ("here", registered)):
+            for at in range(1, 8):
+                with self.subTest(app=app, how=how.__name__, at=at):
+                    self.setUp()
+                    if app == "here":
+                        (self.ctx.copies / app).mkdir()
+                    self.strict(app)
+                    how(app)
+                    record = self.root / "projects" / app / "app.json"
+                    files.write_json(record, {**files.read_json(record, {}), "refresh_copy": False})
+                    apps_own = {"allow_gemini": True, "internet": "open"}
+                    for key, value in apps_own.items():
+                        if how is registered or app == "yours":
+                            apps.set_project_value(self.ctx, app, key, value)
+                        else:
+                            self.set(app, key, value)
+                    self.work(app, "one", {"internet": "open"})
+                    was, stop = rules.strict_app(self.ctx, app), self.running(app)
+                    try:
+                        with self.failing(at):
+                            self.strict(app)
+                    except OSError:
+                        self.assertFalse(was and not rules.strict_app(self.ctx, app))
+                        if self.settings(app).get("privacy") == "strict":
+                            self.assertEqual((self.settings(app)["allow_gemini"], self.settings(app)["internet"]),
+                                             (False, "packages"))
+                        if stop.is_file():
+                            stop.unlink()
+                        self.assertIn("privacy", self.strict(app))
+                    own = self.settings(app)
+                    self.assertEqual((own["privacy"], own["allow_gemini"], own["internet"]), ("strict", False, "packages"))
+                    self.assertEqual(self.json(app, "work", "one", "rules.json")["rules"], {"internet": "packages"})
+                    self.assertNotIn("base_session", self.json(app, "work", "one", "item.json"))
+                    self.assertIs(self.json(app, "app.json")["refresh_copy"], True)
+                    self.assertTrue(stop.is_file())
+                    self.assertEqual(self.strict(app), [])
+                    said = [entry["to"] for entry in self.json(app, "rules.json")["history"] if entry["rule"] == "privacy"]
+                    self.assertEqual(said[0::len(said) - 1], ["strict", "strict"])
+                    self.assertEqual(said[1], "normal" if how is by_hand else None)
+
     def test_a_stop_that_failed_is_tried_again(self):
         """Group check M7: the history says it is done only when every run was asked to stop."""
         stop = self.running("yours")

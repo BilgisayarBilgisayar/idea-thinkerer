@@ -322,6 +322,89 @@ test("app: an island that moves while the page is on its way stays where it went
   }
 });
 
+/** A page of two tabs that can draw only its own view, with an island and a box: `asked` holds what was sent for. */
+async function twoTabs(): Promise<World & { asked: string[]; views: "come" | "fail" | "are gone" | "are silent" }> {
+  const activity: Page<{ parts: string[] }> = { ...withPlace.activity, draw: (v) => [el("p", null, "Parts " + v.parts.join()), el("div", { island: "map" }),
+    el("form", { act: { action: "note", target: "", fields: {} } }, el("textarea", { name: "text" }))] };
+  const w = await open("/apps", { activity }) as World & { asked: string[]; views: "come" | "fail" | "are gone" | "are silent" };
+  w.asked = [];
+  w.views = "come";
+  w.reply = (at) => {
+    w.asked.push(at.pathname + at.search);
+    const acted = at.pathname === "/api/act";
+    if (at.pathname === "/api/live" || (!acted && w.views === "come" && at.pathname !== "/api/view/activity")) return null;
+    if (!acted && w.views === "are silent") throw new TypeError("no network");
+    if (!acted && w.views !== "come") return [w.views === "fail" ? 500 : 404, { error: "Words why not.", why: "failed" }];
+    const parts = acted || at.searchParams.get("tab") === "map" ? ["a", "b"] : ["log"];
+    return [200, { page: "activity", view: { parts }, side: null, live: w.live, theme: "day", token: "t1", notice: null, go: null }];
+  };
+  await w.app.go("/activity?tab=map");
+  return w;
+}
+
+test("app: you go on with an island while another page is on its way: you stay, and what you typed too", async () => {
+  for (const to of ["/apps", "/app/Piano", "/activity?tab=log"]) {
+    for (const how of ["Back", "a link"]) {
+      for (const views of ["come", "fail", "are gone", "are silent"] as const) {
+        for (const moves of [["a"], ["a", "b"]]) {
+          const what = `${how} to ${to}, ${moves.length} moves, the views ${views}`;
+          const w = await twoTabs();
+          box(w).value = "words";
+          const held = gate();
+          w.hold = (u) => (u.startsWith("/api/view/") ? held.wait : null);
+          if (how === "Back") {
+            w.url = to;
+            await w.back();
+          } else void w.app.go(to);
+          w.views = views;
+          for (const part of moves) w.app.moved(`/activity?tab=map&part=${part}`);
+          const at = w.url;
+          held.free();
+          await settle();
+          const now = (): unknown[] => [byTag(w.page, "p")[0]?.textContent, box(w)?.value, w.url];
+          const stays = ["Parts a,b", "words", `/activity?tab=map&part=${moves.at(-1)}`];
+          assert.deepEqual([now(), at], [stays, stays[2]], what);
+          w.asked = [];
+          w.hold = null;
+          await w.tick();
+          await w.app.act("look", "", {});
+          assert.deepEqual([w.asked, w.posts.at(-1)?.["at"]], [["/api/live", "/api/act"], at], what);
+          w.views = "come";
+          w.live = "2";
+          await w.tick();
+          assert.deepEqual([now(), w.asked.at(-1)], [stays, "/api/view" + at], `${what}: a newer version comes`);
+          w.url = to;
+          await w.back();
+          assert.equal(w.page.textContent.includes("Parts a,b"), false, `${what}: and Back still goes there`);
+          assert.equal(w.asked.at(-1), to.startsWith("/app/") ? "/api/view/app?name=Piano" : "/api/view" + to);
+        }
+      }
+    }
+  }
+});
+
+test("app: a move under the address of another tab, as the map makes one after Back, leads to that tab", async () => {
+  const w = await twoTabs();
+  w.url = "/activity?tab=log";
+  w.views = "are silent";
+  await w.back();                                                // no connection: the map is still there
+  w.app.moved("/activity?tab=log&part=a");
+  await settle();
+  assert.deepEqual([w.url, byTag(w.page, "p")[0]?.textContent], ["/activity?tab=log", "Parts a,b"]);
+  w.views = "come";
+  await w.tick();
+  assert.equal(byTag(w.page, "p")[0]?.textContent, "Parts log");
+  await w.app.go("/activity?tab=map");
+  const held = gate();
+  w.hold = (u) => (u.startsWith("/api/view/") ? held.wait : null);
+  w.url = "/activity?tab=log";
+  await w.back();
+  w.app.moved("/activity?tab=log&part=a");
+  held.free();
+  await settle();
+  assert.deepEqual([w.url, byTag(w.page, "p")[0]?.textContent], ["/activity?tab=log&part=a", "Parts log"]);
+});
+
 test("app: saved while the page is on its way, the box never shows the words from before", async () => {
   const w = await withIsland();
   const seen = (): string[] => [w.notice.textContent, box(w).value];
