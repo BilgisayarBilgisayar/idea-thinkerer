@@ -41,6 +41,8 @@ The "Rules for every step" of `G1-brief.md` to `G4-brief.md` hold unchanged. In 
   depends on one, the report says so under Doubts.
 - **An app is read through its copy and its records, never in the user's folder.** `rules.reply_reads(ctx, app)` gives the folders and the deny rules. When it raises
   `RulesUnreadable`, no run on that app starts.
+- **A module that isn't a flow** gets its line in `registry.NOT_FLOWS`, and its name in the list that `test_the_folder` in `test_registry.py` compares.
+- **All ten acceptance test files pass together** on a throwaway version (RECIPE 20.5, 2026-12-26), and every test in them fails on empty modules. What that trial found is in this brief already.
 
 ---
 
@@ -482,12 +484,12 @@ def describe(kind: str, eff: Effective) -> str;  def summary(eff: Effective, com
 def commands_rule(ctx: Context, eff: Effective, workdir: str, build: str = "") -> str
 def exec_rules(ctx: Context, eff: Effective, commands: str | None = None, name: str = "rules_exec.md") -> str
 # store\apps.py
-def settings_of(ctx: Context, name: str) -> dict[str, Any]    # the app's own settings, wherever they are kept
+def settings_of(ctx: Context, name: str, projects: dict[str, Any] | None = None) -> dict[str, Any]    # the app's own settings, wherever they are kept
 ```
 
 1. **Two places, one format.** The app's rules and a work's rules are both `{"rules": {...}, "history": [...]}`: `projects\<app>\rules.json` and `projects\<app>\work\<work>\rules.json`. One exception, v1's: for an app with an entry in `projects.toml`, the keys `privacy`,
    `commands`, `internet`, `sites`, `tools`, `allow_gemini` (and later `mad_scientist`) stand **there** (`apps.set_project_value`), and `rules.json` keeps their history and the words. An app without an entry has them all in its `rules.json`. `settings_of` hides the difference;
-   `engine\queue.py`'s `_project` and `rules._section` use it. (SPEC 8.2 put an app's switches into its current work's `rules.json`; the next piece of work would then have started without them. SPEC is changed with this brief.)
+   `engine\queue.py`'s `_project` (which gives it `ctx.projects`) and `rules._section` use it. A key in the wrong one of the two is ignored, but `privacy: strict` counts wherever it stands. (SPEC 8.2 put an app's switches into its current work's `rules.json`; the next piece of work would then have started without them. SPEC is changed with this brief.)
 2. **Layers:** the defaults, the app's, the work's; the later one wins where it says something of the right shape (v1's `sane`). Two kinds only add up, and a work can't take away from the app: `never_read` and `words`. `never_read` for the whole app may be set in `rules.json` for an app **without** a
    folder; with one it is refused, as in v1 (X034's words).
 3. **The internet is `packages` by default** (E58), so X001's and X041's cases change in that one point, and so does the word "default" in `INTERNET_WORDS`. `open` is only ever the user's: a setting in one of the two places. `network(eff, extra)` adds `extra` when the internet is `packages`.
@@ -496,6 +498,7 @@ def settings_of(ctx: Context, name: str) -> dict[str, Any]    # the app's own se
 5. **`words`** is a rule in the user's own words ("Always write the tests with pytest."): one line, 300 characters at most, 30 of them. `exec_rules` ends with `## The user's rules for this app` and one bullet for each, for every run that gets rules, in the order they were made. A heading, a line break
    or `{{` in one is refused. It gives nothing: the rules above it say so (`They never loosen a rule above.`).
 6. `change` for the app and `change` for a work validate first, write nothing when refused, and keep the last 100 entries of history. Each is one read-modify-write under `ctx.lock("rules-<app>")`. They don't open a journal action: the web action does (step 65), and the switches of step 40 do.
+   Making an app strict is more than this setting (step 40, item 4), so only `privacy.py` calls `change` with `privacy`; the card and the page's form hand that line to it. `reset` of a strict `privacy` is refused with the sentence of item 4.
 7. The prompt files `commands.md`, `rules_exec.md` and `rules_request.md` say "lab" nowhere; if one does, change that word only.
 
 **Silent questions:** *A `rules.json` that is there but broken?* `effective` raises `RulesUnreadable`, and no run of that app starts: v1 counted it as "no changes" (S001), which would drop a strict rule. A value of the wrong shape inside a file that can be read is ignored, except `privacy` and `never_read`: those raise.
@@ -517,18 +520,20 @@ Read: SPEC 5.6 and 13; `flows\rules.py` 57–400; `engine\patterns.py`; v1 `runn
 
 ```python
 PUBLISH_DENY: tuple[str, ...]                                  # v1's
-def run_deny(ctx: Context, app: str, work: str | None, *, commands: bool) -> list[str]      # every deny rule of a run on this work
+def run_deny(ctx: Context, app: str, work: str | None, *, commands: bool, folders: Sequence[Path] | None = None) -> list[str]      # every deny rule of a run on this work
 def data_in(ctx: Context, app: str, folder: Path) -> list[str]        # a strict app's data files in a folder the run gets, 20 names at most
 def guard(ctx: Context, spec: RunSpec) -> str | None          # why this run may not start, in one sentence, or None
 ```
 
-1. **One function gives a run its deny rules:** `run_deny` is the app's own rules as they are and anchored to the folders of the run, the `never_read` of the app and of this work, and with commands v1's publishing commands. `reply_reads` uses the same parts, so a reply and a build step can't differ in what is denied.
+1. **One function gives a run its deny rules:** `run_deny` is the app's own rules as they are and anchored to the folders of the run (`folders`; without it the app's copy, and the work's folder with its `app\` and `repo\`), the `never_read` of the app (its `rules.json`: step 38) and of this work, and with commands v1's publishing commands. `reply_reads` uses the same parts, so a reply and a build step can't differ in what is denied.
 2. **`guard` is the last look before any run on an app**: the settle and the spec of a flow can be wrong, so it looks at the finished `RunSpec`. Which apps a run is about it reads from the folders themselves (`copies\<app>`, `projects\<app>`) and from `meta["app"]`. It says no when:
-   - the app is strict, and `cwd`, a folder of `add_dirs`, or a file named in `writable` holds or is a data file by the app's rules (`holds_data`; a folder that can't be walked, or holds a link, counts);
+   - the app is strict, and `cwd`, a folder of `add_dirs`, or a file named in `writable` holds or is a data file by the app's rules (`holds_data`; a folder that can't be walked, or holds a link, counts). The app's records (`projects\<app>\`) count by their code folders only: `work\*\app\`, `work\*\repo\`, `work\requests\`,
+     and one of these that `deny` closes whole is fine, as `reply_reads` does it. What the user attached is denied by name and stops no run;
    - a folder of the run is the user's own folder of a registered app (`_claude` apart), or lies in it or above it;
-   - the spec's `deny` lacks a rule that `run_deny` gives;
+   - the spec's `deny` lacks a rule that `run_deny` gives for the folders the spec has (commands: when `Bash` is one of its tools);
    - the app is strict and the player isn't Claude, without `allow_gemini` (or, for a check, `gemini_checks`: step 40).
-   It is one of `Hooks.env_checks` (E48: `(ctx, spec) -> str | None`, which the pass asks before every run and whose no isn't a try), put there by `registry.hooks`; `reply._run_claude` asks the same list. The player is `spec.meta["player"]`. A refusal names the app and the reason, never a file.
+   It is one of `Hooks.env_checks` (E48: `(ctx, spec) -> str | None`, which the pass asks before every run and whose no isn't a try), put there by `registry.hooks`; `reply._run_claude` asks the same list, that of the `hooks` given to `reply.run`, which hands them on. Without any, `run` now takes `registry.hooks()`, not empty ones: a reply that nobody gave checks would start without them.
+   A no there is a reply that failed (`_fail`), before Claude is started. The player is `spec.meta["player"]`. A refusal names the app and the reason, never a file.
 3. **`data_in` names files only on the user's page**, never in a log, a prompt or a notification.
 4. What a run with a terminal needs on top (files moved away, `state\stash\`) is step 45's, and the copy check with its page is step 55's: both call `data_in`.
 
@@ -538,7 +543,7 @@ def guard(ctx: Context, spec: RunSpec) -> str | None          # why this run may
 
 - for each kind of run there is so far (propose, revise, guess, reply, suggestion, taste, learn) the real spec is made on a strict fixture app, and neither its folders nor its prompt lead to the app's data file (its content is a word that is searched for);
 - `guard` says no to each of the four, one at a time, and yes to the spec the flow really makes;
-- `reply_reads`' tests pass unchanged through both names.
+- `reply_reads`' tests pass through both names. Two lines of `test_reply.py` change with the move: the `mock.patch.object(rules, "FEW_RULES", 10)` in `test_a_folder_full_of_links_is_denied_whole` and `test_a_copy_full_of_links` patch `reads` instead.
 
 ---
 
@@ -557,16 +562,18 @@ SWITCHES = ("strict", "allow_gemini", "gemini_checks")
 class Asked:  loosens: bool; says: list[str]; h: str           # what changes, in the user's words, and a hash of the state it was read from
 def asked(ctx: Context, app: str, switch: str, on: bool) -> Asked
 def set_switch(ctx: Context, app: str, switch: str, on: bool, *, confirmed: bool = False, h: str | None = None) -> list[str]
-def checks_allowed(settings: Mapping[str, Any], privacy: str) -> bool
 class NeedsYes(Exception); class Busy(Exception); class Stale(Exception)
+# engine\queue.py, beside gemini_allowed (the engine imports no flow)
+def checks_allowed(settings: Mapping[str, Any] | None, privacy: str) -> bool
 ```
 
 1. **A rule from a message** (E31). `reply.md` says how to write the line: one of v1's lines when it is about what the runs may do (`internet: none`, `sites: add api.example.org`, `never_read: add *.csv`), else the user's rule in their words. `parse_line` reads the first kind; anything else is `words`. "This app never uses the internet." is
    about the app itself, so it stays in words, and every run follows it. `settle` keeps the line in the entry as before.
-2. **Make this a rule** is for the whole app (`apply(..., work=None)`), one journal action. The reply's own entry isn't changed: a new entry (`you`, `decision`, "Made a rule: …", `ref` the reply's seq) says it, and the page shows the button only while no such entry is there. Take it back takes the rule out.
-3. **A suggestion only tightens or asks.** Every line is checked as in v1, in order. `privacy: normal` is never applied from here (X029's last case changes: it is refused with the sentence of step 38). A line that loosens in another way (a site more, commands on) shows its risk in the program's words, and is applied by the user's press.
+2. **Make this a rule** is for the whole app (`apply(..., work=None)`), one journal action. The reply's own entry isn't changed: a new entry (`you`, `decision`, "Made a rule: …", `rule_of` the reply's seq) says it, and the page shows the button only while no such entry is there. (Not `ref`, which is a file's path, and not
+   `in_reply_to`: taking the message back would take that entry with it while the rule stays.) Take it back takes the rule out.
+3. **A suggestion only tightens or asks.** Every line is checked as in v1, in order. `privacy: normal` is never applied from here (X029's last case changes: it is refused with the sentence of step 38). `privacy: strict` is the whole switch of item 4, for the whole app, whichever button was pressed. A line that loosens in another way (a site more, commands on) shows its risk in the program's words, and is applied by the user's press.
    A rule in words that reads like a loosening ("Gemini may read this app") changes no switch: it is words, and `exec_rules` says what those can't do.
-4. **The switches.** `strict` on: `privacy = "strict"`, `allow_gemini` and `mad_scientist` off, an open internet becomes `packages` for the app and in every work's file, `base_session` out of every `item.json` (X054), and `refresh_copy: true` in `app.json` when the app has a copy. At once, no question.
+4. **The switches.** `strict` on: `privacy = "strict"`, `allow_gemini`, `gemini_checks` and `mad_scientist` off (a yes given before doesn't count again; `"never"` stays), an open internet becomes `packages` for the app and in every work's file, `base_session` out of every `item.json` (X054), and `refresh_copy: true` in `app.json` when the app has a copy. At once, no question.
    **Strict off:** `privacy = "normal"` for the app and out of every work's file; `refresh_copy: true`. `allow_gemini` and `gemini_checks` on: that key. These three need `confirmed=True` and the `h` that `asked` gave: without the first `NeedsYes`, with another `h` `Stale`.
    Turning `allow_gemini` or `gemini_checks` off is tightening.
 5. **While a run is going on that app** (the pass's lock names it, or a reply's lane file: `lanes`, `state.lock_holder`) loosening is refused (`Busy`, the page's 409). Tightening is **not** refused: it is written at once, and the run that is going is stopped through its gate, since it started with the looser rules. (SPEC 8.2 says 409 for both; making something
@@ -574,11 +581,11 @@ class NeedsYes(Exception); class Busy(Exception); class Stale(Exception)
 6. **`refresh_copy`** means: no run on this app before step 55's refresh has cleared it. `guard` (step 39) says no meanwhile: "The app's copy is being made again under its new privacy." Until step 55 exists, nothing clears it, and no app of the user's is in v2's data.
 7. **Checks of a strict app** (E41): `checks_allowed` is true for a normal app; for a strict one it is `settings["gemini_checks"] is True`. `queue._assign_check` and `_assign_final_check` ask it instead of `gemini_allowed`; building still asks `gemini_allowed`. A new app that is approved strict gets `gemini_checks = true` (its guide book says so: step 43); a registered one has no key, so off.
    `gemini_checks = "never"` is for an app under a rule about the code itself: `checks_allowed` is false, the skip's reason is "a rule about this app's code keeps the other family out", and `set_switch` refuses to turn it on; only the text in `projects.toml` does.
-8. **Take it back** of a switch: tightening can be taken back only through the confirmation, so the action is journalled with `loosens_back: true` and `take_back` refuses it with "Use the switch on About: it says what changes." Loosening can be taken back at once.
+8. **Take it back** of a switch: tightening can be taken back only through the confirmation, so the action is journalled with `loosens_back: true` (a new field of `journal.Action`, false when missing) and `take_back` refuses it with "Use the switch on About: it says what changes." Loosening can be taken back at once.
 9. Each switch writes one timeline entry (`you`, `decision`) in plain words and one entry in the rules' history. A strict app's entry isn't sent to any other app.
 
 **Silent questions:** *From the phone?* The function has no such caller, and `SWITCHES` isn't among the phone's actions (E35). *Strict on, twice?* The second changes nothing and writes nothing. *`projects.toml` can't be read?* Every app is strict and no switch works. *An error halfway?* The order is: the setting that is
-stricter first, the looser one last; so a half-done change is on the strict side. *The rule names another app?* It is words for this app only.
+stricter first, the looser one last; so a half-done change is on the strict side. Strict off when only a work's file held it: the app's own setting becomes strict first, then the works let go, and the app's setting goes last. *The rule names another app?* It is words for this app only.
 
 ### Tests of step 40
 
@@ -607,4 +614,8 @@ What SPEC and the recipe left open, or what this brief changes in them. Please l
 11. **Notes from other AIs:** folders with a strict app's name anywhere in their name are never opened, and nothing is collected when `autoMemoryDirectory` is set. Both lose some notes that would have been fine.
 12. **The guesses, the pretend user and the line-up have no tools.** What they know is in the prompt.
 13. **Ideas that wait for the user's answers count towards `max_open_proposals`,** so v2 never asks about more ideas than it would have written up.
+14. **Turning Strict on also takes back an earlier yes to `gemini_checks`** (SPEC 8.2 named only `allow_gemini`). A yes given to one strict time doesn't count for the next one.
+15. **`privacy: strict` in a message's rule or a card is the whole Strict switch,** not only that one setting, so it can't leave Gemini on or the copy as it was.
+16. **What the user attached doesn't stop a strict app's runs.** `guard` looks for data in the code folders; an attachment that the rules mark as data is denied by name, as `reply_reads` does it now.
+17. **Without `hooks`, a reply takes the registry's** (`reply.run`), so there is no way to start one without the last look.
 

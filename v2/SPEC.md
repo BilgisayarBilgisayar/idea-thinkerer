@@ -1056,7 +1056,7 @@ approved proposal is not shown again: the work it started is.
 
 **Privacy and Gemini (E36).** About shows "Strict" on or off and, while strict, "Let Gemini work
 on it too". Making it stricter applies at once: turning Strict on clamps open internet to `packages`
-(X007, X022), turns `allow_gemini` off, turns `mad_scientist` off and stops any open Mad Scientist
+(X007, X022), turns `allow_gemini` and `gemini_checks` off (but for `"never"`), turns `mad_scientist` off and stops any open Mad Scientist
 trial on that app (5.13), and drops any saved `base_session` on active work (X054).
 Making it looser shows a confirmation that names what changes ("Gemini will read this app's plans
 and code", "data files come back into the app's copy") and requires server-verified confirmation
@@ -1557,5 +1557,5 @@ side stays Python's standard library only.
 - 3.5, 4.4, 8.2: an app's own rules have a file, `projects\<name>\rules.json`. The switches of an app without a folder stood in its current work's
   `rules.json`, so its next piece of work would have started without them. Rules in the user's own words are kept there too (5.6's "always write
   tests in pytest" had no place).
-- 8.2: making an app stricter never waits for a run that is going, and stops it. Only loosening is refused meanwhile.
+- 8.2: making an app stricter never waits for a run that is going, and stops it. Only loosening is refused meanwhile. Turning Strict on turns `gemini_checks` off too.
 - 5.14: the drawings of open points come with step 53 and the pretend user's final check with step 48, where what they need is built.
