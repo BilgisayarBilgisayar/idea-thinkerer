@@ -4,12 +4,13 @@ import support  # noqa: F401
 
 import json
 import unittest
+from unittest import mock
 
 from thinkerer import config
 from thinkerer.context import Context
 from thinkerer.engine import claude, phases
 from thinkerer.engine.phases import RunResult
-from thinkerer.flows import pictures, proposal, registry, rules
+from thinkerer.flows import needs, pictures, proposal, registry, rules
 from thinkerer.store import apps, files, ideas, runs
 
 NOW = support.NOW
@@ -267,6 +268,127 @@ class Settling(Base):
             fn(self.ctx)
         self.assertTrue((self.root / "ideas" / "attachments" / "a-piano-practice-app" / "a.txt").exists())
         self.assertEqual(len(support.git("log", "--format=%s", cwd=self.root / "ideas").stdout.splitlines()), 1)
+
+
+class OnlyTheUserDecides(Base):
+    def decisions(self):
+        return [(d["from"], d["to"]) for d in ideas.load_decisions(self.ctx)]
+
+    def upkeep(self):
+        for fn in registry.hooks().upkeep:
+            fn(self.ctx)
+
+    def test_a_status_a_lost_run_wrote_is_not_the_users(self):
+        """I008: the upkeep links what a run left, sets it to PROPOSED first, and records no decision."""
+        for status in ("APPROVED", "REJECTED", ""):
+            with self.subTest(status):
+                path = self.root / "ideas" / "proposals" / "a.md"
+                files.write_bytes(path, text(PIANO, status=status).replace("\n", "\r\n").encode("utf-8"))
+                for name in (self.ctx.state / "proposals.json", self.root / "ideas" / "inbox.json"):
+                    name.unlink(missing_ok=True)
+                self.upkeep()
+                self.assertIn(b"Status: PROPOSED\r\n", path.read_bytes())
+                self.assertEqual(ideas.load_seen(self.ctx)["a.md"]["status"], "PROPOSED")
+                self.assertIn(PIANO, ideas.links(self.ctx))
+                self.assertEqual(self.decisions(), [])
+
+    def test_a_settled_run_that_wrote_a_status(self):
+        """I008: it fails with v1's note and no link; after one upkeep the proposal waits for the user, undecided."""
+        task, = self.tasks()
+        path = self.written(task, status="APPROVED")
+        files.write_text(path, text(TUNER, status="APPROVED"))
+        got = self.settle(task)
+        self.assertEqual((got.ok, got.note), (False, "the proposal's status is APPROVED, not PROPOSED"))
+        self.assertEqual(ideas.links(self.ctx), {})
+        self.assertEqual(ideas.load_seen(self.ctx)[path.name]["status"], "PROPOSED")
+        self.upkeep()
+        self.assertEqual(ideas.links(self.ctx)[PIANO]["proposal"], path.name)
+        self.assertEqual(ideas.find_proposal(self.ctx, path.stem).status, "PROPOSED")
+        thing, = proposal.FLOW.things(self.ctx)
+        self.assertEqual(proposal.FLOW.stage(self.ctx, thing).waits_for, "user")
+        self.assertEqual(self.decisions(), [])
+
+    def test_an_answer_is_never_overwritten(self):
+        """I008: with inbox.json gone, a proposal that was seen is linked as it is, and nothing is decided twice."""
+        folder = self.root / "ideas" / "proposals"
+        for name, line in (("a.md", PIANO), ("b.md", TUNER)):
+            files.write_text(folder / name, text(line))
+        self.upkeep()
+        files.write_text(folder / "a.md", text(PIANO, status="APPROVED"))
+        files.write_text(folder / "b.md", text(TUNER, status="REJECTED"))
+        self.upkeep()
+        (self.root / "ideas" / "inbox.json").unlink()
+        self.upkeep()
+        self.assertEqual([p.status for p in ideas.load_proposals(self.ctx)], ["APPROVED", "REJECTED"])
+        self.assertEqual(set(ideas.links(self.ctx)), {PIANO, TUNER})
+        self.assertEqual(self.decisions(), [("PROPOSED", "APPROVED"), ("PROPOSED", "REJECTED")])
+
+    def test_an_answer_before_the_next_pass(self):
+        """I008: a settled proposal is seen as PROPOSED at once, so the answer counts."""
+        task, = self.tasks()
+        path = self.written(task)
+        self.assertTrue(self.settle(task).ok)
+        files.write_text(path, text(PIANO, status="APPROVED"))
+        self.upkeep()
+        self.assertEqual(self.decisions(), [("PROPOSED", "APPROVED")])
+        self.assertEqual(ideas.find_proposal(self.ctx, "a-piano-practice-app").status, "APPROVED")
+
+    def test_which_changes_are_decisions(self):
+        """I008: from PROPOSED, REJECTED or APPROVED; not a first sight, not from REVISE."""
+        path = self.root / "ideas" / "proposals" / "a.md"
+        for status, expected in (("APPROVED", 0), ("REJECTED", 1), ("APPROVED", 2), ("REVISE", 3),
+                                 ("REJECTED", 3), ("APPROVED", 4)):
+            files.write_text(path, text("x", status=status))
+            proposal.note_decisions(self.ctx)
+            self.assertEqual(len(self.decisions()), expected, status)
+            self.assertEqual(ideas.load_seen(self.ctx)["a.md"]["status"], status)
+
+    def test_a_wrong_inbox_line_is_set_right(self):
+        """I009: the settled file names the task's line, in the template's form; the run's other lines stay."""
+        task, = self.tasks()
+        path = self.written(task)
+        files.write_text(path, text(TUNER))
+        self.assertTrue(self.settle(task).ok)
+        self.assertIn(f'Inbox line: "{PIANO}"\n', path.read_text(encoding="utf-8"))
+        self.assertEqual(self.tasks()[0].data["line"], TUNER)
+
+    def test_attachments_move_before_the_link(self):
+        """I002: a crash at the link leaves no link, and the next upkeep completes it."""
+        folder = self.root / "ideas" / "attachments" / ideas.idea_key(PIANO)
+        folder.mkdir(parents=True)
+        (folder / "a.txt").write_text("a", encoding="utf-8")
+        files.write_json(folder / "index.json", [{"name": "a.txt", "kind": "file", "note": "", "added": NOW}])
+        moved = self.root / "ideas" / "attachments" / "a-piano-practice-app" / "a.txt"
+        task, = self.tasks()
+        self.written(task)
+        for call in (lambda: self.settle(task), lambda: proposal.link_found(self.ctx)):
+            with mock.patch.object(ideas, "link", side_effect=OSError("crash")), self.assertRaises(OSError):
+                call()
+            self.assertTrue(moved.exists())
+            self.assertEqual(ideas.links(self.ctx), {})
+        self.assertEqual(proposal.link_found(self.ctx), 1)
+
+    def test_broken_records_are_kept(self):
+        """I008: an unreadable decisions.json or proposals.json is set aside, never written over."""
+        self.ctx.state.mkdir(parents=True, exist_ok=True)
+        for name in ("decisions.json", "proposals.json"):
+            (self.ctx.state / name).write_text("{", encoding="utf-8")
+        ideas.add_decisions(self.ctx, [{"proposal": "a.md"}])
+        ideas.save_seen(self.ctx, {})
+        for name in ("decisions.json", "proposals.json"):
+            kept, = self.ctx.state.glob(f"{name}.broken-*")
+            self.assertEqual(kept.read_text(encoding="utf-8"), "{")
+        self.assertEqual(len(ideas.load_decisions(self.ctx)), 1)
+
+    def test_an_idea_that_names_a_strict_app_stays_out_of_notifications(self):
+        """E32: the notification of such a new-app proposal says only that an idea asks something."""
+        self.app("quiet", privacy="strict")
+        files.write_text(self.root / "ideas" / "proposals" / "a.md", text("Read `quiet`", title="Secret thing"))
+        files.write_text(self.root / "ideas" / "proposals" / "b.md", text("Read more", title="Open thing"))
+        told = {w.title: w.text for w in needs.for_notify(self.ctx, [proposal.FLOW])}
+        self.assertEqual(told["An idea"], needs.STRICT_TEXT)
+        self.assertIn("Open thing", told["Open thing"])
+        self.assertNotIn("Secret", str(told))
 
 
 class Stages(Base):

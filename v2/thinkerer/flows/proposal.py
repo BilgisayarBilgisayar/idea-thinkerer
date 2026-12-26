@@ -3,8 +3,9 @@ user. v1's `plan_tasks` (its propose part), `run_proposal_task` and `decisions_b
 
 A proposal for a new app is written into `ideas\\proposals\\`; a line marked (project `name`) gives one in that app's own
 `proposals\\`. An app named in the text is read through its records and its copy, never the user's folder. Asking for the
-tasks writes nothing (a dry run and the page's queue ask too); the upkeep notices the user's decisions and links a
-proposal whose run ended before its link. While `inbox.json` can't be read, nothing is proposed or linked: every idea
+tasks writes nothing (a dry run and the page's queue ask too); the upkeep links a proposal whose run ended before its
+link, and then notices the user's decisions. A run never decides: only a change seen to begin at a proposal that waited
+for the user, or that they had decided, is theirs. While `inbox.json` can't be read, nothing is proposed or linked: every idea
 would be written up again.
 """
 from __future__ import annotations
@@ -43,6 +44,7 @@ STAGES: Mapping[str, StageKind] = {
     "app": StageKind("app"),
     "done": StageKind("done"),
 }
+DECIDED_FROM = ("PROPOSED", "REJECTED", "APPROVED")     # not a first sight (I008), not from REVISE (a run writes it)
 _MARK = re.compile(r"\(project `([^`]+)`\)", re.IGNORECASE)
 
 
@@ -61,9 +63,11 @@ def app_of(ctx: Context, line: str) -> str | None:
 
 
 def note_decisions(ctx: Context) -> int:
-    """Upkeep: each change of a proposal's status by the user is one entry in state\\decisions.json; how many are new."""
+    """Upkeep: each change of a proposal's status by the user is one entry in state\\decisions.json; how many are new.
+    Every status is noted as seen; only a change from one of `DECIDED_FROM` is a decision."""
     seen = ideas.load_seen(ctx)
     now_seen, new = ideas.detect_decisions(ideas.load_proposals(ctx), seen, ctx.clock())
+    new = [d for d in new if d["from"] in DECIDED_FROM]
     ideas.add_decisions(ctx, new)                   # first: a crash between the two repeats one, and loses none
     if now_seen != seen:
         ideas.save_seen(ctx, now_seen)
@@ -73,6 +77,24 @@ def note_decisions(ctx: Context) -> int:
 def _line_of(line: str) -> str:
     """A line as a proposal's `Inbox line` field gives it back (its quotes stripped)."""
     return line.strip('"')
+
+
+def _see_waiting(ctx: Context, name: str) -> None:
+    """Note the proposal as seen waiting, so an answer given before the next pass is still a change from PROPOSED."""
+    seen = ideas.load_seen(ctx)
+    entry = seen.get(name)
+    if not (isinstance(entry, dict) and entry.get("status") == "PROPOSED"):
+        seen[name] = {"status": "PROPOSED", "since": ctx.clock()}
+        ideas.save_seen(ctx, seen)
+
+
+def _rewrite(ctx: Context, path: Path, change: Callable[[str], str]) -> None:
+    """`change` the proposal's text in the file's own style, under its lock; nothing is written when it is the same."""
+    with ctx.lock(f"proposal-{path.stem}"):
+        text, newline = files.read_doc(path)
+        changed = change(text)
+        if changed != text:
+            files.write_doc(path, changed, newline)
 
 
 def _move_attachments(ctx: Context, line: str, stem: str) -> None:
@@ -86,8 +108,7 @@ def _move_attachments(ctx: Context, line: str, stem: str) -> None:
 
 def _save_history(ctx: Context, message: str, written: Sequence[tuple[str | None, Path]]) -> None:
     """One commit per repository touched: `written` is (app or None, proposal file), and inbox.json and learned.md."""
-    own: list[Path | str] = [ctx.ideas / "inbox.json"]
-    own += [path for path in (ideas.learned_path(ctx),) if path.exists()]
+    own: list[Path | str] = [path for path in (ctx.ideas / "inbox.json", ideas.learned_path(ctx)) if path.exists()]
     own += [path for app, path in written if app is None]
     history.commit(ctx, "ideas", message, own)
     if theirs := [path for app, path in written if app is not None]:
@@ -96,7 +117,8 @@ def _save_history(ctx: Context, message: str, written: Sequence[tuple[str | None
 
 def link_found(ctx: Context) -> int:
     """Upkeep: link each proposal whose `Inbox line` is in the inbox without a link (a run ended between the file and
-    the link); how many."""
+    the link); how many. One that was never noted as seen is a lost run's: the user hasn't seen it, so whatever status
+    the run left, it is set to PROPOSED. Any other is linked as it is: its status may be the user's answer."""
     if ideas.links_problem(ctx):
         return 0
     linked = ideas.links(ctx)
@@ -106,9 +128,19 @@ def link_found(ctx: Context) -> int:
         line = free.pop(p.inbox_line, None) if p.inbox_line else None
         if line is None:
             continue
+        path = ideas.proposal_path(ctx, p.stem, p.app)
+        if p.name not in ideas.load_seen(ctx):
+            if p.status != "PROPOSED":
+                ctx.log.warning("the proposal %s was left with status %s; set to PROPOSED", p.name, p.status)
+                try:
+                    _rewrite(ctx, path, lambda text: ideas.set_field(text, "Status", "PROPOSED"))
+                except (OSError, ValueError, files.Locked) as err:      # unlinked, so the next pass tries again
+                    ctx.log.warning("%s could not be rewritten (%s)", p.name, type(err).__name__)
+                    continue
+            _see_waiting(ctx, p.name)
+        _move_attachments(ctx, line, p.stem)            # before the link: a crash between leaves it to be done again
         ideas.link(ctx, line, proposal=p.name, app=p.app)
-        _move_attachments(ctx, line, p.stem)
-        written.append((p.app, ideas.proposal_path(ctx, p.stem, p.app)))
+        written.append((p.app, path))
     if written:
         _save_history(ctx, "Link proposals to their ideas", written)
     return len(written)
@@ -259,19 +291,34 @@ def _mark_learned(ctx: Context) -> None:
 
 
 def _settle(ctx: Context, task: Task, result: RunResult) -> Settled:
-    """The job is done when the file is there with status PROPOSED (its name was free when the task was made). Then the
-    link, the attachments, what was learned and the history. A broken inbox.json is left alone: the upkeep links later."""
+    """The job is done when the file is there with status PROPOSED (its name was free when the task was made). A file
+    that is there is made a waiting proposal of the task's line either way, since a run never decides and the user can't
+    have seen it: status PROPOSED, the task's `Inbox line`, noted as seen. When the run had written another status, the
+    job isn't done and the upkeep links the file. Otherwise the attachments, the link, what was learned and the history
+    follow; a broken inbox.json is left alone, and the upkeep links later."""
     path = _target(ctx, task)
     text = files.read_text(path)
     if text is None:
         return Settled(False, NO_FILE)
     found = ideas.parse_proposal(path.name, text, task.app)
-    if found.status != "PROPOSED":
-        return Settled(False, f"the proposal's status is {found.status}, not PROPOSED")
     line = str(task.data["line"])
+
+    def waiting(text: str) -> str:
+        if found.status != "PROPOSED":
+            text = ideas.set_field(text, "Status", "PROPOSED")
+        if found.inbox_line != _line_of(line):              # step 36 finds the idea by it
+            text = ideas.set_field(text, "Inbox line", f'"{line}"')
+        return text
+
+    _rewrite(ctx, path, waiting)
+    _see_waiting(ctx, path.name)
+    if found.status != "PROPOSED":
+        ctx.log.warning("the proposal %s was written with status %s; set to PROPOSED", path.name, found.status)
+        _save_history(ctx, f"Propose: {found.title}", [(task.app, path)])
+        return Settled(False, f"the proposal's status is {found.status}, not PROPOSED")
     if ideas.links_problem(ctx) is None:
-        ideas.link(ctx, line, proposal=path.name, app=task.app)
         _move_attachments(ctx, line, found.stem)
+        ideas.link(ctx, line, proposal=path.name, app=task.app)
     _mark_learned(ctx)
     _save_history(ctx, f"Propose: {found.title}", [(task.app, path)])
     return Settled(True, kept=(str(path),))
@@ -304,7 +351,7 @@ def _stage_name(p: ideas.Proposal) -> str:
 class Proposals:
     name: str = "proposal"
     stages: Mapping[str, StageKind] = field(default_factory=lambda: STAGES)
-    upkeep: Sequence[Callable[[Context], object]] = (note_decisions, link_found)
+    upkeep: Sequence[Callable[[Context], object]] = (link_found, note_decisions)       # in this order
 
     def things(self, ctx: Context) -> Iterable[Thing]:
         if problem := ideas.links_problem(ctx):
@@ -319,7 +366,9 @@ class Proposals:
                     and 0 < since <= runs.LATEST)
             yield _Written(f"{p.app}/{p.stem}" if p.app else p.stem, p.title, p.app,
                            idea=ideas.idea_key(p.inbox_line) if p.inbox_line else p.stem, name=_stage_name(p),
-                           since=float(since) if good and since is not None else 0.0)
+                           since=float(since) if good and since is not None else 0.0,
+                           private=p.app is None and any(rules.strict_app(ctx, name) for name in
+                                                         apps_named(ctx, f"{p.title}\n{p.inbox_line}")))
 
     def stage(self, ctx: Context, thing: Thing) -> Stage:
         if not isinstance(thing, _Written):

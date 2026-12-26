@@ -138,6 +138,10 @@ The brief's estimate is in % of a 5-hour window.
 | 33 | Sonnet, medium | 223,146 | 34 | 7.4 | 10% | yes | 3 failures before green, 1 found by its own reading. It narrowed the brief for safety (a reply starts only what its own messages queued). 2 safety doubts, settled without a code change; 2 smaller faults found by the conductor wait for the group fix |
 | 34 | Sonnet, high | 226,041 | 38 | 5.5 | 5% | yes | 2 failures before green (the type check; the stub report). 1 safety doubt, settled by the conductor in needs.py with a test (about 15 lines); 3 smaller doubts go to the group check |
 
+| Step (G5) | Builder, effort | Tokens | Tool calls | Minutes | Brief's estimate | Green at the first try | Notes |
+|---|---|---|---|---|---|---|---|
+| 35 | Sonnet, medium | 193,692 | 32 | 5.8 | 7% | yes | 0 failures before green. 3 safety doubts, all real, settled at once: 7 small fixes by the same builder in two rounds (7.3 min more). It stopped at a sealed test that a ruling of the conductor would have broken, and showed that another ruling could overwrite the user's answer |
+
 **Quota readings** (from v1's `state\usage.json`, read with the user's yes of 2026-12-20; from now on at each step
 boundary):
 
@@ -155,6 +159,7 @@ boundary):
 | 2026-12-25 15:00 (step 34, the group check, half of the group fix) | 8% | 9% | Opus, group fix part 1: 347,785 tokens, 47 tool calls, 21.2 min: 10 findings fixed |
 | 2026-12-25 15:30 (the design changes, group fix part 2 under way) | 24% | 12% | Opus, group fix part 2: 261,156 tokens, 96 tool calls, 27.5 min: 9 findings and 2 safety points fixed |
 | 2026-12-25 16:00 (group fix part 2 reviewed, R1 without checks 1 and 4) | 33% | 14% | since 15:00: 25% of a window and 5% of the week, for the design changes, part 2 of the group fix with its review, and R1 |
+| 2026-12-26 12:45 (step 35 and its fixes) | 61% | 28% | two other chats build beside this one, so a reading no longer says what one step costs |
 
 The G3 group fix took about 5% of the week and 34% of a 5-hour window, for 7 must and 11 should.
 

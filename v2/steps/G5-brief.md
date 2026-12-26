@@ -106,7 +106,9 @@ PROPOSE: phases.Phase                   # registered in phases.REGISTRY when the
    repo touched (`"ideas"` for `inbox.json`, `learned.md`, and new-app proposals; also `"projects"` for an app-marked `projects\<app>\proposals\<stem>.md`). Crashing between two of
    these leaves a proposal whose link is missing: `next_idea` therefore also skips a line that some proposal already has as its `Inbox line`, and `link_found` links it. `next_idea`
    and `tasks` themselves write nothing: a dry run and the page's queue ask them too.
-   A proposal that is there with another status is left as it is, with v1's note `the proposal's status is <status>, not PROPOSED`. Without a file: `the run didn't write the proposal`.
+   **A run never decides** (changed after the step was built, from its builder's safety doubt): a proposal that is there with another status didn't do its job (v1's note: `the proposal's status is <status>, not PROPOSED`), but the program sets it to
+   PROPOSED, its `Inbox line` to the task's, and puts it into `state\proposals.json` as PROPOSED. The next `link_found` links it, so the user is asked. `link_found` also sets a status back for a run that ended before its settle, but only for a proposal
+   that `state\proposals.json` doesn't know: an answer of the user is never overwritten. The attachments move before the link is made. Without a file: `the run didn't write the proposal`.
 6. **Its stages.** `Proposals.stages` lists every stage name `stage()` can return (`"proposal"`, `"app_proposal"`, `"alert"`, `"app"`, `"done"`), since `needs._of` treats an unlisted
    name as a broken flow. A proposal with status PROPOSED waits for the user: `proposal` for a new app, at `/idea/{idea}#decide` (`thing.idea` falls back to `p.stem` when
    `p.inbox_line` is empty); `app_proposal` for one about an app, at `/app/{app}?tab=work#decide`. `app_proposal` joins `proposal` in `URGENCY` (place 5). The question is
@@ -114,6 +116,7 @@ PROPOSE: phases.Phase                   # registered in phases.REGISTRY when the
    APPROVED, REJECTED and REVISE are `app` or `done` until step 36 says more. An audit setup isn't this flow's (step 49 on), and is skipped here.
 
 7. **Decisions are noticed by a program** (`note_decisions`, with `link_found` in `Hooks.upkeep` through `registry.hooks`): each change of a status by the user is one entry in `state\decisions.json`, as v1's pass did. The dry run runs no upkeep.
+   Only a change **from** PROPOSED, REJECTED or APPROVED is the user's: a first sight is none (I008), and from REVISE it can be the revise run's own. `link_found` runs first.
 
 **Silent questions:** *Two ideas with the same text?* The line is the key, so they are one idea (v1). *A line edited while its proposal is being written?* The link is made for the line
 in the task; the edited line counts as a new idea, as in v1. *The user deletes `ideas\proposals\x.md`?* The link stays, so it isn't written again (v1). *A named app's rules can't be read?* The
@@ -328,12 +331,14 @@ REVISE: phases.Phase
 6. **Approving a proposal about an app** updates the proposal via `ideas.decide`, makes `work\<stem>\` in that app (`item.json` with `kind: "repo"` and `project: <app>`, `PROPOSAL.md`, and any `ideas\attachments\<stem>\` copied into `work\<stem>\attachments\` and removed from `ideas\`), appends the timeline `decision` entry to the app, and commits `projects\` (and `ideas\` if touched). No new app; `forms` doesn't apply.
 7. **What it becomes (E42).** The template gets the line `Becomes: <page, windows or android; more than one with commas>` under `Cost estimate:`, and `propose.md` asks the planner to pick. `approve(forms=...)` is the user's change on the card.
 8. **Revising** is v1's `revise` with these differences: its band and tries as in v1 (Q045; `runs.tries_key("revise", proposal=f"{task.target}.md")`); it handles proposals in both `ideas\proposals\` and `projects\<app>\proposals\` (setting `task.app = p.app` for app proposals, `privacy="strict"` and `reply_reads` for strict apps, and committing in the proposal's repo); the user's notes are kept by a program: `tasks` puts the lines of `## Your notes` in `task.data`, and the settle puts any that are gone back into the section. The task's
-   target is the proposal's stem. A revised proposal goes back to PROPOSED, with no new questions.
+   target is the proposal's stem. A revised proposal goes back to PROPOSED, with no new questions. Still REVISE: the run didn't do its job, as in v1. Any other status (APPROVED too): the program sets PROPOSED, since a run never decides; it also puts back the `Inbox line`.
 9. **A decision taken back** needs its task: approve queues `{"kind": "execute", "target": <stem>}`, `ask_changes` `{"kind": "revise", "target": <stem>}`, reject none.
 
 **Silent questions:** *Two approvals at once?* The journal's lock lets one through at a time; the second finds the proposal decided (and if two different proposals share a title, the lock-checked retry picks the next numbered name). *Two apps with the same title?* `name_from_title` numbers them. *The title is only signs?* The app is called
 `app`. *The PC dies between 5 and 6?* `finish` finds `approving`, removes what is left and clears it. *An error halfway (a full disk)?* The journal forgets the action, the pass finishes it, and the page says `The app is being set up; it will be ready at the
 next check.` *A folder `projects\<name>\` without `app.json`?* The name counts as taken (`taken_names`). *A proposal edited by hand to `Status: APPROVED`?* `finish(ctx)` handles both `app.json` `"approving"` markers and hand-edited `Status: APPROVED` proposals lacking `work\<stem>\item.json` (skipping `ideas.SETUP_KIND`), without a journal entry.
+**But only what the user approved:** the newest entry for it in `state\decisions.json` says `to: APPROVED` (step 35's `note_decisions` writes only changes that are the user's, and runs before `finish`). Without one, a run wrote the word: `finish` sets the proposal back to PROPOSED and logs it, so that the user is asked.
+For the same reason approving a proposal about an app writes `work\<stem>\` first and the status last.
 
 ### Tests of step 36
 
@@ -342,6 +347,7 @@ next check.` *A folder `projects\<name>\` without `app.json`?* The name counts a
 - Take it back leaves `ideas\` byte for byte as it was, and no `projects\<name>\`; it is refused once the plan has started;
 - a pass between the approval and Take it back changes nothing for it (`finish` finds nothing to do);
 - the code folder of a proposal about an app has the tracked files only, its own git, and the user's folder unchanged (`git status` and the file list before and after);
+- a run (propose, revise, also one that ended before its settle) that writes `Status: APPROVED` approves nothing: after the next upkeep the proposal waits for the user; the user's own edit of the file to APPROVED is still carried out;
 - a link in the repository's history: no code folder, nothing left behind, and a reason that names no file;
 - a revision that drops a line of the user's notes gets it back.
 

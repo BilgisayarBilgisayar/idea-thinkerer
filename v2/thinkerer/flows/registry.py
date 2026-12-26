@@ -53,6 +53,7 @@ class Thing:
     app: str | None = None
     work: str | None = None
     idea: str | None = None
+    private: bool = False         # a notification says nothing about it, as for a strict app's
 
 
 @dataclass(frozen=True)
@@ -71,6 +72,7 @@ class Stage:                      # SPEC 7
     urgency: int = 0
     since: float = 0.0
     app: str | None = None
+    private: bool = False
 
 
 class Flow(Protocol):
@@ -106,14 +108,15 @@ def make(flow: Flow, thing: Thing, name: str, *, since: float, **values: str) ->
         raise ValueError(f"{', '.join(twice)} of the stage {name!r} is the thing's own")
     given = {**values, **{k: v for k, v in own.items() if v is not None}}
     if kind.waits_for != "user":
-        return Stage(name, kind.waits_for, since=since, app=thing.app)
+        return Stage(name, kind.waits_for, since=since, app=thing.app, private=thing.private)
     if name not in URGENCY:
         raise ValueError(f"the stage {name!r} has no place in URGENCY")
     link = _fill(kind.link, given, True)
     problem = link_problem(link)
     if problem:
         raise ValueError(f"bad link {link!r}: {problem}")
-    return Stage(name, kind.waits_for, _fill(kind.ask, given, False), link, URGENCY[name], since, thing.app)
+    return Stage(name, kind.waits_for, _fill(kind.ask, given, False), link, URGENCY[name], since, thing.app,
+                 thing.private)
 
 
 def link_problem(link: str) -> str | None:

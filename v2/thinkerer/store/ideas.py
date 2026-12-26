@@ -525,7 +525,22 @@ def load_seen(ctx: Context) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+def _keep_unreadable(ctx: Context, path: Path, kind: type) -> None:
+    """A record that is there and can't be read as a `kind` is set aside before a new one is written over its name."""
+    if not path.exists():
+        return
+    try:
+        raw = path.read_bytes().decode("utf-8")
+        value = json.loads(raw) if raw.strip() else kind()
+    except (OSError, ValueError):
+        value = None
+    if not isinstance(value, kind):
+        target = files.set_aside(path, ctx.clock)
+        ctx.log.warning("%s could not be read; kept as %s and started anew", path.name, target.name)
+
+
 def save_seen(ctx: Context, seen: dict[str, Any]) -> None:
+    _keep_unreadable(ctx, ctx.state / "proposals.json", dict)
     files.write_json(ctx.state / "proposals.json", seen)
 
 
@@ -536,6 +551,7 @@ def load_decisions(ctx: Context) -> list[dict[str, Any]]:
 
 def add_decisions(ctx: Context, new: list[dict[str, Any]]) -> None:
     if new:
+        _keep_unreadable(ctx, ctx.state / "decisions.json", list)
         files.write_json(ctx.state / "decisions.json", load_decisions(ctx) + list(new))
 
 

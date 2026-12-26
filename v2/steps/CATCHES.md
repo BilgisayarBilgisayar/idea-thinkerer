@@ -142,6 +142,10 @@ G2 fix review on, planning, checking and fixing run on Opus.
 | 2026-12-26 | 40 brief | (safety) A run that is just starting could miss the stop file | Gemini | conductor (reading `claude.run`) | `still`, and a test with a pretend `claude` |
 | 2026-12-26 | 38 brief | (safety) An unknown word for `privacy` in `projects.toml` still counted as normal, and no test had one | Gemini | conductor | strict; tests in all three places |
 | 2026-12-26 | 39 brief | (safety) The last look didn't see the open internet on an app that had just become strict and has no copy | Claude (Opus 5.6) | conductor (reviewing the brief check) | a line in `guard`; a test |
+| 2026-12-26 | 35 | (safety) A run that writes `Status: APPROVED` into its proposal would have counted as the user's yes, and step 36 would have built it | Claude (Opus 5.6, the brief) | builder (doubt) | a run never decides: a program sets the status, and only a change it saw begin counts; tests |
+| 2026-12-26 | 35 | (safety) A proposal that names a private app showed its title in a Windows notification | Claude (Opus 5.6, the brief) | builder (doubt) | `private` on a stage; a test |
+| 2026-12-26 | 05 | (safety) A `decisions.json` that can't be read was overwritten by the next decision | Claude (Sonnet) | builder of step 35 (doubt) | it is set aside first; a test |
+| 2026-12-26 | 35 | A crash between the link and the attachments left the attachments behind for good | Claude (Opus 5.6, the brief) | builder (doubt) | the other order |
 
 The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
 

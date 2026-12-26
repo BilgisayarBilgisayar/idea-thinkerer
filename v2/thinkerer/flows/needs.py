@@ -27,6 +27,7 @@ if TYPE_CHECKING:
 SHOWN_FILES = 5                 # data files named in one line (v1)
 SHOWN_WHAT = 80                 # characters of a failed task's name (v1)
 STRICT_TEXT = "asks you something"      # all a notification says about a strict app
+PRIVATE_TITLE = "An idea"               # the title of a private stage that has no app
 # What a notification says for a problem whose text comes from elsewhere (an error, an alert, a task's name) and names no
 # app: it could hold a file name of a strict one. The page behind Open says it all.
 NOTICE_TITLE = "Idea thinkerer"
@@ -198,7 +199,8 @@ def _strict(ctx: Context, app: str) -> bool:
 
 
 def for_notify(ctx: Context, flows: Sequence[registry.Flow] | None = None) -> list[notify.Waiting]:
-    """What a notification says for each need (SPEC 5.9), in the list's order. A strict app's says only that it asks
+    """What a notification says for each need (SPEC 5.9), in the list's order. A strict app's, and a private stage's
+    (an idea that names a strict app), says only that it asks
     something, whatever the stage: Windows keeps old notifications, and a question or a file name may be private. A
     problem that names no app, but whose text comes from elsewhere, gets a sentence of its own (`NOTICES`)."""
     out = []
@@ -208,7 +210,9 @@ def for_notify(ctx: Context, flows: Sequence[registry.Flow] | None = None) -> li
         if app and app not in strict:
             strict[app] = _strict(ctx, app)
         title, text = app or need.title, _plain(need.stage.ask or "")
-        if app and strict[app]:
+        if need.stage.private:
+            title, text = app or PRIVATE_TITLE, STRICT_TEXT
+        elif app and strict[app]:
             text = STRICT_TEXT
         elif app is None and need.flow == FLOW.name and need.stage.name in NOTICES:
             title, text = NOTICE_TITLE, NOTICES[need.stage.name]
