@@ -136,7 +136,7 @@ class V1:
         if path is None:
             return None
         try:
-            return files._read_bytes(path)
+            return files.read_bytes(path)
         except (FileNotFoundError, NotADirectoryError):
             self._in_the_way(rel)
         except OSError:

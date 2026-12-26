@@ -197,7 +197,8 @@ and `looks.md`, `pick.json`, `taste.json`, `rules.json`, `players.json`, `form.j
 
 Files are written atomically (a `.tmp`, then a replace), and text keeps its own line endings
 (`store.files`). Hashes in `.guide\state.json` and `.map\draft.json` point at file bytes, so no
-code path re-renders `MAP.md` or `GUIDE.md` unless it means to change them.
+code path re-renders `MAP.md` or `GUIDE.md` unless it means to change them. The map keeps the user's own text outside its two
+sections, and a merge says every clash, connections included.
 
 ### 3.5 New files and fields
 
@@ -1171,8 +1172,8 @@ replaces the copy. It:
 `python -m thinkerer migrate --from <v1 root> --to <data root> [--dry-run]` builds v2's layout in
 an empty data root. It never changes the v1 root.
 1. **Check:** PAUSE exists, no lock, no `current_run.json`, v1's tasks disabled (at the switch;
-   skipped with `--from-copy` when testing against `v2-data\`), and an empty target. Otherwise it
-   stops and says why.
+   skipped with `--from-copy` when testing against `v2-data\`), an empty target, and `v1.py` reports no
+   problem, or the user has said yes to each. Otherwise it stops and says why.
 2. **Resolve apps.** For every project in `projects.toml`, every finished built-here item and every
    approved item, decide its app name explicitly. Use `item.json` `project`, then `home` matched
    with a toml `path`, then the proposal's `Project:` field or `## Where it lives` section
@@ -1303,20 +1304,25 @@ For at least a day of real decisions before the switch (V2-PROMPT 6.7):
 `v2\blocks\phone-sync\` is a building block any app's plan can use. It is a template and prompt
 text, not a service: each app builds its own phone side in its build steps.
 
-**How it works.** Phone and computer meet in a folder both can reach (the *meeting place*). Each
-device appends its own events to its own journal there, and reads everyone else's:
+**How it works.** Each device keeps a copy of every journal at home. Phone and computer meet in a folder both can reach (the
+*meeting place*), where the journals are handed over: each device puts its own there, and reads everyone else's:
 
 ```
 <meeting place>\<app>\
   devices\<device-id>.jsonl      one per device, only that device writes it
-  snapshots\<device-id>.json     optional: a device's state at a sequence number, to start from
+  snapshots\<device-id>.json     optional: a device's state at a sequence number, to start from (the reference writes none)
 ```
 
 An event: `{"id": "<ULID>", "device": "<id>", "seq": 17, "at": "2026-12-18T09:14:03Z", "type":
 "watched", "data": {...}}`.
 - The id is unique.
 - Applying an event is idempotent: each device keeps the set of ids it has applied.
-- Events are applied in (`at`, `device`, `seq`) order.
+- Events are applied in (`at`, `device`, `seq`, `id`) order. `at` never goes back: a new event's time is later than everything the
+  device has written or heard, even when its clock is behind, so an answer always comes after what it answers.
+- Device names are in lower case. The name is kept beside the home journals, so both are lost together, and a wiped device takes a new
+  name. On the phone both are kept out of Android's own backup (`getNoBackupFilesDir()`).
+- A device never writes over its own copy in the meeting place that it couldn't read or take in whole.
+- A full journal: sync first, then take a new device name.
 - Each app defines a reducer, `apply(state, event) -> state`, and what to do when two devices
   change the same thing. The default is that the last writer wins per field, and the app can do
   better.
@@ -1357,7 +1363,7 @@ The idea thinkerer uses the block itself, after the switch (PLAN G15):
   there: no proposal text beyond the question, and for a strict-privacy app only its name and stage
   kind (no question text, no pictures, no files — strict apps are answered on the PC only).
 - **The phone's answers** are events in its journal (`devices\<device-id>.jsonl`, where `<device-id>`
-  is checked as letters/digits/`-`/`_` only, with a per-file size cap and half-written last lines
+  is checked as small letters/digits/`-`/`_` only, with a per-file size cap and half-written last lines
   ignored): `{"id": "<ULID>", "device": "<id>", "seq": 17, "at": "...", "type": "answer", "stage":
   <key or app/idea target for a message>, "action": <one of the stage's choices or "message">,
   "text": <optional>, "data": <optional: look ids, per-look notes, combine text>, "sig": <hex

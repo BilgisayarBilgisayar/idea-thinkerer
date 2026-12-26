@@ -141,9 +141,9 @@ The phases of a piece of work, form to report.
 | Step | What it builds and tests | Done when | Lines | ≈ % |
 |---|---|---|---|---|
 | 41 What it becomes | `flows\form.py` and build environments (page, Windows program, Android app, emulator); the gates of an app v2 builds (E60) | v1's buildenv cases pass; each kind's start gate passes on a fixture app | 22 | 7 |
-| 42 Plan and checks | `flows\build.py`: form, plan (drawing the map, and naming the app's language with its reason: E37), plan check by the other family (E19), skipped checks recorded; the test command, packages, reach and promise list (E44); the use log as a promise of every app (E81); a check's questions for the user (E87) | a Claude plan gets a Gemini check, a strict one gets 'skipped' with its reason; a plan without its language line is sent back (or its test command, or its promise list) | 52 | 10 |
-| 43 The guide book | `flows\guide.py`: the guide phase, drafts, approval with the map, rule changes in the guide; everything asked up front, an owed plan check noted (E43); what a phone side does with the PC off (E70); where each point comes from (E79) | an approved guide stays approved after a byte-identical migration; a plan with a phone side but no "works with the PC off" promise is sent back | 13 | 8 |
-| 44 Briefs | `flows\build.py`: the group check of the last group (E38), brief and brief check, groups, efforts, drafts, map code lines; one family per group (E40); the acceptance tests, written, checked and sealed (E45); the silent questions and the recipe version (E56); outside programs quoted (E85); the acceptance tests tried on a throwaway version before they are sealed (E86) | a brief never spans function and Look steps; a second group's brief waits for the group check of the first, a one-group item has none; a brief without its acceptance tests or silent questions is sent back | 10 | 10 |
+| 42 Plan and checks | `flows\build.py`: form, plan (drawing the map, and naming the app's language with its reason: E37), plan check by the other family (E19), skipped checks recorded; the test command, packages, reach and promise list (E44); the use log as a promise of every app (E81); a check's questions for the user (E87); a plan names each building block it uses under `## Blocks` (`- phone-sync: <why>`), and its prompt gets the `prompt.md` of the blocks it may use (`"blocks"` in `engine\phases.py:PLACEHOLDERS`) | a Claude plan gets a Gemini check, a strict one gets 'skipped' with its reason; a plan without its language line is sent back (or its test command, or its promise list) | 52 | 10 |
+| 43 The guide book | `flows\guide.py`: the guide phase, drafts, approval with the map, rule changes in the guide; everything asked up front, an owed plan check noted (E43); what a phone side does with the PC off (E70); where each point comes from (E79); the guide prompt of an app with a block gets that block's `prompt.md` | an approved guide stays approved after a byte-identical migration; a plan with a phone side but no "works with the PC off" promise is sent back | 13 | 8 |
+| 44 Briefs | `flows\build.py`: the group check of the last group (E38), brief and brief check, groups, efforts, drafts, map code lines; one family per group (E40); the acceptance tests, written, checked and sealed (E45); the silent questions and the recipe version (E56); outside programs quoted (E85); the acceptance tests tried on a throwaway version before they are sealed (E86); the brief and step prompts of an app with a block get that block's `prompt.md`, and its runs may read `v2\blocks\<name>\` | a brief never spans function and Look steps; a second group's brief waits for the group check of the first, a one-group item has none; a brief without its acceptance tests or silent questions is sent back | 10 | 10 |
 | 45 Steps | `flows\build.py`: step (with the shared start), ticks, BLOCKED, `flows\investigate.py` and calls; the runner's own gates after each step, ticking only after them (E46); the report's sections (including "Ideas this opened": RECIPE 20.8) and safety doubts settled before the next step (E68); no covered file in any folder of a run with a terminal (`state\stash\`, no links, tracked files refused: SPEC 13) | a blocked step gets INVESTIGATE.md and a Needs-you stage; a run that says green but isn't is a failed try; a report without a section is named in the group check's prompt | 24 | 10 |
 | 46 Unstuck and audits in work | unstuck by the other family, audits catch-up, the second check before the report; clean retries (E47); plan changes (E49); failures that aren't the step's (E63); leftover-process/skip/privacy gate checks, pre-green catches and brief-fix resealing/same-round rules (E64) | unstuck runs once per stuck step; a retry starts from the last commit, with the failed try's patch named; a gate that fails in old code costs the step no try and none of its work | 5 | 10 |
 | 47 Final check, fix and report | final check (other family), final fix, report, keep-going behaviour; fix answers and the fix check (E51); owed and unread checks (E52); the final check for every finished build (E53); the catch log (E57); the process log and what comes of the two logs (E61, E62) | a Claude-built app's final check goes to Gemini or is skipped, never to Claude; the report names every check that never ran | 9 | 10 |
@@ -156,8 +156,8 @@ The phases of a piece of work, form to report.
 
 | Step | What it builds and tests | Done when | Lines | ≈ % |
 |---|---|---|---|---|
-| 49 The map | `flows\maps.py`: parse, render, edit operations, three-way merge, problems, tags | v1's maps tests' cases pass | 22 | 7 |
-| 50 Map runs and the draft | draft save and discard, map runs for apps, what changed, Leave it out for map changes (E03) | Leave it out takes only that work's map changes out | 17 | 7 |
+| 49 The map | `flows\maps.py`: parse, render, edit operations, three-way merge, problems, tags | v1's maps tests' cases pass | 19 | 7 |
+| 50 Map runs and the draft | draft save and discard, map runs for apps, what changed, Leave it out for map changes (E03): it needs its own words, not `merge`'s; the brief takes the lines "For step 50's brief" at the end of step 49 in `S1-brief.md` | Leave it out takes only that work's map changes out | 19 | 7 |
 | 51 Changes: asking | `flows\change.py`: wishes, options, CHANGE.md, attachments to planned work, the change prompt | a wish while building pauses the build as v1's | 11 | 7 |
 | 52 Changes: settling | one settle for work and apps, undo, snapshots, briefs set aside, bigger change offers, looks outcome, rule changes; a change that adds steps is checked like a group (E54) | v1's settle_change and settle_project_change cases pass through one function | 26 | 8 |
 | 53 Three looks | `flows\looks.py`: the looks run (every screen), settle, pictures (`shots`; it waits for the picture to be written before the page's folder goes, since Edge 159 ends at once and saves it a moment later, where v1 found none; when one browser takes none, the next is tried), app looks; the drawings of an idea's open points, up to three points in one run (5.14, E77) | a looks run that writes DESIGN.md early has it removed; a point's drawings show only what is where, in grey | 17 | 8 |
@@ -204,7 +204,7 @@ Drawn from the view models; tests on the fixtures (SPEC 2).
 | 75 Apps and the conversation | `pages\apps.ts` (covers, tiles, rows, the filter, the + tile), `pages\app.ts` Conversation (Make this a rule, Take it back, the 📎 with its panel) | the reply's buttons and the message box work on fixtures | 0 | 8 |
 | 76 Work tab and picker | the Work tab (including guide "only what v2 decided" filter and suggestions: E79, E84) and `picker.ts` (one look at a time, keys, ticks: E05) | the picker steps with arrow keys and keeps each note | 0 | 7 |
 | 77 The map stage | `map\*.ts`: the stage, travel inside parts, editing and the draft | v1's mapstage cases pass on the new stage | 10 | 8 |
-| 78 The map's look | one look that works as Board does, with a moon on every block, in Board's and Rooms' colours; the looser seeded layout and live curved arrows (SPEC 8.5); Mind palace carried over (SPEC 8.5, O1, E26) | both colour sets draw every fixture map alike but for colours; no two parts overlap and the spacing minimum holds on every fixture; the same map lays out the same twice; dragging a part redraws its arrows; a saved rooms or sky look shows the default | 1 | 7 |
+| 78 The map's look | one look that works as Board does, with a moon on every block, in Board's and Rooms' colours; the looser seeded layout and live curved arrows (SPEC 8.5); Mind palace carried over (SPEC 8.5, O1, E26) | both colour sets draw every fixture map alike but for colours; no two parts overlap and the spacing minimum holds on every fixture; the same map lays out the same twice; dragging a part redraws its arrows; a saved rooms or sky look shows the default | 2 | 7 |
 | 79 About, Settings, Activity | the About tab (with audits' two update buttons and "changed, not committed yet": E73, E74; Privacy and Gemini switches and loosening confirmation: E36; suggestions list: E84), `settings.ts` (including "New from your chats" with Keep/Change/Delete, the text for Gemini and its box, and chats/use switches: E83), `activity.ts` | every Settings choice and About privacy switch posts | 0 | 6 |
 | 80 Phone width and appearance | phone layout, day and night appearance, Not connected | pages fit 390 px wide | 0 | 5 |
 
@@ -213,7 +213,7 @@ Drawn from the view models; tests on the fixtures (SPEC 2).
 | Step | What it builds and tests | Done when | Lines | ≈ % |
 |---|---|---|---|---|
 | 81 Journal and reducer | `blocks\phone-sync\reference\` and its tests (SPEC 11) | two devices, duplicates, out of order, a half-written line, clock skew | 1 | 6 |
-| 82 Prompt and notes | `README.md`, `prompt.md`, `kotlin-notes.md` | a plan prompt can include it by name | 0 | 3 |
+| 82 Prompt and notes | `README.md`, `prompt.md`, `kotlin-notes.md` | a prompt gets the block's text by its name, and the Kotlin notes' numbers are the reference's | 0 | 3 |
 
 ### G12. Migration (steps 83–88, about 41% of a window)
 
@@ -222,8 +222,8 @@ Last of the building: v1's data into v2's layout and back.
 | Step | What it builds and tests | Done when | Lines | ≈ % |
 |---|---|---|---|---|
 | 83 Reading v1 | `migrate\v1.py` and a fixture builder shaped like today's data (every case in SPEC 9.4) | the fixture has each case of SPEC 9.4 | 0 | 7 |
-| 84 Facts | `migrate\facts.py` over both layouts (SPEC 9.4) | facts of the fixture match a hand-written expected file | 0 | 6 |
-| 85 Forward: check, resolve, copy | the checks, resolving apps (the dry-run table), copying whole | the dry run prints today's mapping as SPEC 9.2 lists it | 0 | 8 |
+| 84 Facts | `migrate\facts.py` over both layouts (SPEC 9.4); `v1.py` lists proposals whose name starts with `_`, while v1 and v2's `load_proposals` skip them: both layouts count them the same way | facts of the fixture match a hand-written expected file | 0 | 6 |
+| 85 Forward: check, resolve, copy | the checks, resolving apps (the dry-run table), copying whole. **Safety:** before `copies\` is copied, each strict project's copy is checked for the files it mustn't hold (v1 leaves them out only for the exact word `strict`; `v1.py` is stricter), and a folder of `projects\` with `registered` False has no known privacy: it is copied, and nothing reads it as "may be read". The dry run prints the reader's problems too. The made-up folder (`tests\v1_data.py`) gets what 85 and 86 need: the old root's path in more files, and work folders with a `.git` of their own, `.map\` and `copy.json` | the dry run prints today's mapping as SPEC 9.2 lists it | 0 | 8 |
 | 86 Forward: move, rewrite, seed | moving per app, rewriting paths, dropping bases, old shapes converted, timelines seeded, app.json, gitignore, the commits | facts(v1) == facts(migrate(v1)) | 0 | 8 |
 | 87 Reverse and round trip | `migrate\reverse.py`, the round-trip test (E23), every idea, app, plan, conversation and look on a page after migration | facts(unmigrate(migrate(v1))) == facts(v1) | 1 | 8 |
 | 88 On the real copy | `v2\checks\migrate_copy.py` run on `v2-data\`; its report | the report shows no lost fact on the real copy | 0 | 4 |
@@ -338,8 +338,8 @@ not built.
 | 46 Unstuck and audits in work | E47, E49, E63–E64, G029 |
 | 47 Final check, fix and report | E51–E53, E57, E61–E62, B020–B022 |
 | 48 The manual | W001–W008, W014, Z28 |
-| 49 The map | A027, F006, M001–M004, M007–M017, M037, M044, M053–M054, W009 |
-| 50 Map runs and the draft | E03, M025–M034, M049, M052, P010, S021–S023. Dropped with the user's yes, not built: M033 |
+| 49 The map | A027, F006, M001–M004, M007–M017, M037, W009 |
+| 50 Map runs and the draft | E03, M025–M034, M049, M052–M054, P010, S021–S023. Dropped with the user's yes, not built: M033 |
 | 51 Changes: asking | C011–C012, C017, C020–C021, C024–C026, T012–T013, T022 |
 | 52 Changes: settling | E54, C001–C007, C013–C016, C018–C019, C028, I001, M035–M036, P001, Q001–Q002, S038–S039, W017, X042, X057 |
 | 53 Three looks | L001–L008, L016, L018, L021–L025, X050–X051 |
@@ -367,7 +367,7 @@ not built.
 | 75 Apps and the conversation | — (no v1 line; see the step) |
 | 76 Work tab and picker | — (no v1 line; see the step) |
 | 77 The map stage | M018–M024, M040, M043, M057 |
-| 78 The map's look | E26 |
+| 78 The map's look | E26, M044 |
 | 79 About, Settings, Activity | — (no v1 line; see the step) |
 | 80 Phone width and appearance | — (no v1 line; see the step) |
 | 81 Journal and reducer | E08 |
