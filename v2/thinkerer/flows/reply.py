@@ -314,7 +314,7 @@ def lane_spec(ctx: Context, owner: lanes.Owner, cfg: Config, folder: Path, promp
     """A run of the reply lane, whichever way it answers: one file it may write, `reply.md` in `folder`."""
     target = folder / REPLY_FILE
     meta = {"title": f"answer your message on {owner.name}", "app": owner.app, "idea": owner.idea, "target": owner.name,
-            "work": None, "phase": "reply", "cost_key": "reply"}
+            "work": None, "phase": "reply", "cost_key": "reply", "player": "claude"}
     return RunSpec(kind="reply", prompt=prompt, cwd=folder, tools=list(tools), model=phases.model_for(cfg, "reply", 0),
                    effort=phases.effort_for(cfg, "reply"), writable=[str(target)], wrap_up_writable=[str(target)],
                    wrap_up_message=WRAP_UP, deny=list(deny), add_dirs=list(add_dirs), meta=meta, lane="reply")
@@ -545,7 +545,7 @@ def _record(owner: lanes.Owner, run_spec: RunSpec, result: RunResult, ok: bool, 
 
 
 def _run_claude(ctx: Context, owner: lanes.Owner, seq: int, asked: list[int], cfg: Config, reading: Reading | None,
-                past_pace: bool, world: trigger.World) -> list[Mapping[str, Any]]:
+                past_pace: bool, world: trigger.World, hooks: trigger.Hooks) -> list[Mapping[str, Any]]:
     """The run, its record, and what came of it; `release` comes last (SPEC 5.6: the guard stays until it is settled).
     The tasks Do it now may start: those the answered messages queued, newest first, when the reply said yes."""
     folder = files.safe(ctx.state, f"reply/{secrets.token_hex(4)}")
@@ -556,6 +556,10 @@ def _run_claude(ctx: Context, owner: lanes.Owner, seq: int, asked: list[int], cf
     try:
         folder.mkdir(parents=True)
         run_spec = (spec if way is None else way.spec)(ctx, owner, asked, cfg, folder)
+        if refused := next((problem for _name, problem in trigger.flow_checks(ctx, run_spec, hooks) if problem), None):
+            ctx.log.warning("no reply on %s: %s", owner.key, refused)
+            _fail(ctx, owner, seq)                      # before Claude is started
+            return []
         try:
             result = world.claude_run(ctx, run_spec, run_cfg, before=reading, watch_user=False)
         except Exception as err:
@@ -610,7 +614,8 @@ def _run_claude(ctx: Context, owner: lanes.Owner, seq: int, asked: list[int], cf
     return queued
 
 
-def _in_lane(ctx: Context, owner: lanes.Owner, seq: int, world: trigger.World) -> list[Mapping[str, Any]]:
+def _in_lane(ctx: Context, owner: lanes.Owner, seq: int, world: trigger.World,
+             hooks: trigger.Hooks) -> list[Mapping[str, Any]]:
     now = ctx.clock()
     trigger.recover_lost_runs(ctx, now, lanes=("reply",))
     entry = lanes.entries(ctx).get(owner.key)
@@ -625,10 +630,10 @@ def _in_lane(ctx: Context, owner: lanes.Owner, seq: int, world: trigger.World) -
     if got.hold is not None:
         _hold(ctx, owner, seq, got.hold)
         return []
-    return _run_claude(ctx, owner, seq, asked, cfg, reading, got.past_pace, world)
+    return _run_claude(ctx, owner, seq, asked, cfg, reading, got.past_pace, world, hooks)
 
 
-def _answer(ctx: Context, owner: lanes.Owner, seq: int, world: trigger.World,
+def _answer(ctx: Context, owner: lanes.Owner, seq: int, world: trigger.World, hooks: trigger.Hooks,
             lane_wait: float) -> list[Mapping[str, Any]]:
     if not world.online():
         _hold(ctx, owner, seq, lanes.Hold("offline", ""))
@@ -639,7 +644,7 @@ def _answer(ctx: Context, owner: lanes.Owner, seq: int, world: trigger.World,
         except files.Locked:
             _hold(ctx, owner, seq, lanes.Hold("busy", ""))
             return []
-        return _in_lane(ctx, owner, seq, world)
+        return _in_lane(ctx, owner, seq, world, hooks)
 
 
 def _set_back(ctx: Context, target: str) -> None:
@@ -668,10 +673,11 @@ def _do_it_now(ctx: Context, owner: lanes.Owner, seq: int, queued: list[Mapping[
 
 def run(ctx: Context, target: str, hooks: trigger.Hooks | None = None, world: trigger.World | None = None, *,
         lane_wait: float = lanes.LANE_WAIT) -> int:
-    """The reply lane's pass for one app or idea (`pass --only reply --target <name>`): 0. `hooks` gives the queue a Do it
-    now of the reply looks in, and what waits for a notification once the reply is over (a question it asked, say)."""
+    """The reply lane's pass for one app or idea (`pass --only reply --target <name>`): 0. `hooks` gives the checks before
+    the run (without any, the registry's: no reply starts without them), the queue a Do it now of the reply looks in, and
+    what waits for a notification once the reply is over (a question it asked, say)."""
     world = trigger.World() if world is None else world
-    hooks = trigger.Hooks() if hooks is None else hooks
+    hooks = registry.hooks() if hooks is None else hooks
     owner = lanes.owner_of(ctx, target)
     if owner is None:
         ctx.log.warning("no app or idea %r to reply to", target)
@@ -682,7 +688,7 @@ def run(ctx: Context, target: str, hooks: trigger.Hooks | None = None, world: tr
         ctx.log.info("no message of %s to answer", owner.key)
         return 0
     try:
-        queued = [] if _left_by_a_death(ctx, owner, seq) else _answer(ctx, owner, seq, world, lane_wait)
+        queued = [] if _left_by_a_death(ctx, owner, seq) else _answer(ctx, owner, seq, world, hooks, lane_wait)
     except rules.RulesUnreadable as err:
         ctx.log.warning("no reply on %s: %s", owner.key, err)
         _fail(ctx, owner, seq)

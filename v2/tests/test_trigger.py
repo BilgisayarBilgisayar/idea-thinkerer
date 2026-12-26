@@ -16,6 +16,7 @@ import subprocess
 import sys
 import time
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -910,6 +911,79 @@ class ThePass(Fixture):
         saved = state.last_decision(self.ctx)
         assert saved is not None
         self.assertEqual(saved["action"], "skip")
+
+    def refused(self, *tasks: Task, no: Any, **kw: Any) -> tuple[trigger.Pass, list[str]]:
+        """A pass over `tasks`, planned again each turn until they ran, with a flow check that refuses those of `no`."""
+        done: list[str] = []
+
+        def settle(ctx: Context, task: Task, result: RunResult) -> Settled:
+            done.append(task.title)
+            return Settled(True)
+
+        class Left:
+            name = "left"
+
+            def tasks(self, ctx: Context, cfg: Any, now: float) -> list[Task]:
+                return [replace(task, data={}) for task in tasks if task.title not in done]
+
+        hooks = trigger.Hooks(sources=[Left()], registry=registry(make_phase(settle=settle)),
+                              env_checks=[lambda c, s: None, lambda c, s: f"no run on {s.meta.get('app')}"
+                                          if s.meta.get("app") in no else None])
+        return self.run_pass(hooks, world(claude_run=Runner()), **kw), done
+
+    def test_a_refused_app_does_not_hold_up_the_others(self) -> None:
+        """E48 (step 39's doubt): a flow check that refuses a run is about that task alone, so the pass goes on with the
+        next one; the refused one isn't asked again in this pass, isn't a try, and its wait stays in the last decision."""
+        self.saved()
+        p, done = self.refused(t("A", app="a", target="a"), t("A2", app="a", target="a2"), t("B", app="b", target="b"), no={"a"})
+        self.assertEqual((done, p.runs_done), (["B"], 1))
+        said = [line for line in decisions_log(self.ctx) if "waits, no run on a" in line]
+        self.assertEqual([line.count("A: waits") + line.count("A2: waits") for line in said], [1, 1, 2])
+        self.assertEqual(runs.attempts(self.ctx).get("propose:a", 0), 0)
+        last = state.last_decision(self.ctx)
+        assert last is not None
+        self.assertEqual((last["action"], last["reasons"][-2:]), ("skip", ["A: waits, no run on a", "A2: waits, no run on a"]))
+
+    def test_a_forced_run_that_is_refused_ends_the_pass(self) -> None:
+        """E48: Do it now names its task: refused, nothing else runs in its place."""
+        self.saved()
+        p, done = self.refused(t("A", app="a", target="a"), t("B", app="b", target="b"), no={"a"}, force=True)
+        self.assertEqual((done, p.runs_done), ([], 0))
+
+    def test_a_broken_pc_still_ends_the_pass(self) -> None:
+        """E48: no claude.exe is about every run, so the pass ends at the first one."""
+        self.saved()
+        hooks = trigger.Hooks(sources=[Source([t("A", target="a"), t("B", target="b")])], registry=registry(make_phase()))
+        self.run_pass(hooks, world(claude_run=never, find_claude=lambda: None))
+        self.assertEqual(len([line for line in decisions_log(self.ctx) if "No claude.exe" in line]), 1)
+
+    def test_a_pass_refuses_only_so_many(self) -> None:
+        """A pass that is refused over and over ends, whatever the flows plan."""
+        self.saved()
+        asked: list[int] = []
+
+        class New:
+            name = "new"
+
+            def tasks(self, ctx: Context, cfg: Any, now: float) -> list[Task]:
+                asked.append(1)
+                return [t("N", app="a", target=f"n{len(asked)}")]
+
+        hooks = trigger.Hooks(sources=[New()], registry=registry(make_phase()), env_checks=[lambda c, s: "no"])
+        self.run_pass(hooks, world(claude_run=never))
+        self.assertEqual(len(asked), trigger.MOST_REFUSED)
+
+    def test_the_day_of_a_refused_app_goes_on_while_others_run(self) -> None:
+        """E48: the same check passing for another task doesn't clear the refused one's day, so its alert comes; passing for
+        the task itself does."""
+        self.saved()
+        a, b = t("A", app="a", target="a"), t("B", app="b", target="b")
+        self.refused(a, b, no={"a"})
+        entries = json.loads((self.ctx.state / "env_checks.json").read_text(encoding="utf-8"))
+        self.assertEqual(list(entries), ["no run on a"])
+        self.assertEqual(entries["no run on a"]["first"], NOW)
+        self.refused(a, no=set())
+        self.assertFalse((self.ctx.state / "env_checks.json").exists())
 
     def test_held_lines_follow_a_skip(self) -> None:
         """Z14's neighbour: why other tasks wait is added to the reasons of a skip, as v1's."""

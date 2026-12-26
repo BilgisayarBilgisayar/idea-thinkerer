@@ -16,7 +16,7 @@ from thinkerer.context import Context
 from thinkerer.engine import claude, lanes, trigger, usage, watch
 from thinkerer.engine.phases import RunResult
 from thinkerer.engine.usage import Reading, Window
-from thinkerer.flows import needs, registry, reply, rules
+from thinkerer.flows import needs, reads, registry, reply, rules
 from thinkerer.store import apps, files, ideas, journal, runs, timeline
 
 NOW = support.NOW
@@ -870,7 +870,7 @@ class Rules(Base):
         self.assertIn(f"Read({base}/few/l0/**)", deny)
         for name in ("few", "in", "in/l0"):
             self.assertNotIn(f"Read({base}/{name}/**)", deny)
-        with mock.patch.object(rules, "FEW_RULES", 10):                          # by their folders then, looked at or not
+        with mock.patch.object(reads, "FEW_RULES", 10):                          # by their folders then, looked at or not
             deny = self.spec(seqs=[seq]).deny
         for name in ("few", "in"):
             self.assertIn(f"Read({base}/{name}/**)", deny)
@@ -955,7 +955,7 @@ class Rules(Base):
         self.assertIn(f"Read({base}/**)", deny)
         self.assertIn(f"Read({base}/.store/p0/l/**)", deny)
         self.assertNotIn(f"Read({base}/l0/**)", deny)
-        with mock.patch.object(rules, "FEW_RULES", 10):
+        with mock.patch.object(reads, "FEW_RULES", 10):
             deny = self.spec(seqs=[seq]).deny
         self.assertIn(f"Read({base}/.store/**)", deny)
         self.assertFalse([rule for rule in deny if "/.store/p" in rule])

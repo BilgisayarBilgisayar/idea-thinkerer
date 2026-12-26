@@ -60,6 +60,7 @@ class Decision:
     task: Task | None = None
     bypassed: list[str] = field(default_factory=list)
     starts_window: bool = False
+    one_task: bool = False         # a skip about this one task: the pass goes on with the others (E48)
 
 
 @dataclass

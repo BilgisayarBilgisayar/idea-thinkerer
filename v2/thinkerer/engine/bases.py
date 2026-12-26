@@ -335,10 +335,12 @@ def settle_base(ctx: Context, work: Work, base: dict[str, Any], result: RunResul
 # ---- keeping it warm ----------------------------------------------------------------------------
 
 def warm_base(ctx: Context, work: Work, base: dict[str, Any], cfg: Config, *,
-              run: Callable[[RunSpec], RunResult], title: str, roots: Sequence[Path] | None = None) -> RunRecord:
+              run: Callable[[RunSpec], RunResult], title: str, roots: Sequence[Path] | None = None,
+              check: Callable[[RunSpec], str | None] | None = None) -> RunRecord | None:
     """One keep-warm copy of a shared start: it replies "ok", reads and writes nothing, and runs where its base was made, with
     the base's model, effort, network and deny rules (R048, R050). It counts a ping and renews `used`, not `last_step`. A
-    copy that can't start drops the base, to be made again later (R049)."""
+    copy that can't start drops the base, to be made again later (R049). `check` is asked first, as before every run: a
+    problem sends nothing and leaves the base, and there is no record (None)."""
     first, last = _group(str(base.get("brief")))
     title = f"{title}: keep the shared start for steps {first:02d}-{last:02d} warm"
     ubuntu = bool(base.get("ubuntu"))      # a copy runs where its base was made, with the same settings
@@ -352,6 +354,9 @@ def warm_base(ctx: Context, work: Work, base: dict[str, Any], cfg: Config, *,
         meta={"title": title, "app": work.app, "work": work.id, "phase": "warm", "step": first,
               "brief": base.get("brief"), "cost_key": "warm", "player": "claude"},
         resume=str(base["id"]), ubuntu=ubuntu, network=dict(network) if isinstance(network, Mapping) else {})
+    if check is not None and (problem := check(spec)):
+        ctx.log.info("%s: not sent, %s", title, problem)
+        return None
     res = run(spec)
     ok = res.stop == "finished" and bool(res.session_id)
     other = ok and _other_model(base, res)
@@ -373,7 +378,8 @@ def warm_base(ctx: Context, work: Work, base: dict[str, Any], cfg: Config, *,
 def keep_warm(ctx: Context, cfg: Config, reading: Reading | None, *, run: Callable[[RunSpec], RunResult], now: float,
               titles: Mapping[str, str],
               settings_of: Callable[[Context, Work], tuple[bool, dict[str, Any], list[str]]] | None = None,
-              roots: Sequence[Path] | None = None) -> list[RunRecord]:
+              roots: Sequence[Path] | None = None,
+              check: Callable[[RunSpec], str | None] | None = None) -> list[RunRecord]:
     """Keep each saved shared start's cache alive while its group waits (SPEC 5.4; the user's choice of 2026-12-06): on the
     night of 2026-12-05 the pace line split the work into bursts about two hours apart, so 6 shared starts were built for 11
     steps. A ping goes out in the pass before the base would expire (unused for 35 to 55 minutes), only inside a running
@@ -419,5 +425,7 @@ def keep_warm(ctx: Context, cfg: Config, reading: Reading | None, *, run: Callab
                 _drop(ctx, work, base, roots)         # the work's rules changed: no use keeping it
                 continue
         title = titles.get(str(work.item.get("proposal")), "") or titles.get(work.id, "") or titles.get(work.app, "") or work.id
-        records.append(warm_base(ctx, work, base, cfg, run=run, title=title, roots=roots))
+        record = warm_base(ctx, work, base, cfg, run=run, title=title, roots=roots, check=check)
+        if record is not None:
+            records.append(record)
     return records

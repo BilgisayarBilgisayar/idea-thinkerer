@@ -508,7 +508,8 @@ code the step didn't touch (E63). After
 builds, applied to everything. Proposals no longer count a quota cut, as v1 did. A failed step's changes are
 saved to `.tries\` and its work repo goes back to the last commit before the next try (RECIPE 4.4, E47). A run
 whose environment fails the check before it (the sandbox, Ubuntu, the emulator, a package host) doesn't start
-and isn't a try (E48). Under RECIPE 18.4a–b (E63), a gate failing in code the step didn't touch saves the step's work as
+and isn't a try (E48). When the no is about that one task (a flow's own check, such as the last look of `reads.guard`),
+the pass goes on with the other tasks; a PC that isn't ready ends it. Under RECIPE 18.4a–b (E63), a gate failing in code the step didn't touch saves the step's work as
 a patch, resets the work repo, lets the building family's strong model fix the old code with a test in its own commit
 (capped at two tries), then re-applies the step and re-runs all gates; a lost connection keeps the work on disk,
 continues on the next pass once online, and goes to Needs you only after 24 hours.

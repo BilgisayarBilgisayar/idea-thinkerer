@@ -58,6 +58,8 @@ CHECK_UBUNTU_AGY = "ubuntu agy"
 ALERT_AFTER = DAY                  # a problem seen this long goes to Needs you, once
 AGY_PLAYERS = ("gemini", "agy_claude")
 LOG_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+FLOW_CHECK = "flow check"            # the start of the names of the flows' own checks there
+MOST_REFUSED = 50                    # tasks one pass passes over because a flow check refused them
 LOST_KINDS = ("base", "warm")      # runs that write nothing in a work folder
 
 
@@ -127,6 +129,7 @@ class Pass:
     last_ok: bool = False
     last_keep_going: bool = False
     offline: bool = False
+    refused: dict[tuple[Any, ...], str] = field(default_factory=dict)      # the tasks a flow check refused, and their waits
 
 
 def say(text: str) -> None:
@@ -342,13 +345,18 @@ def _environment(ctx: Context, spec: RunSpec, player: str, hooks: Hooks,
         yield CHECK_CLAUDE, NO_CLAUDE_EXE if world.find_claude() is None else None
     elif player in AGY_PLAYERS:
         yield CHECK_AGY, NO_AGY if world.find_agy() is None else None
+    yield from flow_checks(ctx, spec, hooks)
+
+
+def flow_checks(ctx: Context, spec: RunSpec, hooks: Hooks) -> Iterator[tuple[str, str | None]]:
+    """The flows' own checks of a run (`hooks.env_checks`), as `_environment` gives them. A reply asks these too."""
     for n, check in enumerate(hooks.env_checks, 1):
         try:
             problem = check(ctx, spec)
         except Exception as err:
             ctx.log.exception("an environment check failed")
             problem = f"an environment check failed ({type(err).__name__})"
-        yield f"flow check {n}", problem or None
+        yield f"{FLOW_CHECK} {n}", problem or None
 
 
 def check_environment(ctx: Context, spec: RunSpec, player: str, hooks: Hooks, world: World, now: float) -> str | None:
@@ -414,21 +422,26 @@ def environment_wait(ctx: Context, d: Decision, spec: RunSpec, hooks: Hooks, wor
     """E48: the check before a run (step 28's `run_task` calls it once the run's spec is made). Notes the result (the
     problem found, and the checks that passed before it), and when there is a problem returns the decision that replaces
     the run: a skip with the reasons so far and `"<task title>: waits, <problem>"`, already logged and saved as the last
-    decision. None when the run may start."""
+    decision. None when the run may start. What a flow check says is about this task alone (`one_task`), and is remembered
+    under the task's own name: the same check passing for another task doesn't clear it."""
     task = d.task
     problem: str | None = None
     failed: str | None = None
+    one_task = False
     passed: list[str] = []
     for name, found in _environment(ctx, spec, task.player if task else "claude", hooks, world, now):
+        own = name.startswith(FLOW_CHECK) and task is not None
+        if own and task is not None:
+            name = f"{name}: {task.kind} {task.app or ''}/{task.work or task.target}"
         if found:
-            problem, failed = found, name
+            problem, failed, one_task = found, name, own
             break
         passed.append(name)
     note_environment(ctx, problem, now, check=failed, passed=passed)
     if problem is None:
         return None
     title = (task.title if task else str(spec.meta.get("title") or spec.kind))[:queue.TITLE_WIDTH]
-    waiting = Decision("skip", [*d.reasons, f"{title}: waits, {problem}"], bypassed=list(d.bypassed))
+    waiting = Decision("skip", [*d.reasons, f"{title}: waits, {problem}"], bypassed=list(d.bypassed), one_task=one_task)
     log_decision(ctx, waiting, now)
     state.save_decision(ctx, decide.to_dict(waiting))
     return waiting
@@ -830,18 +843,27 @@ def probe(p: Pass, d: Decision, now: float) -> bool:
     return True
 
 
+def _task_id(task: Task) -> tuple[Any, ...]:
+    """What makes a task the same one when the queue is planned again."""
+    return task.kind, task.app, task.work, task.target, task.phase, task.step
+
+
 def go_run(p: Pass, d: Decision, now: float) -> bool:
     """SPEC 5.1 part 4.4: the decided task runs, its record is kept, and the loop goes round again unless the run was forced,
-    didn't go well, or this was the pass's last run (`max_runs_per_trigger`). True when it goes round again."""
+    didn't go well, or this was the pass's last run (`max_runs_per_trigger`). A task a flow check refused is passed over
+    for the rest of the pass, so one app that waits doesn't hold up the others. True when it goes round again."""
     task = d.task
     if task is None:                          # a decision to run always names its task
         return False
     ctx, args = p.ctx, p.args
     waits: list[Decision] = []
     records = run_task(ctx, task, args, p.hooks, p.world, p.cfg, p.reading, now, decision=d, waits=waits)
-    if waits:                                 # the environment isn't ready (E48): this pass ends; the decision says why
+    if waits:                                 # the environment isn't ready (E48): the decision says why
         p.decision = waits[0]
-        return False
+        if not waits[0].one_task or _flag(args, "force"):
+            return False
+        p.refused[_task_id(task)] = waits[0].reasons[-1]
+        return len(p.refused) < MOST_REFUSED
     p.runs_done += 1
     p.last_ok = bool(records) and records[-1].ok
     p.last_keep_going = task.keep_going
@@ -861,6 +883,8 @@ def step(p: Pass) -> bool:
         run_upkeep(p)
         now = ctx.clock()           # the upkeep takes a while, and a message sent meanwhile is held by this turn (E65)
     q = plan(ctx, args, p.hooks, p.world, p.cfg, p.reading, now)
+    q.tasks = [task for task in q.tasks if _task_id(task) not in p.refused]
+    q.held += p.refused.values()
     for task in q.skipped:
         say(queue.skip_note(task))
     if q.skipped and not dry and not p.replanned:
@@ -912,7 +936,12 @@ def _warm(p: Pass, now: float) -> None:
                                 watch_user=False)
 
     titles = p.hooks.titles(ctx) if p.hooks.titles is not None else {}
-    kept = bases.keep_warm(ctx, p.cfg, reading, run=ping, now=now, titles=titles, settings_of=p.hooks.base_settings)
+
+    def refused(spec: RunSpec) -> str | None:
+        return next((problem for _name, problem in flow_checks(ctx, spec, p.hooks) if problem), None)
+
+    kept = bases.keep_warm(ctx, p.cfg, reading, run=ping, now=now, titles=titles, settings_of=p.hooks.base_settings,
+                           check=refused)
     if kept:
         runs.append(ctx, *kept)
         log_decision(ctx, Decision("warm", [f"kept warm: {r.title}" + ("" if r.ok else f" ({r.note})") for r in kept]), now)

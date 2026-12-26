@@ -41,6 +41,7 @@ NOT_FLOWS: Mapping[str, str] = {
     "approval": "what the user decides about a proposal; the flow is proposal's",
     "maps": "the map of an app as data; its runs and draft come with step 50",
     "pictures": "the names of the drawings a cover can show",
+    "reads": "which files a run may read",
     "registry": "the registry itself",
     "rules": "what the runs may do; the other flows ask it",
     "suggestions": "a list the other flows fill; shown on pages, never a stage",
@@ -192,9 +193,10 @@ def check(flows: Sequence[Flow], modules: Sequence[str], not_flows: Mapping[str,
 
 
 def hooks(found: Sequence[Flow] | None = None) -> trigger.Hooks:
-    """What the flows give a pass: every flow as a source of tasks, their section of STATUS.md, what waits for a
-    notification, and the upkeep (`upkeep`) and half-done approvals (`finish_approvals`) of the flows that have some."""
-    from . import needs              # needs imports this module
+    """What the flows give a pass: the last look before every run (`reads.guard`), every flow as a source of tasks, their
+    section of STATUS.md, what waits for a notification, and the upkeep (`upkeep`) and half-done
+    approvals (`finish_approvals`) of the flows that have some."""
+    from . import needs, reads       # needs imports this module
     given = list(flows() if found is None else found)
     upkeep = [fn for flow in given for fn in getattr(flow, "upkeep", ())]
     finishers = [fn for flow in given if (fn := getattr(flow, "finish_approvals", None)) is not None]
@@ -203,6 +205,7 @@ def hooks(found: Sequence[Flow] | None = None) -> trigger.Hooks:
         for fn in finishers:
             fn(ctx)
 
-    return trigger.Hooks(sources=given, upkeep=upkeep, status_sections=lambda ctx: needs.status_lines(ctx, given),
+    return trigger.Hooks(sources=given, upkeep=upkeep, env_checks=[reads.guard],
+                         status_sections=lambda ctx: needs.status_lines(ctx, given),
                          waiting=lambda ctx: needs.for_notify(ctx, given),
                          finish_approvals=finish if finishers else None)

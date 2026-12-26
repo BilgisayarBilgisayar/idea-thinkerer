@@ -10,7 +10,7 @@ from thinkerer import config
 from thinkerer.context import Context
 from thinkerer.engine import claude, phases, queue
 from thinkerer.engine.phases import RunResult
-from thinkerer.flows import proposal, registry, rules
+from thinkerer.flows import approval, proposal, registry, rules
 from thinkerer.store import apps, files, ideas, journal, runs, timeline
 
 NOW = support.NOW
@@ -578,6 +578,102 @@ class TakenBack(Base):
         self.assertTrue((self.root / "ideas" / "proposals" / f"{STEM}.md").exists())
         self.upkeep()
         self.assertEqual(self.said(), [("PROPOSED", "APPROVED")])
+
+
+class WhatElseGoesIn(Base):
+    """Step 39, item 5: what else goes into a new app is searched for a strict app's name too."""
+
+    def setUp(self):
+        super().setUp()
+        apps.save_app(self.ctx, {"name": "quiet", "title": "Quiet Lab", "kind": "your_folder", "folder": None})
+        files.write_text(self.root / "projects.toml", '[projects.quiet]\nprivacy = "strict"\n')
+        self.ctx.projects = apps.read_projects(self.ctx)
+        self.app = self.root / "projects" / "piano-practice"
+
+    def strict_from(self):
+        record = files.read_json(self.app / "app.json", {})
+        self.assertNotIn("approving", record)
+        self.assertEqual(rules.strict_app(self.ctx, "piano-practice"), bool(record.get("strict_from")))
+        return record.get("strict_from", [])
+
+    def test_the_answers_and_points(self):
+        """X024: a strict app named only in an answer of the user's, with a line break before it."""
+        self.written()
+        point = {"id": "p1", "kind": "look", "text": "How?", "options": [], "state": "settled", "visual": False,
+                 "pretend": None, "answer": {"text": "as\nquiet does"}, "source": "said"}
+        files.write_json(self.root / "ideas" / "wishes" / f"{KEY}.json",
+                         {"line": PIANO, "guesses": [], "points": [point], "suggestions": [], "skipped": False,
+                          "at": NOW, "lined_up": True})
+        proposal.approve(self.ctx, STEM)
+        self.assertEqual(self.strict_from(), ["quiet"])
+
+    def test_a_wishes_file_that_cannot_be_read(self):
+        """X024: its text is searched as it is."""
+        self.written()
+        files.write_text(self.root / "ideas" / "wishes" / f"{KEY}.json", "{ like quiet")
+        proposal.approve(self.ctx, STEM)
+        self.assertEqual(self.strict_from(), ["quiet"])
+
+    def test_the_name_of_an_attached_file(self):
+        """X024: in the proposal's own folder of attachments, or in a folder inside it."""
+        self.written()
+        files.write_bytes(self.root / "ideas" / "attachments" / STEM / "from" / "Quiet-Lab notes.txt", b"x")
+        proposal.approve(self.ctx, STEM)
+        self.assertEqual(self.strict_from(), ["quiet"])
+
+    def test_a_message_written_between_the_start_and_the_copy(self):
+        """X024: the app's own conversation is searched once more, and the app is strict there and then."""
+        self.written()
+        real = timeline.copy_idea
+
+        def copy(ctx, key, app):
+            timeline.append(ctx, {"who": "you", "kind": "message", "text": "like Quiet Lab please"}, idea=key)
+            return real(ctx, key, app)
+
+        with mock.patch.object(timeline, "copy_idea", copy):
+            proposal.approve(self.ctx, STEM)
+        self.assertEqual(self.strict_from(), ["quiet"])
+        self.assertEqual(files.read_json(self.app / "rules.json", {})["rules"], {"privacy": "strict"})
+        entry = next(e for e in timeline.read(self.ctx, app="piano-practice") if e["kind"] == "decision")
+        self.assertIn("private like Quiet Lab", entry["text"])
+
+    def test_a_late_message_survives_a_crash_in_the_copy(self):
+        """X024: the mark is completed before the rest, so the next pass keeps the app strict."""
+        self.written()
+        real = timeline.copy_idea
+
+        def copy(ctx, key, app):
+            timeline.append(ctx, {"who": "you", "kind": "message", "text": "like quiet"}, idea=key)
+            return real(ctx, key, app)
+
+        with mock.patch.object(timeline, "copy_idea", copy), \
+                mock.patch.object(timeline, "append", wraps=timeline.append), \
+                mock.patch.object(approval, "_entry", side_effect=OSError("full")), self.assertRaises(OSError):
+            proposal.approve(self.ctx, STEM)
+        record = files.read_json(self.app / "app.json", {})
+        self.assertEqual((record["strict_from"], record["approving"]["strict_from"]), (["quiet"], ["quiet"]))
+        self.assertTrue(rules.strict_app(self.ctx, "piano-practice"))
+
+    def test_the_start_already_searches_the_files(self):
+        """X024: strict from the first write, before anything is copied into the app."""
+        self.written()
+        files.write_bytes(self.root / "ideas" / "attachments" / STEM / "quiet.txt", b"x")
+        with mock.patch.object(timeline, "copy_idea", side_effect=OSError("full")), self.assertRaises(OSError):
+            proposal.approve(self.ctx, STEM)
+        self.assertEqual(files.read_json(self.app / "app.json", {})["approving"]["strict_from"], ["quiet"])
+
+    def test_the_new_apps_own_name_is_not_one(self):
+        """X024: a new app that is strict already isn't private like itself."""
+        self.written(notes="- like quiet")
+        real = timeline.copy_idea
+
+        def copy(ctx, key, app):
+            timeline.append(ctx, {"who": "you", "kind": "message", "text": "Piano Practice, please"}, idea=key)
+            return real(ctx, key, app)
+
+        with mock.patch.object(timeline, "copy_idea", copy):
+            proposal.approve(self.ctx, STEM)
+        self.assertEqual(self.strict_from(), ["quiet"])
 
 
 class NamedInAnyForm(Base):

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import math
 import os
 import re
@@ -255,6 +256,38 @@ def _entry(ctx: Context, app: str, stem: str, title: str, note: str, act: journa
     return seq
 
 
+def _texts(value: Any) -> list[str]:
+    """Every text in a JSON value."""
+    if isinstance(value, dict):
+        return [t for found in value.values() for t in _texts(found)]
+    if isinstance(value, list):
+        return [t for found in value for t in _texts(found)]
+    return [value] if isinstance(value, str) else []
+
+
+def _wished(ctx: Context, key: str) -> list[str]:
+    """What the idea's wishes say (the points, the user's answers); a file that can't be read, as it is."""
+    path = files.safe(ctx.data, f"ideas/wishes/{key}.json")
+    if not path.is_file():
+        return []
+    text = files.read_bytes(path).decode("utf-8-sig", "replace")
+    try:
+        return _texts(json.loads(text))
+    except (ValueError, RecursionError):
+        return [text]
+
+
+def _attached(sources: Sequence[Path]) -> list[str]:
+    """The names of the attached files and folders."""
+    names: list[str] = []
+    for source in sources:
+        if _is_link(source) or not source.is_dir():
+            continue
+        found, folders = _inside(source)
+        names += [path.name for path in (*found, *folders[1:]) if path.name not in (attachments.INDEX, attachments.NOTES)]
+    return names
+
+
 def _strict_named(ctx: Context, said: Sequence[str]) -> list[str]:
     """The strict apps that `said` names, by name or title as a whole word in any form: unlike `apps_named`, no backticks
     are asked for, since a wrong hit only makes a new app private. One whose rules can't be read is strict."""
@@ -279,8 +312,9 @@ def _start(ctx: Context, name: str, p: ideas.Proposal, line: str, key: str, note
     """The new app's `app.json`, marked "approving": the approval has begun."""
     text = files.read_doc(ideas.proposal_path(ctx, p.stem))[0]
     talk = [str(entry.get("text") or "") for entry in timeline.read(ctx, idea=key)]     # copied into the app too
+    said = [text, line, note, *talk, *_wished(ctx, key), *_attached(_sources(ctx, p.stem, key))]
     marker = _Marker(p.stem, key, line, note, _day(ctx), list(forms if forms is not None else becomes(text)),
-                     ctx.clock(), strict_from=_strict_named(ctx, [text, line, note, *talk]))
+                     ctx.clock(), strict_from=_strict_named(ctx, said))
     private = {"strict_from": marker.strict_from} if marker.strict_from else {}      # stays for good (step 43)
     picture = pictures.picked(ideas.split_head(text)[1].get("Picture", ""))
     folder = apps.app_dir(ctx, name)
@@ -310,8 +344,10 @@ def _marker(value: Any) -> _Marker:
     return marker
 
 
-def _copy_into_app(ctx: Context, name: str, m: _Marker, sources: Sequence[Path], act: journal.Action | None) -> None:
-    """SPEC 3.3 step 3: copies only, each written the same way again."""
+def _copy_into_app(ctx: Context, name: str, m: _Marker, sources: Sequence[Path],
+                   act: journal.Action | None) -> _Marker:
+    """SPEC 3.3 step 3: copies only, each written the same way again. The mark, completed with the strict apps a message
+    written since the start names."""
     from . import wishes                    # wishes imports the flow that imports this module
     app = apps.app_dir(ctx, name)
     stem = m.proposal
@@ -335,7 +371,16 @@ def _copy_into_app(ctx: Context, name: str, m: _Marker, sources: Sequence[Path],
     _copy_attachments(sources, app / attachments.ATTACH)
     _work(ctx, name, stem, approved, newline, "app", m.at, m.forms, sources)
     title = ideas.parse_proposal(f"{stem}.md", text).title
+    said = [*_texts(timeline.read(ctx, app=name)), *_attached(sources)]    # once more: written since the start counts
+    late = [found for found in _strict_named(ctx, said)
+            if found.casefold() != name.casefold() and found not in m.strict_from]
+    if late:
+        m = replace(m, strict_from=[*m.strict_from, *late])
+        rules.start_strict(ctx, name, m.at, "approval")
+        data = files.read_json(app / "app.json", {})
+        apps.save_app(ctx, {**data, "strict_from": m.strict_from, "approving": asdict(m)})
     _entry(ctx, name, stem, title, m.note, act, _private_like(ctx, m.strict_from))
+    return m
 
 
 def _set_up(ctx: Context, name: str, act: journal.Action | None) -> list[Path]:
@@ -349,7 +394,9 @@ def _set_up(ctx: Context, name: str, act: journal.Action | None) -> list[Path]:
     drawings = files.safe(ctx.data, f"ideas/wishes/{m.idea_key}")
     with ctx.lock(f"wishes-{m.idea_key}"):
         if not m.copied:
-            _copy_into_app(ctx, name, m, sources, act)
+            m = _copy_into_app(ctx, name, m, sources, act)
+            if m.strict_from:
+                data["strict_from"] = m.strict_from
             apps.save_app(ctx, {**data, "approving": asdict(replace(m, copied=True))})
         if problem := ideas.links_problem(ctx):             # linking would start the file anew
             raise ideas.IdeaError(problem)

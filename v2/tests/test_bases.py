@@ -592,6 +592,13 @@ class KeepWarm(Fixture):
         self.assertEqual(kept["last_step"], before["last_step"])
         self.assertTrue(self.has(sid(77)))
 
+    def test_a_refused_ping_is_not_sent_and_the_start_stays(self) -> None:
+        """X024: the check before every run is asked of a ping too (step 39)."""
+        before = self.put_base(ago=45 * 60)
+        self.assertEqual(self.warm(check=lambda spec: "no"), [])
+        self.assertEqual(self.specs, [])
+        self.assertEqual(self.item()["base_session"], before)
+
     def test_no_ping_when_not_needed_or_not_allowed(self) -> None:
         """Q064: not when the next pass is in time, nor when the cache is gone, outside an active window, at the wrap-up
         level, or more than base_keep_warm_hours after the last step."""
