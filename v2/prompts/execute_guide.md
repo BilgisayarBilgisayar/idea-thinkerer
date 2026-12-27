@@ -30,6 +30,9 @@ first, a line or two each: what it won't do that they might expect ("There is no
 use it from the laptop's browser"), what they must do, install or pay for, what leaves the PC.
 Nothing important may be left for them to find somewhere further down.
 
+### What you agree to
+The lines of step 7.
+
 ## In short
 Two or three sentences: what it is and what it does for you.
 
@@ -57,6 +60,9 @@ The likely problems and what you'll see and do.
 ## Open questions for you
 Each decision or detail the plan leaves open, as a question{{question_part}}. The user answers them
 in the conversation.
+
+## Where each promise comes from
+A line for each promise of the plan: step 8.
 {{feature_sections}}
 ```
 {{part_list}}
@@ -64,6 +70,20 @@ in the conversation.
    and the user has tried the app, they pick one of three looks, and the Look steps style it. So
    don't write about colours or styling, and don't design anything.
 6. Write `GUIDE.md` early and improve it, saving as you go. Change no other file.
-7. Reply with one sentence.
+7. A program made the lines below from the plan and the app's rules. Put them under
+   `## Before you approve`, after your own 3 to 5 points, under `### What you agree to`, each as it
+   stands; you may explain one in a sentence after it, never change one or leave one out. A guide
+   that lacks one is sent back. For a phone app, say below its line what the phone does alone, what
+   has to wait for the PC (`## Shared design` of the plan), and what happens to what was typed
+   meanwhile.
+
+{{asks}}
+
+8. `## Where each promise comes from` has a line for every promise, so the user can tell what they
+   said from what was decided for them.
+
+{{promises}}
+{{problems}}
+9. Reply with one sentence.
 {{manual_part}}
 {{rules}}

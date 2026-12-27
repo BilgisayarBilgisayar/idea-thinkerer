@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -186,6 +186,18 @@ def _last_number(questions: list[dict[str, Any]]) -> int:
     return max([int(end) for end in ends if end.isdigit()], default=0)
 
 
+def add_questions(questions: list[dict[str, Any]], key: str, new: Sequence[Asked], at: float) -> None:
+    """Append those that weren't asked before (by kind and text) to `item.json`'s `questions`, each with the next
+    number."""
+    known = {(q.get("kind"), q.get("text")) for q in questions}
+    number = _last_number(questions)
+    for ask in new:
+        if (ask.kind, ask.text) not in known:
+            number += 1
+            questions.append({"id": f"{key}-{number}", "check": key, "kind": ask.kind, "text": ask.text,
+                              "advice": ask.advice, "at": at, "answer": "", "answered": None})
+
+
 def take_questions(ctx: Context, work: Work, key: str, text: str, run: str) -> None:
     """A finished check's questions into `item.json` (`questions`), and what it left out or can't be read as into
     `gaps`, which the next group check is told. One that was asked before isn't asked again. The caller holds the
@@ -198,13 +210,7 @@ def take_questions(ctx: Context, work: Work, key: str, text: str, run: str) -> N
         wrong.append('the check has no "## Questions for the user" section')
     else:
         asked_, bad = found
-        known = {(q.get("kind"), q.get("text")) for q in questions}
-        number = _last_number(questions)
-        for ask in asked_[:MOST_ASKED]:
-            if (ask.kind, ask.text) not in known:
-                number += 1
-                questions.append({"id": f"{key}-{number}", "check": key, "kind": ask.kind, "text": ask.text,
-                                  "advice": ask.advice, "at": ctx.clock(), "answer": "", "answered": None})
+        add_questions(questions, key, asked_[:MOST_ASKED], ctx.clock())
         if len(asked_) > MOST_ASKED:
             wrong.append(f"{len(asked_) - MOST_ASKED} more questions than {MOST_ASKED} were left out")
         wrong += [f"a line among its questions can't be read: {line[:200]}" for line in bad]

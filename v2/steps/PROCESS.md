@@ -67,6 +67,7 @@ quota or a wasted try), *low* (friction).
 | P43 | 2026-12-26 | 7.1, what a must is | The user asked why so much goes into safety, since they are the only user and wouldn't do such odd things. Much of it is about runs that work alone, but some guarded against cases that need an attacker, a run that cheats on purpose, or files edited by hand in a strange way: a network of its own for the emulator, for one | The conductor closed only what would stop a builder, go wrong in ordinary use or lose files, and left the rest out. The emulator's network went | 1 | medium (cost: rules, tests and checks nobody needs) | Yes, by a rule: a must names a case from ordinary use: what the user does, a mistake a run makes by itself, text from the internet that a run reads, or a power cut. Anything else is at most a nit. Guarded always: the sensor data stays on the PC, the user's files, no lost work. In the prompts of G6's brief check already. **The user's yes: 2026-12-27** (RECIPE 21.4, E89): "this app won't be getting any attacks and will be used by me only"; what the conductor finds necessary may still be done |
 | P44 | 2026-12-27 | the cost of the way itself | The user asked how much is left and then why it takes so long, since v1's code was to be used and nothing bloated. Counted: v2 has 17,280 lines of code without comments (all of v1: 16,318) with about 40% done, 46,891 lines of tests (v1: 11,083), and briefs, plans and reports of about 350,000 words. By a rough estimate less than half of the quota goes into building the steps. 102 of the 253 lines in CATCHES are about safety | A lighter way, tried on G6b (X4). Step 87, the way back to v1, was dropped | 1 | high (quota, and the user's time) | Yes: sizes and quota against the plan are worked out by a program after each group and shown to the user, so that they needn't ask |
 | P45 | 2026-12-27 | the conductor's own test run | The full run ended in `tail`, whose exit code is always 0, and the conductor took that for the suite's: it told the user "green" while 9 of 169 parts had failed (false alarms of its own new gate, as it turned out) | It read the suite's last line, said so, mended the gate and ran everything again before the commit | 1 | high (a wrong "green" can be committed) | Yes: `run_all.py`'s own exit code and its last line count, never a pipe's. In the app the runner reads the exit code itself (5.2) |
+| P46 | 2026-12-27 | a builder at night | Step 116's builder had finished and wanted to delete its own scratch files with a loop of `rm`: that asks for the user's permission, and the user was asleep. It hung from 04:40 to 07:14, with 58% of that 5-hour window unused | The wake-up set for the window's reset found it. The conductor stopped the builder, corrected two lines of its report by hand and ran the checks itself; the scratch files stay | 1 | medium (2.5 hours of the night) | Yes, by the prompt: a builder deletes nothing by a command, not even its own scratch files. In the app a run can't ask at all: what isn't allowed is refused and the run goes on |
 
 **Pushing v2 (the user, 2026-12-26):** yes, without the scan for personal data this once; the check of 18.4h was done first.
 
@@ -203,6 +204,7 @@ G6, all Sonnet at high effort, one after another (recipe 1.6; the briefs were ch
 | 42 | 290,765 | 67 | 14.7 | 6% | 540 | yes | `plan.py` 335 lines against the brief's 300, `store\plans.py` 190 more against 90: one sentence for each thing a plan can lack. No failure of the program before green, three wrong setups in its own tests. It found two slips of the brief: `values` does give the rules, and `[runs] build_steps` doesn't exist |
 | 115 | 327,063 | 61 | 12.6 | 5% | 461 | yes | `checks.py` 411 lines against the brief's 330: the two check runs with putting back an unfinished one. Before green only the write gate's two agreed lines and two wrong assertions of its own tests. Two tests of `test_queue.py` say "owed" now, as the brief says |
 | 43 | 265,413 | 54 | 14.5 | 6% | 432 | yes | `guide.py` 428 lines against the brief's 340. 2 failures of the program before green, 3 more found by reading its own code. 1 safety doubt, accepted (the yes to Gemini's checks stays when the approval is taken back: it is an action of its own). Two rules of the brief made better by the builder |
+| 116 | about 248,000 | 47 | 13.2 | 4% | 449 | yes | `guide_asks.py` 355 lines, a module of its own, against the brief's 170: `guide.py` would have gone over 500. No failure of the program before green but 4 types; a mistake in a test's set-up, and a test that passed only because no `state\` folder was there. No safety doubt. Stopped by the conductor at its last command (P46), so the tokens are from its transcript |
 
 **Quota readings** (from v1's `state\usage.json`, read with the user's yes of 2026-12-20; from now on at each step
 boundary):
@@ -238,6 +240,7 @@ boundary):
 | 2026-12-27 03:15 (steps 123 and 114 built) | 20% | 69% | since 02:46: two builders and their review |
 | 2026-12-27 03:45 (steps 125 and 42 built) | 28% | 71% | since 03:15: two builders and their review |
 | 2026-12-27 04:15 (steps 115 and 43 built) | 36% | 72% | since 03:45: two builders and their review |
+| 2026-12-27 07:15 (step 116 built; a new window since 07:10) | 1% | 73% | the last reading of the old window was 42% and 73% at 04:45; nothing ran from 04:40 to 07:14 (P46) |
 
 The G3 group fix took about 5% of the week and 34% of a 5-hour window, for 7 must and 11 should.
 
@@ -303,6 +306,7 @@ What G6's builders open, by the same program, against the program lines each ste
 | 42 (with) | 2,692 | 25% | 134 | 1,073 | 272k | 8.4M | 94k | 540 | 499 | 50k |
 | 115 (without) | 5,499 | 21% | 221 | 1,187 | 308k | 7.6M | 76k | 461 | 1,193 | 67k |
 | 43 (with) | 3,015 | 27% | 87 | 837 | 246k | 5.8M | 84k | 432 | 698 | 57k |
+| 116 (with) | 2,748 | 31% | 199 | 945 | 228k | 5.4M | 72k | 449 | 612 | 51k |
 
 - **What the numbers can't say:** a part opened only to learn a pattern from, or a sealed test, counts as not used. 35 and 36 hold their later rounds of fixes too. So only the difference
   between the two halves counts, not the share itself.

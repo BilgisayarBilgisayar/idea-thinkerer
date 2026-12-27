@@ -1,6 +1,7 @@
 """The guide book of a build (G6 brief, step 43; SPEC 5.3, 5.5, 5.8): `GUIDE.md`, what the finished product will be from
 the user's side, written after the plan, and their yes to it. Nothing is built before that yes. From v1's `lab.py` (the
-guide book and its parts) and `idle_runner.py`'s `guide_prompt` and `settle_guide`.
+guide book and its parts) and `idle_runner.py`'s `guide_prompt` and `settle_guide`. What the guide book asks, its
+estimate and its sources are `guide_asks` (step 116).
 
 `.guide\\` in the work's folder holds the records: `state.json` (`approved` and its time, the hashes `agreed` and `map`),
 `agreed.md` and `draft.md`, a guide cut short. The part only reads.
@@ -16,19 +17,24 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from ..config import Config
 from ..engine import phases
 from ..engine.decide import Task
 from ..engine.phases import RunResult, RunSetup, Settled
 from ..store import apps, files, history, journal, runs, timeline
 from ..store import work as work_store
 from ..store.work import Work
-from . import maps, plan, privacy, reads, registry, work_runs
+from . import guide_asks, maps, plan, privacy, reads, registry, work_runs
 from .checks import open_questions
+from .guide_asks import Source, asks, estimate, missing, sources
 from .work_runs import Wait
 
 if TYPE_CHECKING:
-    from ..config import Config
     from ..context import Context
+
+__all__ = ["Source", "asks", "estimate", "missing", "sources",                       # `guide_asks`', asked for here
+           "Book", "after_guide", "agreed", "approve", "gaps", "guide_part", "part_named", "split", "state",
+           "step_numbers", "text_hash", "waits"]
 
 GUIDE, GUIDE_DIR = phases.GUIDE, phases.GUIDE_DIR
 STATE, AGREED, DRAFT = "state.json", "agreed.md", "draft.md"
@@ -312,6 +318,7 @@ def approve(ctx: Context, app: str, work: str, *, shown: str, checks: bool | Non
             _save(ctx, current.dir, approved=True, approved_at=ctx.clock(), agreed=shown, map=mapped)
             if strict and checks is True:
                 _owe_plan(ctx, current)
+            guide_asks.save_estimate(ctx, current)
             said = f'Approved the guide book{" and the map" if mapped else ""} of "{title}".'
             act.appended(timeline.append(ctx, {"who": "you", "kind": "guide", "text": said}, app=app), app=app)
     history.commit(ctx, "projects", f"Approved the guide book: {title}",
@@ -380,10 +387,11 @@ def _prompt(ctx: Context, task: Task) -> str:
         built_note=(f"{built} of the {len(steps)} steps are already built: where the guide describes something they "
                     "built, read their reports in `steps\\` so you describe it as it was actually built. ")
         if built else "",
-        guide_draft=(f"\n**An earlier run started this guide and was cut short.** Its draft is "
+        guide_draft=(f"\n**An earlier run's guide book isn't finished.** Its draft is "
                      f"`{GUIDE_DIR}\\{DRAFT}`: read it and finish it as `GUIDE.md` rather than starting again.\n")
         if (work.dir / GUIDE_DIR / DRAFT).is_file() else "",
         manual_part="",
+        **guide_asks.prompt_values(ctx, ctx.config, work),
         blocks=f"\n**The building blocks the plan uses,** which the guide's product has:\n\n{blocks}\n" if blocks else "")
     return phases.render_prompt(ctx, "execute_guide.md", **values)
 
@@ -394,18 +402,32 @@ def _files(ctx: Context, task: Task) -> list[str]:
 
 def _settle(ctx: Context, task: Task, result: RunResult) -> Settled:
     """A finished guide book waits for the user's yes; one that isn't finished is kept as a draft, never as a guide to
-    approve. Whether the file is this run's own is told by its text."""
+    approve. Whether the file is this run's own is told by its text. One that lacks something of what it asks is sent
+    back, and after the last try the user gets it with that written above it."""
     def take(work: Work) -> Settled:
         after = _bytes(work.dir / GUIDE)
         if after is None or not after.strip() or after == task.data.get("before"):
             return Settled(False, "the run wrote no guide book")
-        readable = _text(work.dir / GUIDE) is not None
-        if not readable or not result.stop.startswith("finished"):
+        text = _text(work.dir / GUIDE)
+        if text is None or not result.stop.startswith("finished"):
             _to_draft(work.dir)
-            why = "the run was cut short" if readable else "the guide book is over 512 KB or isn't UTF-8 text"
+            why = "the run was cut short" if text is not None else "the guide book is over 512 KB or isn't UTF-8 text"
             return Settled(False, why, kept=(f"{GUIDE_DIR}/{DRAFT}",))
+        lacks = missing(ctx, work, text)
+        if lacks and not work_runs.last_try(ctx, Config(ctx.config), task):
+            _to_draft(work.dir)
+            work_runs.note_problems(work, "guide", lacks)
+            many = "thing" if len(lacks) == 1 else "things"
+            return Settled(False, f"the guide book lacks {len(lacks)} {many}: {lacks[0]}",
+                           kept=(f"{GUIDE_DIR}/{DRAFT}", work_store.ITEM))
+        if lacks:
+            said = "".join(f"- {line}\n" for line in lacks)
+            files.write_text(work.dir / GUIDE, "**What this guide book lacks** (a program checked it):\n\n"
+                                               f"{said}\n{text.removeprefix(chr(0xfeff))}")
         agreed(ctx, work, approved=False)
-        kept = [GUIDE, f"{GUIDE_DIR}/{AGREED}", f"{GUIDE_DIR}/{STATE}"]
+        work_runs.note_problems(work, "guide", [])
+        guide_asks.ask_waited(ctx, work)
+        kept = [GUIDE, f"{GUIDE_DIR}/{AGREED}", f"{GUIDE_DIR}/{STATE}", work_store.ITEM]
         draft = work.dir / GUIDE_DIR / DRAFT
         if draft.exists():
             files.unlink(draft)
@@ -413,6 +435,10 @@ def _settle(ctx: Context, task: Task, result: RunResult) -> Settled:
         notes = ["the guide book is written and waits for your yes"]
         if missed := gaps(work.dir):
             notes.append(f"it has no section for {', '.join(missed)}")
+        if lacks:
+            notes.append("what it still lacks is written above it")
+        if guide_asks.broken_wishes(ctx, work):
+            notes.append("wishes.json can't be read, so no point of it is in the guide book")
         notes += [said for hook in after_guide if (said := hook(ctx, work, task.data.get("manual")))]
         return Settled(True, "; ".join(notes), kept=tuple(kept))
 

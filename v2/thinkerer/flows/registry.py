@@ -43,6 +43,7 @@ NOT_FLOWS: Mapping[str, str] = {
     "form": "what a new app becomes and how its build runs; the flow of a build asks it",
     "gates": "the tests and checks of an app, which the program runs after a step of its build",
     "guide": "the guide book of a build and the user's yes to it; the flow of a build asks it",
+    "guide_asks": "what the guide book asks, its estimate and its sources, for guide",
     "maps": "the map of an app as data; its runs and draft come with step 50",
     "pictures": "the names of the drawings a cover can show",
     "plan": "the form and plan runs of a build; the flow of a build asks it",

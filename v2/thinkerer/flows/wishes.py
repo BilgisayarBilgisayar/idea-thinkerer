@@ -132,7 +132,16 @@ def _point_of(value: Any) -> Point:
 def load(ctx: Context, key: str) -> Wishes | None:
     """The idea's wishes; None when there are none or the file can't be read. It writes nothing."""
     try:
-        value = _a(files.read_json(path(ctx, key), None), dict)
+        target = path(ctx, key)
+    except ValueError:
+        return None
+    return read(target)
+
+
+def read(target: Path) -> Wishes | None:
+    """`load` of a file anywhere (an app keeps the copy of its idea's, step 36)."""
+    try:
+        value = _a(files.read_json(target, None), dict)
         points = tuple(_point_of(p) for p in _a(value["points"], list))
         at = value["at"]
         if isinstance(at, bool) or not isinstance(at, (int, float)) or not math.isfinite(at):

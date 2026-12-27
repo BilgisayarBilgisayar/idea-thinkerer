@@ -55,7 +55,7 @@ def _limits() -> dict[tuple[str, str], str]:
         "looks reply guess lineup pretend learn")
     add("costs", "cost", "propose revise suggest plan brief brief_per_extra_step check taste guide change "
         "step report final_fix unstuck audit audit_setup audit_verify map manual form looks design reply "
-        "guess lineup pretend learn")
+        "guess lineup pretend learn trial")
     add("change", "window_percent", "ask_above")
     add("requests", "cost", "small_up_to max_cost")
     add("requests", "positive_count", "per_run")

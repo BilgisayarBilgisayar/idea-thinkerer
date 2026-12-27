@@ -294,28 +294,12 @@ def _plan_prompt(ctx: Context, task: Task) -> str:
     return phases.render_prompt(ctx, "execute_plan.md", **values)
 
 
-def _note_problems(work: work_store.Work, found: list[str]) -> None:
-    """Keep what the plan lacks for the next run's prompt, and nothing when it lacks nothing. The caller holds the
-    journal's lock and the work's."""
-    item = work_store.load_item(work.dir)
-    if item is None:
-        raise FileNotFoundError(f"no work item {work.app}/{work.id}")
-    table = {key: value for key, value in work_runs.table(item, "problems").items() if key != "plan"}
-    if found:
-        table["plan"] = found
-    if table:
-        item["problems"] = table
-    else:
-        item.pop("problems", None)
-    work_store.save_item(work.dir, item)
-
-
 def _plan_settle(ctx: Context, task: Task, result: RunResult) -> Settled:
     def take(work: work_store.Work) -> Settled:
         found = problems(ctx, work)
         kept = tuple(name for name in (work_store.PROGRESS, PLAN, maps.MAP) if (work.dir / name).is_file())
         if not result.stop.startswith(runs.UNREACHED):     # a run that never reached the model says nothing about it
-            _note_problems(work, found)
+            work_runs.note_problems(work, "plan", found)
         if found:
             many = "thing is" if len(found) == 1 else "things are"
             return Settled(False, f"{len(found)} {many} missing in the plan: {found[0]}", kept=kept)

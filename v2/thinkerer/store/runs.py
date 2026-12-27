@@ -36,7 +36,7 @@ COST_KEYS: frozenset[str] = frozenset({
     "propose", "revise", "suggest", "plan", "brief", "check", "taste", "guide", "change", "step", "report",
     "final_fix", "unstuck", "audit", "audit_setup", "audit_verify", "map", "manual", "form", "looks",
     "design", "reply", "guess", "lineup", "pretend",
-    "learn", *EXTRA_COST_KEYS})
+    "learn", "trial", *EXTRA_COST_KEYS})
 LANES = ("main", "reply")
 RUN_FILES = "run-files"                # state\\run-files\\<run id>\\: one run's own files, gone when it ends
 STOP_FILE = "stop"                     # in it: why the run has to stop now, in the user's words for them

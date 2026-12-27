@@ -18,7 +18,7 @@ _TICKED = re.compile(r"`([^`\n]+)`")
 _NONE = re.compile(r"none\b[\s:,.;–—-]*(.*)", re.IGNORECASE)
 _START = re.compile(r"start \(([a-z]+)\)")
 _AT = re.compile(r"\b(?:at|makes)\s+`?([^\s`]+)")
-_PERMISSIONS = re.compile(r"\bpermissions?\s*:([^;\n]*)", re.IGNORECASE)
+PERMISSIONS_PART = re.compile(r"\bpermissions?\s*:([^;\n]*)", re.IGNORECASE)
 _PERMISSION = re.compile(r"[A-Za-z]\w*(?:\.\w+){2,}")          # a full name: android.permission.CAMERA
 _PROMISE = re.compile(r"^[-*][ \t]+\**(P\d+)\**[ \t]*:\**[ \t]*(.*?)[ \t]*$", re.MULTILINE)
 _JUDGED = re.compile(r"\(\s*judged by the user\s*\)", re.IGNORECASE)
@@ -32,6 +32,7 @@ _ID = re.compile(r"\bP\d+\b")
 MOST_PERCENT = 10          # of a 5-hour window, for one step
 MOST_STEPS = 10            # in one brief group
 USE_LOG = "It keeps a log of its own use"          # how that promise begins (E81)
+PC_OFF = "It works with the PC off"                # how an Android app's promise begins (E70)
 
 
 @dataclass(frozen=True)
@@ -58,6 +59,8 @@ class Facts:
     keys: str = ""
     use_log: str = ""
     use_log_why: str = ""
+    install: str = ""          # a program to install first; "" for none
+    sample: str = ""           # the shape of the made-up data, for an app whose data the runs may not read
 
 
 @dataclass(frozen=True)
@@ -116,8 +119,9 @@ def facts(plan: str) -> Facts:
     if word := re.match(r"[A-Za-z]+", rest):
         internet, rest = word[0].lower(), rest[word.end():]
     reach = lines.get("reach", "")
-    asked = lines.get("permissions", "") + " " + " ".join(_PERMISSIONS.findall(reach))
+    asked = lines.get("permissions", "") + " " + " ".join(PERMISSIONS_PART.findall(reach))
 
+    install, sample = (lines.get(label, "") for label in ("install", "sample"))
     use_log = lines.get("use log", "")
     no_log = _none(use_log)
     if no_log is None:
@@ -128,7 +132,9 @@ def facts(plan: str) -> Facts:
                  packages=tuple(_TICKED.findall(lines.get("packages", ""))), internet=internet,
                  internet_why=rest.lstrip(" :,;–—-"), reach=reach,
                  permissions=tuple(dict.fromkeys(_PERMISSION.findall(asked))), keys=lines.get("keys", ""),
-                 use_log="" if no_log is not None else use_log, use_log_why=no_log or "")
+                 use_log="" if no_log is not None else use_log, use_log_why=no_log or "",
+                 install="" if _none(install) is not None else install,
+                 sample="" if _none(sample) is not None else sample)
 
 
 def promises(plan: str) -> list[Promise]:
@@ -209,7 +215,7 @@ def _fact_problems(plan: str, forms: Sequence[str], strict: bool) -> list[str]:
     return out
 
 
-def _promise_problems(plan: str, made: dict[int, Made]) -> list[str]:
+def _promise_problems(plan: str, made: dict[int, Made], forms: Sequence[str]) -> list[str]:
     listed, out = promises(plan), []
     ids = [promise.id for promise in listed]
     used = {name for step in made.values() for name in step.promises}
@@ -223,6 +229,9 @@ def _promise_problems(plan: str, made: dict[int, Made]) -> list[str]:
     logs = any(p.id in used and p.text.casefold().startswith(USE_LOG.casefold()) for p in listed)
     if not logs and not facts(plan).use_log_why:
         out.append(f'no promise that a step makes begins with "{USE_LOG}" (or `- Use log: none: <why>`)')
+    off = (p for p in listed if p.id in used and not p.judged and p.text.casefold().startswith(PC_OFF.casefold()))
+    if "android" in forms and not any(off):
+        out.append(f'an Android app needs a promise that begins "{PC_OFF}", made by a step and not judged by the user')
     return out
 
 
@@ -296,5 +305,5 @@ def problems(plan: str, progress: work_store.Progress, *, forms: Sequence[str], 
         elif sections.count(n) > 1:
             out.append(f"PLAN.md has two sections for step {n:02d}")
     made = {n: step for n, step in steps_of(plan).items() if n in numbers}
-    return [*out, *_fact_problems(plan, forms, strict), *_promise_problems(plan, made),
+    return [*out, *_fact_problems(plan, forms, strict), *_promise_problems(plan, made, forms),
             *_group_problems(plan, progress), *_need_problems(made, exists)]

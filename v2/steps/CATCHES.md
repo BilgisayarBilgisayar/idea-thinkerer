@@ -288,6 +288,7 @@ The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
 | 2026-12-27 | 42 (brief) | The brief said the plan's prompt gets no rules from `values`; followed to the letter, the user's rules for the app would have been left out of the plan | Claude (Opus, planner) | builder | the rules stay in, and a test |
 | 2026-12-27 | 43 (brief) | A guide book that a run was still writing (it saves as it goes) would have waited for the user's yes: the brief only thought of a power cut | Claude (Opus, planner) | builder | only a text that a finished run recorded can be approved, and tests |
 | 2026-12-27 | 43 (brief) | With a yes to Gemini's checks the skipped plan check was to be taken off the list, which would have planned a check right after the approval and rewritten the approved plan | Claude (Opus, planner) | builder | it becomes "owed" in both places, and a test |
+| 2026-12-27 | 116 (brief) | "This needs your OK: the open internet" stands in the guide book, but the yes to the guide book doesn't change the app's rule: the build would still run without it | Claude (Opus, planner) | conductor (reading the step) | not closed yet: on the safe side, asked in the group check; a note for step 45 |
 
 ## Summary so far (2026-12-19)
 

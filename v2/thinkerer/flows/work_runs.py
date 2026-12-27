@@ -259,6 +259,22 @@ def written(ctx: Context, work: Work, key: str, player: str) -> None:
     work_store.save_item(work.dir, item)
 
 
+def note_problems(work: Work, key: str, found: list[str]) -> None:
+    """Keep what `key`'s file lacks (`item.json`'s `problems`) for the next run's prompt, and nothing when it lacks
+    nothing. The caller holds the journal's lock and the work's."""
+    item = work_store.load_item(work.dir)
+    if item is None:
+        raise FileNotFoundError(f"no work item {work.app}/{work.id}")
+    listed = {name: value for name, value in table(item, "problems").items() if name != key}
+    if found:
+        listed[key] = found
+    if listed:
+        item["problems"] = listed
+    else:
+        item.pop("problems", None)
+    work_store.save_item(work.dir, item)
+
+
 def settle(ctx: Context, task: Task, result: RunResult, label: str, take: Callable[[Work], Settled], *,
            written: Sequence[str] = ()) -> Settled:
     """Every build run's end, under the journal's lock and then the work's: `take` says what came of it, and a run that

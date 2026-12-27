@@ -111,6 +111,7 @@ guide = 10                         # the guide book and the first visual manual,
                                    # alone measured 4% twice; the manual adds a long page: a guess, to measure)
 change = 6                         # answering your change, and applying it when it's straightforward (SPEC 5.8;
                                    # one run, about what each of the two guide-change runs cost; to measure)
+trial = 4                          # the throwaway version of a group, before its brief is checked (a guess, to measure)
 step = 4                           # a step without its own "(about N% of a window)" estimate (33 Sonnet
                                    # steps by 12-10: mean 3.4%, most 8%)
 report = 3                         # last run on approved work: REPORT.md

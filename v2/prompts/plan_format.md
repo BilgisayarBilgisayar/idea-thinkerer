@@ -59,7 +59,12 @@ A program reads these, and sends the plan back when something is missing:
   `- Start: none: <why>` (a library). One Start line for each form of What you get (for an app that is there already,
   any form). Packages, or `none`. Internet: `none`, `packages` or `open` (then say why; never `open` for a strict app).
   Keys: which, and where they are kept, or `none`. An Android app lists its permissions by their full names in Reach
-  (`permissions: android.permission.CAMERA`).
+  (`permissions: android.permission.CAMERA`). A site the build needs beyond the package sites is named on the Internet
+  line in backticks. Two more lines only when they apply, both for the guide book: `- Install: <a program that has to
+  be installed first, on this PC or in Ubuntu>`, and for an app whose data the runs may not read
+  `- Sample: <the shape of a made-up sample of that data>`.
+- **A phone works with the PC off.** An Android app has a promise that begins "It works with the PC off", made by a
+  step and not "judged by the user", and `## Shared design` says what has to wait for the PC, if anything.
 - **The use log.** Every app keeps a log of its own use, as one promise that begins "It keeps a log of its own use",
   with a step that makes it. It keeps which screens and buttons (commands and flag names for a command-line tool),
   when and for how long; that something was typed, never what; no names, contents or paths; at most 1 MB, the oldest
