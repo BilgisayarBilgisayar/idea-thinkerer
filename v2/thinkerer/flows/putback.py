@@ -3,12 +3,13 @@ or made, so a file that lay there before (tracked and changed, not tracked, or i
 check uses it (step 118), and a step that failed (45).
 
 `begin` before the run, then `commit` or `put_back`, then `end`. What `begin` saw lies in `.tries\\open.*` until `end`: a
-power cut in between leaves it there, and `recover` puts that run back before the next one starts."""
+power cut in between leaves it there with its `owner`, and `recover` puts that run back before anything else is made of it."""
 from __future__ import annotations
 
 import re
 import shutil
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -32,6 +33,7 @@ class Before:
     saved: dict[str, bytes | None]
     tracked: frozenset[str]
     unknown: frozenset[str]                     # casefolded
+    beside: dict[str, bytes | None] = field(default_factory=dict)    # files of the work's own folder that the run may write
 
 
 @dataclass(frozen=True)
@@ -72,15 +74,22 @@ def _snapshot(code: Path) -> Before:
     return Before(at, saved, frozenset(tracked), frozenset(n.casefold() for n in unknown))
 
 
-def begin(work: Work, code: Path) -> Before:
-    """The code folder as it is now, kept on disk too. OSError when it can't be read."""
-    before = _snapshot(code)
-    kept = work.dir / ".tries"
-    files.write_bytes(kept / DATA, b"".join(data or b"" for data in before.saved.values()))
-    files.write_json(kept / OPEN, {
-        "head": before.head, "tracked": sorted(before.tracked), "unknown": sorted(before.unknown),
-        "saved": [[name, None if data is None else len(data)] for name, data in before.saved.items()]})
+def begin(work: Work, code: Path, owner: str = "", beside: Sequence[str] = ()) -> Before:
+    """The code folder as it is now, and the files `beside` it in the work's folder, kept on disk too. OSError when it
+    can't be read."""
+    before = replace(_snapshot(code), beside={name: _bytes(work.dir / name) for name in beside})
+    kept, both = work.dir / ".tries", (before.saved, before.beside)
+    files.write_bytes(kept / DATA, b"".join(data or b"" for some in both for data in some.values()))
+    saved, others = ([[name, None if data is None else len(data)] for name, data in some.items()] for some in both)
+    files.write_json(kept / OPEN, {"owner": owner, "head": before.head, "tracked": sorted(before.tracked),
+                                   "unknown": sorted(before.unknown), "saved": saved, "beside": others})
     return before
+
+
+def owner(work: Work) -> str:
+    """Whose run began and was neither committed nor put back; "" when there is none."""
+    said = files.read_json(work.dir / ".tries" / OPEN, {})
+    return str(said.get("owner") or "") if isinstance(said, dict) else ""
 
 
 def _lost(work: Work) -> Before | None:
@@ -89,10 +98,14 @@ def _lost(work: Work) -> Before | None:
     try:
         data, at = files.read_bytes(work.dir / ".tries" / DATA), 0
         saved: dict[str, bytes | None] = {}
-        for name, size in said["saved"]:
-            saved[name] = None if size is None else data[at:at + size]
-            at += size or 0
-        return Before(said["head"], saved, frozenset(said["tracked"]), frozenset(said["unknown"]))
+        beside: dict[str, bytes | None] = {}
+        for some, names in ((saved, said["saved"]), (beside, said.get("beside", []))):
+            for name, size in names:
+                some[name] = None if size is None else data[at:at + size]
+                at += size or 0
+        if at != len(data):
+            return None
+        return Before(said["head"], saved, frozenset(said["tracked"]), frozenset(said["unknown"]), beside)
     except (OSError, KeyError, TypeError, ValueError):
         return None
 
@@ -104,13 +117,17 @@ def end(work: Work) -> None:
 
 
 def recover(ctx: Context, work: Work, code: Path) -> None:
-    """Put back a run that a power cut ended before anyone looked at what it did. One that was committed already stays."""
+    """Put back a run that a power cut ended before anyone looked at what it did, with the files `beside` it. One that was
+    committed already stays."""
     before = _lost(work)
-    if before is not None and head(code) == before.head:
-        put_back(work, code, before, f"lost-{ctx.clock():.0f}")
-        if made := reads.made_now(ctx, work.app, work.dir):
+    if before is not None:
+        if head(code) == before.head:
+            put_back(work, code, before, f"lost-{ctx.clock():.0f}")
             with ctx.lock("journal", timeout=journal.LOCK_TIMEOUT):
-                work_store.update_item(ctx, work.app, work.id, {"made": made})
+                for name, data in before.beside.items():
+                    if _bytes(work.dir / name) != data:
+                        _restore(work.dir, name, data)
+        reads.note_made(ctx, work.app, work.id, work.dir)
     end(work)
 
 
@@ -118,7 +135,8 @@ def changed(code: Path, before: Before) -> Changed:
     now = _split(history.output(code, "diff", "--name-only", "-z", "--no-renames", before.head))
     new = _split(history.output(code, "ls-files", "--others", "--exclude-standard", "-z"))
     return Changed(
-        [n for n in now if n not in before.saved] + [n for n in before.tracked if _bytes(code / n) != before.saved[n]],
+        [n for n in now if n not in before.saved and n.casefold() not in before.unknown]      # not what the run only staged
+        + [n for n in before.tracked if _bytes(code / n) != before.saved[n]],
         [n for n in new if n.casefold() not in before.unknown and not n.endswith("/")],
         [n for n, data in before.saved.items() if n not in before.tracked and _bytes(code / n) != data])
 
@@ -137,10 +155,17 @@ def _delete(code: Path, name: str) -> None:
         files.unlink(path)
 
 
+def _make_room(code: Path, name: str) -> None:
+    """A folder the run made where a file was: all in it is the run's."""
+    if (code / name).is_dir() and not files.is_link(code / name):
+        files.rmtree(code / name)
+
+
 def _restore(code: Path, name: str, data: bytes | None) -> None:
     if data is None or files.is_link(code / name):
         _delete(code, name)
     if data is not None:
+        _make_room(code, name)
         files.write_bytes(files.safe(code, name), data)
 
 
@@ -149,10 +174,11 @@ def put_back(work: Work, code: Path, before: Before, name: str) -> None:
     the run changed or made is touched; what git ignores and wasn't there before (a cache, installed packages) stays."""
     done = changed(code, before)
     if not done:
+        history.output(code, "reset", "-q", before.head)       # it may still have staged or committed what lay there
         return
     kept = work.dir / ".tries" / re.sub(r"[^A-Za-z0-9._-]", "_", name)
     patch = b"".join(history.output(code, "diff", "--no-renames", "--no-ext-diff", "--no-textconv", before.head, "--",
-                                    f":(literal){n}") for n in done.tracked)
+                                    f":(literal){n}") for n in done.tracked if not files.is_link(code / n))
     files.write_bytes(kept / "changes.patch", patch)
     for n in [*done.made, *done.theirs]:
         if _bytes(code / n) is not None:
@@ -166,6 +192,7 @@ def put_back(work: Work, code: Path, before: Before, name: str) -> None:
         if n in before.saved:
             _restore(code, n, before.saved[n])
         elif n in committed:
+            _make_room(code, n)
             history.output(code, "checkout", "-q", before.head, "--", f":(literal){n}")
         else:
             _delete(code, n)

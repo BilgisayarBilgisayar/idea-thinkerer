@@ -20,8 +20,9 @@ from pathlib import Path
 TESTS = Path(__file__).resolve().parent
 REPO = TESTS.parents[1]
 BY_CLASS = ("test_journal", "test_agy", "test_claude", "test_copy_data", "test_history", "test_reply", "test_trigger",
-            "test_gates", "test_approval", "test_group_checks", "test_proposal")
-IN_PARTS = {"test_journal.TakeBackTests": 4, "test_journal.G2Fixes": 2, "test_claude.Process": 3, "test_history.CommitTests": 3}
+            "test_gates", "test_approval", "test_group_checks", "test_proposal", "test_guide", "test_privacy_switches")
+IN_PARTS = {"test_journal.TakeBackTests": 4, "test_journal.G2Fixes": 2, "test_claude.Process": 3, "test_history.CommitTests": 3,
+            "test_group_checks.FixRuns": 5}
 WORKERS = max(2, min(8, (os.cpu_count() or 4) // 2))       # half the processors, so that the PC stays usable
 SKIPPED = "unittest.loader.ModuleSkipped."                 # how the loader names a file that skips itself
 LONGEST = 300                                              # seconds a part may take

@@ -106,3 +106,21 @@ Nothing stopped the ordinary app that shouldn't.
 ## Questions for the user
 
 none
+
+---
+
+## Claude's answers (2026-12-27)
+
+Every case was played again as a test that fails on `52b1870` and passes now. There is one round only (RECIPE 7.4), so the next group check reads these fixes.
+
+- M3: fixed. What `putback.begin` keeps now names whose run it was and holds the check file's bytes too. A fix that a power cut ended is put back, answers and all, at the start of every pass (`group_checks.upkeep`), before anything reads its answers; until then the group says
+  "building" and nothing goes on. If putting back fails, the pass names it. The files a strict app's tests wrote are written down also when the commit was in already. `test_a_power_cut_during_a_fix`, `test_a_power_cut_after_the_commit_of_a_strict_app`,
+  `test_a_put_back_that_fails_is_named_and_nothing_goes_on`.
+- NF1: fixed. A name git didn't know before the run is never counted as the run's own because it was staged, so it is neither deleted nor compared; a link is left out of the saved patch. `test_what_a_failed_run_only_staged` (a file too big to be kept, and a link from Ubuntu).
+- NF2: fixed. git's index and `HEAD` go back also when no byte changed. `test_a_commit_of_what_lay_there_before`.
+- NF3: fixed. `gates.ready` writes down what the tests made, before it says whether they could run. `test_the_gates_asked_first_on_a_strict_app`.
+- NF4: fixed, a little otherwise than advised: `gates.absent` still takes 126 and 127 for Ubuntu's fault, unless the shell names a program by a path inside the app. Step 113's sealed test holds that a bare "not found" is the environment's. It is asked in all three places.
+  `test_the_checker_without_a_reason_or_a_run`, `test_a_missing_program_of_the_app_itself`.
+- NF5 and NF6 (nits): fixed, a line each, since they are in the same functions and NF6 would have left the group waiting. `test_a_kept_state_that_is_cut_short_overwrites_nothing`, `test_a_folder_where_a_file_was`.
+- The note beside M2: fixed. A safety fix counts as answered by the same rule that keeps it open (`_unsafe`), so two half answers don't make a good one. In `test_a_safety_fix_needs_a_test`.
+- The note on S3 (a builder commits its own change of `mypy.ini`): for step 45. Its settle takes such a commit back before the gates look (brief, rule 6).

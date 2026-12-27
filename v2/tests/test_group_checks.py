@@ -335,6 +335,7 @@ class Turns(Base):
         names = [part.__name__ for part in build.PARTS]
         self.assertEqual(names[names.index("guide_part"):names.index("brief_part") + 1],
                          ["guide_part", "group_part", "owed_part", "brief_part"])
+        self.assertIn(group_checks.upkeep, build.FLOW.upkeep)
 
 
 class Owed(Base):
@@ -672,6 +673,9 @@ class FixRuns(Base):
         self.users_files()
         self.start(player="claude")
         self.run_it()                                                             # and then nobody settles it
+        self.assertEqual(self.phase_of(), "building")                             # no answer of it counts
+        group_checks.upkeep(self.ctx)
+        self.assertEqual((self.read(), self.phase_of()), (FINDINGS, "group_fix"))
         task, phase = self.start(player="claude")
         self.assert_users_files()
         self.assertEqual(files.read_text(self.code / "store.py"), "old = 2\n")
@@ -691,6 +695,85 @@ class FixRuns(Base):
         putback.recover(self.ctx, self.work(), self.code)
         self.assertEqual(files.read_text(self.code / "store.py"), "old = 3\n")
         self.assertTrue((self.code / "test_new.py").exists())
+
+    def test_a_power_cut_after_the_commit_of_a_strict_app(self):
+        """The file its tests wrote is known as theirs, or no later run would start."""
+        files.write_text(self.records / "rules.json", '{"rules": {"privacy": "strict", "never_read": ["*.csv"]}}')
+        task, _phase = self.start(player="claude")
+        files.write_text(self.code / "store.py", "old = 3\n")
+        done = putback.changed(self.code, task.data["was"])
+        files.write_text(self.code / "out_test.csv", "1,2\n")
+        putback.commit(self.work(), self.code, done, "fix")
+        group_checks.upkeep(self.ctx)
+        self.assertEqual((putback.owner(self.work()), self.item()["made"]), ("", ["out_test.csv"]))
+
+    def test_a_put_back_that_fails_is_named_and_nothing_goes_on(self):
+        self.start(player="claude")
+        self.run_it()
+        with mock.patch.object(putback, "put_back", side_effect=PermissionError("in use")):
+            with self.assertRaises(PermissionError):
+                group_checks.upkeep(self.ctx)
+        self.assertEqual(self.phase_of(), "building")
+
+    def test_a_kept_state_that_is_cut_short_overwrites_nothing(self):
+        self.users_files()
+        self.start(player="claude")
+        kept = self.folder / ".tries" / "open.bin"
+        files.write_bytes(kept, files.read_bytes(kept)[:3])
+        putback.recover(self.ctx, self.work(), self.code)
+        self.assert_users_files()
+
+    def test_what_a_failed_run_only_staged(self):
+        """`git add -A` takes in a file too big to be kept, and a link from Ubuntu: neither was the run's, so both stay."""
+        files.write_text(self.code / "big.bin", "a lot of data\n")
+        if os.name == "nt":
+            support.ubuntu_link(self.code / "docs" / "latest", "v1")
+        self.gates = gates.Verdict((gates.Gate("tests", "failed", "1 failed"),))
+        with mock.patch.object(putback, "MOST_SAVED", 5):
+            task, phase = self.start(player="claude")
+        files.write_text(self.code / "store.py", "old = 3\n")
+        history.output(self.code, "add", "store.py", "big.bin")
+        if os.name == "nt":                                   # as git in Ubuntu writes it
+            blob = history.output(self.code, "hash-object", "-w", "store.py").decode().strip()
+            history.output(self.code, "update-index", "--add", "--cacheinfo", f"120000,{blob},docs/latest")
+        self.assertFalse(self.end(task, phase).ok)
+        self.assertEqual(files.read_text(self.code / "store.py"), "old = 2\n")
+        self.assertEqual(files.read_text(self.code / "big.bin"), "a lot of data\n")
+        self.assertEqual(files.is_link(self.code / "docs" / "latest"), os.name == "nt")
+        self.assertEqual(history.output(self.code, "diff", "--cached", "--name-only"), b"")
+
+    def test_a_commit_of_what_lay_there_before(self):
+        """A failed run that changed nothing, but committed your line, leaves no commit."""
+        self.users_files()
+        head = self.head()
+        task, phase = self.start(player="claude")
+        history.output(self.code, "commit", "-q", "-m", "by itself", "test_store.py")
+        self.end(task, phase, stop="quota")
+        self.assertEqual(self.head(), head)
+        self.assert_users_files()
+
+    def test_a_folder_where_a_file_was(self):
+        self.users_files()
+        self.gates = gates.Verdict((gates.Gate("tests", "failed", "1 failed"),))
+        task, phase = self.start(player="claude")
+        files.unlink(self.code / "test_store.py")
+        files.write_text(self.code / "test_store.py" / "sub.txt", "x\n")
+        self.end(task, phase)
+        self.assert_users_files()
+
+    def test_the_gates_asked_first_on_a_strict_app(self):
+        """A data file its tests write then stops no later run either."""
+        files.write_text(self.records / "rules.json", '{"rules": {"privacy": "strict", "never_read": ["*.csv"]}}')
+        self.set_item(gates_broken=True)
+
+        def tested():
+            files.write_text(self.code / "out_test.csv", "1,2\n")
+            return gates.Verdict((gates.Gate("tests", "passed"), gates.Gate("the checker", "broken", "no mypy")))
+
+        self.gates = tested
+        with self.assertRaisesRegex(phases.CantStart, "no mypy"):
+            self.start(player="claude")
+        self.assertEqual(reads.data_in(self.ctx, "tuner", self.folder), [])
 
     @unittest.skipUnless(os.name == "nt", "Windows' marks")
     def test_links_that_were_made_in_ubuntu(self):
@@ -755,6 +838,11 @@ class FixRuns(Base):
             self.assertEqual(self.end(task, phase).ok, ok, answer)
         self.assertIsNone(self.part())
         self.made(commit=self.head())
+        self.write(said)
+        task, phase = self.start(player="claude")            # two answers, and neither is a good one
+        self.write(said + "\n## Answers (Claude, 2026-12-28)\n- M1: not a problem, because nobody does that\n"
+                          "- M1: fixed: patched it\n")
+        self.assertFalse(self.end(task, phase).ok)
         said = said.replace("(must, safety)", "(must)") + "\n## Settled by the planner (2026-12-28)\n- M1: to change: refuse links\n"
         self.write(said + "\n## Answers (Claude, 2026-12-29)\n- M1: fixed: patched it\n")
         self.assertEqual(self.phase_of(), "group_fix")

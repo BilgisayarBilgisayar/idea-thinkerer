@@ -134,6 +134,8 @@ class Counting(unittest.TestCase):
         self.assertEqual(gates.checker(plans.Facts(), None).state, "failed")
         facts = plans.facts(PLAN)
         self.assertEqual(gates.checker(facts, gates.Ran(126, "")).state, "broken")
+        own = gates.Ran(127, "bash: line 1: .venv/bin/mypy: No such file or directory\n")      # the builder's to install
+        self.assertEqual(gates.checker(facts, own).state, "failed")
         self.assertEqual(gates.checker(facts, gates.Ran(124, "", "late")).state, "failed")
         self.assertEqual(gates.checker(facts, gates.Ran(None, "", "no Ubuntu")).why, "no Ubuntu")
 

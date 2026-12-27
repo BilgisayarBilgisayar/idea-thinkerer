@@ -416,7 +416,7 @@ def _outcomes(ctx: Context, work: Work, code: Path, run: str, tests: Sequence[Ma
     for test in tests:
         ran = gates.run(ctx.config, code, run.replace("{files}", shlex.quote(test["target"])),
                         seconds=gates.limit(ctx.config), env_file=env, at=work_runs.code_of(work), bash=bash)
-        if ran.code is None or ran.code in (126, 127):
+        if ran.code is None or gates.absent(ran):
             raise _CantRun(ran.why or "a program the test command needs isn't in Ubuntu")
         got = gates.counts(ran.out)
         out[test["file"]] = bool(ran.code == 0 and got and got.passed and not got.failed and not got.skipped)
@@ -705,7 +705,7 @@ def gate(ctx: Context, work: Work, facts: plans.Facts, run: Callable[[str], gate
     for target in targets:                              # each by itself: a file without a test hides behind no other
         ran = run(data["run"].replace("{files}", shlex.quote(target)))
         out = ran.out[-gates.OUT:]
-        if ran.code is None or ran.code in (126, 127):
+        if ran.code is None or gates.absent(ran):
             return gates.Gate(ACCEPTANCE, "broken", ran.why or "a program the tests need isn't in Ubuntu", out)
         got = gates.counts(ran.out)
         if ran.code:

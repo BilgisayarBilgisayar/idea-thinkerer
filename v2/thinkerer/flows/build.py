@@ -102,7 +102,7 @@ def _broken(ctx: Context) -> Iterable[tuple[str, str, str]]:
 class Builds:
     name: str = "build"
     stages: Mapping[str, StageKind] = field(default_factory=lambda: STAGES)
-    upkeep = (acceptance.upkeep,)
+    upkeep = (group_checks.upkeep, acceptance.upkeep)
 
     def things(self, ctx: Context) -> Iterable[Thing]:
         built, doubled = work_runs.split(ctx)

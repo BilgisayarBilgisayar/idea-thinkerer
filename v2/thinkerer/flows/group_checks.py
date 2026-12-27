@@ -222,6 +222,8 @@ def _stuck(work: Work, group: briefs.Group, at: str) -> Wait | None:
 
 
 def _turn(ctx: Context, cfg: Config, work: Work, group: briefs.Group) -> Task | Wait | None:
+    if putback.owner(work) == _owner(group):        # what lies there is half a fix, until `upkeep` has put it back
+        return Wait("building")
     at = state(work, group)
     if at in ("", "done"):
         return None
@@ -394,6 +396,24 @@ def _asked(work: Work, group: briefs.Group, phase: str) -> tuple[list[Finding], 
     return _open(work, number, text), ""
 
 
+def _owner(group: briefs.Group) -> str:
+    return f"fix-{group.first:02d}"
+
+
+def upkeep(ctx: Context) -> None:
+    """A fix that a power cut ended goes back, its answers too, before anyone reads them as given."""
+    failed: Exception | None = None
+    for build in work_runs.builds(ctx):
+        if putback.owner(build.work).startswith("fix-"):
+            try:
+                putback.recover(ctx, build.work, code_of(build.work))
+            except Exception as err:
+                ctx.log.exception("%s/%s: a fix that was cut off couldn't be put back", build.work.app, build.work.id)
+                failed = err
+    if failed:
+        raise failed                    # so that the pass names it
+
+
 def _fix_setup(ctx: Context, task: Task) -> RunSetup:
     """A fix has commands in the sandbox. What lies in the code folder before it is kept, to tell what the run did."""
     work = work_runs.now(ctx, task)
@@ -406,7 +426,7 @@ def _fix_setup(ctx: Context, task: Task) -> RunSetup:
     task.data["gates_ok"] = gates.ready(ctx, work)
     task.data["asked"], task.data["after"] = _asked(work, task.data["group"], task.phase or "")
     try:
-        task.data["was"] = putback.begin(work, code)
+        task.data["was"] = putback.begin(work, code, _owner(task.data["group"]), (f"steps/{task.data['check']}",))
     except OSError as err:
         raise work_runs.NotNow(f"The code folder can't be read ({type(err).__name__}).") from err
     task.data["before"] = bytes_of(_check_path(ctx, task))
@@ -600,9 +620,11 @@ def _fix_settle(ctx: Context, task: Task, result: RunResult, bash: Callable[...,
         else:
             sections = sections_of(text_of(bytes_of(work.dir / name)))
             after = task.data["after"]
-            fixed = {a.id for a in answers_in(since(sections, after)) if a.how == "fixed"}
-            good = _good_ids(since(sections, after, last=after == "settled") if after else sections, _Code(code))
-            left = [f for f in asked if f.id not in (good & fixed if task.phase == "safety_fix" else good)]
+            if task.phase == "safety_fix":
+                left = _unsafe(work, text_of(bytes_of(work.dir / name)))
+            else:
+                good = _good_ids(since(sections, after, last=after == "settled") if after else sections, _Code(code))
+                left = [f for f in asked if f.id not in good]
             many = "finding has" if len(left) == 1 else "findings have"
             said = f"{len(left)} {many} no good answer yet: {', '.join(f.id for f in left)}" if left else ""
         if last and task.phase == "group_fix" and any(f.weight == "should" for f in left):

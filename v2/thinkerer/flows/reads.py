@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..engine import claude, phases, queue
 from ..engine.patterns import PACKAGES, _literal, _paths, data_patterns, disk_paths, is_data
-from ..store import apps, files, history
+from ..store import apps, files, history, journal
 from ..store import work as work_store
 
 if TYPE_CHECKING:
@@ -383,6 +383,13 @@ def made_now(ctx: Context, app: str, work: Path) -> list[str]:
     new = [name for name in data_files(work_store.workdir(work, item), patterns) if name not in made] if strict else []
     noted = item.get("made")
     return sorted({*(noted if isinstance(noted, list) else ()), *new}) if new else []
+
+
+def note_made(ctx: Context, app: str, work: str, folder: Path) -> None:
+    """`made_now` written into `item.json`, for a caller that holds no lock."""
+    if made := made_now(ctx, app, folder):
+        with ctx.lock("journal", timeout=journal.LOCK_TIMEOUT):
+            work_store.update_item(ctx, app, work, {"made": made})
 
 
 def _work_data(work: Path, patterns: Sequence[str]) -> Iterator[Path]:

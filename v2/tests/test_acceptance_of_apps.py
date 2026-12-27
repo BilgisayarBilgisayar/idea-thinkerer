@@ -613,6 +613,13 @@ class Activating(Base):
             ran = iter((gates.Ran(0, "2 passed in 0.1s"), gates.Ran(0, second)))
             self.assertEqual(acceptance.gate(self.ctx, self.work(), facts, lambda c: next(ran)).state, state, second)
 
+    def test_a_missing_program_of_the_app_itself(self):
+        """RECIPE 4.4: only what Ubuntu lacks is the environment's fault."""
+        self.on(1)
+        for last, state in ((".venv/bin/pytest: No such file or directory", "failed"), ("pytest: command not found", "broken")):
+            ran = gates.Ran(127, f"bash: line 1: {last}\n")
+            self.assertEqual(acceptance.gate(self.ctx, self.work(), plans.facts(PLAN), lambda c: ran).state, state, last)
+
     def test_the_check_of_a_fixed_test_names_its_writer(self):
         """E19: Gemini's fix is called Gemini's, not "another Claude run"."""
         acceptance.reopen(self.ctx, self.work(), 1, "x")

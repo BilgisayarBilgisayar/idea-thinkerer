@@ -117,6 +117,13 @@ def marked(cfg: Mapping[str, Any], command: str, *, seconds: int, bash: Bash = w
 # is the builder's to install, so without it the gate fails.
 _MISSING = re.compile(r"bash: line \d+: ([^\s/:]+): command not found$|/usr/(?:local/)?bin/python[\d.]*: No module named (\w+)")
 
+_OF_THE_APP = re.compile(r"bash: line \d+: (?!/)[^\s:]*/[^\s:]*: ")
+
+
+def absent(ran: Ran) -> bool:
+    """Whether the command names a program that Ubuntu lacks; one of the app's own that isn't there is the app's fault."""
+    return ran.code in (126, 127) and not _OF_THE_APP.match(ran.out.rstrip().rpartition("\n")[2])
+
 
 def run(cfg: Mapping[str, Any], code: Path, command: str, *, seconds: int = 600, env_file: str = "",
         at: Path | None = None, bash: Bash = wsl.bash) -> Ran:
@@ -221,7 +228,7 @@ def checker(facts: plans.Facts, ran: Ran | None) -> Gate:
     if ran is None or ran.code is None:
         return Gate(CHECKER, "broken", ran.why if ran else "it wasn't run")
     out = ran.out[-OUT:]
-    if ran.code in (126, 127):
+    if absent(ran):
         return Gate(CHECKER, "broken", "the checker isn't installed in Ubuntu", out)
     if ran.code:
         return Gate(CHECKER, "failed", ran.why or f"the checker ended with exit code {ran.code}", out)
@@ -631,7 +638,9 @@ def ready(ctx: Context, work: work_store.Work) -> bool:
     what goes wrong after this run is then the run's own doing."""
     if not work.item.get(BROKEN):
         return False
-    if why := run_all(ctx, work, before=None).broken:
+    why = run_all(ctx, work, before=None).broken
+    reads.note_made(ctx, work.app, work.id, work.dir)          # a data file that the tests wrote stops no later run
+    if why:
         raise phases.CantStart(why)
     return True
 
