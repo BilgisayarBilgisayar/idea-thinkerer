@@ -524,16 +524,18 @@ def _stop_when_idle(server: Server, idle: float, stopped: threading.Event) -> No
 
 
 def main(make: Callable[[], Context], *, port: int, browser: bool,
-         open_browser: Callable[[str], object] = webbrowser.open, idle: float = IDLE_EXIT) -> int:
-    """Serve until `idle` seconds pass without a request, or Ctrl+C. 0 also when it runs already."""
+         open_browser: Callable[[str], object] = webbrowser.open, idle: float = IDLE_EXIT, site: Site | None = None,
+         start: str = "") -> int:
+    """Serve until `idle` seconds pass without a request, or Ctrl+C. 0 also when it runs already. `start`: the page the
+    browser opens, from the first one on."""
     ctx = make()
     try:
-        server = make_server(make, port=port)
+        server = make_server(make, port=port, site=site)
     except (OSError, OverflowError):
         url = f"http://127.0.0.1:{port}/"
         if 0 <= port <= 65535 and already_running(port, ctx.data):
             if browser:
-                open_browser(url)
+                open_browser(url + start)
             say(f"Already running at {url}")
             return 0
         tell(f"Port {port} is in use by another program. Start the UI with --port and another number.")
@@ -543,7 +545,7 @@ def main(make: Callable[[], Context], *, port: int, browser: bool,
     stopped = threading.Event()
     threading.Thread(target=_stop_when_idle, args=(server, idle, stopped), daemon=True).start()
     if browser:
-        open_browser(url)
+        open_browser(url + start)
     say(f"Idea thinkerer at {url}. It stops after 3 hours without a page view; Ctrl+C stops it now.")
     try:
         server.serve_forever(poll_interval=0.2)

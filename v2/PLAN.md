@@ -12,6 +12,9 @@ As `v2\RECIPE.md` says (section 4: briefs and checks in 4.2, one step in 4.3, fa
 section 5). The column "Done when" adds what is specific to each step, and the appendix gives each step the
 FEATURES lines its tests name.
 
+**The user follows it on a map** (their idea, 2026-12-27): `v2\map.cmd` shows `v2\MAP.md` on the page made for any app's map. A step's report ticks it there by itself.
+The conductor keeps the line under "## Now" true, and a step that joins or leaves the plan does so in the map too (`test_v2_map`).
+
 **Cost,** in % of a 5-hour window (worked out again after each group, RECIPE 19.3):
 
 | | All of v2 | Still to do after G5 and the eight steps built beside it (2026-12-26) |

@@ -1,0 +1,215 @@
+# Map: Idea thinkerer v2
+
+## Now
+Between two stages: planning a build is ready, carrying out its steps comes next.
+
+## Parts
+- ideas: Your ideas | you write one line, v2 asks what is open and turns it into a proposal
+  - idea-box: Idea box and proposals | your lines, the written proposals, and your yes or no
+  - open-points: Open points | what v2 guesses about an idea, what it asks you, and trying an app out in words
+  - shelf: Shelf and suggestions | ideas from Claude and Gemini, and what an app could still get
+  - about-you: What v2 knows about you | your taste, and notes you keep, change or delete
+- build: Building an app | from your yes to an app you can try
+  - planning: Plan and guide book | what the app becomes, its plan, and the guide book you approve
+  - steps: Carrying out the steps | one step at a time, and what happens when one fails
+  - testing: Does it really work? | tests, checks by the other family, and whether the app starts
+  - finish: Finished app | the last check, the report you read, and the manual
+  - changes: Changes on the way | you ask for something else while it is being built
+  - looks: Three looks | you pick how it looks before the pages are made
+- apps: Your apps | everything about an app once it is there
+  - app-map: The map | the parts of an app as blocks you can move and open
+  - copies: Copies and hand-over | v2 works on its own copy and gives you the finished work
+  - requests: Requests and audits | small wishes for an app, and a look through its code
+- engine: Working in your free quota | uses what is left before each reset
+  - limits: Your limits | what Claude and Gemini have left, and when you are using them yourself
+  - queue: What comes next | which work is due, and who does it
+  - runs: Runs of Claude and Gemini | starts one, watches it, and ends it in time
+  - session: One idle session | from waking up to the last note, also after a power cut
+  - rules: Rules and privacy | what a run may do, and what stays on this PC
+- talk: Talking with you | your messages, what waits for you, and your phone
+  - messages: Messages and answers | you write, v2 says what it understood
+  - needs-you: Needs you | what waits for you, in one place and as a notification
+  - phone: Your phone | answer from there, without a cloud
+- pages: The pages | what you see in the browser
+  - pages-data: What the pages show | the facts behind each page, and what the buttons do
+  - pages-front: The pages themselves | Home, ideas, apps, settings, activity
+  - pages-looks: The new look | three looks to pick from, then all pages in the one you pick
+- base: Underneath | what everything stands on, and the move from v1
+  - storage: Storage and undo | saves your data safely, and Take it back
+  - move: Moving from v1 | your ideas and apps come along, and v1 stays as it was
+  - switch: The switch | v1 and v2 side by side, then v2 takes over
+  - trials: Trying ways of building | small test apps, to see which way builds best
+
+## Connections
+- ideas -> build: your yes starts a build
+- build -> apps: gives a finished app
+- engine -> build: does the work in free quota
+- engine -> ideas: writes proposals
+- talk <-> build: questions and your answers
+- apps -> build: a bigger wish becomes a build
+- pages -> talk: the box you write in
+- base -> pages: the facts they show
+- idea-box -> open-points: asks what is unclear
+- planning -> steps: a brief for each group
+- steps -> testing: every step is tested
+- testing -> finish: all steps passed
+- changes -> planning: the plan is changed
+- looks -> planning: the look you picked
+- limits -> queue: how much is left
+- queue -> runs: the next task
+- session -> queue: asks what is due
+- rules -> runs: what it may read and do
+- messages -> needs-you: a question that waits
+
+## Steps
+- idea-box
+  - 04: Reads your idea box
+  - 05: Reads and writes proposals
+  - 35: Writes a proposal from your line
+  - 36: Your yes, no, or "change this"
+- open-points
+  - 109: Guesses what you mean, and asks only what is open
+  - 110: A pretend user, and playing an app in words
+- shelf
+  - 37: The shelf, and your taste from the looks you pick
+  - 112: Suggestions for an app
+- about-you
+  - 111: Learns from Claude's notes and from how apps are used
+- planning
+  - 09: Reads plans and briefs
+  - 41: What it becomes: a page, a Windows program or an Android app
+  - 125: The order of a build, from your yes on
+  - 42: The plan
+  - 115: The other family checks the plan
+  - 43: The guide book
+  - 116: What the guide book asks you, and the cost estimate
+  - 44: A brief for each group of steps
+- steps
+  - 45: Carries out a step, tests it, and ticks it only when it passes
+  - 119: A step that is stuck asks you, or answers itself
+  - 46: Tries again, and gets a second opinion
+  - 120: Tells a lost connection from a real mistake
+  - 121: Changes the plan when it has to
+- testing
+  - 113: Runs the app's own tests and checks
+  - 123: Checks that the app really starts
+  - 117: Tests written before the code
+  - 118: The other family checks each group, and mistakes are fixed
+- finish
+  - 47: The last check, and the report you read
+  - 122: Keeps a log of mistakes and of the work itself
+  - 48: The manual
+  - 124: A pretend user tries the finished app
+- changes
+  - 51: You ask for a change, v2 says what it understood
+  - 52: The change goes into the plan
+- looks
+  - 53: Makes three looks
+  - 54: You pick one, and it becomes the design
+- app-map
+  - 49: Reads and writes maps
+  - 50: Draws an app's map, and answers your changes to it
+  - 77: The map in the browser: move, zoom, go inside
+  - 78: The looks of the map
+- copies
+  - 06: The list of your apps
+  - 08: The pieces of work of an app
+  - 60: Add a folder of yours
+  - 55: v2's own copy of an app
+  - 56: Puts the finished work into your folder
+- requests
+  - 57: Small requests for an app
+  - 58: Reads through an app's code
+  - 59: Says what the code needs
+- limits
+  - 14: Reads how much Claude has left
+  - 15: Claude's limits and the weekly pace
+  - 16: Gemini's limits
+  - 18: Windows and looking up the quota
+  - 19: Notices when you are working yourself
+  - 61: What an app has cost
+- queue
+  - 17: Decides whether a session starts now
+  - 20: Describes each kind of run once
+  - 21: The queue, and who does what
+  - 33: Do it now, and Resume
+- runs
+  - 22: Watches a run
+  - 23: A Claude run: its files
+  - 24: A Claude run: starting and ending it
+  - 25: A Gemini run
+  - 26: Saves quota by starting from shared reading
+  - 29: Stops a run from doing what it may not
+- session
+  - 27: A session, first half
+  - 28: A session, second half
+  - 30: Wakes up by itself
+- rules
+  - 38: The rules of an app
+  - 39: Keeps private data out
+  - 40: A rule from a conversation, and the privacy switches
+- messages
+  - 10: The conversation of each app
+  - 32: Answers your message
+- needs-you
+  - 31: Everything that waits for you
+  - 34: Windows notifications
+- phone
+  - 81: Syncs without a cloud
+  - 82: The same as a block for your own apps
+  - 102: What waits for you, on the phone
+  - 103: Connects your phone
+  - 104: Answers from the phone
+  - 105: The phone app itself
+- pages-data
+  - 62: The local web server
+  - 63: Side panel and live updates
+  - 64: Home
+  - 65: Ideas
+  - 66: Apps and the conversation
+  - 67: Work and map of an app
+  - 68: About an app
+  - 69: Settings and activity
+  - 70: The buttons of an app
+  - 71: Take it back, on every page
+- pages-front
+  - 72: What all pages share
+  - 73: Side panel and Home
+  - 74: Ideas
+  - 75: Apps and the conversation
+  - 76: Work and picking a look
+  - 79: About, settings, activity
+  - 80: Narrow windows, day and night
+- pages-looks
+  - 90: First look
+  - 91: Second look
+  - 92: Third look
+  - 93: You pick one
+  - 94: Shared styles and Home
+  - 95: Ideas and apps
+  - 96: All other pages
+- storage
+  - 01: The program and its settings
+  - 02: Saves files safely
+  - 03: A copy of your data to test with
+  - 07: Files you attach
+  - 11: What v2 remembers between sessions
+  - 12: A history of your ideas
+  - 13: Take it back
+- move
+  - 83: Reads v1's data
+  - 84: Checks that nothing got lost
+  - 85: Moves it: checks and copies
+  - 86: Moves it: the new places
+  - 88: Tries it on a copy of your real data
+- switch
+  - 89: You try v2
+  - 97: v2 decides along, without doing anything
+  - 98: Compares what v1 and v2 would do
+  - 99: A day side by side
+  - 100: The switch, and the way back
+  - 101: Done
+- trials
+  - 106: Compares two ways of building
+  - 107: The test apps
+  - 108: Mad Scientist: odd ways to build
