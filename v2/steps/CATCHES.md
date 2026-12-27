@@ -321,6 +321,8 @@ The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
 | 2026-12-27 | 42 (R2) | A page always got a server on the PC, also when the approved proposal is one file with nothing to install | Claude (Opus, planner) | real check (R2) | a page can be one file: plan, start check, report, prompts; four tests |
 | 2026-12-27 | 42 (R2) | Every plan of an app with screens ends in Look steps, which nothing can carry out before step 54, so no such build could end | Claude (Opus, planner) | real check (R2) | taken out of the prompt until then |
 | 2026-12-27 | 126 (R2) | The report would have pointed at `index.html` or a command to run, never at the file a page was built into | Claude (Sonnet, builder) | real check (R2) | the plan's file first; a test |
+| 2026-12-27 | 116 (R2) | The guide book said of a page that is one file that the phone shows it only while the PC is on | Claude (builder of 116) | real check (R2) | its own line for such a page; a test |
+| 2026-12-27 | 116 (R2) | A promise that rests on several of the user's answers and quotes each was refused as never said, which cost the guide book a try | Claude (builder of 116) | real check (R2) | each quote is looked for by itself; a test |
 
 ## Summary so far (2026-12-19)
 

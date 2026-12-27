@@ -162,7 +162,7 @@ def _checks(ctx: Context, work: Work) -> list[tuple[str, str]]:
 
 def _phone(plan_text: str, said: plans.Facts, forms: Sequence[str]) -> list[tuple[str, str]]:
     """E70: a phone app works with the PC off (`plans.problems` asked for the promise); a page the phone shows doesn't,
-    unless the plan says so."""
+    unless the plan says so or the page is one file, which is copied to the phone."""
     if "android" in forms:
         return [("phone", "Your phone app works with the PC off: what you do on it is kept, and the PC catches up when it "
                           "is next on.")]
@@ -170,6 +170,9 @@ def _phone(plan_text: str, said: plans.Facts, forms: Sequence[str]) -> list[tupl
     about = " ".join([said.reach, *(p.text for p in listed)])
     off = any(p.text.casefold().startswith(plans.PC_OFF.casefold()) for p in listed)
     if "page" in forms and re.search(r"\bphone\b", about, re.IGNORECASE) and not off:
+        if any(plans.one_file(start) for start in said.starts):
+            return [("phone", "On your phone you copy the file over and open it there; it doesn't need the PC. Whether your "
+                              "phone's browser opens it well hasn't been tried.")]
         return [("phone", "Your phone shows it only while the PC is on.")]
     return []
 
@@ -261,6 +264,16 @@ def _plain(text: str) -> str:
     return " ".join(text.translate(_QUOTES).split()).casefold()
 
 
+def _all_said(quote: str, users: Sequence[str]) -> bool:
+    """Whether the user said it: the quote as a whole, or each of several quotes in one line ("a", "b" and "c")."""
+    def there(words: str) -> bool:
+        bare = words.rstrip(".,;:! ")
+        return bool(bare) and any(bare in said for said in users)
+
+    whole = _plain(quote)
+    return there(whole) or '"' in whole and all(there(part) for part in re.findall(r'"([^"]*)"', f'"{whole}"'))
+
+
 def _users_words(ctx: Context, work: Work) -> list[str]:
     """Where a "you said" may be found: the proposal with its notes, what the user wrote in the app's conversation, and
     the points of `wishes.json` that are theirs."""
@@ -286,8 +299,7 @@ def missing(ctx: Context, work: Work, text: str) -> list[str]:
             for p in plans.promises(_read(work, plan.PLAN)) if p.id not in named]
     users = _users_words(ctx, work)
     for source in said:
-        words = _plain(source.what).rstrip(".,;:! ")
-        if source.how == "said" and not (words and any(words in where for where in users)):
+        if source.how == "said" and not _all_said(source.what, users):
             out.append(f'{source.promise} says "you said", but the user never said "{source.what}": quote their own words, '
                        'or write "I knew" or "I decided"')
     return out

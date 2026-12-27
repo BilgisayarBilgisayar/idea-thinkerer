@@ -153,6 +153,13 @@ class Lines(Base):
         self.plan("its own folder; no network", "its own folder; your phone opens its page")
         self.assertEqual(self.lines()["phone"], "Your phone shows it only while the PC is on.")
 
+    def test_a_page_that_is_one_file_on_the_phone(self):
+        """E70: it is copied there, so the PC may be off."""
+        self.plan("`python3 -m app` at http://127.0.0.1:8123/\n", "`node build.js` makes dist/tuner.html\n")
+        files.write_text(self.folder / "PLAN.md", (files.read_text(self.folder / "PLAN.md") or "").replace(
+            "its own folder; no network", "its own folder; your phone opens its page"))
+        self.assertIn("doesn't need the PC", self.lines()["phone"])
+
     def test_data_the_runs_may_not_read(self):
         """E43."""
         self.strict()
@@ -224,6 +231,13 @@ class Sources(Base):
         self.assertEqual(len(self.missing(self.whole(said))), 1)          # not the user's words
         timeline.append(self.ctx, {"who": "you", "kind": "message", "text": "make it  loud"}, app="tuner")
         self.assertEqual(self.missing(self.whole(said)), [])
+
+    def test_several_quotes_in_one_line(self):
+        """E79: a promise that rests on two answers quotes both; each has to be theirs."""
+        timeline.append(self.ctx, {"who": "you", "kind": "message", "text": "make it loud, please"}, app="tuner")
+        for said, lacks in (('"Show me the note I play", and "Make it loud."', 0), ('“Show me the note I play” and “make it purple”', 1),
+                            ('"Show me the note I play", ""', 1)):
+            self.assertEqual(len(self.missing(self.whole(SOURCES.replace('"Show me the note I play."', said)))), lacks, said)
 
     def test_only_what_is_the_users_in_wishes(self):
         said = self.whole(SOURCES.replace("Show me the note I play.", "In tune"))
