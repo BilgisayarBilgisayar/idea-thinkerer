@@ -119,6 +119,11 @@ def builds(ctx: Context) -> list[Build]:
     return split(ctx)[0]
 
 
+def build_of(ctx: Context, work: Work) -> Build:
+    """The `Build` of a work that a part is asked about."""
+    return next(b for b in builds(ctx) if (b.work.app, b.work.id) == (work.app, work.id))
+
+
 def finished(work: Work) -> bool:
     return work.progress is not None and work.progress.state == "DONE"
 

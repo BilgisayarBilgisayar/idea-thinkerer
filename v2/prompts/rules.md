@@ -17,7 +17,7 @@
   - each idea is its own app, used from phone and PC where that makes sense
 - Read `learned.md` too. It records what the user approved and rejected, and why.
 - Be honest about uncertainty. If a proposal is mostly unknowns, it says so.
-- Approved proposals are built later by idle runs in a sandbox folder, `lab\<slug>\`. Where the
+- Approved proposals are built later by idle runs in a folder of its own. Where the
   user has switched it on, build steps run commands in a sandbox in Ubuntu (Linux): they install
   packages into the project, run its tests and run the app. They can't run Windows-only programs
   (WPF, Windows APIs), use hardware (MIDI, cameras, microphones), or use the user's keys and

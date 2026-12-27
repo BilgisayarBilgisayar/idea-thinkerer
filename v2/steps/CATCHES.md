@@ -285,6 +285,7 @@ The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
 | 2026-12-27 | 114 (brief) | Safety: only files git tracks now were asked, so on a strict app a data file that was committed and then deleted could still be read with `git show`; deleting it is what a user would do after the refusal | Claude (Opus, planner) | builder (safety doubt) | the conductor: every commit's added files are asked for a strict app, and a test |
 | 2026-12-27 | 114 | After a kill the oldest stash went back first, so of two files with one name the older one got the place (nothing lost, but swapped) | Claude (Sonnet) | builder (reading its own code) | a fix and a test |
 | 2026-12-27 | 125 (brief) | Safety: with `[ubuntu] build_steps` off a build run with commands would have had a shell on Windows, outside any sandbox | Claude (Opus, planner) | builder (safety doubt) | commands only when the run is in Ubuntu, and a test |
+| 2026-12-27 | 42 (brief) | The brief said the plan's prompt gets no rules from `values`; followed to the letter, the user's rules for the app would have been left out of the plan | Claude (Opus, planner) | builder | the rules stay in, and a test |
 
 ## Summary so far (2026-12-19)
 

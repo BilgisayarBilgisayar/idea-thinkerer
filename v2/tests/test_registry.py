@@ -81,8 +81,8 @@ class FlowsTests(unittest.TestCase):
         self.assertEqual(names, sorted(names))
         self.assertTrue({"needs", "registry", "rules"} <= set(names))
         self.assertNotIn("__init__", names)
-        self.assertEqual(sorted(registry.NOT_FLOWS), ["about_me", "approval", "form", "gates", "maps", "pictures", "privacy",
-                                                      "reads", "registry", "rule_card", "rules", "starts", "stash",
+        self.assertEqual(sorted(registry.NOT_FLOWS), ["about_me", "approval", "form", "gates", "maps", "pictures", "plan",
+                                                      "privacy", "reads", "registry", "rule_card", "rules", "starts", "stash",
                                                       "suggestions", "work_runs"])
         self.assertIn(needs.FLOW, registry.flows())
 

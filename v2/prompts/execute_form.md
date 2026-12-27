@@ -1,6 +1,6 @@
 # Task: say what this app should become
 
-Today is {{date}}. You are in `lab\{{slug}}\`, the sandbox for this approved proposal. Nothing is
+Today is {{date}}. You are in the folder of this approved proposal. Nothing is
 built yet: the app will be made in `{{workdir}}\`.
 {{attachments}}
 The user approved the proposal: you and they agree on what the app is for and what it does. Before

@@ -43,6 +43,7 @@ NOT_FLOWS: Mapping[str, str] = {
     "gates": "the tests and checks of an app, which the program runs after a step of its build",
     "maps": "the map of an app as data; its runs and draft come with step 50",
     "pictures": "the names of the drawings a cover can show",
+    "plan": "the form and plan runs of a build; the flow of a build asks it",
     "privacy": "the switches on About",
     "reads": "which files a run may read",
     "registry": "the registry itself",

@@ -496,6 +496,9 @@ def assign_players(ctx: Context, tasks: list[Task], cfg: Config, reading: Readin
         job = job_of(task.phase)
         if not job:
             continue
+        if task.data.get("claude_only"):          # the form run of a private work, which gets the user's profile
+            task.player_why = "strict privacy keeps it on Claude"
+            continue
         if not asked and choice(job, cfg, ctx.settings, folder)[0] == "balanced":
             asked = True
             gemini = quota.fresh_quota(ctx.state, now, gemini_read)
