@@ -48,7 +48,7 @@ class Task:
     privacy: str = "normal"       # "normal" or "strict": from the flow's rules
     keep_going: bool = False      # a "build the whole project" item
     last_at: float = 0.0          # its work's last run, for taking turns
-    player: str = "claude"        # "claude", "gemini", "agy_claude" or "skip" (step 21)
+    player: str = "claude"        # "claude", "gemini", "agy_claude", or "skip" or "owe" for a check not made now
     player_why: str = ""
     data: dict[str, Any] = field(default_factory=dict)
 

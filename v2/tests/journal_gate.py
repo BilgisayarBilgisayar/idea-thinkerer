@@ -36,6 +36,8 @@ TIMELINE = re.compile(r"(?:^|/)(?:timeline\.jsonl|timelines/[^/]+)$", re.IGNOREC
 # functions whose caller holds the lock: a test may call them by themselves, the program may not
 UNDER_THE_LOCK: dict[str, str] = {
     "flows.about_me.put": "a kept note and the taste run hold it",
+    "flows.checks.checked": "a check's settle holds it, and the work's (its docstring asks for it)",
+    "flows.checks.take_questions": "the same settle",
     "flows.form.settle": "step 42's settle of a form run holds it, and the work's (its docstring asks for it)",
     "flows.reads.start_strict": "the action that makes a strict app holds it",
     "flows.rules.change": "a card's Apply holds it; so must the page's own action (step 68)",

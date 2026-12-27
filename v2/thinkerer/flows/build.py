@@ -14,7 +14,7 @@ from ..engine import queue
 from ..engine.decide import Task
 from ..store import apps, files, ideas
 from ..store import work as work_store
-from . import plan, registry, work_runs
+from . import checks, plan, registry, work_runs
 from .registry import Stage, StageKind, Thing
 from .work_runs import Build, Part, Wait
 
@@ -26,7 +26,7 @@ STAGES: Mapping[str, StageKind] = {
     "form_unchosen": StageKind("user", "\"{title}\": pick what you get.", LINK),
     "guide_unapproved": StageKind("user", "\"{title}\": the guide book waits for your yes.", LINK),
     "blocked": StageKind("user", "\"{title}\" asks: {question}", LINK),
-    "asks": StageKind("user", "\"{title}\": {what} asks: {question} Advised: {advice}", LINK),
+    "asks": StageKind("user", "The check of {title}'s {what} asks: {question} Advised: {advice}", LINK),
     "failed_twice": StageKind("user", "\"{title}\": {what} failed twice and waits for you.", LINK),
     "alert": StageKind("user", "{title} can't go on: {what}. The log says more.", LINK),
     "building": StageKind("app"),
@@ -38,7 +38,7 @@ SAME_ID = "another app has a work with the same name"
 NO_ITEM = "its item.json can't be read"
 
 # The parts of a build, in its order; each step of G6 writes its own in.
-PARTS: list[Part] = [plan.form_part, plan.plan_part]
+PARTS: list[Part] = [plan.form_part, plan.plan_part, checks.plan_check_part, checks.questions_part]
 
 
 @dataclass(frozen=True)

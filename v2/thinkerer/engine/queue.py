@@ -5,11 +5,12 @@
 `build` is the one queue: the pass and `api.queue` (the "Do it now" buttons) both call it. What a flow gives comes in as
 a parameter, a `TaskSource` (flows aren't imported here). Every function that decides takes `now` and its inputs and reads
 no clock; the files it reads are `state\\hold.json`, each work's `item.json` and `players.json`, and Gemini's saved quota,
-and the only files it writes are a work's `players.json` (`set_idea_choice`) and the `checks` of its `item.json`
-(`skip_checks`), both through `store.files` under the work's lock.
+and the only files it writes are a work's `players.json` (`set_idea_choice`) and the `checks` and `owed` of its
+`item.json` (`skip_checks`), both through `store.files` under the work's lock.
 
 Who checks (E19): a check is always done by the other family, and never moves to the writer's own family when the checker's
-weekly quota is spent. It is skipped, and the record says why. Decision reasons and notes are v1's words.
+weekly quota is spent: it is owed, and made up for later (RECIPE 7.5). One the app's rules keep from the other family is
+skipped, and the record says why. Decision reasons and notes are v1's words.
 """
 from __future__ import annotations
 
@@ -84,6 +85,7 @@ NEVER_CHECKED = "a rule about this app's code keeps the other family out"
 FINAL_CHECK = "final_check"
 SKIP_WHY = "no other model can check it"
 LITTLE_NEW = "and Claude checking Claude finds little new"          # v1's sentence for a check that can't go elsewhere
+OWED_WHY = "{}'s week is used up; it is checked as soon as it can"
 
 
 class TaskSource(Protocol):
@@ -107,7 +109,7 @@ class Options:
 class Queue:
     tasks: list[Task]             # in order, players assigned, ready for decide
     held: list[str]               # why the others wait, one line each
-    skipped: list[Task]           # checks recorded as skipped (the pass plans again once)
+    skipped: list[Task]           # checks recorded as skipped or owed (the pass plans again once)
 
 
 def _num(value: Any) -> float | None:
@@ -507,19 +509,26 @@ def assign_players(ctx: Context, tasks: list[Task], cfg: Config, reading: Readin
 
 
 def hold_player_tasks(ctx: Context, tasks: list[Task], cfg: Config, now: float, force: bool,
-                      gemini_read: Callable[[], str | None]) -> tuple[list[Task], list[str]]:
+                      gemini_read: Callable[[], str | None],
+                      reading: Reading | None = None) -> tuple[list[Task], list[str]]:
     """The tasks that may go on, and why the rest wait: a job of another player waits while its quota is over the limits
     the user set for it (Q039, G015), as Claude's runs do for Claude's. agy is asked only when such a job is in the list.
 
-    A check goes round a spent week and never moves to the writer's own family (G017, G034, E19): a Claude-built app's
-    check (Gemini's) is skipped, and a Gemini-built app's final check moves from Claude in Antigravity to Claude, which is
-    still the other family. A 5-hour limit is waited out."""
+    A check goes round a spent week and never moves to the writer's own family (G017, G034, E19): it is "owe", made up
+    for later (RECIPE 7.5), and the build goes on. That is Gemini's check, its final check too, and Claude's while
+    `reading` says its week is at the ceiling. A Gemini-built app's final check moves from Claude in Antigravity to Claude,
+    which is still the other family. A 5-hour limit is waited out."""
     keep: list[Task] = []
     held: list[str] = []
     gemini: dict[str, Any] | None = None
     asked = False
+    week = usage.fresh(reading.seven_day, now) if reading else None
     for task in tasks:
         player = task.player
+        if player == "claude" and task.phase in CHECK_PHASES and week and week.util >= cfg["quota"]["weekly_ceiling"]:
+            task.player, task.player_why = "owe", OWED_WHY.format("Claude")
+            keep.append(task)
+            continue
         if player not in quota.PLAYER_NAMES:
             keep.append(task)
             continue
@@ -530,7 +539,7 @@ def hold_player_tasks(ctx: Context, tasks: list[Task], cfg: Config, now: float, 
                                NAMES[player], force)
         spent_week = why is not None and "weekly usage" in why
         if why and spent_week and (task.phase in CHECK_PHASES or (task.phase == FINAL_CHECK and player == "gemini")):
-            task.player, task.player_why = "skip", f"{why}, {LITTLE_NEW}"
+            task.player, task.player_why = "owe", OWED_WHY.format(NAMES[player])
             keep.append(task)
         elif why and spent_week and task.phase == FINAL_CHECK:
             task.player, task.player_why = "claude", f"{why}, so Claude does the final check"
@@ -543,11 +552,13 @@ def hold_player_tasks(ctx: Context, tasks: list[Task], cfg: Config, now: float, 
 
 
 def skip_note(task: Task) -> str:
-    return f"{task.title[:TITLE_WIDTH]}: check skipped, {task.player_why or SKIP_WHY}"
+    said = "owed" if task.player == "owe" else "skipped"
+    return f"{task.title[:TITLE_WIDTH]}: check {said}, {task.player_why or SKIP_WHY}"
 
 
 def _record_skip(ctx: Context, task: Task) -> None:
-    """item.json "checks"[key] = {at, by: "skipped", run: why} (v1's `lab.record_checked`), under the work's lock."""
+    """item.json "checks"[key] = {at, by: "skipped" or "owed", run: why} (v1's `lab.record_checked`), under the work's
+    lock. An owed one has one row in "owed" too; a skipped one none."""
     if not task.app or not task.work:
         return
     folder = work_store.work_dir(ctx, task.app, task.work)
@@ -557,21 +568,31 @@ def _record_skip(ctx: Context, task: Task) -> None:
             raise FileNotFoundError(f"no work item {task.app}/{task.work}")
         checks = item.get("checks")
         checks = dict(checks) if isinstance(checks, dict) else {}
-        checks[check_key(task.phase or "", task.step)] = {"at": ctx.clock(), "by": "skipped",
-                                                          "run": task.player_why or SKIP_WHY}
+        key, why, at = check_key(task.phase or "", task.step), task.player_why or SKIP_WHY, ctx.clock()
+        owe = task.player == "owe"
+        checks[key] = {"at": at, "by": "owed" if owe else "skipped", "run": why}
         item["checks"] = checks
+        listed = item.get("owed")
+        owed = [row for row in listed if isinstance(row, dict) and row.get("key") != key] \
+            if isinstance(listed, list) else []
+        if owe:
+            owed.append({"key": key, "at": at, "why": why})
+        if owed:
+            item["owed"] = owed
+        else:
+            item.pop("owed", None)
         work_store.save_item(folder, item)
 
 
 def skip_checks(ctx: Context, tasks: list[Task], dry_run: bool) -> tuple[list[Task], list[Task]]:
-    """The checks no other family can do (assign_players or hold_player_tasks made them "skip") are recorded as skipped,
-    so the build goes on from the plan or brief as written. Returns (the other tasks, the skipped ones). A record that
+    """The checks no other family can do now (assign_players or hold_player_tasks made them "skip" or "owe") are recorded
+    as skipped or owed, so the build goes on from the plan or brief as written. Returns (the other tasks, those). A record that
     can't be written is logged and the check is planned again next pass (silent question 11); nothing is recorded in a
     dry run."""
     keep: list[Task] = []
     skipped: list[Task] = []
     for task in tasks:
-        if task.player != "skip":
+        if task.player not in ("skip", "owe"):
             keep.append(task)
             continue
         skipped.append(task)
@@ -610,7 +631,7 @@ def build(ctx: Context, sources: Sequence[TaskSource], opts: Options, *, cfg: Co
     tasks = limit_active(tasks, active or {}, cfg["runs"]["max_active_items"])
     assign_players(ctx, tasks, cfg, reading, now, gemini_read)
     if not opts.paused:
-        tasks, lines = hold_player_tasks(ctx, tasks, cfg, now, opts.force, gemini_read)
+        tasks, lines = hold_player_tasks(ctx, tasks, cfg, now, opts.force, gemini_read, reading)
         held += lines
     tasks, skipped = skip_checks(ctx, tasks, opts.dry_run)
     held += [skip_note(t) for t in skipped]

@@ -200,7 +200,8 @@ G6, all Sonnet at high effort, one after another (recipe 1.6; the briefs were ch
 | 123 | 166,860 | 35 | 9.8 | 5% | 294 | yes | `starts.py` 260 lines, the brief said 250. No failure in the code before green; two expectations of its own tests were wrong. Nothing of it has run in the real Ubuntu yet: all of it is on R2's list |
 | 114 | 315,993 | 46 | 16.2 | 4% | 441 | yes | `stash.py` 372 lines against the brief's 200: the walk that refuses links, the crash handling and two messages for Needs you. 2 safety doubts, settled by the conductor: one was a real hole for a strict app (an earlier commit still holds a deleted data file), closed with about 25 lines and a test; one accepted (a command that outlives a killed pass has no internet, and its output goes nowhere) |
 | 125 | 332,046 | 69 | 13.3 | 5% | 456 | yes | `work_runs.py` 285 lines against the brief's 190, `build.py` 152 against 170. 2 catches before green: the order by the conversation's yes (sealed test), a type (mypy). 1 safety doubt, accepted by the conductor: the brief gave a shell on Windows with no sandbox when `[ubuntu] build_steps` is off; now commands only in Ubuntu, as v1. An outdated line of the write gate taken out |
-| 42 | 290,765 | 67 | 14.7 | 6% | 540 | yes | `plan.py` 335 lines against the brief's 300, `store\\plans.py` 190 more against 90: one sentence for each thing a plan can lack. No failure of the program before green, three wrong setups in its own tests. It found two slips of the brief: `values` does give the rules, and `[runs] build_steps` doesn't exist |
+| 42 | 290,765 | 67 | 14.7 | 6% | 540 | yes | `plan.py` 335 lines against the brief's 300, `store\plans.py` 190 more against 90: one sentence for each thing a plan can lack. No failure of the program before green, three wrong setups in its own tests. It found two slips of the brief: `values` does give the rules, and `[runs] build_steps` doesn't exist |
+| 115 | 327,063 | 61 | 12.6 | 5% | 461 | yes | `checks.py` 411 lines against the brief's 330: the two check runs with putting back an unfinished one. Before green only the write gate's two agreed lines and two wrong assertions of its own tests. Two tests of `test_queue.py` say "owed" now, as the brief says |
 
 **Quota readings** (from v1's `state\usage.json`, read with the user's yes of 2026-12-20; from now on at each step
 boundary):
@@ -298,6 +299,7 @@ What G6's builders open, by the same program, against the program lines each ste
 | 114 (without) | 6,699 | 12% | 139 | 587 | 297k | 5.7M | 92k | 441 | 1,519 | 67k |
 | 125 (without) | 6,038 | 16% | 216 | 715 | 313k | 8.1M | 75k | 456 | 1,324 | 69k |
 | 42 (with) | 2,692 | 25% | 134 | 1,073 | 272k | 8.4M | 94k | 540 | 499 | 50k |
+| 115 (without) | 5,499 | 21% | 221 | 1,187 | 308k | 7.6M | 76k | 461 | 1,193 | 67k |
 
 - **What the numbers can't say:** a part opened only to learn a pattern from, or a sealed test, counts as not used. 35 and 36 hold their later rounds of fixes too. So only the difference
   between the two halves counts, not the share itself.

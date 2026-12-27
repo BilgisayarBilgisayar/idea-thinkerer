@@ -407,9 +407,14 @@ def set_tries(ctx: Context, key: str, n: int) -> None:
         files.write_json(_attempts_path(ctx), counts)
 
 
+FELL_THROUGH = ("plan_check", "brief_check", "group_check", "fix_check", "final_check", "trial")
+
+
 def holds_up(key: str) -> bool:
     """Whether a task whose tries are used up stays undone, so the user is told. An idea's guesses don't (`wishes:`): the
-    idea goes on without them."""
+    idea goes on without them. A build's checks and its trial don't either: it goes on, and its report names the check."""
+    if key.startswith("execute:"):
+        return key.split(":")[-2] not in FELL_THROUGH
     return not key.startswith("wishes:")
 
 

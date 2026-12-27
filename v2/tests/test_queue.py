@@ -984,17 +984,17 @@ class Hold(unittest.TestCase):
             self.assertEqual(self.hold(ctx, tasks, read=read), (tasks, []))
             self.assertEqual(read.calls, 0)
 
-    def test_a_spent_gemini_week_skips_the_check(self):
-        """G034: a Gemini check whose weekly quota is spent is skipped, not held; a 5-hour limit is waited out."""
+    def test_a_spent_gemini_week_owes_the_check(self):
+        """G034 (changed by the G6 brief): a Gemini check whose weekly quota is spent is owed, not held; a 5-hour limit is
+        waited out."""
         with support.temp_root() as root:
             ctx = context(root)
             saved_quota(ctx, weekly=99.0)
             for phase in ("plan_check", "brief_check"):
                 task = run_task("A: check", phase, 2, player="gemini")
                 keep, held = self.hold(ctx, [task])
-                self.assertEqual((keep, held, task.player), ([task], [], "skip"), phase)
-                self.assertIn("Gemini's weekly usage is 99%", task.player_why)
-                self.assertTrue(task.player_why.endswith("and Claude checking Claude finds little new"))
+                self.assertEqual((keep, held, task.player), ([task], [], "owe"), phase)
+                self.assertEqual(task.player_why, "Gemini's week is used up; it is checked as soon as it can")
             saved_quota(ctx, weekly=5.0, five=99.0)
             task = run_task("A: check", "brief_check", 2, player="gemini")
             keep, held = self.hold(ctx, [task])
@@ -1002,15 +1002,15 @@ class Hold(unittest.TestCase):
             self.assertIn("5-hour usage is 99%", held[0])
 
     def test_a_spent_week_never_moves_a_check_to_the_writers_family(self):
-        """G017, E19: a Claude-built app's final check is skipped, never given to Claude or Claude in Antigravity."""
+        """G017, E19: a Claude-built app's final check is owed, never given to Claude or Claude in Antigravity."""
         with support.temp_root() as root:
             ctx = context(root)
             for claude_week in (5.0, 99.0):
                 saved_quota(ctx, weekly=99.0, claude_weekly=claude_week)
                 task = run_task("Demo: final check", "final_check", 0, player="gemini")
                 keep, held = self.hold(ctx, [task])
-                self.assertEqual((keep, held, task.player), ([task], [], "skip"), claude_week)
-                self.assertIn("Gemini's weekly usage is 99%", task.player_why)
+                self.assertEqual((keep, held, task.player), ([task], [], "owe"), claude_week)
+                self.assertEqual(task.player_why, "Gemini's week is used up; it is checked as soon as it can")
 
     def test_a_gemini_built_apps_final_check_falls_back_to_claude(self):
         """G017: a spent week of Claude in Antigravity moves the final check to Claude, still the other family."""
