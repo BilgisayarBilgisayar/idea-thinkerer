@@ -1,7 +1,7 @@
 # Map: Idea thinkerer v2
 
 ## Now
-Between two stages: planning a build is ready, carrying out its steps comes next.
+Gemini has looked through the first half of a build, and its findings are being fixed. Then comes carrying out a build's steps, and after that v2 builds tic-tac-toe by itself.
 
 ## Parts
 - ideas: Your ideas | you write one line, v2 asks what is open and turns it into a proposal
@@ -96,6 +96,7 @@ Between two stages: planning a build is ready, carrying out its steps comes next
   - 117: Tests written before the code
   - 118: The other family checks each group, and mistakes are fixed
 - finish
+  - 126: A first, short report, and then you try the app
   - 47: The last check, and the report you read
   - 122: Keeps a log of mistakes and of the work itself
   - 48: The manual

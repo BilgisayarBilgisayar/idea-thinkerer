@@ -1,8 +1,8 @@
 # Idea thinkerer v2: the plan
 
 Written for the builders (Claude builds, Gemini checks each brief) and for the user's approval. It
-puts `SPEC.md` in order: 124 steps in 17 groups (step 87, the way back to v1's layout, was dropped on 2026-12-27). One brief covers each group. A step's number says when it was planned, its
-group when it is built: 109 to 112 belong to G5, 113 to 125 to G6 and G6b. Every step is
+puts `SPEC.md` in order: 125 steps in 17 groups (step 87, the way back to v1's layout, was dropped on 2026-12-27; 126 was split off from 47 the same day). One brief covers each group. A step's number says when it was planned, its
+group when it is built: 109 to 112 belong to G5, 113 to 126 to G6 and G6b. Every step is
 at most about 10% of a 5-hour window. Migration and the side-by-side run come before the switch;
 G16, the new look (steps 90–96) and G15 come after it.
 
@@ -49,6 +49,17 @@ new ways of building are tried on the test apps, then on a large build of an app
 **The order after the switch** (the user's answers of 2026-12-25): G16 (trials) comes first, since the pipeline matters most to the
 user. Then the new look (steps 90–96; step 89, trying v2, stays before the switch), then G15. Until its new look, v2 keeps v1's
 design. Science and fine-tuning as a second kind of work get a plan of their own after that.
+
+**The order from 2026-12-27 on** (the user, that day): v2 is used as soon as it can build something, and what breaks or annoys the user then decides what is built next.
+
+1. **G6's group check, part A, and its fixes.** Part B (planning and the guide book) waits until the first app is built: using it shows what matters there.
+2. **Step 45 and step 126,** a simple version of step 47, both from one short brief (the lighter way: X4 in `PROCESS.md`). G6b's other steps wait.
+3. **v2 builds tic-tac-toe by itself,** from the idea to the report, and the user tries it. Its rules are so clear that a fault is v2's and not the idea's. This is the real check R2 as well,
+   but with an app the user says yes to and tries: what only the user can answer goes to them.
+4. **The second app is a small first piece of the user's PC helper** (its plan is in the user's `ideas\pc-helper\`): they type a command, the local model picks one of a few fixed actions, shows it,
+   and then does it. No clicking in windows, no voice, no deleting and no sending. v2 builds and tests in Ubuntu, so what only Windows can show is the user's to try.
+5. **After each app,** what broke or annoyed the user is written down (`PROCESS.md`), and the next step is chosen from that with them. Until then the groups below say what there is to build and what needs
+   what, not when: a step nobody misses may never be built. The three protections of RECIPE 21.4 aren't part of this choice.
 
 ## The steps
 
@@ -159,16 +170,19 @@ tests not counted; a step whose brief comes to more than 400 is split again ther
 | 117 Acceptance tests | `flows\acceptance.py`: written with the brief, tried on a throwaway version, sealed, switched on when their step starts; a brief fix and its check (E45, E86) | a brief without acceptance tests is sent back; the throwaway version is gone before the first step; a changed sealed test refuses the step | 300 | 6 |
 | 118 The group check and its fix | `flows\group_checks.py`: the group check, the group fix (its prompt asks for E85's quotes too), the answers, the fix check and how a disagreement ends (E38, E51); owed and unread checks (E52's first half; the rest is step 47's) | a second group's brief waits for the first's group check, a one-group item has none; a must nobody answered holds the brief | 300 | 6 |
 
-### G6b. Build, second part: from the first step to the report (steps 45–48, 119–122 and 124, about 47% of a window)
+### G6b. Build, second part: from the first step to the report (steps 45–48, 119–122, 124 and 126, about 48% of a window)
+
+45 and 126 are built first and alone; the others wait (see "The order from 2026-12-27 on").
 
 | Step | What it builds and tests | Done when | Lines | ≈ % |
 |---|---|---|---|---|
 | 45 Steps | `flows\build.py`: the step run (with the shared start) in Ubuntu, the runner's own gates after it, the commit, and the tick only after them (E46) | a run that says green but isn't is a failed try; a tick the run wrote is taken back | 350 | 7 |
+| 126 A first report | `flows\report.py`: when the last step is ticked, the program itself writes what was built, how to open it, each promise with its test, and everything that wasn't checked or was only noted; then the app waits for the user under Needs you, to be tried. No run and no final check yet (47) | an app whose steps are all done gets its report once, with every check that never ran at its top, and waits to be tried | 150 | 3 |
 | 119 Blocked steps, calls and doubts | `flows\investigate.py`: BLOCKED, `INVESTIGATE.md`, the answer, "Calls I made", "Reverse this"; the report's sections and safety doubts settled before the next step (E68) | a blocked step gets INVESTIGATE.md and a Needs-you stage; a report without a section is named in the group check's prompt | 350 | 6 |
 | 46 Retries and unstuck | clean retries with the failed try's patch (E47), the other family's opinion (G018), the last try | unstuck runs once per stuck step; a retry starts from the last commit, with the failed try's patch named | 250 | 5 |
 | 120 Failures that aren't the step's | old code that fails, a lost connection (E63); processes left behind (E64, whose other parts are in 113, 117 and 119) | a gate that fails in old code costs the step no try and none of its work | 250 | 5 |
 | 121 Plan changes | the planner changes only what isn't built, sets briefs and tests aside, and asks only for RECIPE 4.5's reasons (E49) | a change that breaks a promise waits for the user; any other is a call they can reverse | 200 | 4 |
-| 47 Final check, fix and report | final check for every finished build (E53), which waits for owed checks (E52), the promise check, final fix, the report with everything unchecked at its top and the folder's name, keep-going | a Claude-built app's final check goes to Gemini or is skipped, never to Claude; the report names every check that never ran | 350 | 6 |
+| 47 Final check, fix and report | added to 126's report: the final check for every finished build (E53), which waits for owed checks (E52), the promise check, final fix, the report written by a run, with the folder's name, keep-going | a Claude-built app's final check goes to Gemini or is skipped, never to Claude; the report names every check that never ran | 250 | 4 |
 | 122 The two logs | the catch log (E57), the process log (E61), their sums and what comes of them (E62) | the logs hold what a program saw; a kind seen twice is offered with its evidence | 250 | 5 |
 | 48 The manual | `flows\manual.py`, and its place in the guide run of step 43 (W014) | v1's manual cases pass; a guide run whose manual has a script keeps the guide and puts the manual back | 350 | 5 |
 | 124 The pretend user at the final check | in `flows\wishes.py`, its run beside the final check, its findings going to `final_fix` with the other family's (5.14, E78) | it runs in the sandbox with the internet off, and never on real data; where an app can't be used by a run, the report says so | 200 | 4 |
@@ -178,7 +192,7 @@ belong to step 59 now, as phases that join the build there.
 
 **Built the lighter way** (trial X4, the user's yes of 2026-12-27): `v2\steps\PROCESS.md`, section 5, says what that is and what would count as better.
 
-**Real check R2** follows G6b's check: one tiny throwaway app from its proposal to its report, built by v2 itself
+**Real check R2** comes right after steps 45 and 126: tic-tac-toe, from its proposal to its report, built by v2 itself
 (RECIPE 19.1; about 35%).
 
 ### G7. Changes, looks and the map (steps 49–54, about 45% of a window)
@@ -371,6 +385,7 @@ not built.
 | 117 Acceptance tests | E45, E86 |
 | 118 The group check and its fix | E38, E51 |
 | 45 Steps | E46, B012, B016–B019, B031–B032, B035, B054–B055, R042, R051–R053, S028, S035 |
+| 126 A first report | — (47's lines stay with 47; see the step) |
 | 119 Blocked steps, calls and doubts | E68, B073, C008–C010, C030, N001–N004 |
 | 46 Retries and unstuck | E47, G018, G029 |
 | 120 Failures that aren't the step's | E63–E64 |
@@ -461,11 +476,12 @@ need only a step that is built before it, or a module that is there or that such
 | 117 Acceptance tests | 44, 113, 114, 115, 125 |
 | 118 The group check and its fix | 44, 113, 114, 115, 117, 125 |
 | 45 Steps | 44, 113, 114, 117, 123, `engine.bases` |
+| 126 A first report | 45, 115, 117, 118 |
 | 119 Blocked steps, calls and doubts | 45, 118 |
 | 46 Retries and unstuck | 45, 115, 119 |
 | 120 Failures that aren't the step's | 45, 46, 113 |
 | 121 Plan changes | 42, 44, 115, 117 |
-| 47 Final check, fix and report | 45, 115, 117, 118 |
+| 47 Final check, fix and report | 45, 115, 117, 118, 126 |
 | 122 The two logs | 47, 118, `store.runs` |
 | 48 The manual | 43, 47 |
 | 124 The pretend user at the final check | 47, `flows.wishes` |
