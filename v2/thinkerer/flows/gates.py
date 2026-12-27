@@ -98,27 +98,36 @@ def box(code: Path, command: str, *, seconds: int, env_file: str = "") -> str:
     return shlex.join([*words, "bash", "-c", command]) + " </dev/null"      # stdin is the script itself
 
 
-def run(cfg: Mapping[str, Any], code: Path, command: str, *, seconds: int = 600, env_file: str = "",
-        bash: Bash = wsl.bash) -> Ran:
-    """`command` run once in the sandbox. Its exit code comes back behind a mark made for this run, so its output can't
-    name one."""
-    if "\0" in command:
-        return Ran(None, "", "the command holds a zero byte")
+def marked(cfg: Mapping[str, Any], command: str, *, seconds: int, bash: Bash = wsl.bash) -> Ran:
+    """`command` (a line, or a block of bash) run in Ubuntu: the end of its output, and its exit code behind a mark
+    made for this run, so the output can't name one."""
     marker = secrets.token_hex(16)
-    script = ("command -v bwrap >/dev/null || exit 1\n"
-              f"{box(code, command, seconds=seconds, env_file=env_file)} 2>&1 | tail -c {KEEP}\n"
-              f"printf '\\n%s %s\\n' {marker} \"${{PIPESTATUS[0]}}\"\n")
+    script = f"{command} 2>&1 | tail -c {KEEP}\nprintf '\\n%s %s\\n' {marker} \"${{PIPESTATUS[0]}}\"\n"
     try:
-        done = bash(script, cfg, timeout=seconds + 30)      # Ubuntu's own `timeout` ends it first
+        done = bash(script, cfg, timeout=seconds + 30)      # in the sandbox Ubuntu's own `timeout` ends it first
     except (OSError, subprocess.SubprocessError) as err:
         return Ran(None, "", f"Ubuntu didn't answer ({type(err).__name__})")
     out, mark, last = done.stdout.decode("utf-8", errors="replace").rpartition(f"\n{marker} ")
     if not mark or not last.strip().isdigit():
-        return Ran(None, "", "Ubuntu gave no result, so nothing ran in the sandbox")
-    got = int(last.strip())
-    if got and out.startswith("bwrap: "):                   # the sandbox itself couldn't be made
-        return Ran(None, out, "the sandbox couldn't be set up in Ubuntu")
-    return Ran(got, out, f"it didn't end within {seconds} s" if got == 124 else "")
+        return Ran(None, "", "Ubuntu gave no result, so nothing ran there")
+    return Ran(int(last.strip()), out)
+
+
+def run(cfg: Mapping[str, Any], code: Path, command: str, *, seconds: int = 600, env_file: str = "",
+        bash: Bash = wsl.bash) -> Ran:
+    """`command` run once in the sandbox."""
+    if "\0" in command:
+        return Ran(None, "", "the command holds a zero byte")
+    script = f"command -v bwrap >/dev/null || exit 1\n{box(code, command, seconds=seconds, env_file=env_file)}"
+    ran = marked(cfg, script, seconds=seconds, bash=bash)
+    if ran.code and ran.out.startswith("bwrap: "):          # the sandbox itself couldn't be made
+        return Ran(None, ran.out, "the sandbox couldn't be set up in Ubuntu")
+    return Ran(ran.code, ran.out, f"it didn't end within {seconds} s") if ran.code == 124 else ran
+
+
+def limit(cfg: Mapping[str, Any]) -> int:
+    """The longest one gate may take, in seconds: `[runs] gate_minutes`, 1 to 30."""
+    return int(min(max(cfg.get("runs", {}).get("gate_minutes", 10), 1), 30) * 60)
 
 
 # ---- the tests and the checker -----------------------------------------------------------------------------
@@ -569,9 +578,11 @@ def run_all(ctx: Context, work: work_store.Work, *, before: int | None, removed:
         why = "there is no PLAN.md" if plan is None else "PLAN.md names no test command"
         return Verdict((Gate("the plan", "failed", why),))
     code = work_store.workdir(work.dir, work.item)
+    # an existing project has no form.json: what its plan says it starts says which builds need their settings
+    forms = [s.form for s in facts.starts] if work.item.get("kind") == "repo" else form.chosen(work.dir)
     try:
         commands = rules.effective(ctx, work.app, work.id).values["commands"]
-        env = form.prepare(work.dir, code, form.chosen(work.dir)) if commands else ""
+        env = form.prepare(work.dir, code, forms) if commands else ""
     except (phases.CantStart, rules.RulesUnreadable) as err:
         return Verdict((Gate("the environment", "broken", str(err)),))
 
@@ -584,7 +595,7 @@ def run_all(ctx: Context, work: work_store.Work, *, before: int | None, removed:
         gates.append(Gate(TESTS, "noted", "this app's rules allow no commands, so its tests weren't run"))
         return Verdict(tuple(gates))
 
-    seconds = int(min(max(ctx.config["runs"]["gate_minutes"], 1), 30) * 60)
+    seconds = limit(ctx.config)
 
     def in_box(command: str) -> Ran:
         return run(ctx.config, code, command, seconds=seconds, env_file=env, bash=bash)
@@ -593,6 +604,9 @@ def run_all(ctx: Context, work: work_store.Work, *, before: int | None, removed:
     gates.append(gate)
     if gate.state != "broken":
         gates.append(checker(facts, in_box(facts.checker) if facts.checker else None))
-    # step 117 adds `acceptance.gate` here and step 123 `starts.start_gates`, each imported in this function, each
-    # given (ctx, work, facts, in_box), and neither run after a broken gate
+    # step 117 adds `acceptance.gate` here, imported in this function, given (ctx, work, facts, in_box) and not run
+    # after a broken gate
+    if not Verdict(tuple(gates)).broken:
+        from . import starts                                # it uses this module
+        gates += starts.start_gates(ctx, work, facts, in_box, env_file=env, bash=bash)
     return Verdict(tuple(gates), passed)

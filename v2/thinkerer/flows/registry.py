@@ -48,6 +48,7 @@ NOT_FLOWS: Mapping[str, str] = {
     "registry": "the registry itself",
     "rule_card": "a rule change to press Apply on",
     "rules": "what the runs may do; the other flows ask it",
+    "starts": "whether an app starts and what it reaches; its gates ask it",
     "suggestions": "a list the other flows fill; shown on pages, never a stage",
 }
 # a settle that couldn't have the journal's lock in time: the run is done again

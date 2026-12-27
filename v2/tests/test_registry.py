@@ -82,7 +82,8 @@ class FlowsTests(unittest.TestCase):
         self.assertTrue({"needs", "registry", "rules"} <= set(names))
         self.assertNotIn("__init__", names)
         self.assertEqual(sorted(registry.NOT_FLOWS), ["about_me", "approval", "form", "gates", "maps", "pictures", "privacy",
-                                                      "reads", "registry", "rule_card", "rules", "suggestions"])
+                                                      "reads", "registry", "rule_card", "rules", "starts",
+                                                      "suggestions"])
         self.assertIn(needs.FLOW, registry.flows())
 
     def test_an_import_that_fails_is_raised(self):
