@@ -3,7 +3,8 @@ which makes the PC's and the app's own problems into stages. Model: v1's `webui.
 `idle_runner.status_problems`.
 
 Nothing here writes, and nothing starts Ubuntu or any other process: a problem that has gone is no stage any more, so it
-leaves the list by itself.
+leaves the list by itself. The one exception is the upkeep, which moves back what a killed pass left out of a run's folder
+(`flows\\stash.py`).
 """
 from __future__ import annotations
 
@@ -55,6 +56,18 @@ STAGES: Mapping[str, StageKind] = {
 }
 
 
+def _copy_data(ctx: Context) -> Iterable[CopyData]:          # S033, N008
+    from . import stash                                     # it imports this module's CopyData
+    return stash.copy_data(ctx)
+
+
+def put_back_stash(ctx: Context) -> None:
+    """Upkeep: the files a killed pass left out of a run's folder go back (`stash.put_back`)."""
+    from . import stash
+    for line in stash.put_back(ctx):
+        ctx.log.warning("%s", line)
+
+
 @dataclass(frozen=True)
 class Need:
     key: str                      # "<flow>:<thing key>:<stage name>"
@@ -93,7 +106,8 @@ class Problems:
     ubuntu: Callable[[Context], dict[str, Any]] = wsl.cached
     find_claude: Callable[[], Path | None] = activity.find_claude
     heartbeat: Callable[[Context], str | None] = activity.heartbeat_problem
-    copy_data: Callable[[Context], Iterable[CopyData]] = lambda ctx: ()      # nothing, until step 45 (S033)
+    copy_data: Callable[[Context], Iterable[CopyData]] = _copy_data
+    upkeep: Sequence[Callable[[Context], None]] = (put_back_stash,)
 
     def things(self, ctx: Context) -> Iterable[Thing]:
         found: dict[str, _Problem] = {}
@@ -102,6 +116,7 @@ class Problems:
                 **values: str) -> None:
             found[key] = _Problem(key, title, app, private=False, name=name, since=since, values=values)     # see NOTICES
 
+        from . import stash
         if broken_toml := apps.projects_problem(ctx):
             add(BROKEN_TOML, "alert", "Alert", text=f"{broken_toml} {WAITS_FOR_TOML}")
         else:
@@ -126,6 +141,8 @@ class Problems:
             stop = last.get("stop")
             if isinstance(stop, str) and stop.startswith("error"):
                 add("start_failed", "start_failed", "The last run", _since(last.get("ended")), stop=stop)
+        for name, text in stash.alerts(ctx):
+            add(f"stash-{name}", "alert", "Alert", text=text)
         for copy in self.copy_data(ctx):                                                       # N008
             files = ", ".join(copy.files[:SHOWN_FILES])
             if len(copy.files) > SHOWN_FILES:
@@ -188,9 +205,9 @@ def waiting(ctx: Context, flows: Sequence[registry.Flow] | None = None) -> list[
 
 def status_lines(ctx: Context, flows: Sequence[registry.Flow] | None = None) -> list[str]:
     """STATUS.md's section for what waits, or []. The problems of the flow "needs" are left out, since
-    `status.problems` lists them already; a broken flow, a broken projects.toml and rules that can't be read are not
-    among those, so they stay."""
-    own = ("needs:broken-", f"needs:{BROKEN_TOML}:", f"needs:{BROKEN_RULES}-")
+    `status.problems` lists them already; a broken flow, a broken projects.toml, rules that can't be read, data in a
+    strict app's copy and files that couldn't go back are not among those, so they stay."""
+    own = ("needs:broken-", f"needs:{BROKEN_TOML}:", f"needs:{BROKEN_RULES}-", "needs:data-", "needs:stash-")
     lines = ["- " + re.sub(r"\s+", " ", n.stage.ask or "").strip() for n in waiting(ctx, flows)
              if n.flow != "needs" or n.key.startswith(own)]
     return ["## Waiting for you\n\n" + "\n".join(lines)] if lines else []

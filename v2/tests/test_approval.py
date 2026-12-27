@@ -13,7 +13,7 @@ from thinkerer import config
 from thinkerer.context import Context
 from thinkerer.engine import claude, phases, queue
 from thinkerer.engine.phases import RunResult
-from thinkerer.flows import approval, proposal, registry, rules
+from thinkerer.flows import approval, proposal, reads, registry, rules, stash
 from thinkerer.store import apps, files, ideas, journal, runs, timeline
 
 NOW = support.NOW
@@ -580,6 +580,31 @@ class CodeFolder(Base):
         self.assertEqual(item["base_commit"], support.git("rev-parse", "HEAD", cwd=copy).stdout.strip())
         self.assertEqual(item["baseline"], support.git("rev-parse", "HEAD", cwd=code).stdout.strip())
         self.assertFalse((self.root / "state" / "making").exists())
+
+    def test_covered_files_stay_out_of_it(self):
+        """S033: what a project that isn't strict never lets be read isn't in its code folder, nor in any commit of
+        it, so runs with commands can start there."""
+        yours, _ = self.demo()
+        for name in ("notes/private.txt", "vault/a.key", "vault/b.key"):
+            files.write_text(yours / name, "mine")
+        files.write_text(yours / ".claude_audits" / "config.json", '{"never_read": ["notes/private.txt", "vault"]}')
+        for args in (("add", "-A"), ("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "y")):
+            support.git(*args, cwd=yours)
+        proposal.approve(self.ctx, "the-week")
+        code = proposal.code_folder(self.ctx, "demo", "the-week")
+        self.assertEqual(files.read_json(code.parent / "item.json", {})["left_out"], 3)
+        self.assertEqual([p for p in ("notes/private.txt", "vault") if (code / p).exists()], [])
+        kept = support.git("log", "--all", "--format=", "--name-only", cwd=code).stdout
+        self.assertEqual([w for w in ("private", "vault") if w in kept], [])
+        self.assertEqual((yours / "notes" / "private.txt").read_text(), "mine")     # your folder is only read
+        with stash.around(self.ctx, self.spec(code.parent)):
+            self.assertTrue((code / "main.py").exists())
+
+    def spec(self, folder):
+        deny = reads.run_deny(self.ctx, "demo", "the-week", commands=True, folders=[folder])
+        return phases.RunSpec(kind="execute", prompt="x", cwd=folder, tools=["Bash"], model="m", effort=None,
+                              writable=[], wrap_up_writable=[], wrap_up_message="", deny=deny, shell=True,
+                              meta={"app": "demo", "work": "the-week"})
 
     def test_a_file_in_a_git_folder(self):
         """P035: an archive that would write into the code folder's own git gives nothing, in any spelling Windows takes."""

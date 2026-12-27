@@ -282,6 +282,8 @@ The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
 | 2026-12-27 | 113 | The email expression copied from `test_privacy.py` took 2 s for a line of 40,000 characters, so an embedded blob would have held a build for minutes | Claude | builder (its own timing) | a fix and a test |
 | 2026-12-27 | 113 (brief and sealed test) | The privacy gate counts `you@example.com` as private, so an app with an email field in a form or a test fails its step: ordinary use | Claude (Opus, planner) | conductor (reading the code) | goes to the group check: the domains reserved for examples shouldn't count; nothing calls the gate before step 45 |
 | 2026-12-27 | 113 | An existing project has no `form.json`, so the gates took it for a page: an Android one would have been built without its SDK | Claude (Sonnet) | builder of step 123 | a fix and its test; the runs of step 45 need the same (a note in the brief) |
+| 2026-12-27 | 114 (brief) | Safety: only files git tracks now were asked, so on a strict app a data file that was committed and then deleted could still be read with `git show`; deleting it is what a user would do after the refusal | Claude (Opus, planner) | builder (safety doubt) | the conductor: every commit's added files are asked for a strict app, and a test |
+| 2026-12-27 | 114 | After a kill the oldest stash went back first, so of two files with one name the older one got the place (nothing lost, but swapped) | Claude (Sonnet) | builder (reading its own code) | a fix and a test |
 
 ## Summary so far (2026-12-19)
 

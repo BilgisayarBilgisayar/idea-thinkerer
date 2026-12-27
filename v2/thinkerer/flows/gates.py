@@ -3,7 +3,8 @@
 After each step the program runs them itself, and nothing a model says about its own tests counts. Each gate runs once:
 what was skipped or silenced without a reason and what holds private data (both read on Windows, of what was added since
 the work's baseline), then the plan's test command and checker in Ubuntu, in a sandbox of `bwrap` without Claude Code:
-no internet, and nothing of the PC but the code folder and the folder of its build environment.
+no internet, and nothing of the PC but the code folder and the folder of its build environment. What the app's rules cover
+is moved out of the code folder while they run (`stash.away`).
 
 A gate is "passed", "failed" (the app's), "noted" (there is nothing to run, with why) or "broken" (the environment: the
 build waits, and no try is spent). The first broken one stops the rest. A finding names the file, the line and the kind,
@@ -26,7 +27,7 @@ from typing import TYPE_CHECKING, Any
 from ..engine import phases, wsl
 from ..store import files, history, plans
 from ..store import work as work_store
-from . import form, rules
+from . import form, rules, stash
 
 if TYPE_CHECKING:
     from ..context import Context
@@ -600,13 +601,18 @@ def run_all(ctx: Context, work: work_store.Work, *, before: int | None, removed:
     def in_box(command: str) -> Ran:
         return run(ctx.config, code, command, seconds=seconds, env_file=env, bash=bash)
 
-    gate, passed = tests(in_box(facts.test), before, removed)
-    gates.append(gate)
-    if gate.state != "broken":
-        gates.append(checker(facts, in_box(facts.checker) if facts.checker else None))
-    # step 117 adds `acceptance.gate` here, imported in this function, given (ctx, work, facts, in_box) and not run
-    # after a broken gate
-    if not Verdict(tuple(gates)).broken:
-        from . import starts                                # it uses this module
-        gates += starts.start_gates(ctx, work, facts, in_box, env_file=env, bash=bash)
+    passed = None
+    try:
+        with stash.away(ctx, stash.new_name(ctx), work.app, work.id, [code]):        # no covered file beside a terminal
+            gate, passed = tests(in_box(facts.test), before, removed)
+            gates.append(gate)
+            if gate.state != "broken":
+                gates.append(checker(facts, in_box(facts.checker) if facts.checker else None))
+            # step 117 adds `acceptance.gate` here, imported in this function, given (ctx, work, facts, in_box) and not run
+            # after a broken gate
+            if not Verdict(tuple(gates)).broken:
+                from . import starts                                # it uses this module
+                gates += starts.start_gates(ctx, work, facts, in_box, env_file=env, bash=bash)
+    except phases.CantStart as err:
+        gates.append(Gate("the environment", "broken", str(err)))
     return Verdict(tuple(gates), passed)

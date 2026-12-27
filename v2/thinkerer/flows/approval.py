@@ -809,6 +809,25 @@ def _unpack(archive: bytes, into: Path, app: str) -> None:
         tar.extractall(into, filter="data")
 
 
+def _leave_out(ctx: Context, app: str, work: str, temp: Path) -> int:
+    """S033: take what the rules cover out of a code folder that was just unpacked, before its first commit, so that git
+    never keeps it there and runs with commands can start (`stash`). How many files; ValueError when it can't be told."""
+    from . import stash
+    try:
+        found = stash.covered(ctx, app, work, [temp])
+    except phases.CantStart as err:
+        raise ValueError(f"The code folder of {app} wasn't made: {err}.") from err
+    count = 0
+    for path in found:
+        if path.is_dir():
+            count += len(_inside(path)[0])
+            _rmtree(path)
+        else:
+            count += 1
+            files.unlink(path)
+    return count
+
+
 def _make(ctx: Context, app: str, work: str, kind: Any, temp: Path, target: Path) -> None:
     """v1's `setup_item` from the code folder on, under a temporary name until it is whole."""
     changes: dict[str, Any] = {}
@@ -821,6 +840,8 @@ def _make(ctx: Context, app: str, work: str, kind: Any, temp: Path, target: Path
         if strict and rules.holds_data(temp, patterns):
             raise ValueError(f"{app} is strict and its repository holds data files, so no code folder was made.")
         changes = {"base_commit": base, "project_path": str(source)}
+        if not strict and (left := _leave_out(ctx, app, work, temp)):
+            changes["left_out"] = left
         message = f"baseline: {app} @ {base[:10]}"
     history.output(temp, "init", "-q")
     files.write_text(temp / ".git" / "info" / "exclude", "\n".join((EXCLUDE_MARK, *PACKAGE_EXCLUDES)) + "\n")
@@ -833,7 +854,8 @@ def _make(ctx: Context, app: str, work: str, kind: Any, temp: Path, target: Path
 
 def code_folder(ctx: Context, app: str, work: str) -> Path:
     """P035: the work's `app\\` (empty) or `repo\\` (the tracked files of the app's copy, else of its folder, which is
-    only read), with a git of its own and a baseline commit; made when it isn't there. ValueError, in words that name
+    only read), less what the rules of a project that isn't strict cover, with a git of its own and a baseline commit; made
+    when it isn't there. ValueError, in words that name
     the app and no file, when it can't be made."""
     try:
         folder = work_store.work_dir(ctx, app, work)

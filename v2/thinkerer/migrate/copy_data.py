@@ -264,6 +264,8 @@ class Copier:
             reason = "a virtual environment (it holds pyvenv.cfg)"
         elif low == "phone" and key[0] == "state":
             reason = "state\\phone holds the pairing key"
+        elif low == "stash" and key[0] == "state":
+            reason = "state\\stash holds files moved out of a run's folder"
         else:
             scope = self.plan.scopes.get(key)
             return self.copy_dir(Path(e.path), parts, active + ((key, scope),) if scope else active)

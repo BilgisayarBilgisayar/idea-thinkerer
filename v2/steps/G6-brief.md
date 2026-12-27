@@ -784,6 +784,9 @@ places. **Left as it is:** cases that need a run that cheats on purpose, such as
   `gates.privacy` runs once more right before the commit, since the tests can write files after the scan; the tools of an app (pytest, mypy) are in its own `.venv` or installed for the whole system, since the box has no home folder.
 - **Step 45, from step 123's report:** a run on an existing Android or Windows project needs the build sites and settings of the forms its plan starts (`work_runs.setup` takes it for a page), else the gates' build, which is offline, finds nothing downloaded.
   Whether a plan that a run wrote may open these sites is asked in the group check.
+- **Step 45, from step 114's report:** the commit of a step leaves out what the app's rules cover (a made-up `*.csv` that a build commits would stop every later run with commands: `stash.Tracked`); `gates.run_all` is called outside the journal's lock, which isn't re-entrant.
+  A strict app whose code folder holds data in an earlier commit gets no run with commands (the conductor's fix): it needs a way on, such as a code folder made anew from the files as they are.
+- **Step 88, from step 114's report:** a v1 work whose baseline holds covered files gets no run with commands either.
 - **Steps 50 and 51:** add their two sentences to `guide.waits`.
 - **Step 45:** the step prompts (`execute_step.md`, `step_read*.md`, `execute_base.md`) still say `lab\` where step 44 didn't change them.
 - **Steps 119 and 121:** BLOCKED "for the planner" (117, rule 7) against BLOCKED for the user; a plan change sets aside briefs, `family`, `recipe` and the sealed tests of its groups.
