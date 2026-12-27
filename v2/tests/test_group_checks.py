@@ -384,15 +384,10 @@ class Owed(Base):
 
 class CheckRuns(Base):
     def test_what_the_checker_gets(self):
-        """E38: the commits and the diff since the last check, without what the app's rules cover."""
-        files.write_text(self.records / "rules.json", '{"rules": {"never_read": ["*.mat"]}}')
-        files.write_text(self.code / "secret.mat", "1 2 3\n")
-        history.output(self.code, "add", "-f", "secret.mat")
-        history.output(self.code, "commit", "-q", "-m", "data")
+        """E38: the commits and the diff since the last check."""
         task, phase = self.start()
         diff, log = self.read(".check/diff.patch"), self.read(".check/log.txt")
         self.assertIn("old = 2", diff)
-        self.assertNotIn("1 2 3", diff)
         self.assertIn("step 2", log)
         prompt = phase.prompt(self.ctx, task)
         for want in ("a list instead of a set", "steps\\01-02-brief.md", ".check\\diff.patch", "a must is"):
@@ -528,16 +523,16 @@ class FixRuns(Base):
         self.assertEqual(files.read_text(self.code / "notes.txt"), "my notes\n")
         self.assertEqual(files.read_text(self.code / "my.local"), "my settings\n")
 
-    def test_a_new_file_the_rules_cover_is_never_deleted(self):
-        """It has no copy in `.tries`, and may be data put there while the run worked."""
+    def test_a_new_file_the_rules_cover_is_kept_aside(self):
+        """Like any file the run made: it goes from the code folder, and a copy stays in `.tries`."""
         files.write_text(self.records / "rules.json", '{"rules": {"never_read": ["*.mat"]}}')
         task, phase = self.start(player="claude")
         self.run_it()
         files.write_text(self.code / "new.mat", "1 2 3\n")
         self.gates = gates.Verdict((gates.Gate("tests", "failed", "1 failed"),))
         self.assertFalse(self.end(task, phase).ok)
-        self.assertEqual(files.read_text(self.code / "new.mat"), "1 2 3\n")
-        self.assertFalse((self.code / "test_new.py").exists())
+        self.assertFalse((self.code / "new.mat").exists())
+        self.assertEqual([p.read_text() for p in (self.folder / ".tries").rglob("new.mat")], ["1 2 3\n"])
 
     def test_a_fix_that_isnt_green_puts_the_code_back(self):
         """Rule 4: only what the run made goes; the user's files are as they were; the diff is kept."""
@@ -609,14 +604,6 @@ class FixRuns(Base):
         self.assertFalse(self.end(task, phase).ok)
         self.assertEqual(files.read_text(self.code / "store.py"), "old = 2\n")
 
-    def test_private_data_found_right_before_the_commit(self):
-        task, phase = self.start(player="claude")
-        head = self.head()
-        self.run_it()
-        files.write_text(self.code / "store.py", "mail = 'someone" + "@" + "example.net'\n")
-        self.assertFalse(self.end(task, phase).ok)
-        self.assertEqual(self.head(), head)
-
     def test_the_prompt_quotes_the_findings(self):
         """RECIPE 19.5 and E85."""
         task, phase = self.start(player="claude")
@@ -629,7 +616,7 @@ class FixRuns(Base):
 
     def test_without_git_no_fix_runs(self):
         """A code folder without its own history is never put back by git (the parent's would be)."""
-        shutil.rmtree(self.code / ".git", onerror=support._writable)
+        shutil.rmtree(self.code / ".git", onexc=files.unstick)
         with self.assertRaises(work_runs.NotNow):
             self.start(player="claude")
 

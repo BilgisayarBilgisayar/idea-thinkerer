@@ -284,16 +284,18 @@ class Switches(Bed):
         with self.assertRaises(ValueError):
             self.on("yours", "gemini_checks")
 
-    def test_no_run_before_the_copy_is_made_again(self):
-        """The guard holds the app's runs while its copy may still have the old rules' files."""
+    def test_no_run_while_the_copy_holds_data(self):
+        """The guard holds a strict app's runs while its copy still has files from the looser rules, and no longer."""
         privacy.set_switch(self.ctx, "yours", "strict", True)
         from thinkerer.engine.phases import RunSpec
+        files.write_text(self.root / "projects" / "yours" / "rules.json", '{"rules": {"never_read": ["*.csv"]}}')
+        old = self.ctx.copies / "yours" / "old.csv"
+        files.write_text(old, "1,2")
         spec = RunSpec(kind="execute", prompt="x", cwd=self.ctx.copies / "yours", tools=["Read"], model="opus", effort=None,
                        writable=[], wrap_up_writable=[], wrap_up_message="x", meta={"player": "claude", "app": "yours"},
                        deny=reads.run_deny(self.ctx, "yours", None, commands=False))
         self.assertTrue(reads.guard(self.ctx, spec))
-        path = self.root / "projects" / "yours" / "app.json"
-        files.write_json(path, {k: v for k, v in files.read_json(path, {}).items() if k != "refresh_copy"})
+        files.unlink(old)
         self.assertIsNone(reads.guard(self.ctx, spec))
 
 

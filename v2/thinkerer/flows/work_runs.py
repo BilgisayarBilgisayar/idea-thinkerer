@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from ..context import Context
 
 TOOLS = ("Read", "Glob", "Grep", "Write", "Edit")
-HIDDEN = "- Files this app's rules keep from you aren't in the folder while you work. That isn't a fault to fix."
+HIDDEN = "- Files this app's rules keep from you were left out of the folder. That isn't a fault to fix."
 NO_CODE = ("{app} has no folder and no copy yet, so there is nothing to build on; put it in a folder first (its About "
            "page)")
 NO_RULES = "The rules of {app} can't all be read, so its build waits."
@@ -216,11 +216,11 @@ def setup(ctx: Context, task: Task, *, commands: bool = False, may_write: Sequen
     except (approval.SettingUp, ValueError) as err:
         raise NotNow(str(err)) from err
     task.data["commands"] = commands
-    forms = form.chosen(work.dir)
+    forms = form.of(work)
     network: dict[str, Any] = {}
     env_file = ""
     if commands:
-        network = form.network(eff, forms) if work.item.get("kind") == "app" else rules.network(eff)
+        network = form.network(eff, forms)
         env_file = form.prepare(work.dir, code, forms)
     return RunSetup(cwd=work.dir, tools=[*TOOLS, *(["Bash"] if commands else [])], deny=deny, add_dirs=add_dirs,
                     shell=commands, ubuntu=commands, network=network, env_file=env_file, work_dir=work.dir,
@@ -235,7 +235,7 @@ def values(ctx: Context, task: Task, work: Work, *, attached: str = "") -> dict[
     folder = work_store.workdir(work.dir, work.item).name
     commands = None
     if task.data.get("commands"):
-        built = form.rule(form.chosen(work.dir), eff.values["internet"], folder)
+        built = form.rule(form.of(work), eff.values["internet"], folder)
         commands = rules.commands_rule(ctx, eff, folder, build="\n".join(filter(None, (built, HIDDEN))))
     note = " (a new app)"
     if work.item.get("kind") == "repo":

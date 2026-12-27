@@ -13,6 +13,8 @@
   afterwards, and never wait for input. The Bash tool stops a command after 2 minutes; give a big
   install a longer timeout (up to 10 minutes). Keep the output short (`pytest -q`, `tail -20`):
   every line of output costs quota.
+- A setting of the tests or the type check that has to change (a package without types, say) gets a comment
+  beside it that says why. Without one the program takes it for a check that was loosened, and the step fails.
 - Write and change files with the Write and Edit tools, not from the shell (`cat <<EOF`, `printf`,
   `sed -i`, `python -c` that writes files): Claude Code refuses some of those commands on sight.
 - What you can't do: run Windows programs (`.exe`, PowerShell), use `sudo` or install system

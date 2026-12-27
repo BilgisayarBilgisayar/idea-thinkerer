@@ -19,6 +19,7 @@
 - `engine\status.py` needed no change: `needs.status_lines` carries both lines.
 
 ## Doubts
+- **Taken out on 2026-12-27.** `flows\stash.py` and its tests are gone (the user: far too much went into safety guards, and some would break the app in ordinary use). What stays: a strict app's code folder is made without its data files, and `reads.guard` starts no run on it while one lies in its folders (SPEC 13). The rest of this report is about what was there.
 - safety: only what git tracks now is asked, as the brief says. A covered file that an earlier commit of the code folder holds (committed, then removed, or covered by a rule added later) can still be read with `git show`.
 - safety (not known: take the safer reading): if the pass is killed during a gate, the command in Ubuntu may go on until its `timeout`, and no current run file says so, so the next pass could move the files back under it.
 - For step 45: a build that makes a file its rules cover (a made-up `*.csv`) and commits it would stop every later run with commands on that app (`Tracked`). The step's commit should leave covered files out.

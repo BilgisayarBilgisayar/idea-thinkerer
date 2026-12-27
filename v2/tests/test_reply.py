@@ -13,10 +13,10 @@ from unittest import mock
 
 from thinkerer import config
 from thinkerer.context import Context
-from thinkerer.engine import claude, lanes, trigger, usage, watch
+from thinkerer.engine import claude, lanes, trigger, usage
 from thinkerer.engine.phases import RunResult
 from thinkerer.engine.usage import Reading, Window
-from thinkerer.flows import needs, reads, registry, reply, rules
+from thinkerer.flows import needs, registry, reply, rules
 from thinkerer.store import apps, files, ideas, journal, runs, timeline
 
 NOW = support.NOW
@@ -491,35 +491,6 @@ class Rules(Base):
                 self.assertIn(f"Read({claude.rule_path(self.root / 'copies')}/demo/**)", spec.deny)
                 os.rmdir(self.copy)
 
-    @unittest.skipUnless(os.name == "nt", "junctions are Windows'")
-    def test_a_link_inside_a_strict_copy_or_repo(self):
-        """E09: a junction inside a strict app's copy withholds it; a work folder's repo with one is denied."""
-        self.project()
-        self.junction(self.copy / "linked", self.root / "outside")
-        repo = self.root / "projects" / "demo" / "work" / "w1" / "repo"
-        self.junction(repo / "linked", self.root / "outside2")
-        spec = self.spec()
-        self.assertEqual(spec.add_dirs, [self.root / "projects" / "demo"])
-        self.assertIn(f"Read({claude.rule_path(repo)}/**)", spec.deny)
-
-    def test_a_copy_or_a_folder_that_cannot_be_walked(self):
-        """E09: what can't be looked through counts as holding data."""
-        self.project()
-        requests = self.root / "projects" / "demo" / "work" / "requests"
-        requests.mkdir(parents=True)
-        real = os.scandir
-
-        def scandir(path="."):
-            if os.path.normcase(str(path)) in (os.path.normcase(str(self.copy)), os.path.normcase(str(requests))):
-                raise PermissionError("no")
-            return real(path)
-
-        seq = self.send("why?")
-        with mock.patch.object(rules.os, "scandir", scandir):
-            spec = self.spec(seqs=[seq])
-        self.assertEqual(spec.add_dirs, [self.root / "projects" / "demo"])
-        self.assertIn(f"Read({claude.rule_path(requests)}/**)", spec.deny)
-
     def test_a_folder_rule_without_a_slash_is_seen_in_a_copy(self):
         """E09: a rule naming a folder covers what is in it."""
         self.project('extra_deny = ["Read(private)"]\n')
@@ -824,165 +795,23 @@ class Rules(Base):
 
     @unittest.skipUnless(os.name == "nt", "junctions are Windows'")
     def test_links_in_the_records(self):
-        """E09: for every app, a link in its records that leads out of them, to a place a rule covers, or round in a circle
-        is denied by name, and the place outside too; one that stays inside isn't. `.git` isn't looked into."""
+        """E09, and the user on 2026-12-27: a link in an app's records needs no rule, since Claude Code follows none that
+        leads out of its folders; and no link, however odd, keeps the user from talking about an app."""
         records = self.root / "projects" / "demo"
-        outside = self.root / "outside [1]"
         for strict in (False, True):
             with self.subTest(strict=strict):
                 self.project('extra_deny = ["Read(/raw/**)"]\n', strict=strict)
-                links = {"attachments/link": outside, "work/w1/repo": self.root / "outside2", "notes/data": records / "raw",
-                         "notes/fine": records / "plans", "notes/copy": self.copy, "notes/all": self.root,
-                         ".git/link": outside}
-                for name, target in links.items():
-                    self.junction(records / name, target)
-                spare = records / "spare"
-                self.junction(records / "circle", spare)
-                spare.rmdir()
-                self.junction(spare, records / "circle")
+                was = self.spec().deny
+                self.junction(records / "work" / "w1" / "app" / "away", self.root / "gone")
+                (self.root / "gone").rmdir()
                 deny = self.spec().deny
-                base = claude.rule_path(records)
-                for name in ("attachments/link", "work/w1/repo", "notes/data", "notes/copy", "notes/all", "circle"):
-                    self.assertIn(f"Read({base}/{name}/**)", deny, name)
-                self.assertIn(f"Read({claude.rule_path(self.root)}/outside ?1?/**)", deny)
-                for name in ("notes/fine", ".git/link"):
-                    self.assertNotIn(f"Read({base}/{name}/**)", deny, name)
-                for folder in (self.copy, self.root):               # the reply works in these: only the link is shut
-                    self.assertNotIn(f"Read({claude.rule_path(folder)}/**)", deny)
-                for name in (*links, "circle", "spare"):
-                    os.rmdir(records / name)
-
-    @unittest.skipUnless(os.name == "nt", "junctions are Windows'")
-    def test_a_folder_full_of_links_is_denied_whole(self):
-        """E09: one rule for it, not hundreds; and never more than `FEW_RULES` places in all."""
-        self.project(strict=False)
-        records = self.root / "projects" / "demo"
-        for i in range(rules.FEW_LINKS + 1):
-            self.junction(records / "many" / f"l{i}", self.root / "outside")
-        for i in range(rules.FEW_LINKS):
-            self.junction(records / "few" / f"l{i}", self.root / "outside")
-        self.junction(records / "in" / "l0", records / "plans")                 # stays inside: fine, unless there are too many
-        base = claude.rule_path(records)
-        seq = self.send("why?")
-        deny = self.spec(seqs=[seq]).deny
-        self.assertIn(f"Read({base}/many/**)", deny)
-        self.assertNotIn(f"Read({base}/many/l0/**)", deny)
-        self.assertIn(f"Read({base}/few/l0/**)", deny)
-        for name in ("few", "in", "in/l0"):
-            self.assertNotIn(f"Read({base}/{name}/**)", deny)
-        with mock.patch.object(reads, "FEW_RULES", 10):                          # by their folders then, looked at or not
-            deny = self.spec(seqs=[seq]).deny
-        for name in ("few", "in"):
-            self.assertIn(f"Read({base}/{name}/**)", deny)
-        self.assertNotIn(f"Read({base}/**)", deny)
-
-    def test_records_that_cannot_be_looked_through(self):
-        """E09: a folder that can't be listed may hold any link, so the rules aren't known; one deleted meanwhile doesn't."""
-        self.project(strict=False)
-        seq = self.send("why?")
-        odd = self.root / "projects" / "demo" / "work" / "w1" / "odd"
-        odd.mkdir(parents=True)
-        real, error = os.scandir, PermissionError("no")
-
-        def scandir(path="."):
-            if os.path.normcase(str(path)) == os.path.normcase(str(odd)):
-                raise error
-            return real(path)
-
-        with mock.patch.object(rules.os, "scandir", scandir):
-            self.refused(seq)
-            error = FileNotFoundError("gone")
-            self.assertEqual(self.spec(seqs=[seq]).add_dirs[0], self.root / "projects" / "demo")
-
-    @unittest.skipUnless(os.name == "nt", "junctions are Windows'")
-    def test_links_in_the_copy(self):
-        """E09: the app's copy is looked through for links as its records are, for an app that isn't strict too."""
-        self.project('extra_deny = ["Read(/raw/**)"]\n', strict=False)
-        records, outside = self.root / "projects" / "demo", self.root / "outside"
-        links = {"src/link": outside, "src/data": self.copy / "raw", "src/fine": self.copy / "lib", "src/all": self.root,
-                 "src/records": records, ".git/link": outside}
-        for name, target in links.items():
-            self.junction(self.copy / name, target)
-        spec = self.spec()
-        self.assertIn(self.copy, spec.add_dirs)
-        base = claude.rule_path(self.copy)
-        for name in ("src/link", "src/data", "src/all", "src/records"):
-            for rule in (f"Read({base}/{name})", f"Read({base}/{name}/**)"):
-                self.assertIn(rule, spec.deny)
-        self.assertIn(f"Read({claude.rule_path(outside)}/**)", spec.deny)
-        for name in ("src/fine", ".git/link"):
-            self.assertNotIn(f"Read({base}/{name}/**)", spec.deny)
-        for folder in (self.copy, self.root, records):
-            self.assertNotIn(f"Read({claude.rule_path(folder)}/**)", spec.deny)
-
-    @unittest.skipUnless(os.name == "nt", "junctions are Windows'")
-    def test_a_link_to_a_folder_that_holds_a_denied_link(self):
-        """E09: it opens the denied one by another path, however many links are in between, in the copy and in the records."""
-        self.project(strict=False)
-        records = self.root / "projects" / "demo"
-        for folder in (self.copy, records):
-            for name, target in {"sub/all": self.root, "sub/state": self.ctx.state, "shortcut": folder / "sub",
-                                 "deep/second": folder / "Sub", "first": folder / "deep", "here": folder,
-                                 "fine": folder / "lib", "lib/fine": folder / "lib2"}.items():
-                self.junction(folder / name, target)
-        (self.ctx.state / "phone").mkdir(parents=True, exist_ok=True)
-        self.junction(self.copy / "phone", self.ctx.state / "phone")
-        spec = self.spec()
-        for folder in (self.copy, records):
-            base = claude.rule_path(folder)
-            for name in ("sub/all", "sub/state", "shortcut", "deep/second", "first", "here"):
-                for rule in (f"Read({base}/{name})", f"Read({base}/{name}/**)"):
-                    self.assertIn(rule, spec.deny)
-            for name in ("fine", "lib/fine"):
-                self.assertNotIn(f"Read({base}/{name}/**)", spec.deny)
-        # where a link leads is denied too, but never a folder the reply itself works in
-        self.assertIn(f"Read({claude.rule_path(self.ctx.state / 'phone')}/**)", spec.deny)
-        for folder in (self.root, self.ctx.state, self.copy, records):
-            self.assertNotIn(f"Read({claude.rule_path(folder)}/**)", spec.deny)
-
-    @unittest.skipUnless(os.name == "nt", "junctions are Windows'")
-    def test_a_copy_full_of_links(self):
-        """E09: a folder of links in the copy is one rule, and no copy makes more than `FEW_RULES` places."""
-        self.project(strict=False)
-        packages = self.copy / "node_modules"
-        for i in range(rules.FEW_LINKS + 1):
-            self.junction(packages / f"l{i}", self.root / "outside")
-        for i in range(12):
-            self.junction(packages / ".store" / f"p{i}" / "l", self.root / "outside")
-        base = claude.rule_path(packages)
-        seq = self.send("why?")
-        deny = self.spec(seqs=[seq]).deny
-        self.assertIn(f"Read({base}/**)", deny)
-        self.assertIn(f"Read({base}/.store/p0/l/**)", deny)
-        self.assertNotIn(f"Read({base}/l0/**)", deny)
-        with mock.patch.object(reads, "FEW_RULES", 10):
-            deny = self.spec(seqs=[seq]).deny
-        self.assertIn(f"Read({base}/.store/**)", deny)
-        self.assertFalse([rule for rule in deny if "/.store/p" in rule])
-
-    def test_a_copy_that_cannot_be_looked_through(self):
-        """E09: a folder in it that can't be listed may hold any link, so the reply goes on without the copy, strict or
-        not."""
-        self.project(strict=False)
-        odd = self.copy / "src" / "odd"
-        odd.mkdir(parents=True)
-        real = os.scandir
-
-        def scandir(path="."):
-            if os.path.normcase(str(path)) == os.path.normcase(str(odd)):
-                raise PermissionError("no")
-            return real(path)
-
-        seq = self.send("why?")
-        with mock.patch.object(rules.os, "scandir", scandir):
-            spec = self.spec(seqs=[seq])
-        self.assertEqual(spec.add_dirs, [self.root / "projects" / "demo"])
-        self.assertIn(f"Read({claude.rule_path(self.copy)}/**)", spec.deny)
-        self.assertIn(self.copy, self.spec(seqs=[seq]).add_dirs)
+                self.assertEqual([rule for rule in deny if "away" in rule or "gone" in rule], [])
+                self.assertEqual(set(was) - set(deny), set())
+                os.rmdir(records / "work" / "w1" / "app" / "away")
 
     @unittest.skipUnless(os.name == "nt", "junctions are Windows'")
     def test_a_work_folder_that_is_a_link(self):
-        """E09: its rules still count and it is denied whole; one that leads nowhere, or records that are a link, stop it."""
+        """E09: its rules still count; one that leads nowhere, or records that are a link, stop it."""
         self.project(strict=False)
         records, away = self.root / "projects" / "demo", self.root / "away"
         self.junction(records / "work" / "w1", away)
@@ -990,9 +819,8 @@ class Rules(Base):
         seq = self.send("why?")
         deny = self.spec(seqs=[seq]).deny
         self.assertTrue(rules.strict_app(self.ctx, "demo"))
-        for rule in (f"Read({claude.rule_path(records)}/work/w1/**)", f"Read({claude.rule_path(away)}/**)",
-                     f"Read({claude.rule_path(self.copy)}/priv/**)"):
-            self.assertIn(rule, deny)
+        for folder in (away, self.copy):
+            self.assertIn(f"Read({claude.rule_path(folder)}/priv/**)", deny)
         files.unlink(away / "rules.json")
         away.rmdir()
         self.refused(seq, "a link that leads nowhere")

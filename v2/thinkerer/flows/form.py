@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..engine import emulator, phases, wsl
-from ..store import files, history, journal
+from ..store import files, history, journal, plans
 from ..store import work as work_store
 from . import rules
 
@@ -191,6 +191,14 @@ def _picked(folder: Path) -> list[str]:
 def chosen(folder: Path) -> list[str]:
     """B001: the forms of the work in `form.json`'s order; a page when it is missing, unreadable or names none."""
     return _picked(folder) or ["page"]
+
+
+def of(work: work_store.Work) -> list[str]:
+    """What the work's app is: the forms chosen for a new one; for an existing project, which has no form.json, those its
+    plan says it starts."""
+    if work.item.get("kind") != "repo":
+        return chosen(work.dir)
+    return [s.form for s in plans.facts(files.read_text(work.dir / "PLAN.md") or "").starts]
 
 
 def pick(text: str) -> list[str]:

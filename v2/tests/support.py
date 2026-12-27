@@ -5,6 +5,7 @@ with `import support  # noqa: F401` before it imports `thinkerer`.
 """
 from __future__ import annotations
 
+import ctypes
 import contextlib
 import shutil
 import subprocess
@@ -24,7 +25,7 @@ if str(CODE) not in sys.path:
 
 from thinkerer.engine import notify  # noqa: E402
 from thinkerer.flows import learn  # noqa: E402
-from thinkerer.store import journal  # noqa: E402
+from thinkerer.store import files, journal  # noqa: E402
 
 import journal_gate  # noqa: E402
 
@@ -62,19 +63,12 @@ def fixed_clock(value: float = NOW):
 
 @contextlib.contextmanager
 def temp_root():
-    """A temporary folder (resolved), removed afterwards, read-only files included."""
+    """A temporary folder (resolved), removed afterwards, read-only files and links made in Ubuntu included."""
     path = Path(tempfile.mkdtemp(prefix="thinkerer-test-")).resolve()
     try:
         yield path
     finally:
-        shutil.rmtree(path, onerror=_writable)
-
-
-def _writable(func, name, _exc):
-    import os
-    import stat
-    os.chmod(name, stat.S_IWRITE)
-    func(name)
+        shutil.rmtree(path, onexc=files.unstick)
 
 
 def git(*args: str, cwd: Path = REPO) -> subprocess.CompletedProcess | None:
@@ -115,3 +109,31 @@ def journal_held(ctx):
 def in_repository() -> bool:
     result = git("rev-parse", "--is-inside-work-tree")
     return bool(result and result.returncode == 0 and result.stdout.strip() == "true")
+
+
+def ubuntu_link(link: Path, target: str, folder: bool = False) -> None:
+    """A link as Ubuntu makes one on a Windows disk (every Python environment has some), without starting Ubuntu. `folder`:
+    it leads to a folder that is there, and Windows takes it for one that can't be opened."""
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.mkdir() if folder else link.touch()
+    data = (2).to_bytes(4, "little") + target.encode("utf-8")
+    held = (0xA000001D).to_bytes(4, "little") + len(data).to_bytes(2, "little") + b"\0\0" + data
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateFileW.restype = ctypes.c_void_p
+    # to write its attributes; share all; open what is there; the link itself, and folders too
+    handle = ctypes.c_void_p(kernel.CreateFileW(str(link), 0x100, 7, None, 3, 0x02200000, None))
+    try:
+        if not kernel.DeviceIoControl(handle, 0x000900A4, held, len(held), None, 0, ctypes.byref(ctypes.c_ulong()), None):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def python_environment(code: Path) -> None:
+    """What `python3 -m venv .venv` and npm leave in a code folder, as far as links go, with a package that brings data."""
+    for name, target, folder in ((".venv/bin/python3", "/usr/bin/python3", False), (".venv/bin/python", "python3", False),
+                                 (".venv/lib64", "lib", True), ("node_modules/.bin/tool", "../tool/cli.js", False)):
+        ubuntu_link(code / name, target, folder)
+    for name in (".venv/pyvenv.cfg", ".venv/lib/python3.12/site-packages/scipy/a.mat", "node_modules/tool/cli.js"):
+        (code / name).parent.mkdir(parents=True, exist_ok=True)
+        (code / name).write_text("x\n", encoding="utf-8")

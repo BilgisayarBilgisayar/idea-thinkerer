@@ -8,14 +8,15 @@ import os
 import re
 import subprocess
 import unittest
+from dataclasses import replace
 from unittest import mock
 
 from thinkerer import config
 from thinkerer.context import Context
-from thinkerer.engine import phases, queue, trigger
+from thinkerer.engine import agy, phases, queue, trigger
 from thinkerer.engine.decide import Task
 from thinkerer.engine.phases import RunResult
-from thinkerer.flows import acceptance, briefs, build, checks, gates, reads, stash, work_runs
+from thinkerer.flows import acceptance, briefs, build, checks, gates, reads, work_runs
 from thinkerer.store import files, ideas, plans, runs
 from thinkerer.store import work as work_store
 
@@ -290,19 +291,43 @@ class Trial(Base):
         self.assertEqual(task.cost, self.ctx.config["costs"]["trial"])
 
     def test_a_strict_apps_data_never_gets_there(self):
-        """RECIPE 21.4: the last look before a run knows the throwaway copy as a code folder, and what a rule covers is
-        closed there by name for the runs that are given the work's folder."""
+        """RECIPE 21.4: no run starts on the work while its code folder holds a file of the user's, the throwaway copy of it
+        included; for the runs that are given the work's folder a rule names the copy too."""
         files.write_json(self.records / "rules.json", {"rules": {"privacy": "strict", "never_read": ["raw/one.mat"]}})
         files.write_text(self.code / "store.py", "x\n")
         task, _phase, spec = self.start(acceptance.trial_part)
         self.assertIsNone(reads.guard(self.ctx, spec))
-        files.write_text(self.code / "raw" / "one.mat", "made up\n")            # as a build could leave one
+        files.write_text(self.code / "raw" / "one.mat", "made up\n")
         _task, _phase, spec = self.start(acceptance.trial_part)
         self.assertIn("is strict", reads.guard(self.ctx, spec) or "")
-        with stash.around(self.ctx, spec):
-            self.assertEqual([p.name for p in spec.cwd.rglob("*") if p.is_file()], ["store.py"])
         rules = reads.run_deny(self.ctx, "tuner", "a-tuner", commands=False, folders=[self.folder])
         self.assertTrue(any(".trial/code/raw/one.mat" in rule for rule in rules), rules)
+
+    @unittest.skipUnless(os.name == "nt", "Windows' marks")
+    def test_an_app_with_a_python_environment(self):
+        """The user on 2026-12-27: no guard may stop ordinary work. Every Python and web app has links and odd files in its
+        installed packages; its build runs, Gemini's too, and the talk about it go on, strict or not."""
+        self.manifest()
+        files.write_text(self.code / "store.py", "x\n")
+        support.python_environment(self.code)
+        for strict in (False, True):
+            told = {"privacy": "strict", "allow_gemini": True, "gemini_checks": True, "never_read": ["*.mat"]} if strict else {}
+            files.write_json(self.records / "rules.json", {"rules": told})
+            for player in ("claude", "gemini"):
+                with self.subTest(strict=strict, player=player), \
+                        mock.patch.object(gates, "marked", return_value=gates.Ran(0, "")) as ubuntu:
+                    _task, _phase, trial = self.start(acceptance.trial_part, player)
+                    links = ubuntu.call_args[0][1]
+                    ready = work_runs.setup(self.ctx, _task, commands=True)
+                    step = replace(trial, cwd=ready.cwd, add_dirs=ready.add_dirs, deny=ready.deny, writable=[str(self.code / "*")])
+                    for spec in (trial, step):
+                        spec = replace(spec, meta={**spec.meta, "player": player})
+                        self.assertIsNone(reads.guard(self.ctx, spec))
+                        agy.run_settings(replace(spec, ubuntu=False))       # raises when a folder can't be looked through
+                for name in (".venv/bin/python3", ".venv/bin/python", ".venv/lib64", "node_modules/.bin/tool"):
+                    self.assertIn(name, links)
+                self.assertTrue((self.folder / ".trial/code/.venv/pyvenv.cfg").is_file())
+            self.assertTrue(reads.reply_reads(self.ctx, "tuner")[0])
 
     def test_no_sandbox_waits(self):
         task = acceptance.trial_part(self.ctx, self.ctx.config, self.work())

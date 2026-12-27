@@ -3,11 +3,10 @@
 After each step the program runs them itself, and nothing a model says about its own tests counts. Each gate runs once:
 what was skipped or silenced without a reason and what holds private data (both read on Windows, of what was added since
 the work's baseline), then the plan's test command and checker in Ubuntu, in a sandbox of `bwrap` without Claude Code:
-no internet, and nothing of the PC but the code folder and the folder of its build environment. What the app's rules cover
-is moved out of the code folder while they run (`stash.away`).
+no internet, and nothing of the PC but the code folder and the folder of its build environment.
 
-A gate is "passed", "failed" (the app's), "noted" (there is nothing to run, with why) or "broken" (the environment: the
-build waits, and no try is spent). The first broken one stops the rest. A finding names the file, the line and the kind,
+A gate is "passed", "failed" (the app's), "noted" (there is nothing to run, or something to tell the user, with why: it
+stops nothing) or "broken" (the environment: the build waits, and no try is spent). The first broken one stops the rest. A finding names the file, the line and the kind,
 never the text: it goes into prompts and logs.
 """
 from __future__ import annotations
@@ -17,7 +16,6 @@ import posixpath
 import re
 import secrets
 import shlex
-import stat
 import subprocess
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -27,7 +25,7 @@ from typing import TYPE_CHECKING, Any
 from ..engine import phases, wsl
 from ..store import files, history, plans
 from ..store import work as work_store
-from . import form, rules, stash
+from . import form, rules
 
 if TYPE_CHECKING:
     from ..context import Context
@@ -37,7 +35,7 @@ Bash = Callable[..., "subprocess.CompletedProcess[bytes]"]
 KEEP = 64 * 1024               # of a command's output, what Ubuntu sends back: its end
 OUT = 8000                     # of that, what a gate keeps
 MAX_FINDINGS = 30
-MAX_TEXT = 1024 * 1024         # a text file over this can't be scanned
+MAX_TEXT = 1024 * 1024         # a text file over this isn't scanned: a list of packages, or somebody's library
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"       # git's own name for no files at all
 TESTS, CHECKER, SILENCED, PRIVACY = "its tests", "its checker", "nothing silenced", "privacy"
 
@@ -81,17 +79,18 @@ class Verdict:
 
 # ---- the sandbox -------------------------------------------------------------------------------------------
 
-def box(code: Path, command: str, *, seconds: int, env_file: str = "") -> str:
+def box(code: Path, command: str, *, seconds: int, env_file: str = "", at: Path | None = None) -> str:
     """The bash script that runs `command` in the sandbox, in the code folder, for `seconds` at most. `env_file` is the
-    build environment's script (an Ubuntu path), sourced first; its folder is in there read-only."""
-    folder = wsl.to_linux(code)
+    build environment's script (an Ubuntu path), sourced first; its folder is in there read-only. `at`: where the folder
+    seems to be in there, for a copy whose installed programs name the place they were installed in."""
+    real, folder = wsl.to_linux(code), wsl.to_linux(at or code)
     words = ["timeout", "-k", "5", str(seconds), "bwrap", "--die-with-parent", "--new-session", "--unshare-all",
              "--ro-bind", "/usr", "/usr", "--ro-bind", "/etc", "/etc", "--ro-bind-try", "/opt", "/opt",
              "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
              "--symlink", "usr/sbin", "/sbin", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
              "--clearenv", "--setenv", "HOME", "/tmp", "--setenv", "LANG", "C.UTF-8",
              "--setenv", "PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-             "--bind", folder, folder, "--ro-bind-try", f"{folder}/.git", f"{folder}/.git", "--chdir", folder]
+             "--bind", real, folder, "--ro-bind-try", f"{real}/.git", f"{folder}/.git", "--chdir", folder]
     if env_file:
         env = posixpath.dirname(env_file)
         words += ["--ro-bind", env, env]
@@ -115,11 +114,11 @@ def marked(cfg: Mapping[str, Any], command: str, *, seconds: int, bash: Bash = w
 
 
 def run(cfg: Mapping[str, Any], code: Path, command: str, *, seconds: int = 600, env_file: str = "",
-        bash: Bash = wsl.bash) -> Ran:
-    """`command` run once in the sandbox."""
+        at: Path | None = None, bash: Bash = wsl.bash) -> Ran:
+    """`command` run once in the sandbox (`box`)."""
     if "\0" in command:
         return Ran(None, "", "the command holds a zero byte")
-    script = f"command -v bwrap >/dev/null || exit 1\n{box(code, command, seconds=seconds, env_file=env_file)}"
+    script = f"command -v bwrap >/dev/null || exit 1\n{box(code, command, seconds=seconds, env_file=env_file, at=at)}"
     ran = marked(cfg, script, seconds=seconds, bash=bash)
     if ran.code and ran.out.startswith("bwrap: "):          # the sandbox itself couldn't be made
         return Ran(None, ran.out, "the sandbox couldn't be set up in Ubuntu")
@@ -141,6 +140,7 @@ _NODE = re.compile(r"^(?:#|ℹ) (pass|fail|cancelled|skipped) (\d+)[ \t]*$", re.
 _CARGO = re.compile(r"^test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored", re.MULTILINE)
 _DOTNET = re.compile(r"Failed:\s*(\d+), Passed:\s*(\d+), Skipped:\s*(\d+), Total:")
 _GO = re.compile(r"^--- (PASS|FAIL|SKIP): ", re.MULTILINE)
+_JEST = re.compile(r"^[ \t]*Tests:?[ \t]+(\d+ [a-z]+(?:(?:,| \|) \d+ [a-z]+)*)(?: \(\d+\))?[ \t]*$", re.MULTILINE)      # vitest too
 _OWN = re.compile(r"^tests: (\d+) passed, (\d+) failed, (\d+) skipped[ \t]*$", re.MULTILINE)
 
 
@@ -161,6 +161,9 @@ def _summaries(text: str) -> Iterator[tuple[int, Counts]]:
         if "pass" in last:
             yield found[-1].end(), Counts(last["pass"], last.get("fail", 0) + last.get("cancelled", 0),
                                           last.get("skipped", 0))
+    if found := list(_JEST.finditer(text)):
+        items = {word: int(n) for n, word in re.findall(r"(\d+) ([a-z]+)", found[-1][1])}
+        yield found[-1].end(), Counts(items.get("passed", 0), items.get("failed", 0), items.get("skipped", 0))
     # these two print one line for each part, so their lines are added up
     if found := list(_CARGO.finditer(text)):
         yield found[-1].end(), Counts(*(sum(int(m[i]) for m in found) for i in (1, 2, 3)))
@@ -174,7 +177,7 @@ def _summaries(text: str) -> Iterator[tuple[int, Counts]]:
 
 
 def counts(out: str) -> Counts | None:
-    """What the last summary in the output counts: pytest, unittest, `node --test`, cargo, `dotnet test`, `go test -v`,
+    """What the last summary in the output counts: pytest, unittest, `node --test`, jest, vitest, cargo, `dotnet test`, `go test -v`,
     or the app's own line `tests: 12 passed, 0 failed, 1 skipped`. None when there is none."""
     text = _ANSI.sub("", out).replace("\r\n", "\n")
     return max(_summaries(text), key=lambda found: found[0], default=(0, None))[1]
@@ -219,7 +222,6 @@ def checker(facts: plans.Facts, ran: Ran | None) -> Gate:
 
 # ---- what was added since the baseline ---------------------------------------------------------------------
 
-_LINKS = (0xA000000C, 0xA0000003, 0xA000001D)        # Windows: a symlink, a junction, a link made in Ubuntu
 _HUNK = re.compile(r"^@@ -\S+ \+(\d+)")
 
 
@@ -228,8 +230,6 @@ class _Added:
     name: str                                       # as git names it, from the code folder
     added: tuple[tuple[int, str], ...] = ()         # (line number, line) of each new line
     lines: tuple[str, ...] = ()                     # the whole file, for what stands around a new line
-    link: bool = False
-    big: bool = False
 
 
 def _git(code: Path, *args: str) -> str:
@@ -248,19 +248,10 @@ def _status(code: Path, since: str) -> dict[str, str]:
     return found
 
 
-def _link(code: Path, name: str) -> str:
-    """The first part of `name` that is a link, as git would name it; "" when none is."""
-    path = code
+def _linked(code: Path, name: str) -> bool:
+    """Whether a part of `name` is a link."""
     parts = name.rstrip("/").split("/")
-    for i, part in enumerate(parts):
-        path = path / part
-        try:
-            found = os.lstat(path)
-        except OSError:
-            return ""
-        if stat.S_ISLNK(found.st_mode) or getattr(found, "st_reparse_tag", 0) in _LINKS:
-            return "/".join(parts[:i + 1])
-    return ""
+    return any(files.is_link(code.joinpath(*parts[:n])) for n in range(1, len(parts) + 1))
 
 
 def _patch(code: Path, since: str, name: str) -> list[tuple[int, str]]:
@@ -283,10 +274,7 @@ def _added(code: Path, since: str) -> list[_Added]:
     """Each file with something new in it since `since`. No link is followed. OSError when git or a file can't be read."""
     out: dict[str, _Added] = {}
     for name, letter in _status(code, since).items():
-        if letter == "D":
-            continue
-        if link := _link(code, name):
-            out[link] = _Added(link, link=True)
+        if letter == "D" or _linked(code, name):
             continue
         path = code / name
         if not path.is_file():                      # a repository inside this one: only its name
@@ -295,10 +283,8 @@ def _added(code: Path, since: str) -> list[_Added]:
         with open(path, "rb") as f:
             data = f.read(MAX_TEXT + 1)
         wide = data[:2] in (b"\xff\xfe", b"\xfe\xff")
-        if not wide and b"\0" in data[:8192]:
+        if len(data) > MAX_TEXT or (not wide and b"\0" in data[:8192]):
             out[name] = _Added(name)
-        elif len(data) > MAX_TEXT:
-            out[name] = _Added(name, big=True)
         else:
             text = data.decode("utf-16" if wide else "utf-8", errors="replace")
             lines = tuple(line.rstrip("\r") for line in text.removeprefix("\ufeff").split("\n"))
@@ -311,11 +297,11 @@ def _unread(gate: str, err: OSError) -> Gate:
     return Gate(gate, "broken", f"what was added to the code folder can't be read ({err.strerror or err})")
 
 
-def _findings(gate: str, found: Sequence[str], why: str) -> Gate:
+def _findings(gate: str, found: Sequence[str], why: str, state: str = "failed") -> Gate:
     if not found:
         return Gate(gate, "passed")
     more = [f"and {len(found) - MAX_FINDINGS} more"] if len(found) > MAX_FINDINGS else []
-    return Gate(gate, "failed", why, "\n".join([*found[:MAX_FINDINGS], *more]))
+    return Gate(gate, state, why, "\n".join([*found[:MAX_FINDINGS], *more]))
 
 
 # ---- nothing is silenced without a reason ------------------------------------------------------------------
@@ -433,13 +419,20 @@ def _tools(data: bytes) -> list[str]:
     return out
 
 
+def _reasons(data: bytes) -> set[str]:
+    """The comments of a gate file that say something."""
+    lines = (line.strip() for line in data.decode("utf-8", errors="replace").split("\n"))
+    return {found[0] for line in lines if (found := re.search(r"(?:#|;|//).*", line)) and _said(found[0])}
+
+
 def _changed_gates(code: Path, since: str) -> Iterator[str]:
-    """The gate files that aren't as the work got them: as at `since`, else as the first commit after it that added
-    them. One that no commit holds yet is new, and nothing to compare with."""
+    """The gate files that were changed without a word why: a later step may need a setting (a package without types), and
+    says so in a comment beside it. They are compared with what the work got: as at `since`, else as the first commit after
+    it that added them. One that no commit holds yet is new, and nothing to compare with."""
     commits = "HEAD" if since == EMPTY_TREE else f"{since}..HEAD"
     touched = _git(code, "log", "-z", "--format=", "--name-only", "--no-renames", commits, "--").split("\0")
     for name in sorted({*_status(code, since), *(n.strip("\n") for n in touched)}):
-        if not _GATE_FILE.search(name) or _link(code, name):
+        if not _GATE_FILE.search(name) or _linked(code, name):
             continue
         if _git(code, "ls-tree", "--name-only", since, "--", name):
             first = since
@@ -454,13 +447,13 @@ def _changed_gates(code: Path, since: str) -> Iterator[str]:
             changed = _tools(was) != _tools(now or b"")
         else:
             changed = now is None or was.replace(b"\r\n", b"\n") != now.replace(b"\r\n", b"\n")
-        if changed:
+        if changed and (now is None or not _reasons(now) - _reasons(was)):
             yield name
 
 
 def silenced(code: Path, since: str, *, lock_gates: bool = False) -> Gate:
     """What is skipped or silenced without a reason in the lines added since `since`. `lock_gates`: a step is done, so a
-    changed gate file fails too."""
+    gate file that was changed without a reason fails too."""
     found: list[str] = []
     try:
         for file in _added(code, since):
@@ -468,10 +461,10 @@ def silenced(code: Path, since: str, *, lock_gates: bool = False) -> Gate:
             if rule:
                 found += [f"{file.name}:{n}: {why}" for n, _ in file.added for why in rule(file.lines, n - 1)]
         if lock_gates:
-            found += [f"{name}: a gate file was changed" for name in _changed_gates(code, since)]
+            found += [f"{name}: changed without a comment that says why" for name in _changed_gates(code, since)]
     except OSError as err:
         return _unread(SILENCED, err)
-    return _findings(SILENCED, found, "something is skipped or silenced without a reason, or a gate file was changed")
+    return _findings(SILENCED, found, "something is skipped, silenced or changed in a gate file without a reason")
 
 
 # ---- the privacy gate --------------------------------------------------------------------------------------
@@ -485,9 +478,11 @@ _KEYS = (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"),
          re.compile(r"(?<![A-Za-z0-9])(?:AKIA[0-9A-Z]{16}|AIza[\w-]{30,}|ghp_[A-Za-z0-9]{30,}|github_pat_\w{20,}"
                     r"|sk-[\w-]{20,}|xoxb-[A-Za-z0-9-]{10,})"),
          re.compile(r"eyJ[\w-]{8,}\.eyJ[\w-]{8,}\.[\w-]{8,}"))
+# a value that looks drawn by lot (a digit, a small and a capital letter), so not `STORAGE_KEY = "my-app-settings-v1"`
 _ASSIGNED = re.compile(r"""(?i:key|token|secret|password)(?![a-z])\w*["'\]]?\s*(?::\s*[\w.\[\]]+\s*)?(?:=>|:=|[=:])"""
-                       r"""\s*(["'`])([^\s"'`]{16,})\1""")
+                       r"""\s*(["'`])((?=[^"'`]*\d)(?=[^"'`]*[a-z])(?=[^"'`]*[A-Z])[^\s"'`]{16,})\1""")
 _PLACEHOLDER = re.compile(r"example|your|xxx|<|\$|\{|test", re.IGNORECASE)
+_MADE_UP = re.compile(r"(?:^|\.)example\.(?:com|org|net)$|\.(?:example|test|invalid)$", re.IGNORECASE)     # nobody's address
 
 
 def _home_name() -> str:
@@ -523,7 +518,8 @@ def _hidden(text: str, named: re.Pattern[str]) -> Iterator[tuple[str, tuple[int,
         if found[1] and found[1][0] not in "<%${":          # a placeholder or a variable is no folder
             yield "a user folder", found.span()
     for found in EMAIL.finditer(text):
-        yield "an email address", found.span()
+        if not _MADE_UP.search(found[1]):
+            yield "an email address", found.span()
     for found in named.finditer(text):
         yield "a private word", found.span()
     for pattern in _KEYS:
@@ -535,11 +531,9 @@ def _hidden(text: str, named: re.Pattern[str]) -> Iterator[tuple[str, tuple[int,
 
 
 def privacy(ctx: Context, code: Path, since: str) -> Gate:
-    """Private data in the lines added since `since`, in the names of the files, and every new link."""
-    looked_for = names(ctx)
-    if not looked_for:
-        return Gate(PRIVACY, "failed", "the privacy scan has no names to look for")
-    words = "|".join(re.escape(n) for n in looked_for)
+    """What looks private in the lines added since `since` and in the names of the files. It is noted, for the report:
+    the app stays on the user's PC, and their name or address in it may be just what they asked for."""
+    words = "|".join(re.escape(n) for n in names(ctx)) or "(?!)"
     named = re.compile(rf"(?<![^\W_])(?:{words})(?![^\W_])", re.IGNORECASE)       # whole words
     found: list[str] = []
     try:
@@ -549,15 +543,11 @@ def privacy(ctx: Context, code: Path, since: str) -> Gate:
             for _, (start, end) in in_name:                      # the finding must not hold it either
                 shown = shown[:start] + "\u2026" + shown[end:]
             found += [f"{shown}: {kind} in the file's name" for kind in dict.fromkeys(k for k, _ in in_name)]
-            if file.link:
-                found.append(f"{shown}: a link")
-            if file.big:
-                found.append(f"{shown}: over 1 MB, so it can't be scanned")
             for n, line in file.added:
                 found += [f"{shown}:{n}: {kind}" for kind in dict.fromkeys(k for k, _ in _hidden(line, named))]
     except OSError as err:
         return _unread(PRIVACY, err)
-    return _findings(PRIVACY, found, "private data, a key or a link is in what was added")
+    return _findings(PRIVACY, found, "a name, an address, a folder of yours or a key is in what was added", "noted")
 
 
 # ---- all of them -------------------------------------------------------------------------------------------
@@ -575,15 +565,12 @@ def run_all(ctx: Context, work: work_store.Work, *, before: int | None, removed:
     """E60: every gate of the work, each once. `before` and `removed`: see `tests`."""
     plan = files.read_text(work.dir / "PLAN.md")
     facts = plans.facts(plan or "")
-    if not facts.test:
-        why = "there is no PLAN.md" if plan is None else "PLAN.md names no test command"
-        return Verdict((Gate("the plan", "failed", why),))
+    if plan is None:
+        return Verdict((Gate("the plan", "failed", "there is no PLAN.md"),))
     code = work_store.workdir(work.dir, work.item)
-    # an existing project has no form.json: what its plan says it starts says which builds need their settings
-    forms = [s.form for s in facts.starts] if work.item.get("kind") == "repo" else form.chosen(work.dir)
     try:
         commands = rules.effective(ctx, work.app, work.id).values["commands"]
-        env = form.prepare(work.dir, code, forms) if commands else ""
+        env = form.prepare(work.dir, code, form.of(work)) if commands else ""
     except (phases.CantStart, rules.RulesUnreadable) as err:
         return Verdict((Gate("the environment", "broken", str(err)),))
 
@@ -595,25 +582,23 @@ def run_all(ctx: Context, work: work_store.Work, *, before: int | None, removed:
     if not commands:
         gates.append(Gate(TESTS, "noted", "this app's rules allow no commands, so its tests weren't run"))
         return Verdict(tuple(gates))
+    if not facts.test:                              # a plan from v1; a new one can't leave it out (`plans.problems`)
+        gates.append(Gate(TESTS, "noted", "PLAN.md names no test command, so no tests were run"))
+        return Verdict(tuple(gates))
 
     seconds = limit(ctx.config)
 
     def in_box(command: str) -> Ran:
         return run(ctx.config, code, command, seconds=seconds, env_file=env, bash=bash)
 
-    passed = None
-    try:
-        with stash.away(ctx, stash.new_name(ctx), work.app, work.id, [code]):        # no covered file beside a terminal
-            gate, passed = tests(in_box(facts.test), before, removed)
-            gates.append(gate)
-            if gate.state != "broken":
-                gates.append(checker(facts, in_box(facts.checker) if facts.checker else None))
-            if not Verdict(tuple(gates)).broken:
-                from . import acceptance, starts                    # they use this module
-                if tried := acceptance.gate(ctx, work, facts, in_box):
-                    gates.append(tried)
-            if not Verdict(tuple(gates)).broken:
-                gates += starts.start_gates(ctx, work, facts, in_box, env_file=env, bash=bash)
-    except phases.CantStart as err:
-        gates.append(Gate("the environment", "broken", str(err)))
+    gate, passed = tests(in_box(facts.test), before, removed)
+    gates.append(gate)
+    if gate.state != "broken":
+        gates.append(checker(facts, in_box(facts.checker) if facts.checker else None))
+    if not Verdict(tuple(gates)).broken:
+        from . import acceptance, starts                    # they use this module
+        if tried := acceptance.gate(ctx, work, facts, in_box):
+            gates.append(tried)
+        if not Verdict(tuple(gates)).broken:
+            gates += starts.start_gates(ctx, work, facts, in_box, env_file=env, bash=bash)
     return Verdict(tuple(gates), passed)

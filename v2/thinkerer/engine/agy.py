@@ -242,7 +242,7 @@ def run_folders(spec: RunSpec, home: Path | None = None,
 
 def _look_through(folder: RunFolder) -> tuple[list[str], list[str], set[str]]:
     """(what the rules cover in the folder, the other links in it, the folders in it that hold something else), as paths
-    from the folder. What is covered whole isn't looked into, nor is `.git` (git's own files, as in `rules.holds_data`), and
+    from the folder. What is covered whole isn't looked into, nor are `.git` and installed packages (`patterns.PACKAGES`), and
     no link is followed. A link that was made in Ubuntu is a file to Windows, which can't say where it leads: in Ubuntu the
     gate does. ValueError when a folder can't be listed: what isn't seen can't be denied."""
     if folder.covers("", False):
@@ -258,12 +258,12 @@ def _look_through(folder: RunFolder) -> tuple[list[str], list[str], set[str]]:
                 for entry in entries:
                     name = f"{here}/{entry.name}" if here else entry.name
                     link = entry.is_symlink() or entry.is_junction()
-                    is_folder = link or entry.is_dir(follow_symlinks=False)
+                    is_folder = link or (entry.is_dir(follow_symlinks=False) and not files.is_link(entry))
                     if folder.covers(name, is_folder):
                         covered.append(name)
                     elif link:
                         links.append(name)
-                    elif is_folder and entry.name.casefold() != ".git":
+                    elif is_folder and entry.name.casefold() not in (".git", *patterns.PACKAGES):
                         stack.append(name)
                     else:
                         mixed.add(here)

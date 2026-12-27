@@ -223,14 +223,15 @@ def _note(ctx: Context, st: _State, key: str, value: Any, by: str) -> None:
 
 
 def _mark_copy(ctx: Context, st: _State) -> None:
-    """`refresh_copy` in app.json: no run on the app until its copy is made again under the new privacy."""
+    """`refresh_copy` in app.json: the copy is to be made again under the new privacy. Until then `reads.guard` holds the
+    runs of an app that became strict, as long as the copy has files that its rules mark as data."""
     if not st.has_copy or st.marked:
         return
     path = apps.app_dir(ctx, st.name) / "app.json"
     with ctx.lock(f"app-{st.name}"):
         record = files.read_json(path, None)
         if not isinstance(record, dict):
-            if path.exists():                       # broken: no run starts on the app as it is
+            if path.exists():                       # broken: it is left as it is
                 return
             record = {"name": st.name, "title": st.name, "kind": "your_folder"}
         files.write_json(path, {**record, "refresh_copy": True})
@@ -350,8 +351,7 @@ def _says(st: _State, switch: str) -> list[str]:
             "Gemini may read its plans and code again, and can be chosen to build it.",
             "The open internet can be chosen for it again."]
     if st.has_copy:
-        says.append("Its copy is made again, now with the data files that were kept out; no run starts on it until "
-                    "that is done.")
+        says.append("Its copy is made again, now with the data files that were kept out.")
     return says
 
 

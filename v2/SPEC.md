@@ -234,7 +234,6 @@ sections, and a merge says every clash, connections included.
 | `projects\<name>\use.json` | the weekly sum of the app's use log: validated slug screens/buttons, counts, minutes; no raw timestamps or event lines (E81) | flows.learn |
 | `state\learn.json`, `state\learn_seen.json` | `learn.json`: `{waiting: [{id, text, source, at, folder_hash}], deleted: [fingerprint]}` (points waiting for Keep/Change/Delete; no chat text); `learn_seen.json`: `{looked, summed, seen: {note: fingerprint}, bar, open}` (when the notes were looked at, and when the use logs were summed; `bar`: one hash of what the strict apps and `[learn] never` bar, `open`: the hashes of the folders that look could open, so a point of an app that turned strict is out of sight at once) kept separate so daily collection doesn't break Take it back on Keep/Delete (E83) | flows.learn |
 | `state\approval.json` | an approval into an existing app that isn't finished yet (3.3); not there otherwise | flows.approval |
-| `state\stash\<name>\` | untracked covered files moved out of `cwd`/`add_dirs` while a run with commands goes, with `list.json` (`{pid, at, files: [{from, to, kept}]}`, written before the first move); put back at its end or after a crash, and skipped by `copy-data` (section 13). `<name>` is the run's time and 4 hex digits, since its id isn't known yet | flows.stash |
 | Work item files of the recipe | `steps\acceptance\` with `MANIFEST.json`, `.tries\`, `catches.json`, `process.json`, and `item.json`'s `written_by`, `checks`, `owed`, `unchecked`, `questions`, `gaps`, `problems`, `family`, `recipe`, `estimate`, `stop_at` and `left_out` (5.11) | flows.work_runs, flows.plan, flows.checks, flows.briefs, flows.guide, flows.acceptance, flows.group_checks |
 
 ### 3.6 The two git repositories
@@ -339,7 +338,7 @@ v1 split each of these three ways, across lab.py, idle_runner.py and webui.py.
 | `build.py` | The one flow of a build: which works are built and in which order, its parts from form to report, whose turn it is; the step runs (G6b) | 700 |
 | `work_runs.py` | What every run of a build shares: its folders and rules, whether it stays on Claude, its end | 200 |
 | `plan.py`, `briefs.py` | The form and plan phases; the groups, a brief for each, and the one family that builds a group (E40, E56) | 300, 340 |
-| `gates.py`, `starts.py`, `stash.py` | An app's gates and how they are judged (E60, E46); whether it starts, and what it reaches (E60); no covered file beside a terminal (section 13) | 300, 250, 200 |
+| `gates.py`, `starts.py` | An app's gates and how they are judged (E60, E46); whether it starts, and what it reaches (E60) | 300, 250 |
 | `checks.py`, `group_checks.py`, `acceptance.py` | Who checks, the plan and brief checks and their questions (E19, E87); the group check, its fix and fix check, owed checks (E38, E51, E52); acceptance tests from writing to sealing (E45, E86) | 330, 340, 330 |
 | `form.py` | What an app becomes (page, Windows program, Android app) and its build environment | 350 |
 | `guide.py` | The guide book: state, drafts, approval with the map, the rule-change answer | 450 |
@@ -801,10 +800,12 @@ other gates itself, in Ubuntu's sandbox with the internet off (only `localhost` 
 the step in `PROGRESS.md` only when they pass, and reverts a tick the run wrote. It also checks that:
 - the count of passed tests never drops;
 - no skip or silenced type error is without its reason;
-- the gate files are unchanged;
+- the gate files are unchanged, or a comment beside the change says why;
 - the run left no process behind, on a normal end too (E64);
-- no active gate skipped, every skipped non-gate test was an expected skip, and the privacy gate had names to look for
-  (E64).
+- no active gate skipped, and every skipped non-gate test was an expected skip (E64).
+
+What looks private or like a key in the added code is noted for the report and stops nothing: the app stays on the user's PC. A plan without a
+test command is noted too.
 
 ### 5.12 Audits on request, and changes made outside the app (E73, E74)
 
@@ -1203,7 +1204,7 @@ replaces the copy. It:
 - skips virtual environments, `node_modules`, `.build-cache`, `lock.json`, `reply.lock`,
   `current_run.json`, `current_reply.json`, `gate.json`, `agy-gate.json`, `gate-*.json`,
   `settings-*.json`, the run-settings files (`run-settings.json`, `agy-run-settings.json`),
-  `state\phone\` (pairing key), `state\learn.json`, `state\learn_seen.json`, `state\stash\` and `*.tmp`. Writes `PAUSE` in the copy so dry tests never run live.
+  `state\phone\` (pairing key), `state\learn.json`, `state\learn_seen.json` and `*.tmp`. Writes `PAUSE` in the copy so dry tests never run live.
 - writes a list of what it copied and skipped to `v2-data\COPIED.md`.
 
 ### 9.2 Forward (`migrate`)
@@ -1506,15 +1507,13 @@ side stays Python's standard library only.
   never over a file changed since.
 - **Runs:** v1's gate, deny rules, never-read lists, `extra_deny`, strict privacy (never to Gemini
   unless `allow_gemini = true`, and the copy check), the Ubuntu sandbox with its network rule,
-  `IDLE_RUNNER=1` for agy, no questions, wrap-up and kill. **A run with a terminal never has a file in its folder that a
-  deny rule or a never-read list covers:** this holds for every folder the run is given (`cwd` and `add_dirs`).
-  A file git doesn't track is moved to `state\stash\<name>\` (outside `cwd`/`add_dirs`, skipped by `copy-data`, never following symlinks/junctions)
-  before the run and put back after (without overwriting a file created since: then it stays in the stash and Needs you says where it is). It is
-  moved by renaming, never copied; where that can't be done (another disk) the run doesn't start. `state\` records what was taken out and where it is, so that
-  recovery puts it back after a crash. The run doesn't start when git tracks a covered file (`git show` would still show it), unless it works on a
-  clean copy made without that file and its history, and nothing is ever taken out of a folder that another run is using. Ubuntu's sandbox hides only the exact spelling of a path, and Windows' disk opens `NOTE.TXT` for `note.txt`, so a
-  command could still read it (tried with Claude and Gemini on 2026-12-25; nothing outside the run's folder could be read in
-  any spelling). While building, the internet is the package
+  `IDLE_RUNNER=1` for agy, no questions, wrap-up and kill. **The user's data stays out of a strict app's
+  runs:** its code folder is made without the files that a deny rule or a never-read list covers, and in no commit of it (`left_out`), and
+  `flows.reads.guard` starts no run on a strict app while such a file lies in the run's folders. A file that a build itself made and committed is
+  no data of the user's. It looks at what lies there now, not into git's history, nor into packages and caches (`.venv`, `node_modules`: `engine.patterns.PACKAGES`);
+  a link made in Ubuntu, which every Python environment has, stops nothing. The user's own folders and the folder of all apps are never given to a run.
+  For an app that isn't strict, the deny rules keep the tools from a covered file, and a command could still read it: accepted, as v2 guards the
+  sensor data, the user's own files and lost work, and nothing far-fetched (the user, 2026-12-27; step 114's stash went with it). While building, the internet is the package
   hosts only by default (and, for Android, Google's Maven, Gradle's plugins and `localhost`). The Android emulator runs outside the sandbox with the PC's network, as in v1, so a build could
   reach other sites through it; closing that isn't worth its code (the conductor, 2026-12-26). The open internet
   is used only when the plan says why and the guide book asks (RECIPE 14.4, E58). Every run uses its own per-run gate file

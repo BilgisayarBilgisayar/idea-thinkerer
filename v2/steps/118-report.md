@@ -19,6 +19,7 @@
 - Without a weight in brackets the id's letter gives it; when a check has finding headings, bullets naming a finding are part of a case.
 
 ## Doubts
+- **Changed on 2026-12-27 (fewer guards):** the put-back and the commit treat covered files like all others, there is no second privacy scan before the commit, and a plan without a test command no longer fails its gate.
 - A plan without a test command (v1 plans can be so): the plan gate fails every time, so every group fix is put back and a must ends as `failed_twice`. Step 45 will meet the same.
 - safety: a file that isn't covered and that the user puts into the code folder while a fix runs is taken for the run's and deleted if the fix fails (a copy is in `.tries\`).
 - **Settled by the conductor (2026-12-27).** The safety doubt is accepted: the code folder is the app's own copy, not a folder of the user's, a covered file is never deleted, and a copy of any other stays in `.tries\`. The put-back was tried with real git on made-up files (changed before the run, not tracked, ignored, deleted, renamed, CRLF, a name with `ü`): all as before, byte for byte.

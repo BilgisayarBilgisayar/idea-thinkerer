@@ -1,7 +1,7 @@
 # The prompts of G6's group check (two parts, side by side)
 
-Written by the conductor on 2026-12-27. G6 is about 6,800 lines of program and 6,000 of tests in twelve steps, so the check is split in two
-(RECIPE 7.2). Each part is one chat with Gemini. They change no code and write to different files, so they can run at the same time.
+Written by the conductor on 2026-12-27, and changed the same day after the safety guards were trimmed. G6 is about 6,200 lines of program and 5,000 of
+tests in eleven steps (step 114 was taken out again), so the check is split in two (RECIPE 7.2). Each part is one chat with Gemini. They change no code and write to different files, so they can run at the same time.
 
 ## For both parts
 
@@ -14,24 +14,50 @@ steps its part of the brief and its report (`v2\steps\<NN>-report.md`: the calls
 `git diff f810dad HEAD -- v2`, or one step at a time with `git log --oneline f810dad..HEAD`. Read in this order: the calls; what touches files, privacy,
 the network or money; the rest. Say at the end what you didn't read.
 
+**How strict: read this before the code**
+
+The user decided on 2026-12-27 that far too much had gone into safety guards. Some even stopped ordinary use: a normal Python environment (`.venv`) kept
+every build of a strict app from starting, and `you@example.com` in a form failed a step. So the guards were trimmed (the commit "v2: fewer safety guards";
+P48 in `PROCESS.md`; SPEC 13, "Runs"). The user is the only one who uses v2, on their own PC, and plays no tricks on it.
+
+*Three protections stay, and count as before:* a strict app's data never leaves the PC; a run never deletes or overwrites a file in a folder of the user's;
+a power cut or a lost connection loses no work.
+
+| What you see | What you do |
+|---|---|
+| It breaks one of the three in ordinary use | must, `safety` |
+| Ordinary use gives a wrong result, a crash, a stuck build, a message that misleads, or a rule of SPEC isn't built | must or should, as always |
+| **A guard stops or slows ordinary use:** an app that people really build couldn't get through it | must or should, like any other bug. Look for these on purpose |
+| It needs an attacker, a run that cheats on purpose, or a file edited by hand in a strange way | at most one line under the nits, without a proposal |
+| A guard that was there is gone, and none of the three is broken in ordinary use | nothing: it went on purpose |
+| You would feel better with one more check, lock, scan or refusal, but can't say what goes wrong without it in ordinary use | nothing |
+
+*Examples.* The PC loses power between two writes, and the step's work is gone: must. A strict app's `.mat` file lies in a folder that a Gemini run gets: must.
+The user edits `GUIDE.md` by hand before the yes, or answers a question two days late: ordinary use. A run makes a test weaker because it can't get it green:
+ordinary too, since runs do that by themselves. A run builds a link in order to get at the user's documents: nothing. A build of an app that isn't
+strict could read a covered file with a command: accepted, nothing.
+
+**What this does not mean:** it is no reason to read less, to try less, or to be kinder to the code. Read as closely as in G5, and try each must as before. Only
+far-fetched cases go. Don't pass over a real bug because it touches privacy or deleting, and don't propose to take out one of the three protections. When you
+can't tell whether a case is ordinary, write it down as a should with one sentence on how the user would get there; the conductor decides.
+
 **What to look for**
 1. Wrong behaviour against SPEC, the brief or FEATURES; a crash; lost data; a privacy hole.
 2. What two steps assume about each other, and what no step has: the group is checked as a whole.
 3. A pass that ends halfway (a power cut), a broken or missing file, what Windows and Ubuntu do differently with the same file.
-4. Tests that pass although the rule is gone: take rules out one at a time in a throwaway copy in a temp folder. Prefer rules about
-   privacy, deleting and the user's yes, at other places than the reports name.
-5. **What can go.** The group came out at 6,861 lines of program against about 3,850 planned. Name code, rules and tests that no ordinary use needs
+4. Tests that pass although the rule is gone: take rules out one at a time in a throwaway copy in a temp folder. Prefer the rules
+   that a build needs every day, and the three protections, at other places than the reports name.
+5. **What can go.** The group came out at about 6,200 lines of program against about 3,850 planned, after 666 lines went on 2026-12-27. Name code, rules and tests that no ordinary use needs
    (RECIPE 21.4), and code that is there twice. That is a should, with the lines it would save.
 6. A mistake that is in the brief itself counts as well: say so.
 
 **Findings:** as RECIPE 7.1 says: **must** (tag `safety` where it concerns data, privacy, security or what can't be undone), **should**, **nit**, each with file
-and line. **A must names a case from ordinary use** (RECIPE 21.4): what the user does, a mistake a run makes by itself, text from the internet that a run reads, or
-a power cut. A case that needs an attacker, a run that cheats on purpose or a file edited by hand in a strange way is at most a nit. Three things always count: a
-strict app's data leaves the PC, a run deletes or overwrites a file of the user's, work is lost. Try each must on a made-up folder before you write it
+and line. **A must names its case from ordinary use** (RECIPE 21.4 and the table above): what the user does, a mistake a run makes by itself, text from the internet
+that a run reads, or a power cut. Try each must on a made-up folder before you write it
 down. Don't restyle or re-plan what works. No points for guesses: what you couldn't show goes under "Not verified".
 
 **Rules:** change no code, test, manifest, brief or log. Write only your own check file. No commit. Never open `C:\Projects\_claude\ideas`, `projects`, `state`,
-`logs` or `projects.toml`, `C:\Projects\v2-data`, any `.mat` or `.gcf` file, or the real `.claude` folder. Don't run `v2\checks\real_check.py`. Tests: `python v2/tests/run_all.py 12`
+`logs` or `projects.toml`, `C:\Projects\v2-data`, any `.mat` or `.gcf` file you didn't make up yourself, or the real `.claude` folder. Don't run `v2\checks\real_check.py`. Tests: `python v2/tests/run_all.py 12`
 (about a minute and a half; its own last line and exit code count, never a pipe's). Made-up apps in temp folders only. A small bash script of yours may
 run in Ubuntu on made-up files, to see what a link or a sandbox does.
 
@@ -42,42 +68,35 @@ advice, or "none".
 
 ## Part A: what a run may touch, and what judges it
 
-- **Steps:** 113, 123, 114, 117, 118. **File:** `v2\steps\G6-check-A.md`.
-- **Code:** `flows\gates.py`, `starts.py`, `stash.py`, `acceptance.py`, `group_checks.py`; what changed in `flows\reads.py`, `needs.py`, `approval.py`, `checks.py`, `briefs.py`,
-  `store\plans.py` (step 113's part), `store\files.py`, `store\journal.py`, `engine\queue.py`, `engine\phases.py`; the prompts `execute_trial.md`, `group_check.md`, `group_fix.md`, `fix_check.md`,
-  `settle_calls.md`; and their tests.
-- **Order:** 114, 118 (the put-back), 117 (the trial's folder, `activate`), then 113, 123, then the rest of 118.
+- **Steps:** 113, 123, 117, 118, and the trimming of the guards itself. **File:** `v2\steps\G6-check-A.md`.
+- **Code:** `flows\gates.py`, `starts.py`, `acceptance.py`, `group_checks.py`; what changed in `flows\reads.py`, `form.py`, `needs.py`, `approval.py`, `checks.py`, `briefs.py`,
+  `store\plans.py` (step 113's part), `store\files.py`, `store\journal.py`, `engine\agy.py`, `patterns.py`, `queue.py`, `phases.py`; the prompts `execute_trial.md`, `group_check.md`,
+  `group_fix.md`, `fix_check.md`, `settle_calls.md`; and their tests.
+- **Order:** the trimming, 118 (the put-back), 117 (the trial's folder, `activate`), then 113, 123, then the rest of 118. Step 114's part of the brief is history.
 
-**First: a must the conductor found, tried on a real venv (2026-12-27).** An app's `.venv` made in Ubuntu holds links (`bin/python3` to `/usr/bin/python3`, `lib64`
-to `lib`), and `node_modules/.bin` does too. The brief's own example plan runs its tests with `.venv/bin/python`. With such a folder in the app's code:
-  1. `reads.guard` refuses every build run of a strict app ("would get data of it, a link, or a folder that can't be looked through"), and every Gemini run of any app;
-  2. `acceptance._copy` leaves the links out, so `.venv/bin/python` is missing in the throwaway version: exit code 127, two trials spent, and nobody has run the tests.
-  The conductor's proposal: links inside `.venv`, `venv` and `node_modules` that stay in the same folder or lead below `/usr` don't count, and the copy makes the same links in
-  Ubuntu. Is that safe for a strict app? How does the program learn where such a link leads, since Windows can't open it? What else in v2 trips over these links?
+**First: play an ordinary app through it.** Two made-up apps, one normal and one strict: a Python app with a `.venv` made in Ubuntu, and a web app with `node_modules`.
+Each has a form with an email field, a settings key in the browser's storage and a test that writes a small data file. Take them through `reads.guard`, `gates.run_all`,
+`acceptance`'s trial and a group fix that fails. What stops them, and is the message one the user can act on? Then once more with a real data file (made up, `x.mat`) in the
+strict app's code folder: it has to be refused, for Claude and for Gemini.
 
 **Doubts from the reports and the conductor, a ruling on each:**
-1. (safety; the conductor's own change) 114, `stash._in_history`: a strict app whose code folder's history ever held a covered file gets no run with commands, since `git show` still has it.
-   Right for `work\requests` (the code as a whole) and for the copy? What does the user do then?
-2. (safety; the conductor's own changes) 117: `files.unstick` deletes a link that looks like a folder, never what it leads to; `reads.CODE` makes `.trial\code` a code folder for the guard and the deny rules.
-3. (safety, accepted by the conductor) 114: a command that outlives a killed pass runs on beside files that were put back; it has no internet and its output goes nowhere.
-4. (safety, accepted by the conductor) 118: a file that the user puts into the app's code folder while a fix runs is deleted when the fix fails; a copy stays in `.tries\`.
-5. 118: a fix lost to a power cut leaves its changes uncommitted. The next fix takes them for the user's: the gates test them, and the commit leaves them out, so what is committed isn't
+1. (the conductor's own change) `reads._made`: a covered file that a commit since the baseline added counts as the build's own, not as the user's data. Can a file of the user's get into such a commit in
+   ordinary use? One that the user puts into the app's code folder during the build, say.
+2. (the conductor's own change) `reads.data_files` doesn't look into `.venv`, `node_modules` and caches, and follows no link. Does ordinary use put the user's data there?
+3. (the conductor's own change) `acceptance._copy` lets Ubuntu copy its links with `tar`, and the tests run at the place of the original. What if Ubuntu isn't running, or a name has spaces or `ü`?
+4. (the conductor's own change) 123 and 125: a build run on an existing Android or Windows project gets the build sites of the forms that its plan's Start lines name (`form.of`). A run wrote that plan. Enough,
+   since these are the package sites, and localhost for the emulator?
+5. 117: `files.unstick` deletes a link that looks like a folder, never what it leads to. Right in every place that uses it?
+6. 118: a fix lost to a power cut leaves its changes uncommitted. The next fix takes them for the user's: the gates test them, and the commit leaves them out, so what is committed isn't
    what was tested. Should the snapshot lie on disk, so that the next pass puts a lost run back?
-6. 118: `_covered` can raise inside `_put_back` when the rules can't be read at that moment: the code then stays half-taken.
-7. 118 and 45: a plan without a test command (v1's plans) fails the gate every time, so every fix is put back and a must ends as "failed twice".
-8. 118: a file of the user's over 20 MB that git doesn't know is never deleted, and not restored when a run changes it.
-9. 113: the privacy gate counts reserved example addresses (`you@example.com`), so an ordinary app with an email field fails. The conductor's advice: `example.com`, `.org`, `.net` and the names under
-   `.example`, `.test` and `.invalid` don't count. (The sealed test of 113 has an `example.org` address in line 173.)
-10. 113, 123: a tool that isn't there reads as the app's failure (`python3 -m mypy` without mypy ends with 1; a missing `gradle` or `dotnet` with 127 in a start). Only the last 64 KB of output are
-    counted. `dotnet test` on its newer platform may print another summary.
-11. 123: a build run on an existing Android or Windows project is taken for a page, so it gets no build sites. May the plan's Start lines, which a run wrote, open them? The conductor's advice: yes
-    for the sites under "packages"; localhost for the emulator only once the guide book is approved.
-12. 123: an app that crashes and that Android starts again within 3 seconds could pass.
-13. 114: stashed files are numbers, and only `list.json` says which is which. `data/**` moves each file by itself, twice a run: how long for a folder of 50,000 files? A covered file that a build itself makes and
-    commits stops every later run.
-14. 117: `gate` runs all targets at once, so "one passed for each file" is only a total: a file with two tests hides one with none. One at a time, as the trial does?
-15. 117: the throwaway copy has no `.build-cache` and no internet, so an Android or Windows app can't be built there.
-16. **Size:** 113 gave 598 lines for a module planned at 300, 114 372 for 200, 117 757 for 330, 118 1,071 for 340. What can go? Should reading a check (about 260 lines) and the put-back (about 130, which step 45
+7. 118: a file that the user puts into the app's code folder while a fix runs is deleted when the fix fails; a copy stays in `.tries\`. A file of the user's over 20 MB that git doesn't know is never deleted,
+   and not restored when a run changes it. The conductor accepted both, since the folder is the app's own copy.
+8. 113, 123: a tool that isn't there reads as the app's failure (`python3 -m mypy` without mypy ends with 1; a missing `gradle` or `dotnet` with 127 in a start). Only the last 64 KB of output are
+   counted. `dotnet test` on its newer platform may print another summary.
+9. 123: an app that crashes and that Android starts again within 3 seconds could pass.
+10. 117: `gate` runs all targets at once, so "one passed for each file" is only a total: a file with two tests hides one with none. One at a time, as the trial does?
+11. 117: the throwaway copy has no `.build-cache` and no internet, so an Android or Windows app can't be built there.
+12. **Size:** 113 has 604 lines for a module planned at 300, 117 764 for 330, 118 1,046 for 340. What can go? Should reading a check (about 260 lines) and the put-back (about 130, which step 45
     needs too) be modules of their own?
 
 ## Part B: from the yes to a proposal to the brief of a group
@@ -86,6 +105,9 @@ to `lib`), and `node_modules/.bin` does too. The brief's own example plan runs i
 - **Code:** `flows\form.py`, `engine\emulator.py`, `flows\work_runs.py`, `build.py`, `plan.py`, `checks.py`, `guide.py`, `guide_asks.py`, `briefs.py`, `store\plans.py`; what changed in `flows\wishes.py`, `registry.py`,
   `engine\trigger.py`, `engine\queue.py`, `engine\phases.py`, `store\work.py`, `store\runs.py`; the prompts of the plan, the guide book, the brief and the checks; and their tests.
 - **Order:** 43 and 116 (the user's yes and what it covers), 115 (what goes to the other family), 125 (what a run is given), then 42, 44, 41.
+
+**First: play three ordinary builds through it,** from the yes to a proposal to the brief of the first group: a small web page, a change to an app that is there already, and a strict app.
+Answer one question late, and let one run be cut off by a power cut. Where does the build stand still, ask for the same thing twice, or say something the user can't act on?
 
 **Doubts from the reports and the conductor, a ruling on each:**
 1. (conductor) 116: the guide book can say "This needs your OK: the open internet while it is built", or a site, but the yes to the guide book doesn't change the app's rule, so the build runs without

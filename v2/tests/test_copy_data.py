@@ -325,14 +325,6 @@ class SkipRuleTests(Base):
         for name in ("settings.json", "usage.json", "sub/keep.json"):
             self.assertTrue(self.f.has("state/" + name), name)
 
-    def test_state_stash_folder(self):
-        """Step 114: what is moved out of a run's folder is in no copy."""
-        for rel in ("state/stash/1-ab/0", "state/stash/1-ab/list.json"):
-            (self.f.v1 / rel).parent.mkdir(parents=True, exist_ok=True)
-            (self.f.v1 / rel).write_text("mine", encoding="utf-8")
-        self.f.copy()
-        self.assertFalse(self.f.has("state/stash"))
-
     def test_state_phone_folder(self):
         """Step 03: the whole state\\phone\\ folder (the pairing key) is skipped."""
         self.f.copy()

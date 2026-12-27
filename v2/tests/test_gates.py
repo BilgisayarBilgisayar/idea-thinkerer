@@ -100,6 +100,9 @@ class Counting(unittest.TestCase):
         for out, want in ((UNITTEST, (2, 3, 1)), (NODE_SPEC, (3, 1, 1)), (NODE_TAP, (3, 1, 1)), (GO, (2, 1, 1)),
                           (PYTEST, (1, 2, 1)), (PYTEST_Q, (1, 1, 0)), (CARGO, (3, 1, 1)), (DOTNET, (6, 2, 1)),
                           ("x\r\ntests: 3 passed, 0 failed, 0 skipped\r\n", (3, 0, 0)),
+                          ("Test Suites: 1 failed, 1 total\nTests:       1 failed, 2 skipped, 5 passed, 8 total\nTime: 1 s\n", (5, 1, 2)),
+                          (" Test Files  1 failed | 1 passed (2)\n      Tests  2 failed | 7 passed | 1 skipped (10)\n", (7, 2, 1)),
+                          ("      Tests  7 passed (7)\n", (7, 0, 0)),
                           ("====== 5 passed, 4 subtests passed, 1 warning in 65.00s (0:01:05) ======", (5, 0, 0)),
                           ("Ran 0 tests in 0.000s\n\nNO TESTS RAN\n", (0, 0, 0))):
             got = gates.counts(out)
@@ -324,7 +327,8 @@ class Silenced(Code):
         self.assertEqual(len(gates.silenced(self.code, base).out.splitlines()), 1)
 
     def test_a_changed_gate_file_once_a_step_is_done(self):
-        """RECIPE 5.3: what a done step set up can't be changed or deleted by a later one; creating one is no change."""
+        """RECIPE 5.3: what a done step set up is changed by a later one only with a comment that says why, and never
+        deleted; creating one is no change."""
         self.put("mypy.ini", "[mypy]\nstrict = True\n")
         self.put("pyproject.toml", '[project]\nname = "a"\n\n[tool.mypy]\nstrict = true\n')
         self.put("web/tsconfig.json", '{"strict": true}\n')
@@ -336,8 +340,11 @@ class Silenced(Code):
                              ("pyproject.toml", '[project]\nname = "b"\n\n[tool.mypy]\nstrict = false\n')):
             was = (self.code / name).read_bytes()
             self.put(name, change)
-            self.assertIn(f"{name}: a gate file was changed", gates.silenced(self.code, self.base, lock_gates=True).out)
+            self.assertIn(f"{name}: changed without a comment", gates.silenced(self.code, self.base, lock_gates=True).out)
             self.assertEqual(gates.silenced(self.code, self.base).state, "passed", name)
+            why = "// this library brings no types" if name.endswith(".json") else "# this library brings no types"
+            self.put(name, f"{why}\n{change}")
+            self.assertEqual(gates.silenced(self.code, self.base, lock_gates=True).state, "passed", name)
             self.put(name, was)
         (self.code / "mypy.ini").unlink()
         self.assertEqual(gates.silenced(self.code, self.base, lock_gates=True).state, "failed")
@@ -361,27 +368,28 @@ class Silenced(Code):
 
 class Privacy(Code):
     def test_each_kind(self):
-        """E60, E64: each kind of key, a user folder, an address and a name fail, and the finding holds none of the text."""
+        """E60, E64: each kind of key, a user folder, an address and a name is noted, and the finding holds none of it."""
         secret = "Qz8" * 8
         bad = ["-----BEGIN RSA PRIVATE KEY-----", "AKIA" + "B" * 16, "AIza" + "c" * 35, "gh" + "p_" + "d" * 36,
                "github" + "_pat_" + "e" * 30, "s" + "k-" + "f" * 30, "xox" + "b-1234567890-abcdef",
                "eyJ" + "a" * 12 + ".eyJ" + "b" * 12 + "." + "c" * 12,
                f'API_KEY = "{secret}"', f"  token: '{secret}',", f'"client_secret": "{secret}"',
                f'val password: String = "{secret}"', f'apiKey := "{secret}"',
-               "d:/Us" + "ers/" + "somebody/x", "who@" + "mail.test", "by ayla testname.", "Madeupuser_1"]
+               "d:/Us" + "ers/" + "somebody/x", "who@" + "mail.net", "by ayla testname.", "Madeupuser_1"]
         self.put("bad.txt", "\n".join(bad) + "\n")
         got = gates.privacy(self.ctx, self.code, self.base)
-        self.assertEqual(got.state, "failed")
+        self.assertEqual((got.state, gates.Verdict((got,)).ok), ("noted", True))
         for number, line in enumerate(bad, 1):
             self.assertIn(f"bad.txt:{number}: ", got.out, line)
             self.assertNotIn(line.split()[-1], got.why + got.out)
         self.assertNotIn(secret, got.why + got.out)
 
     def test_what_is_none(self):
-        """E60: placeholders, a short value, a word that only holds "key", and a short name aren't findings."""
+        """E60: placeholders, a short value, a name that is no secret, a made-up address and a short name aren't findings."""
         for line in ('KEY = "your-key-here-please"', 'token = "${TOKEN_FROM_ENVIRONMENT}"', 'secret = "test-value-0123456789"',
                      'password = "xxxxxxxxxxxxxxxxxxxx"', 'key = "short"', 'keyboard = "turkish-q-extended-layout"',
-                     'keys = "see the settings of the app"', "C:\\Us" + "ers\\<name>\\x", "ab", "task-" + "a" * 30):
+                     'keys = "see the settings of the app"', 'const STORAGE_KEY = "my-app-settings-v1"',
+                     "you@" + "example.com", "a@" + "b.test", "C:\\Us" + "ers\\<name>\\x", "ab", "task-" + "a" * 30):
             self.put("ok.txt", line + "\n")
             self.assertEqual(gates.privacy(self.ctx, self.code, self.base).state, "passed", line)
 
@@ -399,11 +407,10 @@ class Privacy(Code):
         self.assertEqual(got.out, "notes of \u2026.bin: a private word in the file's name")
 
     def test_a_binary_and_a_huge_file(self):
-        """A binary file only by its name; a text over 1 MB fails and is named."""
+        """A binary file, and a text over 1 MB, only by its name."""
         self.put("icon.png", b"\x89PNG\0" + b"x" * 2_000_000 + NAME.encode())
+        self.put("package-lock.json", f"{NAME}\n" * 200_000)
         self.assertEqual(gates.privacy(self.ctx, self.code, self.base).state, "passed")
-        self.put("data.csv", "a,b\n" * 300_000)
-        self.assertIn("data.csv: over 1 MB", gates.privacy(self.ctx, self.code, self.base).out)
 
     def test_utf16(self):
         """A UTF-16 file is read as text."""
@@ -411,15 +418,15 @@ class Privacy(Code):
         self.assertIn("w.txt:1: a private word", gates.privacy(self.ctx, self.code, self.base).out)
 
     @unittest.skipUnless(os.name == "nt", "a junction is Windows'")
-    def test_a_link_is_named_and_not_followed(self):
-        """A new link is a finding, and nothing behind it is read."""
+    def test_a_link_is_not_followed(self):
+        """Nothing behind a new link is read."""
         import _winapi
         away = self.root / "away"
         away.mkdir()
         files.write_text(away / "a.py", "x  # noqa\nAKIA" + "B" * 16 + "\n")
         _winapi.CreateJunction(str(away), str(self.code / "shortcut"))
         self.addCleanup(os.rmdir, self.code / "shortcut")
-        self.assertEqual(gates.privacy(self.ctx, self.code, self.base).out, "shortcut: a link")
+        self.assertEqual(gates.privacy(self.ctx, self.code, self.base).state, "passed")
         self.assertEqual(gates.silenced(self.code, self.base).state, "passed")
 
     def test_the_baseline_is_left_alone(self):
@@ -431,13 +438,15 @@ class Privacy(Code):
         self.assertEqual(gates.privacy(self.ctx, self.code, base).state, "passed")
 
     def test_the_names(self):
-        """E64: the user folder, git's name and address and the config's, 3 letters or more; with none it fails."""
+        """E64: the user folder, git's name and address and the config's, 3 letters or more; with none the rest is looked for."""
         self.assertEqual(gates.names(self.ctx), ["Madeupuser", "Made Up", ADDRESS, NAME])
         self.ctx.config["privacy"]["names"] = []
         with mock.patch.object(gates, "_home_name", return_value=""), mock.patch.object(gates, "_git_identity", return_value=[]):
             self.assertEqual(gates.names(self.ctx), [])
-            got = gates.privacy(self.ctx, self.code, self.base)
-        self.assertEqual((got.state, got.why), ("failed", "the privacy scan has no names to look for"))
+            self.put("a.txt", "Madeupuser\n")
+            self.assertEqual(gates.privacy(self.ctx, self.code, self.base).state, "passed")
+            self.put("a.txt", "AKIA" + "B" * 16 + "\n")
+            self.assertEqual(gates.privacy(self.ctx, self.code, self.base).state, "noted")
 
 
 class All(Code):
@@ -472,14 +481,14 @@ class All(Code):
         self.assertEqual((self.run_all(bash).broken != "", bash.scripts), (True, []))
 
     def test_no_plan_or_no_test_command(self):
-        """E60: one failed gate that says so."""
-        for plan in ("# Plan\n", None):
-            if plan is None:
-                (self.folder / "PLAN.md").unlink()
-            else:
-                files.write_text(self.folder / "PLAN.md", plan)
-            got = self.run_all()
-            self.assertEqual((len(got.gates), got.ok, got.broken), (1, False, ""))
+        """E60: without a plan one failed gate; one from v1 that names no test command is said, and stops nothing."""
+        files.write_text(self.folder / "PLAN.md", "# Plan\n")
+        got = self.run_all()
+        self.assertEqual((got.ok, got.passed), (True, None))
+        self.assertIn("names no test command", next(g for g in got.gates if g.state == "noted").why)
+        (self.folder / "PLAN.md").unlink()
+        got = self.run_all()
+        self.assertEqual((len(got.gates), got.ok, got.broken), (1, False, ""))
 
     def test_commands_off(self):
         """An app whose rules allow no commands: the two scans and a note, and nothing runs."""

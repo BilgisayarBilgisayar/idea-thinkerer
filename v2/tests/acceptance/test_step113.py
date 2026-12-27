@@ -166,18 +166,17 @@ class Running(unittest.TestCase):
             (self.code / name).unlink()
 
     def test_the_privacy_gate(self):
-        """E60, E64: a name, a user folder, an address or a key fails, and is never repeated; without names it fails too."""
+        """E60, E64: a name, a user folder, an address or a key is noted, never repeated, and stops nothing (the user on
+        2026-12-27: their own name in an app may be what they asked for)."""
         self.put("ok.py", 'KEY = "your-key-here-please"\n')
         self.assertEqual(gates.privacy(self.ctx, self.code, self.base).state, "passed")
         home = "C:" + "\\Users\\" + "someone\\x"
-        for line in (f'KEY = "{KEYLIKE}"', "# by ayla testname", f"p = r'{home}'", "a = 'who@" + "example.org'"):
+        for line in (f'KEY = "{KEYLIKE}"', "# by ayla testname", f"p = r'{home}'", "a = 'who@" + "mail.net'"):
             self.put("bad.py", line + "\n")
             got = gates.privacy(self.ctx, self.code, self.base)
-            self.assertEqual(got.state, "failed", line)
+            self.assertEqual((got.state, gates.Verdict((got,)).ok), ("noted", True), line)
+            self.assertIn("bad.py:1", got.out)
             self.assertNotIn(KEYLIKE, got.why + got.out)
-        (self.code / "bad.py").unlink()
-        with support.mock.patch.object(gates, "names", return_value=[]):
-            self.assertEqual(gates.privacy(self.ctx, self.code, self.base).state, "failed")
 
     def test_all_of_them(self):
         """RECIPE 5.2: the program runs them; the count goes on to the next step; a broken sandbox isn't the app's fault."""

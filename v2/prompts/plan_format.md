@@ -56,7 +56,9 @@ A program reads these, and sends the plan back when something is missing:
 - **Language:** Rust where speed, real-time work or a single `.exe` matters (heavy computing, simulations, sound),
   Kotlin for Android, TypeScript for pages, Python or MATLAB for data work, Python for small tools.
 - **Build facts:** every line is there. A thing that is left out says why: `- Checker: none: <why>`,
-  `- Start: none: <why>` (a library). One Start line for each form of What you get (for an app that is there already,
+  `- Start: none: <why>` (a library). The test command's output has to say how many tests passed: pytest, unittest,
+  `node --test`, jest, vitest, cargo, `dotnet test` and `go test -v` do; with any other runner it ends with a line
+  `tests: 12 passed, 0 failed, 0 skipped`. One Start line for each form of What you get (for an app that is there already,
   any form). Packages, or `none`. Internet: `none`, `packages` or `open` (then say why; never `open` for a strict app).
   Keys: which, and where they are kept, or `none`. An Android app lists its permissions by their full names in Reach
   (`permissions: android.permission.CAMERA`). A site the build needs beyond the package sites is named on the Internet

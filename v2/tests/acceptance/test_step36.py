@@ -227,29 +227,24 @@ class Deciding(unittest.TestCase):
         self.assertEqual((proposal.code_folder(self.ctx, "demo", "the-week") / "main.py").read_text(encoding="utf-8"), "mine")
 
     def test_a_strict_apps_data_never_gets_there(self):
-        """The folder with a data file in it goes again, and the reason names no file."""
+        """The code folder and its git are made without the data file (S033; the user on 2026-12-27: left out, not refused)."""
         self.demo(privacy='"strict"', extra_deny='["Read(*.csv)"]')
         proposal.approve(self.ctx, "the-week")
-        with self.assertRaises(ValueError) as why:
-            proposal.code_folder(self.ctx, "demo", "the-week")
-        self.assertIn("demo", str(why.exception))
-        self.assertNotIn("secret", str(why.exception))
+        code = proposal.code_folder(self.ctx, "demo", "the-week")
         self.assertEqual([p for p in (self.root / "projects").rglob("*.csv")], [])
+        self.assertNotIn(".csv", support.git("log", "--all", "--format=", "--name-only", cwd=code).stdout)
 
-    def test_a_link_in_the_history_is_refused(self):
-        """Unpacked, a link to a file inside would be a second copy of it under a name no rule knows."""
+    def test_a_link_in_the_history(self):
+        """What git for Windows makes of it, a small file; never a second copy of the file it leads to."""
         yours = self.demo()
-        blob = support.git("rev-parse", "HEAD:secret.csv", cwd=yours).stdout.strip()
+        self.root.joinpath("where").write_text("secret.csv", encoding="utf-8")
+        blob = support.git("hash-object", "-w", str(self.root / "where"), cwd=yours).stdout.strip()
         support.git("update-index", "--add", "--cacheinfo", f"120000,{blob},link.txt", cwd=yours)
         support.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "a link", cwd=yours)
         self.assertIn("120000", support.git("ls-tree", "HEAD", "link.txt", cwd=yours).stdout)
         proposal.approve(self.ctx, "the-week")
-        with self.assertRaises(ValueError) as why:
-            proposal.code_folder(self.ctx, "demo", "the-week")
-        self.assertIn("demo", str(why.exception))
-        self.assertNotIn("link.txt", str(why.exception))
-        work = self.root / "projects" / "demo" / "work" / "the-week"
-        self.assertEqual([p.name for p in work.iterdir() if p.is_dir() and p.name != "attachments"], [])
+        code = proposal.code_folder(self.ctx, "demo", "the-week")
+        self.assertEqual((code / "link.txt").read_text(encoding="utf-8"), "secret.csv")
 
     def test_a_new_app_gets_an_empty_folder(self):
         name = proposal.approve(self.ctx, STEM)

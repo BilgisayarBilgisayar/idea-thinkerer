@@ -407,7 +407,7 @@ class Runs(Base):
         self.task.data["ubuntu"] = True
         work_runs.setup(self.ctx, self.task, commands=True)
         said = work_runs.values(self.ctx, self.task, self.work())
-        self.assertIn("Files this app's rules keep from you aren't in the folder while you work.", said["rules"])
+        self.assertIn("Files this app's rules keep from you were left out of the folder.", said["rules"])
         self.assertNotIn("You have no shell", said["rules"])
 
     def test_values_of_a_copy(self):

@@ -17,7 +17,6 @@ import os
 import re
 import shlex
 import shutil
-import stat
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
@@ -31,7 +30,7 @@ from ..engine.phases import RunResult, RunSetup, Settled
 from ..store import files, history, journal, plans
 from ..store import work as work_store
 from ..store.work import Work
-from . import approval, briefs, checks, form, gates, plan, reads, registry, rules, stash, work_runs
+from . import approval, briefs, checks, form, gates, plan, reads, registry, rules, work_runs
 from .work_runs import Wait, table
 
 if TYPE_CHECKING:
@@ -109,14 +108,6 @@ def digest(path: Path) -> str:
         return ""
 
 
-def _is_link(path: str) -> bool:
-    """A link, a junction, or one made in Ubuntu (which Windows takes for some other reparse point)."""
-    try:
-        return bool(os.lstat(path).st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
-    except OSError:
-        return False
-
-
 def _safe(root: Path, name: str) -> Path | None:
     """`root / name` when it is a plain path below it, with no link on the way and nothing of git's."""
     try:
@@ -126,7 +117,7 @@ def _safe(root: Path, name: str) -> Path | None:
     at = root
     for part in Path(name).parts:
         at = at / part
-        if part.rstrip(". ").casefold() == ".git" or _is_link(str(at)):
+        if part.rstrip(". ").casefold() == ".git" or files.is_link(at):
             return None
     return path
 
@@ -302,7 +293,7 @@ def _trial_due(work_dir: Path) -> bool:
 
 
 def _skipped(at: str, names: list[str]) -> list[str]:
-    return [n for n in names if n in SKIPPED or n.endswith(".pyc") or _is_link(os.path.join(at, n))]
+    return [n for n in names if n in SKIPPED or n.endswith(".pyc") or files.is_link(os.path.join(at, n))]
 
 
 def _too_big(code: Path) -> bool:
@@ -351,8 +342,24 @@ def _drop(work_dir: Path, name: str) -> None:
     approval._rmtree(files.safe(work_dir, name))
 
 
-def _copy(code: Path, target: Path) -> None:
-    shutil.copytree(code, target, ignore=_skipped)
+def _copy(ctx: Context, code: Path, target: Path, bash: gates.Bash = wsl.bash) -> None:
+    """The code without git and the caches. Windows can't copy a link that was made in Ubuntu, and without its links a
+    Python environment has no Python, so Ubuntu copies those."""
+    links: list[str] = []
+
+    def skipped(at: str, names: list[str]) -> list[str]:
+        out = _skipped(at, names)
+        links.extend(Path(at, n).relative_to(code).as_posix() for n in out if n not in SKIPPED
+                     and getattr(os.lstat(os.path.join(at, n)), "st_reparse_tag", 0) == files.LINKS[2])
+        return out
+
+    shutil.copytree(code, target, ignore=skipped)
+    if links:
+        ran = gates.marked(ctx.config, f"cd {shlex.quote(wsl.to_linux(code))} && set -o pipefail && "
+                                       f"tar -cf - --null --no-recursion -T <(printf '%s\\0' {shlex.join(links)}) "
+                                       f"| tar -xf - -C {shlex.quote(wsl.to_linux(target))}", seconds=120, bash=bash)
+        if ran.code != 0:
+            raise OSError(ran.why or "Ubuntu couldn't copy its links")
 
 
 def _setup(ctx: Context, task: Task) -> RunSetup:
@@ -366,10 +373,10 @@ def _setup(ctx: Context, task: Task) -> RunSetup:
     try:
         _drop(work.dir, f"{TRIAL}/code")                # left by a crash, or the first round's
         _drop(work.dir, f"{TRIAL}/before")
-        _copy(_code(work), copy)
+        _copy(ctx, _code(work), copy)
     except (OSError, ValueError) as err:
         raise work_runs.NotNow(f"The code couldn't be copied for the throwaway version ({type(err).__name__}).") from err
-    env_file = form.prepare(trial, copy, form.chosen(work.dir))
+    env_file = form.prepare(trial, copy, form.of(work))
     deny = reads.run_deny(ctx, work.app, work.id, commands=True, folders=[copy])
     deny += [f"Read({name}/**)" for name in reads._forms(folder(work.dir))]
     return replace(ready, cwd=copy, workdir=copy, deny=deny, env_file=env_file,
@@ -383,7 +390,7 @@ def _prompt(ctx: Context, task: Task) -> str:
     group: briefs.Group = task.data["group"]
     eff = rules.effective(ctx, work.app, work.id)
     offline = replace(eff, values={**eff.values, "internet": "none", "sites": [], "tools": []})
-    build = "\n".join(filter(None, (form.rule(form.chosen(work.dir), "none", "."), work_runs.HIDDEN)))
+    build = "\n".join(filter(None, (form.rule(form.of(work), "none", "."), work_runs.HIDDEN)))
     return phases.render_prompt(
         ctx, "execute_trial.md", date=time.strftime("%Y-%m-%d", time.localtime(ctx.clock())),
         steps_label=briefs._label(group), step_lines="\n".join(f"- {s.n:02d} {s.text}" for s in group.steps),
@@ -397,22 +404,22 @@ def _files(ctx: Context, task: Task) -> list[str]:
 
 def _outcomes(ctx: Context, work: Work, code: Path, run: str, tests: Sequence[Mapping[str, Any]],
               bash: gates.Bash) -> dict[str, bool]:
-    """Whether each test passes, run by itself on the throwaway copy `code`."""
+    """Whether each test passes, run by itself on the throwaway copy `code`, which seems to be the real one in there: its
+    installed programs name that place."""
     for test in tests:
         source, spot = _safe(folder(work.dir), test["file"]), _safe(code, test["target"])
         if source is None or spot is None:
             raise _CantRun(f"`{test['target']}` can't be written")
         files.write_bytes(spot, files.read_bytes(source))
-    env = form.prepare(work.dir / TRIAL, code, form.chosen(work.dir))
+    env = form.prepare(work.dir / TRIAL, _code(work), form.of(work))
     out = {}
-    with stash.away(ctx, stash.new_name(ctx), work.app, work.id, [code]):       # no covered file beside a terminal
-        for test in tests:
-            ran = gates.run(ctx.config, code, run.replace("{files}", shlex.quote(test["target"])),
-                            seconds=gates.limit(ctx.config), env_file=env, bash=bash)
-            if ran.code is None or ran.code in (126, 127):
-                raise _CantRun(ran.why or "a program the test command needs isn't in Ubuntu")
-            got = gates.counts(ran.out)
-            out[test["file"]] = bool(ran.code == 0 and got and got.passed and not got.failed and not got.skipped)
+    for test in tests:
+        ran = gates.run(ctx.config, code, run.replace("{files}", shlex.quote(test["target"])),
+                        seconds=gates.limit(ctx.config), env_file=env, at=_code(work), bash=bash)
+        if ran.code is None or ran.code in (126, 127):
+            raise _CantRun(ran.why or "a program the test command needs isn't in Ubuntu")
+        got = gates.counts(ran.out)
+        out[test["file"]] = bool(ran.code == 0 and got and got.passed and not got.failed and not got.skipped)
     return out
 
 
@@ -424,7 +431,7 @@ def _tried(ctx: Context, work: Work, group: briefs.Group, bash: gates.Bash) -> l
     tests = [test for test in _tests(data) if test["step"] in steps and not _sealed(test)]
     _drop(work.dir, f"{TRIAL}/before")
     try:
-        _copy(_code(work), work.dir / TRIAL / "before")
+        _copy(ctx, _code(work), work.dir / TRIAL / "before", bash)
         before = _outcomes(ctx, work, work.dir / TRIAL / "before", data["run"], tests, bash)
     finally:
         _drop(work.dir, f"{TRIAL}/before")

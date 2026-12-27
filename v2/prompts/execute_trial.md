@@ -12,6 +12,8 @@ documentation.
   simplest way, and keep to every name, path and format it fixes.
 - Read and write in this folder only. A path in the brief that starts with `app\` or `repo\` means
   this folder. The other files it names (`PLAN.md`, `GUIDE.md`, the audits) aren't here.
+- Installed Python programs were copied along: start one by its module (`.venv/bin/python -m pytest`), since
+  `.venv/bin/pytest` still names the place it was copied from.
 {{rules}}
 - Write the tests the brief's "Tests" sections name, and make them pass. Reply with one sentence.
 

@@ -128,6 +128,19 @@ def unlink(path: StrPath) -> None:
             time.sleep(0.05)
 
 
+LINKS = (0xA000000C, 0xA0000003, 0xA000001D)        # Windows' marks: a symlink, a junction, a link made in Ubuntu
+
+
+def is_link(path: StrPath | os.DirEntry[str]) -> bool:
+    """A link of any kind. One that was made in Ubuntu (every Python environment has some) is a file, or a folder that
+    can't be opened, to `is_symlink` and `is_dir`. False for what isn't there."""
+    try:
+        seen = path.stat(follow_symlinks=False) if isinstance(path, os.DirEntry) else os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISLNK(seen.st_mode) or getattr(seen, "st_reparse_tag", 0) in LINKS
+
+
 def unstick(func: Callable[..., Any], name: str, _err: BaseException) -> None:
     """The `onexc` of `shutil.rmtree`: git's objects are read-only. And a link to a folder that was made in Ubuntu (every
     venv has one, `lib64`) looks like a folder that can't be opened: the link goes, never what it leads to."""

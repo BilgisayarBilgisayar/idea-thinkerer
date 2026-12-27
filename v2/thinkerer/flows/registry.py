@@ -56,7 +56,6 @@ NOT_FLOWS: Mapping[str, str] = {
     "rule_card": "a rule change to press Apply on",
     "rules": "what the runs may do; the other flows ask it",
     "starts": "whether an app starts and what it reaches; its gates ask it",
-    "stash": "what an app's rules cover is moved out of the way of a run with commands",
     "suggestions": "a list the other flows fill; shown on pages, never a stage",
     "work_runs": "what the parts of a build share; the flow is build's",
 }
@@ -209,12 +208,11 @@ def check(flows: Sequence[Flow], modules: Sequence[str], not_flows: Mapping[str,
 
 
 def hooks(found: Sequence[Flow] | None = None) -> trigger.Hooks:
-    """What the flows give a pass: the last look before every run (`reads.guard`), what is set up around it (covered files
-    moved away, then the emulator),
+    """What the flows give a pass: the last look before every run (`reads.guard`), what is set up around it (the emulator),
     every flow as a source of tasks, their section of STATUS.md, what waits for a notification, the upkeep (`upkeep`)
     and half-done approvals (`finish_approvals`) of the flows that have some, and who is being built (`active`) and the
     works' titles (`titles`) from the flow that knows them."""
-    from . import form, needs, reads, stash    # needs imports this module
+    from . import form, needs, reads           # needs imports this module
     given = list(flows() if found is None else found)
     upkeep = [fn for flow in given for fn in getattr(flow, "upkeep", ())]
     finishers = [fn for flow in given if (fn := getattr(flow, "finish_approvals", None)) is not None]
@@ -225,7 +223,7 @@ def hooks(found: Sequence[Flow] | None = None) -> trigger.Hooks:
         for fn in finishers:
             fn(ctx)
 
-    return trigger.Hooks(sources=given, upkeep=upkeep, env_checks=[reads.guard], around=[stash.around, form.emulator_for],
+    return trigger.Hooks(sources=given, upkeep=upkeep, env_checks=[reads.guard], around=[form.emulator_for],
                          status_sections=lambda ctx: needs.status_lines(ctx, given),
                          waiting=lambda ctx: needs.for_notify(ctx, given),
                          finish_approvals=finish if finishers else None, active=active, titles=titles)

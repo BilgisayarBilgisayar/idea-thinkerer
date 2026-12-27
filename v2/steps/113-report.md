@@ -20,6 +20,7 @@
 - A gate keeps the last 8,000 characters of the output, and names at most 30 findings.
 
 ## Doubts
+- **Changed on 2026-12-27 (fewer guards):** what looks private is noted and stops nothing; no finding for a link or a big file; a made-up address (`example.com`, `.test`) and a value that doesn't look random (`STORAGE_KEY = "my-app-settings-v1"`) don't count; a changed test or type-check setting passes when a new comment says why; a plan without a test command is noted; jest's and vitest's counts are read.
 - pytest and mypy aren't installed in this Ubuntu, and the box holds no home folder. A plan's `python3 -m mypy` without it ends with exit code 1, so the app "fails" where the environment is at fault (only 126 and 127 are "broken"). Steps 42, 43 and 45 should see to it that tools are in the app's own `.venv` or installed for the whole system.
 - Only the last 64 KB of output come back: a very long `go test -v` or cargo run would be counted low and fail as "fewer passed".
 - `dotnet test` on Microsoft.Testing.Platform may print another summary than the one read here (not known: take the safer reading, so it fails as "names no number of tests").

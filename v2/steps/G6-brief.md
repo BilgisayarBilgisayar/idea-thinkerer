@@ -320,6 +320,8 @@ The page's program is tried for real on Windows with Python against a small serv
 ---
 ## Step 114: No covered file beside a terminal (about 4%)
 
+**Built, and taken out again on 2026-12-27:** see its report. SPEC 13 says what holds now.
+
 Pins: **S033**. Module: `v2\thinkerer\flows\stash.py` (about 200 lines), small changes in `flows\needs.py` (`copy_data`), `flows\approval.py` (`_make`), `flows\registry.py` (`hooks`), `engine\status.py`. Read: SPEC 13 ("Runs") and 3.5 (`state\stash\`); `flows\reads.py` (`run_deny`, `_walk`, `guard`, `_owners`), `engine\patterns.py` (`data_patterns`,
 `is_data`), `flows\needs.py` (`CopyData`), `flows\approval.py` (`_make`, `_unpack`), `engine\trigger.py` (`Hooks.around`, upkeep), `store\files.py` (`rename`, `safe`).
 
@@ -778,32 +780,29 @@ places. **Left as it is:** cases that need a run that cheats on purpose, such as
 
 ## Notes for later briefs
 
-- **Step 45, safety:** `acceptance.activate` before the run, `gates.run_all` after it (it moves the covered files away itself: step 114); the run gets only its own work's folder; a shared start is dropped when the app became strict while it ran (`bases.step_base`). `agy_gate.py` counts a command by its name (G4's check, line 175 then): a build step of Gemini's needs that looked at again.
+- **Step 45, safety:** `acceptance.activate` before the run, `gates.run_all` after it; the run gets only its own work's folder; a shared start is dropped when the app became strict while it ran (`bases.step_base`). `agy_gate.py` counts a command by its name (G4's check, line 175 then): a build step of Gemini's needs that looked at again.
 - **Steps 45 and 46:** putting the code back after a failed try deletes only files that the run made (step 118, rule 4), never `git clean`.
-- **Step 45, from step 113's report:** each step that passed is committed (a gate file is compared with the first commit that holds it); nothing is committed after a finding "a link" (Windows' git can't add a link made in Ubuntu);
-  `gates.privacy` runs once more right before the commit, since the tests can write files after the scan; the tools of an app (pytest, mypy) are in its own `.venv` or installed for the whole system, since the box has no home folder.
-- **Step 45, from step 123's report:** a run on an existing Android or Windows project needs the build sites and settings of the forms its plan starts (`work_runs.setup` takes it for a page), else the gates' build, which is offline, finds nothing downloaded.
-  Whether a plan that a run wrote may open these sites is asked in the group check.
-- **Step 45, from step 114's report:** the commit of a step leaves out what the app's rules cover (a made-up `*.csv` that a build commits would stop every later run with commands: `stash.Tracked`); `gates.run_all` is called outside the journal's lock, which isn't re-entrant.
-  A strict app whose code folder holds data in an earlier commit gets no run with commands (the conductor's fix): it needs a way on, such as a code folder made anew from the files as they are.
-- **Step 88, from step 114's report:** a v1 work whose baseline holds covered files gets no run with commands either.
+- **Step 45, from step 113's report:** each step that passed is committed (a gate file is compared with the first commit that holds it); the tools of an app (pytest, mypy) are in its own `.venv` or installed for the whole system, since the box has no home folder.
+- **Step 45, safety (after the guards were trimmed, 2026-12-27):** on a strict app, a file that the app's rules cover and that the run made itself (a test's `sample.mat`) has to be in the step's commit, or deleted, also after a failed try:
+  `reads.guard` tells the user's data from a run's own by whether a commit since the baseline added it (`reads._made`), and an uncommitted one stops every later run on the app.
+- **The step that makes an app's copy (55):** the copy of a strict app is made without its data files and their history. A copy that still holds some gets no run (`reads.guard`), and `refresh_copy` in the item (step 40) only says that a new copy is owed; this step has to make it and clear the mark.
 - **Steps 50 and 51:** add their two sentences to `guide.waits`.
 - **Step 50, from step 43's report:** a change run that ends on a guide book that isn't approved either puts the text back or calls `guide.agreed`; else the guide counts as half-written and is written again.
 - **Step 45, from step 116:** the yes to a guide book with a "This needs your OK" line (the open internet, a site) doesn't change the app's rule, so such a build would run without it. What it does then is asked in the group check.
 - **Step 45, from step 117's report:** `acceptance.activate` before each try, and what it returns becomes a problem of the brief.
-- **Before step 45, from the conductor's look at step 117:** an app's `.venv` made in Ubuntu holds links (`python3` to `/usr/bin/python3`, `lib64` to `lib`), and `node_modules\.bin` does too. `reads.guard` refuses every build run of a strict app with them and every Gemini run of any app, and the throwaway copy leaves them out. What is asked in the group check decides it.
+- **Before step 45, from the conductor's look at step 117: closed on 2026-12-27.** The links of a `.venv` or `node_modules` stop no run any more, and the throwaway copy has them; tried in the real Ubuntu.
 - **Steps 119 and 121, from step 117's report:** `PROGRESS.md` is set back from BLOCKED before `acceptance.reopen`; a plan change sets aside the sealed tests and `.trial\`.
-- **Step 45, from step 118's report:** the put-back of a failed fix (`group_checks._snapshot`, `_changed`, `_put_back`, `_commit`) is what a failed step needs too: it goes into a module of its own then, not a second copy. A plan without a test command (a v1 plan) fails its gate every time. What a run lost to a power cut leaves uncommitted code behind that no later commit holds.
+- **Step 45, from step 118's report:** the put-back of a failed fix (`group_checks._snapshot`, `_changed`, `_put_back`, `_commit`) is what a failed step needs too: it goes into a module of its own then, not a second copy. A plan without a test command (a v1 plan) gets a noted gate and goes on. What a run lost to a power cut leaves uncommitted code behind that no later commit holds.
 - **Step 47, from step 118's report:** the check of the last group and of a Look group, and the owed checks of a one-group work.
 - **Step 45, from step 44's report:** `briefs.family` picks from the saved quota readings, so it can differ from the player the queue gave the group's first step a moment before: the setup follows it or refuses, and never runs on the other one. The step prompts get `plan.blocks_text`, and the setup `briefs.copy_blocks`.
 - **Steps 53 and 54, from step 44's report:** a Look group waits as `building` until `DESIGN.md` is there, so their parts stand before `brief_part`.
 - **Step 50, from step 116's report:** an answer to a point that waited isn't written into the guide book, which can be approved still saying "You weren't asked yet: ..."; a change run puts it in.
 - **Step 45:** the step prompts (`execute_step.md`, `step_read*.md`, `execute_base.md`) still say `lab\` where step 44 didn't change them.
 - **Steps 119 and 121:** BLOCKED "for the planner" (117, rule 7) against BLOCKED for the user; a plan change sets aside briefs, `family`, `recipe` and the sealed tests of its groups.
-- **Step 47:** `acceptance.promises_left`, `item.json`'s `unchecked`, `owed` and `gaps`, the first group's missing group check; the report names them at its top.
+- **Step 47:** the gates that only note something (what looks private in the added code; no test command), `acceptance.promises_left`, `item.json`'s `unchecked`, `owed` and `gaps`, the first group's missing group check; the report names them at its top.
 - **Step 48:** `guide.after_guide` and `may_write` for `MANUAL.html`.
 - **Step 53:** Look steps wait until its parts stand before `brief_part` in `PARTS`.
-- **Step 55:** the refresh of an app's copy never runs while files of that app are in `state\stash\`; what `approval._make` left out of a code folder isn't a deletion when the work goes back into the copy (it would delete the user's covered files — the exact set is `base_commit`'s files minus `baseline`'s files, so no private filename needs to sit in `item.json`).
+- **Step 55:** what `approval._make` left out of a code folder isn't a deletion when the work goes back into the copy (it would delete the user's covered files — the exact set is `base_commit`'s files minus `baseline`'s files, so no private filename needs to sit in `item.json`).
 - **Step 56, safety:** the same when the work goes into the user's folder: `left_out` files (`base_commit` minus `baseline`) are never taken for deleted ones. B058 (an app's own CLAUDE.md) is pinned there now.
 - **Step 61:** `estimate` and `stop_at` are in `item.json` from the approval of the guide on.
 - **Steps 81–82 (the phone block, already built):** `v2\blocks\phone-sync\prompt.md`'s first line (`# The phone-sync block`) is what the plan's prompt shows.

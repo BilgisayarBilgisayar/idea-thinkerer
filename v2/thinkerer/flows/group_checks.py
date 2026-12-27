@@ -19,12 +19,11 @@ from typing import TYPE_CHECKING, Any
 from ..config import Config
 from ..engine import phases, queue, quota, usage, wsl
 from ..engine.decide import Task
-from ..engine.patterns import data_patterns, is_data
 from ..engine.phases import RunResult, RunSetup, Settled
 from ..store import files, history, runs, timeline
 from ..store import work as work_store
 from ..store.work import Work
-from . import approval, briefs, checks, gates, guide, reads, work_runs
+from . import approval, briefs, checks, gates, guide, work_runs
 from .work_runs import Wait, rows, table
 
 if TYPE_CHECKING:
@@ -545,20 +544,6 @@ def owed_part(ctx: Context, cfg: Config, work: Work) -> Task | Wait | None:
 
 # ---- what a run is given ---------------------------------------------------------------------
 
-def _covered(ctx: Context, work: Work, code: Path) -> Callable[[str], bool]:
-    """Whether the app's rules keep a file of the code folder from being read, by its name; also one that is gone."""
-    try:
-        deny = reads.run_deny(ctx, work.app, work.id, commands=True, folders=[code])
-        patterns = [*data_patterns(deny, str(code)), *reads.data_rules(ctx, work.app)[1]]
-    except reads.RulesUnreadable as err:
-        raise work_runs.NotNow(work_runs.NO_RULES.format(app=work.app)) from err
-
-    def covered(name: str) -> bool:
-        parts = name.split("/")
-        return any(is_data("/".join(parts[:n]), patterns) for n in range(1, len(parts) + 1))
-    return covered
-
-
 def _diff(code: Path, since: str, names: Sequence[str]) -> list[tuple[bytes, list[str]]]:
     """The diff of `names` since `since` in two parts of at most `BUDGET`, each with what isn't in it."""
     parts: list[list[bytes]] = [[], []]
@@ -582,7 +567,7 @@ def _diff(code: Path, since: str, names: Sequence[str]) -> list[tuple[bytes, lis
 
 def _write_changes(ctx: Context, work: Work, code: Path, since: str, name: str, *, rest: bool = False) -> None:
     """`.check\\<name>`, and for the check `.check\\log.txt`: the commits and the diff since `since`, since a check has no
-    shell. What the app's rules cover is left out; what doesn't fit is named. `rest`: the part the first run didn't get."""
+    shell. What doesn't fit is named. `rest`: the part the first run didn't get."""
     folder = work.dir / ".check"
     if not (code / ".git").is_dir():
         files.write_text(folder / name, "The code folder has no history: read the files themselves.\n")
@@ -590,14 +575,9 @@ def _write_changes(ctx: Context, work: Work, code: Path, since: str, name: str, 
     log = history.output(code, "log", "--date=short", "--format=%h %ad %s",
                          "HEAD" if since == gates.EMPTY_TREE else f"{since}..HEAD")
     changed = _split(history.output(code, "diff", "--name-only", "-z", "--no-renames", since, "HEAD"))
-    covered = _covered(ctx, work, code)
-    shown = [n for n in changed if not covered(n)]
-    parts = _diff(code, since, shown)
+    parts = _diff(code, since, changed)
     text, left = parts[1] if rest and parts[1][0] else parts[0]
-    notes = [f"# Not in this file: {', '.join(left)}"] if left else []
-    if len(shown) < len(changed):
-        notes.append(f"# {len(changed) - len(shown)} changed files that the app's rules cover are left out.")
-    files.write_bytes(folder / name, text + "".join(f"{n}\n" for n in notes).encode())
+    files.write_bytes(folder / name, text + (f"# Not in this file: {', '.join(left)}\n" if left else "").encode())
     files.write_bytes(folder / "log.txt", log)
 
 
@@ -708,22 +688,20 @@ def _restore(code: Path, name: str, data: bytes | None) -> None:
 
 def _put_back(ctx: Context, work: Work, code: Path, before: _Before, run: str) -> None:
     """The code folder as the run found it. First the run's diff and the files it made go into `.tries\\`. Only what the
-    run changed or made is touched; what git ignores and wasn't there before (a cache, installed packages) stays, and so
-    does a new file that the app's rules cover: no copy of it is made, and it may be data you put there meanwhile."""
-    changed, covered = _changed(code, before), _covered(ctx, work, code)
+    run changed or made is touched; what git ignores and wasn't there before (a cache, installed packages) stays."""
+    changed = _changed(code, before)
     kept = work.dir / ".tries" / f"group_fix-{re.sub(r'[^A-Za-z0-9._-]', '_', run)}"
     patch = b"".join(history.output(code, "diff", "--no-renames", "--no-ext-diff", "--no-textconv", before.head, "--",
-                                    f":(literal){n}") for n in changed.tracked if not covered(n))
+                                    f":(literal){n}") for n in changed.tracked)
     files.write_bytes(kept / "changes.patch", patch)
     for name in [*changed.made, *changed.theirs]:
         path = code / name
-        if not covered(name) and not path.is_symlink() and path.is_file():
+        if not path.is_symlink() and path.is_file():
             (kept / "new" / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, kept / "new" / name)
     committed = set(_split(history.output(code, "ls-tree", "-r", "--name-only", "-z", before.head)))
     for name in changed.made:
-        if not covered(name):
-            _delete(code, name)
+        _delete(code, name)
     for name in changed.tracked:
         if name in before.saved:
             _restore(code, name, before.saved[name])
@@ -736,10 +714,9 @@ def _put_back(ctx: Context, work: Work, code: Path, before: _Before, run: str) -
 
 
 def _commit(ctx: Context, work: Work, code: Path, changed: _Changed, message: str) -> None:
-    """One commit of what the run changed and made: nothing that lay there before unknown to git, nothing covered."""
-    covered = _covered(ctx, work, code)
+    """One commit of what the run changed and made: nothing that lay there before unknown to git."""
     differs = set(_split(history.output(code, "diff", "--name-only", "-z", "--no-renames", "HEAD"))) | set(changed.made)
-    names = [n for n in dict.fromkeys([*changed.tracked, *changed.made]) if n in differs and not covered(n)]
+    names = [n for n in dict.fromkeys([*changed.tracked, *changed.made]) if n in differs]
     if not names:
         return
     listed = work.dir / ".check" / "commit"
@@ -777,15 +754,13 @@ def _fix_setup(ctx: Context, task: Task) -> RunSetup:
 
 
 def _gate(ctx: Context, work: Work, bash: Callable[..., Any]) -> tuple[str, int | None]:
-    """(why the gates and the privacy look don't let the fix be committed, else ""; the tests that passed)."""
+    """(why the gates don't let the fix be committed, else ""; the tests that passed)."""
     passed = work.item.get("passed")
     verdict = gates.run_all(ctx, work, before=passed if type(passed) is int else None, bash=bash)
     if not verdict.ok:
         gate = next(g for g in verdict.gates if g.state in ("failed", "broken"))
         return f"{gate.name}: {gate.why}", None
-    # the tests may have written since the scan (step 113's report)
-    found = gates.privacy(ctx, _code(work), gates.since_of(work.item))
-    return (f"{found.name}: {found.why}", None) if found.state == "failed" else ("", verdict.passed)
+    return "", verdict.passed
 
 
 # ---- after a run -----------------------------------------------------------------------------

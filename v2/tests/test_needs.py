@@ -130,8 +130,8 @@ class ProblemTests(Ctx):
         self.assertEqual(len(got), 2)
         self.assertEqual(got[1].stage.ask,
                          "No run starts on `copies\\srcproj`: it holds files that srcproj's rules mark as data "
-                         "(local_paths.m, raw_data/r.txt). Take them out of the project's git history, or out of its "
-                         "rules if they aren't data; then the app makes a fresh copy.")
+                         "(local_paths.m, raw_data/r.txt). Move them out of there, or take them out of the rules if "
+                         "they aren't data.")
         self.assertEqual(needs.waiting(self.ctx, [problems(copy_data=lambda c: [])]), [])
 
     def test_guesses_that_failed_are_not_listed(self):

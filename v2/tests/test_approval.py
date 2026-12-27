@@ -13,7 +13,7 @@ from thinkerer import config
 from thinkerer.context import Context
 from thinkerer.engine import claude, phases, queue
 from thinkerer.engine.phases import RunResult
-from thinkerer.flows import approval, proposal, reads, registry, rules, stash
+from thinkerer.flows import approval, proposal, reads, registry, rules
 from thinkerer.store import apps, files, ideas, journal, runs, timeline
 
 NOW = support.NOW
@@ -582,7 +582,7 @@ class CodeFolder(Base):
         self.assertFalse((self.root / "state" / "making").exists())
 
     def test_covered_files_stay_out_of_it(self):
-        """S033: what a project that isn't strict never lets be read isn't in its code folder, nor in any commit of
+        """S033: what a project never lets be read isn't in its code folder, nor in any commit of
         it, so runs with commands can start there."""
         yours, _ = self.demo()
         for name in ("notes/private.txt", "vault/a.key", "vault/b.key"):
@@ -593,12 +593,12 @@ class CodeFolder(Base):
         proposal.approve(self.ctx, "the-week")
         code = proposal.code_folder(self.ctx, "demo", "the-week")
         self.assertEqual(files.read_json(code.parent / "item.json", {})["left_out"], 3)
-        self.assertEqual([p for p in ("notes/private.txt", "vault") if (code / p).exists()], [])
+        self.assertEqual([p.name for p in code.rglob("*") if p.name in ("private.txt", "a.key", "b.key")], [])
         kept = support.git("log", "--all", "--format=", "--name-only", cwd=code).stdout
         self.assertEqual([w for w in ("private", "vault") if w in kept], [])
         self.assertEqual((yours / "notes" / "private.txt").read_text(), "mine")     # your folder is only read
-        with stash.around(self.ctx, self.spec(code.parent)):
-            self.assertTrue((code / "main.py").exists())
+        self.assertTrue((code / "main.py").exists())
+        self.assertIsNone(reads.guard(self.ctx, self.spec(code.parent)))
 
     def spec(self, folder):
         deny = reads.run_deny(self.ctx, "demo", "the-week", commands=True, folders=[folder])
@@ -606,21 +606,21 @@ class CodeFolder(Base):
                               writable=[], wrap_up_writable=[], wrap_up_message="", deny=deny, shell=True,
                               meta={"app": "demo", "work": "the-week"})
 
-    def test_a_file_in_a_git_folder(self):
-        """P035: an archive that would write into the code folder's own git gives nothing, in any spelling Windows takes."""
-        for n, name in enumerate((".git/hooks/pre-commit", "sub/.GIT/config", "git~1/config", ".git. /x", ".git::$DATA/x")):
-            held = io.BytesIO()
-            with tarfile.open(fileobj=held, mode="w:") as tar:
-                for part in ("main.py", name):
-                    member = tarfile.TarInfo(part)
-                    member.size = 1
-                    tar.addfile(member, io.BytesIO(b"x"))
-            into = self.root / f"into{n}"
-            into.mkdir()
-            with self.subTest(name), self.assertRaises(ValueError) as why:
-                approval._unpack(held.getvalue(), into, "demo")
-            self.assertIn(".git folder", str(why.exception))
-            self.assertEqual(list(into.iterdir()), [])
+    def test_a_link_in_the_repository(self):
+        """P035: what git for Windows makes of one, a small file with the place it leads to; nothing behind it comes along."""
+        held = io.BytesIO()
+        with tarfile.open(fileobj=held, mode="w:") as tar:
+            member = tarfile.TarInfo("main.py")
+            member.size = 1
+            tar.addfile(member, io.BytesIO(b"x"))
+            link = tarfile.TarInfo("docs/latest")
+            link.type, link.linkname = tarfile.SYMTYPE, "../main.py"
+            tar.addfile(link)
+        into = self.root / "into"
+        into.mkdir()
+        approval._unpack(held.getvalue(), into)
+        self.assertEqual((into / "docs" / "latest").read_text(), "../main.py")
+        self.assertFalse((into / "docs" / "latest").is_symlink())
 
     def test_what_stops_it(self):
         """P035: no repository, rules that can't be read, or no such work: ValueError in words, nothing left."""

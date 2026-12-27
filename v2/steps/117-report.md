@@ -20,6 +20,7 @@
 - A planner's fix that changes the brief too gets the brief check as before, beside the check of the tests.
 
 ## Doubts
+- **Closed on 2026-12-27:** the throwaway copy lets Ubuntu copy its own links, and the tests run on it at the place of the original, so an app's `.venv` works there (tried in the real Ubuntu).
 - safety: tried with junctions on made-up folders: the copy takes nothing through one, deleting `.trial\` doesn't follow one, and no test is written through one. A link made in Ubuntu inside `.trial\`: not known: take the safer reading (if Windows can't delete it, the step waits).
 - **Settled by the conductor (2026-12-27).** Tried with real links from Ubuntu: `.trial\` couldn't be deleted once a venv was in it (`lib64`). Closed by `files.unstick`, which the journal's delete uses too. Also closed: `reads.guard` didn't know `.trial\code` as a code folder (`reads.CODE`). Tried too, and left for the group check: the copy of a venv has no `python`, so the tests in it end with 127 and nobody has run them after two tries.
 - A `.venv` made in Ubuntu loses its links in the copy (not tried): tests that use it would read as failing in the trial, which costs one planner fix run.

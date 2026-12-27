@@ -28,10 +28,10 @@ from ..engine.patterns import data_patterns as data_patterns, is_data as is_data
 from ..store import apps, files, runs
 from ..store import work as work_store
 # what was here until step 39, offered as before
-from .reads import (FEW_LINKS as FEW_LINKS, FEW_RULES as FEW_RULES, PRIVACY, PUBLISH_DENY as PUBLISH_DENY,
+from .reads import (PRIVACY, PUBLISH_DENY as PUBLISH_DENY,
                     RULES_FILE as RULES_FILE, RulesUnreadable as RulesUnreadable, WorkRules as WorkRules, _app_rules,
                     _lock, _own_rules, _section, _texts, anchored as anchored, data_rules as data_rules,
-                    folded as folded, has_commands, holds_data as holds_data, pattern_rules as pattern_rules,
+                    data_files as data_files, folded as folded, holds_data as holds_data, pattern_rules as pattern_rules,
                     project_deny as project_deny, reply_reads as reply_reads, said_in as said_in,
                     start_strict as start_strict, strict_app as strict_app, unreadable as unreadable,
                     work_rules as work_rules)
@@ -494,27 +494,6 @@ def network(eff: Effective, extra: Sequence[str] = ()) -> dict[str, Any]:
     for t in v["tools"]:
         hosts += TOOLS[t]["sites"]
     return {"allowedDomains": sorted(set(hosts)), "strictAllowlist": True}
-
-
-def beyond(ctx: Context, spec: RunSpec, app: str, work: str | None) -> str | None:
-    """Why a finished spec asks for more than the rules of the app (and this work) give now, or None: they may have become
-    stricter since it was built. Its commands, and the sites a run can reach: one with commands, or one of the other
-    families, whose own page tool goes by the same list. RulesUnreadable when the rules can't be known."""
-    # the git and status commands of an audit, each a fixed text of ours, are no commands of the app's
-    audit = bool(spec.shell_allow) and not spec.shell and not spec.ubuntu \
-        and all(rule in phases.AUDIT_SHELL_ALLOW for rule in spec.shell_allow)
-    commands = has_commands(spec)
-    sites = spec.network.get("allowedDomains") or []
-    asked = set(sites) - {"localhost"} if commands or spec.meta.get("player") != "claude" else set()
-    if not asked and (audit or not commands):
-        return None
-    eff = _find(ctx, app, work, deny=False).eff
-    if commands and not audit and not eff.values["commands"]:
-        return f"The rules of {app} no longer let a run use commands."
-    allowed = network(eff, BUILD_HOSTS)["allowedDomains"]
-    if asked and "*" not in allowed and asked - set(allowed):
-        return f"The rules of {app} no longer let a run reach every site this one asks for."
-    return None
 
 
 def deny_rules(eff: Effective, commands: bool = False) -> list[str]:

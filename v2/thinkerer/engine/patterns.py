@@ -16,6 +16,11 @@ import re
 from collections.abc import Iterator, Sequence
 from pathlib import Path
 
+# Installed packages and caches: the app's own runs fetched or made them, so nothing of the user's is in there. They are
+# full of links and of files with any name (scipy brings `.mat` files), so no look at a run's folder goes into them.
+PACKAGES = (".venv", "venv", "node_modules", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox",
+            "htmlcov", ".build-cache", ".gradle", ".kotlin")
+
 MOST = 100                    # a rule that spells out more paths than this counts for its whole folder
 NOTHING = "(?!)"              # the expression no path matches
 ONE_FOLDER = re.compile(r"[^/]+/\*\*")

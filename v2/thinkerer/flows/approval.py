@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..engine import phases
+from ..engine.patterns import PACKAGES
 from ..store import apps, attachments, files, history, ideas, journal, timeline
 from ..store import work as work_store
 from . import pictures, rules
@@ -57,8 +58,7 @@ MAKING = "making"                              # state\making\: a code folder un
 GIT_TIMEOUT = 600.0
 # Installed packages and caches, never part of a work's history (v1's lab.PACKAGE_EXCLUDES, with buildenv.CACHE). What
 # the project itself tracks is in the baseline all the same.
-PACKAGE_EXCLUDES = (".venv/", "venv/", "node_modules/", "__pycache__/", "*.pyc", ".pytest_cache/", ".mypy_cache/",
-                    ".ruff_cache/", ".tox/", ".coverage", "htmlcov/", ".build-cache/", ".gradle/", ".kotlin/")
+PACKAGE_EXCLUDES = (*(f"{name}/" for name in PACKAGES), "*.pyc", ".coverage")
 EXCLUDE_MARK = "# idea thinkerer: installed packages and caches"
 
 
@@ -773,12 +773,12 @@ def _rmtree(path: Path) -> None:
         shutil.rmtree(path, onexc=files.unstick)
 
 
-def _source(ctx: Context, app: str) -> tuple[Path, bool, list[str]]:
-    """(the repository an app's code is taken from, whether the app is strict, its data patterns)."""
+def _source(ctx: Context, app: str) -> tuple[Path, list[str]]:
+    """(the repository an app's code is taken from, the patterns of what its rules cover)."""
     if problem := apps.projects_problem(ctx):
         raise ValueError(f"The code folder of {app} wasn't made: {problem}")
     try:
-        strict, patterns = rules.data_rules(ctx, app)
+        patterns = rules.data_rules(ctx, app)[1]
     except rules.RulesUnreadable as err:
         raise ValueError(f"The rules of {app} can't all be read, so its code folder wasn't made.") from err
     source = ctx.copies / app
@@ -790,39 +790,26 @@ def _source(ctx: Context, app: str) -> tuple[Path, bool, list[str]]:
         source = Path(found.folder)
     if not (source / ".git").exists():
         raise ValueError(f"The code of {app} isn't in a git repository, so its code folder wasn't made.")
-    return source, strict, patterns
+    return source, patterns
 
 
-def _unpack(archive: bytes, into: Path, app: str) -> None:
-    """`git archive`'s tar into `into`. A link refuses all of it, before anything is unpacked: `filter="data"` lets one
-    that stays inside through, and on Windows it becomes a second copy of the file under a name no rule knows."""
+def _unpack(archive: bytes, into: Path) -> None:
+    """`git archive`'s tar into `into`. A link becomes what git for Windows makes of one, and so what the user's own folder
+    has: a small file with the place it leads to."""
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as tar:
         members = tar.getmembers()
-        if any(m.issym() or m.islnk() for m in members):
-            raise ValueError(f"The repository of {app} holds a link, so no code folder was made.")
-        if any(part.split(":")[0].rstrip(" .").casefold() in (".git", "git~1")
-               for m in members for part in m.name.split("/")):
-            raise ValueError(f"The repository of {app} holds a file in a .git folder, so no code folder was made.")
-        tar.extractall(into, filter="data")
+        tar.extractall(into, [m for m in members if not m.issym()], filter="data")
+        for link in (m for m in members if m.issym()):
+            files.write_bytes(files.safe(into, link.name), link.linkname.encode("utf-8", "surrogateescape"))
 
 
-def _leave_out(ctx: Context, app: str, work: str, temp: Path) -> int:
-    """S033: take what the rules cover out of a code folder that was just unpacked, before its first commit, so that git
-    never keeps it there and runs with commands can start (`stash`). How many files; ValueError when it can't be told."""
-    from . import stash
-    try:
-        found = stash.covered(ctx, app, work, [temp])
-    except phases.CantStart as err:
-        raise ValueError(f"The code folder of {app} wasn't made: {err}.") from err
-    count = 0
-    for path in found:
-        if path.is_dir():
-            count += len(_inside(path)[0])
-            _rmtree(path)
-        else:
-            count += 1
-            files.unlink(path)
-    return count
+def _leave_out(temp: Path, patterns: Sequence[str]) -> int:
+    """S033: take what the app's rules cover out of a code folder that was just unpacked, before its first commit, so that
+    neither a run nor its git ever has it there. How many files."""
+    found = list(rules.data_files(temp, patterns))
+    for name in found:
+        files.unlink(temp / name)
+    return len(found)
 
 
 def _make(ctx: Context, app: str, work: str, kind: Any, temp: Path, target: Path) -> None:
@@ -831,13 +818,11 @@ def _make(ctx: Context, app: str, work: str, kind: Any, temp: Path, target: Path
     message = "baseline: new app"
     temp.mkdir(parents=True)
     if kind == "repo":
-        source, strict, patterns = _source(ctx, app)
+        source, patterns = _source(ctx, app)
         base = history.output(source, "rev-parse", "HEAD").decode().strip()
-        _unpack(history.output(source, "archive", "--format=tar", base, timeout=GIT_TIMEOUT), temp, app)  # P035
-        if strict and rules.holds_data(temp, patterns):
-            raise ValueError(f"{app} is strict and its repository holds data files, so no code folder was made.")
+        _unpack(history.output(source, "archive", "--format=tar", base, timeout=GIT_TIMEOUT), temp)       # P035
         changes = {"base_commit": base, "project_path": str(source)}
-        if not strict and (left := _leave_out(ctx, app, work, temp)):
+        if left := _leave_out(temp, patterns):
             changes["left_out"] = left
         message = f"baseline: {app} @ {base[:10]}"
     history.output(temp, "init", "-q")
@@ -852,7 +837,7 @@ def _make(ctx: Context, app: str, work: str, kind: Any, temp: Path, target: Path
 
 def code_folder(ctx: Context, app: str, work: str) -> Path:
     """P035: the work's `app\\` (empty) or `repo\\` (the tracked files of the app's copy, else of its folder, which is
-    only read), less what the rules of a project that isn't strict cover, with a git of its own and a baseline commit; made
+    only read), less what the app's rules cover, with a git of its own and a baseline commit; made
     when it isn't there, and the end of that takes the journal's lock, so the caller doesn't hold it. ValueError, in words
     that name the app and no file, when it can't be made."""
     try:

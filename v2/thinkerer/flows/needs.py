@@ -2,9 +2,8 @@
 which makes the PC's and the app's own problems into stages. Model: v1's `webui.needs_list` and
 `idle_runner.status_problems`.
 
-Nothing here writes, and nothing starts Ubuntu or any other process: a problem that has gone is no stage any more, so it
-leaves the list by itself. The one exception is the upkeep, which moves back what a killed pass left out of a run's folder
-(`flows\\stash.py`).
+Nothing here writes, and nothing starts Ubuntu: a problem that has gone is no stage any more, so it leaves the list by
+itself.
 """
 from __future__ import annotations
 
@@ -16,8 +15,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..engine import activity, notify, status, wsl
-from ..store import apps, runs, state
-from . import registry, rules
+from ..store import apps, ideas, runs, state
+from ..store import work as work_store
+from . import reads, registry, rules
 from .registry import Stage, StageKind, Thing
 
 if TYPE_CHECKING:
@@ -50,22 +50,31 @@ STAGES: Mapping[str, StageKind] = {
     "no_claude": StageKind("user", "{text}", "/activity"),
     "start_failed": StageKind("user", "The last run failed to start: {stop}", "/activity"),
     "data_in_copy": StageKind("user", "No run starts on `{where}`: it holds files that {app}'s rules mark as data "
-                              "({files}). Take them out of the project's git history, or out of its rules if they "
-                              "aren't data; then the app makes a fresh copy.", "/app/{app}?tab=about"),
+                              "({files}). Move them out of there, or take them out of the rules if they aren't data.",
+                              "/app/{app}?tab=about"),
     "failed_twice": StageKind("user", "{said} skipped until someone looks at it (logs in `logs\\`).", "/activity"),
 }
 
 
-def _copy_data(ctx: Context) -> Iterable[CopyData]:          # S033, N008
-    from . import stash                                     # it imports this module's CopyData
-    return stash.copy_data(ctx)
-
-
-def put_back_stash(ctx: Context) -> None:
-    """Upkeep: the files a killed pass left out of a run's folder go back (`stash.put_back`)."""
-    from . import stash
-    for line in stash.put_back(ctx):
-        ctx.log.warning("%s", line)
+def _copy_data(ctx: Context) -> Iterable[CopyData]:
+    """S033, N008: the data files, by name, in the folder of each strict app's approved work that isn't done, and in the
+    app's copy. No run starts on those (`reads.guard`)."""
+    said = {(p.app, p.stem): p.status for p in ideas.load_proposals(ctx)}
+    found: dict[str, CopyData] = {}
+    for work in work_store.all_work(ctx):
+        if said.get((work.app, work.id)) != "APPROVED" or (work.progress and work.progress.state == "DONE"):
+            continue
+        for folder, where in ((work.dir, f"projects\\{work.app}\\work\\{work.id}"),
+                              (ctx.copies / work.app, f"copies\\{work.app}")):
+            if where in found or not folder.is_dir():
+                continue
+            try:
+                names = reads.data_in(ctx, work.app, folder)        # [] for an app that isn't strict
+            except (reads.RulesUnreadable, apps.AppError, OSError):
+                continue                                            # Needs you says that itself
+            if names:
+                found[where] = CopyData(work.app, where, tuple(names))
+    return list(found.values())
 
 
 @dataclass(frozen=True)
@@ -77,7 +86,7 @@ class Need:
 
 
 @dataclass(frozen=True)
-class CopyData:                   # N008: a strict app's copy that holds data files
+class CopyData:                   # N008: a strict app's folder that holds data files
     app: str
     where: str                    # the copy, as the user knows it ("copies\\demo")
     files: tuple[str, ...]
@@ -107,7 +116,6 @@ class Problems:
     find_claude: Callable[[], Path | None] = activity.find_claude
     heartbeat: Callable[[Context], str | None] = activity.heartbeat_problem
     copy_data: Callable[[Context], Iterable[CopyData]] = _copy_data
-    upkeep: Sequence[Callable[[Context], None]] = (put_back_stash,)
 
     def things(self, ctx: Context) -> Iterable[Thing]:
         found: dict[str, _Problem] = {}
@@ -116,7 +124,6 @@ class Problems:
                 **values: str) -> None:
             found[key] = _Problem(key, title, app, private=False, name=name, since=since, values=values)     # see NOTICES
 
-        from . import stash
         if broken_toml := apps.projects_problem(ctx):
             add(BROKEN_TOML, "alert", "Alert", text=f"{broken_toml} {WAITS_FOR_TOML}")
         else:
@@ -141,8 +148,6 @@ class Problems:
             stop = last.get("stop")
             if isinstance(stop, str) and stop.startswith("error"):
                 add("start_failed", "start_failed", "The last run", _since(last.get("ended")), stop=stop)
-        for name, text in stash.alerts(ctx):
-            add(f"stash-{name}", "alert", "Alert", text=text)
         for copy in self.copy_data(ctx):                                                       # N008
             files = ", ".join(copy.files[:SHOWN_FILES])
             if len(copy.files) > SHOWN_FILES:
@@ -207,7 +212,7 @@ def status_lines(ctx: Context, flows: Sequence[registry.Flow] | None = None) -> 
     """STATUS.md's section for what waits, or []. The problems of the flow "needs" are left out, since
     `status.problems` lists them already; a broken flow, a broken projects.toml, rules that can't be read, data in a
     strict app's copy and files that couldn't go back are not among those, so they stay."""
-    own = ("needs:broken-", f"needs:{BROKEN_TOML}:", f"needs:{BROKEN_RULES}-", "needs:data-", "needs:stash-")
+    own = ("needs:broken-", f"needs:{BROKEN_TOML}:", f"needs:{BROKEN_RULES}-", "needs:data-")
     lines = ["- " + re.sub(r"\s+", " ", n.stage.ask or "").strip() for n in waiting(ctx, flows)
              if n.flow != "needs" or n.key.startswith(own)]
     return ["## Waiting for you\n\n" + "\n".join(lines)] if lines else []
