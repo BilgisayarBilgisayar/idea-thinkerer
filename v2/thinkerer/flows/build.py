@@ -14,7 +14,7 @@ from ..engine import queue
 from ..engine.decide import Task
 from ..store import apps, files, ideas
 from ..store import work as work_store
-from . import checks, plan, registry, work_runs
+from . import checks, guide, plan, registry, work_runs
 from .registry import Stage, StageKind, Thing
 from .work_runs import Build, Part, Wait
 
@@ -38,7 +38,8 @@ SAME_ID = "another app has a work with the same name"
 NO_ITEM = "its item.json can't be read"
 
 # The parts of a build, in its order; each step of G6 writes its own in.
-PARTS: list[Part] = [plan.form_part, plan.plan_part, checks.plan_check_part, checks.questions_part]
+PARTS: list[Part] = [plan.form_part, plan.plan_part, checks.plan_check_part, checks.questions_part,
+                     guide.guide_part]
 
 
 @dataclass(frozen=True)

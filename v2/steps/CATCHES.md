@@ -286,6 +286,8 @@ The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
 | 2026-12-27 | 114 | After a kill the oldest stash went back first, so of two files with one name the older one got the place (nothing lost, but swapped) | Claude (Sonnet) | builder (reading its own code) | a fix and a test |
 | 2026-12-27 | 125 (brief) | Safety: with `[ubuntu] build_steps` off a build run with commands would have had a shell on Windows, outside any sandbox | Claude (Opus, planner) | builder (safety doubt) | commands only when the run is in Ubuntu, and a test |
 | 2026-12-27 | 42 (brief) | The brief said the plan's prompt gets no rules from `values`; followed to the letter, the user's rules for the app would have been left out of the plan | Claude (Opus, planner) | builder | the rules stay in, and a test |
+| 2026-12-27 | 43 (brief) | A guide book that a run was still writing (it saves as it goes) would have waited for the user's yes: the brief only thought of a power cut | Claude (Opus, planner) | builder | only a text that a finished run recorded can be approved, and tests |
+| 2026-12-27 | 43 (brief) | With a yes to Gemini's checks the skipped plan check was to be taken off the list, which would have planned a check right after the approval and rewritten the approved plan | Claude (Opus, planner) | builder | it becomes "owed" in both places, and a test |
 
 ## Summary so far (2026-12-19)
 

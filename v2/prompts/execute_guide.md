@@ -1,7 +1,7 @@
 # Task: write the guide book for an approved proposal
 
-Today is {{date}}. You are in `lab\{{slug}}\`, the sandbox for this approved proposal. The work is
-in `{{workdir}}\`{{workdir_note}}.
+Today is {{date}}. You are in the folder of this approved proposal. The work is in
+`{{workdir}}\`{{workdir_note}}.
 {{attachments}}
 Write `GUIDE.md`: the user's guide to the finished product, from their side. The user reads it
 before anything more is built and approves it{{with_map}}, so that they know exactly what they
@@ -9,10 +9,11 @@ will get when the last step is done. It is the agreement between the user and th
 want something changed later, they say so in the conversation or on the map, and the run that
 answers them changes this guide with the plan.
 
-1. Read `PROPOSAL.md` (the user's lines under "Your notes" override the rest), {{read_map}}`PLAN.md`
-   and the step list in `PROGRESS.md`. {{built_note}}Don't read the code unless a report leaves
-   something the guide must state unclear.
-{{guide_draft}}
+1. Read `PROPOSAL.md` (the user's lines under "Your notes" override the rest), {{read_map}}`PLAN.md`,
+   and the step list in `PROGRESS.md` with its "Notes for the next run": they hold the user's answers
+   to a check's questions, which the guide follows. {{built_note}}Don't read the code unless a report
+   leaves something the guide must state unclear.
+{{guide_draft}}{{blocks}}
 2. Describe only what the proposal and the plan say will exist. Don't invent features. Where they
    are silent or vague about something the user will meet (for example how a choice is made, what
    a screen shows, what happens on an error), don't guess: list it under "Open questions for you".
@@ -62,8 +63,7 @@ in the conversation.
 5. This guide settles what the product does. How it looks comes last: once every function is built
    and the user has tried the app, they pick one of three looks, and the Look steps style it. So
    don't write about colours or styling, and don't design anything.
-6. Write `GUIDE.md` early and improve it, saving as you go. Change no other file but the manual
-   below.
+6. Write `GUIDE.md` early and improve it, saving as you go. Change no other file.
 7. Reply with one sentence.
 {{manual_part}}
 {{rules}}

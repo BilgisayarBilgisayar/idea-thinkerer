@@ -788,6 +788,7 @@ places. **Left as it is:** cases that need a run that cheats on purpose, such as
   A strict app whose code folder holds data in an earlier commit gets no run with commands (the conductor's fix): it needs a way on, such as a code folder made anew from the files as they are.
 - **Step 88, from step 114's report:** a v1 work whose baseline holds covered files gets no run with commands either.
 - **Steps 50 and 51:** add their two sentences to `guide.waits`.
+- **Step 50, from step 43's report:** a change run that ends on a guide book that isn't approved either puts the text back or calls `guide.agreed`; else the guide counts as half-written and is written again.
 - **Step 45:** the step prompts (`execute_step.md`, `step_read*.md`, `execute_base.md`) still say `lab\` where step 44 didn't change them.
 - **Steps 119 and 121:** BLOCKED "for the planner" (117, rule 7) against BLOCKED for the user; a plan change sets aside briefs, `family`, `recipe` and the sealed tests of its groups.
 - **Step 47:** `acceptance.promises_left`, `item.json`'s `unchecked`, `owed` and `gaps`, the first group's missing group check; the report names them at its top.
