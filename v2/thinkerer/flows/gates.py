@@ -608,10 +608,11 @@ def run_all(ctx: Context, work: work_store.Work, *, before: int | None, removed:
             gates.append(gate)
             if gate.state != "broken":
                 gates.append(checker(facts, in_box(facts.checker) if facts.checker else None))
-            # step 117 adds `acceptance.gate` here, imported in this function, given (ctx, work, facts, in_box) and not run
-            # after a broken gate
             if not Verdict(tuple(gates)).broken:
-                from . import starts                                # it uses this module
+                from . import acceptance, starts                    # they use this module
+                if tried := acceptance.gate(ctx, work, facts, in_box):
+                    gates.append(tried)
+            if not Verdict(tuple(gates)).broken:
                 gates += starts.start_gates(ctx, work, facts, in_box, env_file=env, bash=bash)
     except phases.CantStart as err:
         gates.append(Gate("the environment", "broken", str(err)))

@@ -8,13 +8,13 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..config import Config
-from ..engine import phases, queue
+from ..engine import phases, queue, wsl
 from ..engine.decide import Task
 from ..engine.phases import RunResult, RunSetup, Settled
 from ..store import files, history, journal, runs, timeline
@@ -287,25 +287,31 @@ def plan_check_part(ctx: Context, cfg: Config, work: Work) -> Task | Wait | None
 
 
 def brief_check_part(ctx: Context, cfg: Config, work: Work) -> Task | Wait | None:
-    """A brief is checked before its steps are built (step 44 puts this in the build's parts)."""
+    """A brief is checked before its steps are built; so are the tests of a step that a builder called wrong, after the
+    planner's fix (`acceptance-NN`, a check of that brief that may write those tests alone)."""
     briefs = work_store.briefs_written(work.dir)
     for key in due(work):
-        if not key.startswith("brief-"):
+        kind, _, number = key.partition("-")
+        if kind not in ("brief", "acceptance"):
             continue
-        step = int(key.removeprefix("brief-"))
+        step, reopened = int(number), kind == "acceptance"
         name = briefs.get(step)
         if name and not work_runs.used_up(ctx, cfg, work, "brief_check", step):
-            return work_runs.task(ctx, cfg, work_runs.build_of(ctx, work), "brief_check",
-                                  f"check the brief of step {step:02d}", step=step, brief=name)
+            label = f"check the {'changed tests' if reopened else 'brief'} of step {step:02d}"
+            return work_runs.task(ctx, cfg, work_runs.build_of(ctx, work), "brief_check", label, step=step, brief=name,
+                                  **({"reopened": True} if reopened else {}))
     return None
 
 
 # ---- the runs ----------------------------------------------------------------------------------------------------
 
 def _names(task: Task) -> tuple[str, ...]:
-    """The files the check may write, below the work's folder."""
+    """The files the check may write, below the work's folder; the first is the one it signs. A check of taken-back
+    tests signs a note of its own beside them and doesn't write the brief."""
     if task.phase == "plan_check":
         return (plan.PLAN, work_store.PROGRESS)
+    if task.data.get("reopened"):
+        return (f"{phases.ACCEPTANCE}/{task.step:02d}-check.md", *task.data["tests"])
     return (f"steps/{task.data.get('brief')}",)
 
 
@@ -319,15 +325,34 @@ def _text(data: bytes | None) -> str:
 
 def _files(ctx: Context, task: Task) -> list[str]:
     folder = work_store.work_dir(ctx, task.app or "", task.work or "")
-    return [str(folder / name) for name in _names(task)]
+    names = [*_names(task)]
+    if task.data["acceptance"] and not task.data.get("reopened"):
+        names.append(f"{phases.ACCEPTANCE}/*")
+    return [str(folder / name) for name in names]
 
 
 def _setup(ctx: Context, task: Task) -> RunSetup:
+    from . import acceptance                                     # it uses this module
     work = work_runs.now(ctx, task)
+    # a brief with tests: the check may change them too (empty for a plan, and for a brief without any)
+    tests = acceptance.snapshot(work.dir) if task.phase == "brief_check" else {}
+    task.data["acceptance"] = tests
+    if task.data.get("reopened"):
+        task.data["tests"] = acceptance.of_step(work.dir, task.step)
     task.data["before"] = {name: _bytes(work.dir / name) for name in _names(task)}
     if task.phase == "plan_check":
         task.data["problems"] = plan.problems(ctx, work)
-    return replace(work_runs.setup(ctx, task), wrap_up_message=WRAP_UP)
+    elif tests:
+        task.data["problems"] = _test_problems(ctx, work)
+    ready = work_runs.setup(ctx, task, may_write=(phases.ACCEPTANCE,) if tests else ())
+    return replace(ready, wrap_up_message=WRAP_UP)
+
+
+def _test_problems(ctx: Context, work: Work) -> list[str]:
+    """What the acceptance tests of the group that is next lack."""
+    from . import acceptance, briefs
+    group = briefs.next_group(work)
+    return [] if group is None else acceptance.problems(ctx, work, group)
 
 
 def _prompt(ctx: Context, task: Task) -> str:
@@ -355,11 +380,21 @@ def _prompt(ctx: Context, task: Task) -> str:
                        f"one, then `PLAN.md` and `PROGRESS.md`{code}"),
             problems=PLAN_FORM + ("\n" + said if task.data.get("problems") else ""))
     else:
+        from . import acceptance
         brief = f"steps\\{task.data.get('brief')}"
+        extra = EXTRA_BRIEF
+        if task.data["acceptance"]:
+            note = acceptance.check_note(ctx, work, task.step, bool(task.data.get("reopened")))
+            extra += "\n   " + note
         values.update(
-            what="brief", file=brief, also="", extra_checks=EXTRA_BRIEF, problems="",
+            what="brief", file=brief, also="", extra_checks=extra, problems="",
             read_list=("`PLAN.md` (its conventions, shared design and the sections of the steps this brief covers), "
                        f"`GUIDE.md`, the code in `{folder}\\` these steps build on{audits}, then `{brief}`"))
+        if task.data.get("reopened"):
+            signed = _names(task)[0].replace("/", "\\")
+            values.update(what="changed acceptance tests", file=signed,
+                          also=" (your own note: it isn't there yet), and in the tests named above",
+                          read_list=f"`{brief}`, then the tests named below and `steps\\acceptance\\MANIFEST.json`")
     return phases.render_prompt(ctx, "execute_check.md", **values, writer=writer, checker=checker, weight=WEIGHT)
 
 
@@ -377,6 +412,10 @@ def _why_unfinished(ctx: Context, task: Task, work: Work, result: RunResult, mai
         new = [line for line in plan.problems(ctx, work) if line not in task.data.get("problems", [])]
         if new:
             return f"it broke the plan's form: {new[0]}"
+    elif task.data["acceptance"] and not task.data.get("reopened"):
+        new = [line for line in _test_problems(ctx, work) if line not in task.data.get("problems", [])]
+        if new:
+            return f"it broke the tests: {new[0]}"
     return ""
 
 
@@ -389,23 +428,36 @@ def _put_back(folder: Path, before: Mapping[str, bytes | None]) -> None:
             files.write_bytes(path, data)
 
 
-def _settle(ctx: Context, task: Task, result: RunResult) -> Settled:
+def _settle(ctx: Context, task: Task, result: RunResult, bash: Callable[..., Any] = wsl.bash) -> Settled:
     """A finished check is recorded with its questions. Any other is put back as it was, and after the last try that
     counts it is named as never made."""
-    key = queue.check_key(task.phase or "", task.step)
+    from . import acceptance
+    key = queue.check_key(task.phase or "", task.step, bool(task.data.get("reopened")))
     main = _names(task)[0]
+    tests = task.data["acceptance"]
+    again = False                                       # changed tests run on the throwaway version, outside the lock
+    if tests and result.stop.startswith("finished"):
+        again = acceptance.after_check(ctx, work_runs.now(ctx, task), tests, bash)
 
     def take(work: Work) -> Settled:
         before = task.data["before"]
         why = _why_unfinished(ctx, task, work, result, main)
         if why:
             _put_back(work.dir, before)
+            if tests:
+                acceptance.put_back(work.dir, tests)
             if runs.try_verdict(False, result.stop) == "count" and work_runs.last_try(ctx, Config(ctx.config), task):
                 _give_up(work, key, why)
             return Settled(False, why)
+        note = ""
+        if tests:
+            note = acceptance.keep(work.dir, tests)
+            if again:
+                acceptance.recheck(work.dir)
         checked(ctx, work, key, task.player, result.run_id)
         take_questions(ctx, work, key, _text(_bytes(work.dir / main)), result.run_id)
-        return Settled(True, kept=tuple(before))
+        kept = dict.fromkeys([*before, *tests, *(acceptance.snapshot(work.dir) if tests else {})])
+        return Settled(True, note, kept=tuple(kept))
 
     label = "plan check" if task.phase == "plan_check" else f"brief check of step {task.step:02d}"
     return work_runs.settle(ctx, task, result, label, take)

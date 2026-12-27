@@ -36,6 +36,7 @@ MANUAL, MANUAL_META, MANUAL_ASK = "MANUAL.html", "manual.json", "manual_ask.json
 INVESTIGATE_NOTE, INVESTIGATE_ANSWER, INVESTIGATE_OLD = "INVESTIGATE.md", "INVESTIGATE-ANSWER.md", ".investigate"
 REVIEW, COUNCIL_DIR = "GEMINI-REVIEW.md", ".council"      # the council's: old work folders still hold them (D6)
 BUILD_ENV = ".build-env"
+ACCEPTANCE = "steps/acceptance"    # an app's acceptance tests, the planner's runs' to write (step 117)
 BLOCKS = "blocks"                  # the program's copies of the building blocks, read by the runs
 DESIGN, DESIGN_DIR = "DESIGN.md", "design"
 PICTURE_GLOBS = ("*-desktop.png", "*-phone.png")           # the runner's pictures of the design (shots.SIZES)
@@ -75,7 +76,7 @@ PLACEHOLDERS: frozenset[str] = frozenset({
     "tag_rule", "with_map", "read_map", "question_part", "feature_sections", "part_list", "guide_arrange",
     "small", "requests", "base", "audits_note", "pictures", "depth_note", "try_note", "checker", "writer",
     "extra_checks", "read_list", "also", "whose", "about", "messages", "history", "standing", "folders", "reply_file",
-    "apps", "use", "noes", "blocks", "problems", "weight", "asks", "promises", "questions", "recipe"})
+    "apps", "use", "noes", "blocks", "problems", "weight", "asks", "promises", "questions", "recipe", "acceptance"})
 
 _PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
 
@@ -275,7 +276,7 @@ def protected(work_dir: Path, workdir: Path, *, allow: Collection[str] = (), des
     (DESIGN.md and design\\) is agreed with the user: only runs that write it (`design`) may change it, and none may
     touch the runner's pictures of it. The user's attachments, the work's rules, the note the runner writes when a run
     is stuck and its answer, the build environment, the council's files and who does each job (`players.json`) are
-    never changed by any run."""
+    never changed by any run. The acceptance tests are changed only by the runs that write or check them."""
     top = Path(work_dir)
     code = Path(workdir)
     out = [str(top / PROPOSAL), str(top / "item.json"), str(top / RULES_FILE), str(top / PLAYERS_FILE),
@@ -285,6 +286,8 @@ def protected(work_dir: Path, workdir: Path, *, allow: Collection[str] = (), des
            str(top / MAP_DIR / "*"), str(top / INVESTIGATE_NOTE),
            str(top / INVESTIGATE_ANSWER), str(top / INVESTIGATE_OLD / "*"),
            str(top / BUILD_ENV / "*")]
+    if ACCEPTANCE not in allow:
+        out.append(str(top / ACCEPTANCE / "*"))
     out += [str(top / f) for f in WRITTEN_BY_RUNS if f not in allow]
     out += [str(top / MANUAL_META), str(top / MANUAL_ASK), str(top / FORM_CHOICE)]
     if not map_ok:

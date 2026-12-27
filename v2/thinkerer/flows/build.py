@@ -14,7 +14,7 @@ from ..engine import queue
 from ..engine.decide import Task
 from ..store import apps, files, ideas
 from ..store import work as work_store
-from . import briefs, checks, guide, plan, registry, work_runs
+from . import acceptance, briefs, checks, guide, plan, registry, work_runs
 from .registry import Stage, StageKind, Thing
 from .work_runs import Build, Part, Wait
 
@@ -39,7 +39,8 @@ NO_ITEM = "its item.json can't be read"
 
 # The parts of a build, in its order; each step of G6 writes its own in.
 PARTS: list[Part] = [plan.form_part, plan.plan_part, checks.plan_check_part, checks.questions_part,
-                     guide.guide_part, briefs.brief_part, checks.brief_check_part]
+                     guide.guide_part, briefs.brief_part, acceptance.trial_part, checks.brief_check_part,
+                     acceptance.seal_part]
 
 
 @dataclass(frozen=True)
@@ -101,6 +102,7 @@ def _broken(ctx: Context) -> Iterable[tuple[str, str, str]]:
 class Builds:
     name: str = "build"
     stages: Mapping[str, StageKind] = field(default_factory=lambda: STAGES)
+    upkeep = (acceptance.upkeep,)
 
     def things(self, ctx: Context) -> Iterable[Thing]:
         built, doubled = work_runs.split(ctx)

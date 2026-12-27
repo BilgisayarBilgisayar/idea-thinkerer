@@ -555,13 +555,14 @@ def _model_and_effort(task: Task, phase: Phase, cfg: Config, args: argparse.Name
     if task.player == "gemini":
         raw = task.data.get("effort_key")
         key = raw if isinstance(raw, str) else "unstuck" if unstuck else "check" if phase.checks in ("plan", "brief") else None
-        effort: str | None = given_effort or queue.gemini_effort(cfg, phase.job, base, key=key)
+        job = None if phase.role == "trial" else phase.job         # a trial has its own [effort], not the steps'
+        effort: str | None = given_effort or queue.gemini_effort(cfg, job, base, key=key)
     else:
         effort = given_effort or ("medium" if unstuck else None)
     if task.player == "claude":
         return given_model, effort
-    model = given_model or queue.agy_model(cfg, task.player, phase.job, effort or base,
-                                           kind="check" if phase.checks else None, retry=tries >= 1)
+    kind = "steps" if phase.role == "trial" else "check" if phase.checks else None      # a trial: the fast model
+    model = given_model or queue.agy_model(cfg, task.player, phase.job, effort or base, kind=kind, retry=tries >= 1)
     return model, effort or base
 
 

@@ -12,6 +12,7 @@ import json
 import math
 import os
 import secrets
+import stat
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -125,6 +126,17 @@ def unlink(path: StrPath) -> None:
             if attempt == 4:
                 raise
             time.sleep(0.05)
+
+
+def unstick(func: Callable[..., Any], name: str, _err: BaseException) -> None:
+    """The `onexc` of `shutil.rmtree`: git's objects are read-only. And a link to a folder that was made in Ubuntu (every
+    venv has one, `lib64`) looks like a folder that can't be opened: the link goes, never what it leads to."""
+    seen = os.lstat(name).st_file_attributes
+    if seen & stat.FILE_ATTRIBUTE_REPARSE_POINT and seen & stat.FILE_ATTRIBUTE_DIRECTORY:
+        os.rmdir(name)
+        return
+    os.chmod(name, stat.S_IWRITE)
+    func(name)
 
 
 def rename(src: StrPath, dst: StrPath) -> None:

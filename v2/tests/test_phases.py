@@ -163,7 +163,7 @@ def v1_list(item, work, allow=(), design=False, map_ok=False, pictures=("*-deskt
              str(item / ".guide" / "*"), str(item / "attachments" / "*"),
              str(item / ".map" / "*"), str(item / "INVESTIGATE.md"),
              str(item / "INVESTIGATE-ANSWER.md"), str(item / ".investigate" / "*"),
-             str(item / ".build-env" / "*")]
+             str(item / ".build-env" / "*"), str(item / "steps" / "acceptance" / "*")]
             + [str(item / f) for f in ("GUIDE.md", "CHANGE.md", "MANUAL.html", "FORM.md") if f not in allow]
             + [str(item / "manual.json"), str(item / "manual_ask.json"), str(item / "form.json")]
             + ([] if map_ok else [str(item / "MAP.md")])

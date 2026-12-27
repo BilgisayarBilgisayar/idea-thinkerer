@@ -62,6 +62,15 @@ UNKNOWN = "not known: take the safer reading"
 SECTIONS = ("Goal", "Files", "Interfaces", "Behaviour", "Tests", "Not in this step")
 NO_STEP = "No step of it is left to write a brief for."
 SHOWN = 5                          # of the problems, in what Needs you says
+TESTS_ASK = """
+9. **Acceptance tests** (an exception to point 2), in `steps\\acceptance\\`: a few for each step, in the app's own
+   language and test runner, from what the brief fixes and nothing it leaves open. A program runs them before a step
+   counts as done, and whoever codes it can't change them, so don't name them in the brief. List them in
+   `steps\\acceptance\\MANIFEST.json`:
+   `{"tests": [{"file": "P1_loop_test.py", "step": 3, "promises": ["P1"], "target": "tests/acceptance/test_loop.py"}], "run": "<command> {files}"}`
+   `file` is the test's name in that folder, `target` where a copy of it goes in `<workdir>\\` (a new file of its own),
+   and `run` begins like the plan's test command, `<test>`, with `{files}` where the targets go. Every step needs at
+   least one test, unless it has nothing to try: then its section says `nothing to try: <why>`."""
 
 _SUBHEAD = re.compile(r"(?mi)^###[ \t]+Silent questions\b[^\n]*$")
 _STEP = re.compile(r"Step\s+0*(\d+)\b", re.IGNORECASE)
@@ -221,7 +230,11 @@ def problems(ctx: Context, work: Work, group: Group) -> list[str]:
         if lacks:
             out.append(f"step {step.n:02d} has no {', '.join(lacks)}")
     out += silent(text, replace(group, steps=tuple(there)))      # one without a section is named above
-    return out + _undated(text) + _unbuilt_needs(work, group)
+    out += _undated(text) + _unbuilt_needs(work, group)
+    from . import acceptance                                     # it uses this module
+    if acceptance.wanted(work):
+        out += acceptance.problems(ctx, work, group)
+    return out
 
 
 # --- the part -------------------------------------------------------------------------------------------------------
@@ -305,17 +318,21 @@ def _bytes(path: Path) -> bytes | None:
 
 def _setup(ctx: Context, task: Task) -> RunSetup:
     work = work_runs.now(ctx, task)
+    from . import acceptance
     group = next_group(work)
     if group is None:
         raise work_runs.NotNow(NO_STEP)
-    ready = work_runs.setup(ctx, task, map_ok=(work.dir / maps.MAP).is_file())
+    tests = not group.look and acceptance.wanted(work)
+    ready = work_runs.setup(ctx, task, map_ok=(work.dir / maps.MAP).is_file(),
+                            may_write=(phases.ACCEPTANCE,) if tests else ())
     try:
         copy_blocks(ctx, work)
     except files.Locked as err:
         raise work_runs.NotNow(registry.BUSY) from err
     except (OSError, ValueError) as err:
         raise work_runs.NotNow(f"A building block couldn't be copied ({type(err).__name__}).") from err
-    task.data.update(group=group, before=_bytes(work.dir / "steps" / str(task.data["brief"])),
+    task.data.update(group=group, tests=tests, acceptance=acceptance.snapshot(work.dir),
+                     before=_bytes(work.dir / "steps" / str(task.data["brief"])),
                      map=_bytes(work.dir / maps.MAP), recipe=_version(work.item, task.step))
     return ready
 
@@ -347,8 +364,20 @@ def _prompt(ctx: Context, task: Task) -> str:
         audits_read=AUDITS_READ.format(work=folder) if audits else "",
         map_code=MAP_CODE.format(workdir=folder) if task.data.get("map") is not None else "",
         blocks=BLOCKS_INTRO.format(blocks=blocks) if blocks else "",
-        problems=again, questions=questions, recipe=str(task.data["recipe"]))
+        problems=again, questions=questions, recipe=str(task.data["recipe"]),
+        acceptance=_tests_ask(work, folder) if task.data["tests"] else "")
     return phases.render_prompt(ctx, "execute_brief.md", **values)
+
+
+def _tests_ask(work: Work, workdir: str) -> str:
+    """What the brief's run is told of the acceptance tests, the ones of earlier steps that stay as they are included."""
+    from . import acceptance
+    command = plans.facts(plan.doc(work.dir / plan.PLAN)[0]).test
+    said = TESTS_ASK.replace("<command>", command).replace("<workdir>", workdir).replace("<test>", command)
+    kept = [f"`{test['file']}`" for test in acceptance.listed(work.dir).get("tests", []) if test.get("sha256")]
+    if kept:
+        said += f"\n   These belong to earlier steps and stay as they are, in the list too: {', '.join(kept)}."
+    return said
 
 
 def _files(ctx: Context, task: Task) -> list[str]:
@@ -356,6 +385,8 @@ def _files(ctx: Context, task: Task) -> list[str]:
     out = [folder / "steps" / str(task.data["brief"]), folder / work_store.PROGRESS]
     if task.data.get("map") is not None:
         out.append(folder / maps.MAP)
+    if task.data.get("tests"):
+        out.append(folder / phases.ACCEPTANCE / "*")
     return [str(path) for path in out]
 
 
@@ -388,10 +419,13 @@ def _settle(ctx: Context, task: Task, result: RunResult) -> Settled:
     name, key = str(task.data["brief"]), _key(task.step)
 
     def take(work: Work) -> Settled:
+        from . import acceptance
         brief = work.dir / "steps" / name
         draft = work_store.draft_path(brief)
         before, after = task.data["before"], _bytes(brief)
         note = _keep_map(work, task.data["map"])
+        was = task.data["acceptance"]
+        put = acceptance.keep(work.dir, was) if task.data["tests"] else ""
         finished = result.stop.startswith("finished")
         blocked = work.progress is not None and work.progress.state == "BLOCKED"
         written = bool(after) and after != before
@@ -400,7 +434,8 @@ def _settle(ctx: Context, task: Task, result: RunResult) -> Settled:
             work_store.settle_brief(brief, draft, written and (finished or blocked), written)
         touched = ((f"steps/{name}", before is not None or brief.is_file()),
                    (f"steps/{draft.name}", had_draft or draft.is_file()),
-                   (maps.MAP, task.data["map"] is not None), (work_store.PROGRESS, True), (work_store.ITEM, True))
+                   (maps.MAP, task.data["map"] is not None), (work_store.PROGRESS, True), (work_store.ITEM, True),
+                   *((path, True) for path in sorted({*was, *acceptance.snapshot(work.dir)})))
         kept = tuple(path for path, there in touched if there)
         asks = "the run asks a question of you"
         if not (brief.is_file() and brief.stat().st_size):
@@ -409,7 +444,8 @@ def _settle(ctx: Context, task: Task, result: RunResult) -> Settled:
         if written:
             _keep_version(work, task.step, str(task.data["recipe"]))
         found = problems(ctx, work, task.data["group"])
-        if not result.stop.startswith(runs.UNREACHED):       # a run that never reached the model says nothing about it
+        # a run that never reached the model says nothing about it, and a cut one doesn't say a listed fix is made
+        if not result.stop.startswith(runs.UNREACHED) and (found or finished or blocked):
             work_runs.note_problems(work, key, found)
         if found and not blocked:
             many = "thing is" if len(found) == 1 else "things are"
@@ -418,12 +454,14 @@ def _settle(ctx: Context, task: Task, result: RunResult) -> Settled:
             return Settled(False, "the run was cut short", kept=kept)
         if not found and (written or key not in table(work.item, "written_by")):
             work_runs.written(ctx, work, key, task.player)
+        if not found and not blocked:
+            acceptance.fixed(ctx, work, task.data["group"], task.player)
         unknown = files.read_bytes(brief).decode("utf-8", "replace").casefold().count(UNKNOWN)
         notes = [asks] if blocked else []
         if unknown:
             many = "thing is" if unknown == 1 else "things are"
             notes.append(f"{unknown} {many} not known and take the safer reading")
-        return Settled(True, "; ".join([*notes, *filter(None, [note])]), kept=kept)
+        return Settled(True, "; ".join([*notes, *filter(None, [note, put])]), kept=kept)
 
     return work_runs.settle(ctx, task, result, f"brief for {_label(task.data['group'])}", take)
 

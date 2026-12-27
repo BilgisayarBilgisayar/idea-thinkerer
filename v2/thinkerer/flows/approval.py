@@ -25,7 +25,6 @@ import os
 import re
 import secrets
 import shutil
-import stat
 import tarfile
 import time
 from collections.abc import Callable, Sequence
@@ -770,11 +769,8 @@ def finish(ctx: Context) -> list[str]:
 # ---- the code folder (the work's first run makes it: step 42) -----------------------------------
 
 def _rmtree(path: Path) -> None:
-    def writable(func: Callable[..., Any], name: str, _err: BaseException) -> None:
-        os.chmod(name, stat.S_IWRITE)               # git's objects are read-only
-        func(name)
     if path.is_dir():
-        shutil.rmtree(path, onexc=writable)
+        shutil.rmtree(path, onexc=files.unstick)
 
 
 def _source(ctx: Context, app: str) -> tuple[Path, bool, list[str]]:

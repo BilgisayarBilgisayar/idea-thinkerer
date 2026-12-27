@@ -121,7 +121,8 @@ def builds(ctx: Context) -> list[Build]:
 
 def build_of(ctx: Context, work: Work) -> Build:
     """The `Build` of a work that a part is asked about."""
-    return next(b for b in builds(ctx) if (b.work.app, b.work.id) == (work.app, work.id))
+    return next((b for b in builds(ctx) if (b.work.app, b.work.id) == (work.app, work.id)),
+                Build(work, work.id, None, 0.0))
 
 
 def finished(work: Work) -> bool:

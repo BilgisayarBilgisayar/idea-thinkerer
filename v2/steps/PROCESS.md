@@ -206,6 +206,7 @@ G6, all Sonnet at high effort, one after another (recipe 1.6; the briefs were ch
 | 43 | 265,413 | 54 | 14.5 | 6% | 432 | yes | `guide.py` 428 lines against the brief's 340. 2 failures of the program before green, 3 more found by reading its own code. 1 safety doubt, accepted (the yes to Gemini's checks stays when the approval is taken back: it is an action of its own). Two rules of the brief made better by the builder |
 | 116 | about 248,000 | 47 | 13.2 | 4% | 449 | yes | `guide_asks.py` 355 lines, a module of its own, against the brief's 170: `guide.py` would have gone over 500. No failure of the program before green but 4 types; a mistake in a test's set-up, and a test that passed only because no `state\` folder was there. No safety doubt. Stopped by the conductor at its last command (P46), so the tokens are from its transcript |
 | 44 | 332,987 | 70 | 14.8 | 6% | 483 | yes | `briefs.py` 437 lines against the brief's 340 (335 without comments and blank lines). One type before green, and two mistakes in its own tests. Two assertions of step 43's tests changed, which the brief didn't name: a brief run now follows the yes to the guide book. No safety doubt |
+| 117 | 362,003 | 72 | 21.6 | 6% | 899 | yes | `acceptance.py` 757 lines against the brief's 330, the largest of the group and past the 400 at which a step stops; the builder finished it and said so. One older test changed that the brief didn't name (the order of `PARTS`). 1 safety doubt, tried by the conductor on real links from Ubuntu: two faults, both closed with a test (the throwaway folder couldn't be deleted once it held a venv, so the build would have waited for ever; the last look before a run didn't know that folder as code). A third one is wider than the step and goes to the group check: with a venv in its folder the guard refuses every build run of a strict app |
 
 **Quota readings** (from v1's `state\usage.json`, read with the user's yes of 2026-12-20; from now on at each step
 boundary):
@@ -242,6 +243,7 @@ boundary):
 | 2026-12-27 03:45 (steps 125 and 42 built) | 28% | 71% | since 03:15: two builders and their review |
 | 2026-12-27 04:15 (steps 115 and 43 built) | 36% | 72% | since 03:45: two builders and their review |
 | 2026-12-27 07:15 (step 116 built; a new window since 07:10) | 1% | 73% | the last reading of the old window was 42% and 73% at 04:45; nothing ran from 04:40 to 07:14 (P46) |
+| 2026-12-27 07:45 (steps 44 and 117 built) | 10% | 75% | since 07:15: two builders and their review; 117's own check came after this reading |
 
 The G3 group fix took about 5% of the week and 34% of a 5-hour window, for 7 must and 11 should.
 
@@ -309,6 +311,7 @@ What G6's builders open, by the same program, against the program lines each ste
 | 43 (with) | 3,015 | 27% | 87 | 837 | 246k | 5.8M | 84k | 432 | 698 | 57k |
 | 116 (with) | 2,748 | 31% | 199 | 945 | 228k | 5.4M | 72k | 449 | 612 | 51k |
 | 44 (without) | 4,998 | 21% | 244 | 1,431 | 332k | 9.0M | 92k | 483 | 1,035 | 69k |
+| 117 (with) | 4,656 | 34% | 182 | 948 | 343k | 9.6M | 140k | 899 | 518 | 38k |
 
 - **What the numbers can't say:** a part opened only to learn a pattern from, or a sealed test, counts as not used. 35 and 36 hold their later rounds of fixes too. So only the difference
   between the two halves counts, not the share itself.

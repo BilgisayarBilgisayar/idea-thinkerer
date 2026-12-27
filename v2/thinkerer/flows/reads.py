@@ -29,6 +29,8 @@ if TYPE_CHECKING:
 
 FEW_LINKS, FEW_RULES = 20, 200    # links denied one by one: in one folder, and in all
 
+CODE = ("repo", "app", ".trial/code")      # a piece of work's code folders, below its own (step 117's throwaway version too)
+
 RULES_FILE = phases.RULES_FILE    # "rules.json"; no run may change a work's (X056)
 PRIVACY = ("normal", "strict")
 
@@ -520,16 +522,16 @@ def _put_together(deny: list[str], never: list[str], anchors: Sequence[tuple[lis
     return out
 
 
-def _trio(folder: Path) -> list[str]:
-    """A piece of work's folder and its two code folders, as rules name them."""
-    return [form for place in (folder, folder / "app", folder / "repo") for form in _forms(place)]
+def _code_forms(folder: Path) -> list[str]:
+    """A piece of work's folder and its code folders, as rules name them."""
+    return [form for place in (folder, *(folder / name for name in CODE)) for form in _forms(place)]
 
 
 def _code_places(records: Path, works: Sequence[WorkRules]) -> list[str]:
     """Where code can be in an app's records, as rules name it: every work's folders, those still to come included."""
     later = f"{_literal(claude.rule_path(records))}/work"
-    return [f"{later}/requests", f"{later}/*", f"{later}/*/app", f"{later}/*/repo",
-            *(form for work in works for form in _trio(work.folder))]
+    return [f"{later}/requests", f"{later}/*", *(f"{later}/*/{name}" for name in CODE),
+            *(form for work in works for form in _code_forms(work.folder))]
 
 
 def run_deny(ctx: Context, app: str, work: str | None, *, commands: bool,
@@ -546,7 +548,7 @@ def run_deny(ctx: Context, app: str, work: str | None, *, commands: bool,
         if item is None:
             raise RulesUnreadable(f"{app} has no work {work}.")
     if folders is None:
-        folders = [ctx.copies / app, *([item.folder, item.folder / "app", item.folder / "repo"] if item else [])]
+        folders = [ctx.copies / app, *([item.folder, *(item.folder / name for name in CODE)] if item else [])]
     bases = [form for folder in folders for form in _forms(folder)]
     held: list[WorkRules] = []                                  # the other work the folders give
     code: list[str] = []
@@ -561,7 +563,7 @@ def run_deny(ctx: Context, app: str, work: str | None, *, commands: bool,
             held += known.works
         elif kind == "records" and low[:1] == ["work"]:
             mine = [w for w in known.works if w.folder.name.casefold() == low[1]]
-            code += [form for w in mine for form in _trio(w.folder)]
+            code += [form for w in mine for form in _code_forms(w.folder)]
             held += mine
     anchors = [([*known.project, *known.whole_patterns], base) for base in [*bases, *code]]
     never = [known.whole]
@@ -570,7 +572,7 @@ def run_deny(ctx: Context, app: str, work: str | None, *, commands: bool,
         anchors += [(known.own[item.folder], base) for base in bases]
     for other in held:
         never.append(known.never[other.folder])
-        anchors += [(known.own[other.folder], base) for base in [*_trio(other.folder), *copies]]
+        anchors += [(known.own[other.folder], base) for base in [*_code_forms(other.folder), *copies]]
     out = _put_together(known.deny, _never_deny(never), anchors)
     return list(dict.fromkeys([*out, *(PUBLISH_DENY if commands else ())]))
 
@@ -624,12 +626,12 @@ def reply_reads(ctx: Context, app: str) -> tuple[list[Path], list[str]]:
     anchors = [([*project, *known_rules.whole_patterns], base) for base in bases]
     for work in works:
         anchors += [(own[work.folder], form)
-                    for form in (*_trio(work.folder), *(_forms(copy) if copy_given else ()))]
+                    for form in (*_code_forms(work.folder), *(_forms(copy) if copy_given else ()))]
     out = _put_together(deny, _never_deny([known_rules.whole, *never.values()]), anchors)
     denied: list[Path] = []
     if strict:
         requests = records / "work" / "requests"
-        code = [requests, *(work.folder / name for work in works for name in ("repo", "app"))]
+        code = [requests, *(work.folder / name for work in works for name in CODE)]
         links = [records / "work", *(work.folder for work in works)]
         for folder in [*(f for f in links if _is_link(f)),
                        *(f for f in code if os.path.lexists(f) and holds_data(f, patterns))]:
@@ -717,10 +719,10 @@ def _closed(folder: Path, deny: Sequence[str]) -> bool:
 def _records_data(records: Path, folder: Path, inside: _Parts, known: _Known, deny: Sequence[str],
                   commands: bool) -> Iterator[str]:
     """What of an app's records counts as data in `folder` (its names below `records`: `inside`): what is in the code
-    folders (`work\\*\\app`, `work\\*\\repo`, `work\\requests`) and each link on the way to them. One that `deny`
+    folders (`CODE` of each work, `work\\requests`) and each link on the way to them. One that `deny`
     closes whole is fine for a run without a shell, which `deny` doesn't hold back."""
     given = tuple(os.path.normcase(part) for part in inside)
-    code = [records / "work" / "requests", *(w.folder / name for w in known.works for name in ("repo", "app"))]
+    code = [records / "work" / "requests", *(w.folder / name for w in known.works for name in CODE)]
     links = [f for f in (records / "work", *(w.folder for w in known.works)) if _is_link(f)]
     for target in [*links, *code]:
         below = target.relative_to(records).parts
@@ -750,7 +752,7 @@ def _open_link(ctx: Context, app: str, folders: Sequence[Path], known: _Known, s
     stays in the folder that was given: the records around that one aren't given with it. The code folders are looked at
     by `_records_data`."""
     records = apps.app_dir(ctx, app)
-    code = [records / "work" / "requests", *(w.folder / name for w in known.works for name in ("repo", "app"))]
+    code = [records / "work" / "requests", *(w.folder / name for w in known.works for name in CODE)]
     given: list[Path] = []
     for folder in folders:
         found = _owners(ctx, folder).get(app.casefold())
@@ -820,6 +822,8 @@ def _written(ctx: Context, app: str, named: str, known: _Known, deny: Sequence[s
             inside = inside[2:]
         elif low[:1] == ["work"] and low[2:3] in (["app"], ["repo"]):
             inside = inside[3:]
+        elif low[:1] == ["work"] and low[2:4] == [".trial", "code"]:
+            inside = inside[4:]
         else:
             return False
     return bool(inside) and is_data("/".join(inside), known.patterns)

@@ -56,7 +56,7 @@ little thinking time, so it builds what the brief says instead of re-deciding it
    "not known: take the safer reading", and decide the step that way.
 7. Write the file early and improve it, rather than composing it all in your head first: a run
    that thinks for a very long time without writing is stopped, and its thinking is lost.
-8. Reply with one sentence.
+8. Reply with one sentence.{{acceptance}}
 
 ```markdown
 # Brief: {{steps_label}}

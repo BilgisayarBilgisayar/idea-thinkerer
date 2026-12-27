@@ -49,9 +49,9 @@ def _limits() -> dict[tuple[str, str], str]:
     add("runs", "minutes", "gate_minutes")
     add("privacy", "texts", "names")
     add("wishes", "count_to_9", "guesses")
-    add("models", "model", "proposal plan brief guide execute execute_retry audit map change manual form "
+    add("models", "model", "proposal plan brief guide execute execute_retry audit map change manual form trial "
         "probe check taste looks reply guess lineup pretend learn")
-    add("effort", "effort", "proposal plan brief guide execute audit map change manual form check taste "
+    add("effort", "effort", "proposal plan brief guide execute audit map change manual form check taste trial "
         "looks reply guess lineup pretend learn")
     add("costs", "cost", "propose revise suggest plan brief brief_per_extra_step check taste guide change "
         "step report final_fix unstuck audit audit_setup audit_verify map manual form looks design reply "

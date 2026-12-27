@@ -61,7 +61,7 @@ JOBS: dict[str, tuple[str, tuple[str, ...], str]] = {
     "change": ("Answering your changes", ("change",), "thinking"),
     "map": ("Drawing a build's map", ("map",), "thinking"),
     "form": ("What a new app becomes", ("form",), "thinking"),
-    "step": ("Build steps and their shared starts", ("step",), "steps"),
+    "step": ("Build steps and their shared starts", ("step", "trial"), "steps"),
     "report": ("The final report", ("report",), "steps"),
 }
 PHASE_JOB: dict[str, str] = {phase: job for job, (_, phases, _) in JOBS.items() for phase in phases}
@@ -433,14 +433,14 @@ def _project(ctx: Context, task: Task) -> dict[str, Any] | None:
     return apps.settings_of(ctx, task.app, ctx.projects) if task.app else None
 
 
-def check_key(phase: str, step: int = 0) -> str:
-    """The key of a check in `item.json`'s `checks` (and of its writer in `written_by`): "plan", "brief-NN" or
-    "final_check" (v1 had no key for the final check)."""
+def check_key(phase: str, step: int = 0, reopened: bool = False) -> str:
+    """The key of a check in `item.json`'s `checks` (and of its writer in `written_by`): "plan", "brief-NN",
+    "acceptance-NN" (a brief check of tests taken back) or "final_check" (v1 had no key for the final check)."""
     if phase in ("plan", "plan_check"):
         return "plan"
     if phase == FINAL_CHECK:
         return FINAL_CHECK
-    return f"brief-{step:02d}"
+    return f"{'acceptance' if reopened else 'brief'}-{step:02d}"
 
 
 def _family_of(name: Any) -> str:
@@ -452,7 +452,7 @@ def _assign_check(ctx: Context, task: Task, item: dict[str, Any], project: dict[
     """The other family checks a plan or a brief (G032): Claude's work by Gemini, Gemini's by Claude. Never the writer's
     own family: when Gemini may not read this app, the check is skipped."""
     written = item.get("written_by")
-    key = check_key(task.phase or "", task.step)
+    key = check_key(task.phase or "", task.step, bool(task.data.get("reopened")))
     writer = written.get(key) if isinstance(written, dict) else None
     writer_name = writer if isinstance(writer, str) and writer in NAMES else "claude"
     other = "claude" if _family_of(writer_name) == "gemini" else "gemini"
@@ -506,7 +506,7 @@ def assign_players(ctx: Context, tasks: list[Task], cfg: Config, reading: Readin
             gemini = quota.fresh_quota(ctx.state, now, gemini_read)
         task.player, task.player_why = pick(job, cfg, ctx.settings, folder, reading, privacy=task.privacy,
                                             project=_project(ctx, task), now=now, gemini=gemini)
-        if job == "step" and folder:
+        if task.phase == "step" and folder:          # a trial is picked like a step, and pins no family
             _keep_family(task, folder, _project(ctx, task))
 
 
@@ -585,7 +585,8 @@ def _record_skip(ctx: Context, task: Task) -> None:
             raise FileNotFoundError(f"no work item {task.app}/{task.work}")
         checks = item.get("checks")
         checks = dict(checks) if isinstance(checks, dict) else {}
-        key, why, at = check_key(task.phase or "", task.step), task.player_why or SKIP_WHY, ctx.clock()
+        key = check_key(task.phase or "", task.step, bool(task.data.get("reopened")))
+        why, at = task.player_why or SKIP_WHY, ctx.clock()
         owe = task.player == "owe"
         checks[key] = {"at": at, "by": "owed" if owe else "skipped", "run": why}
         item["checks"] = checks

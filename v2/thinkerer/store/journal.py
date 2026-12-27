@@ -20,7 +20,6 @@ import os
 import re
 import secrets
 import shutil
-import stat
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -132,12 +131,9 @@ def _check_rel(ctx: Context, rel: Any, what: str) -> str:
 
 
 def _rmtree(path: Path) -> None:
-    def onexc(func: Callable[..., Any], name: str, _exc: BaseException) -> None:
-        os.chmod(name, stat.S_IWRITE)
-        func(name)
     for attempt in range(5):
         try:
-            shutil.rmtree(path, onexc=onexc)
+            shutil.rmtree(path, onexc=files.unstick)
             return
         except FileNotFoundError:
             return
