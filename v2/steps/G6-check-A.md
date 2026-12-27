@@ -216,3 +216,65 @@ Two made-up apps were run end-to-end in temp folders using real Ubuntu (`WSL2 Ub
 ## Questions for the user
 
 none
+
+## Claude's answers (2026-12-27)
+
+Each finding was looked at again in the code before it was changed. 24 findings, no false alarm. Each rule that is new was taken out in a throwaway copy, one at a time: 31 of 31 times a test failed, and on
+an unchanged copy none did. The whole suite passes. Line numbers above are those before the fix.
+
+### M1: fixed, in another place than asked
+`work_runs.setup(commands=True)` refuses a strict app's data before anything is copied, so it never gets into `.trial\code`. Looking through `.trial\code` as well would have made a file that a throwaway
+test wrote there stop the real build, which is M8 again. Test: `test_a_strict_apps_data_never_gets_there`.
+### M2: fixed
+`_unsafe` and `_todo` count an answer only when its test exists, as everywhere else. Test: `test_a_safety_fix_needs_a_test`.
+### M3: fixed
+What the folder held before a fix lies in `.tries\open.json` and `open.bin` until the run is committed or put back (`flows\putback.py`). The next fix puts a lost one back first, unless it was committed
+already. Tests: `test_a_power_cut_during_a_fix`, `test_a_power_cut_after_the_commit`.
+### M4: fixed
+Links are told by `files.is_link` in all five places. Tried on real links made in Ubuntu. Test: `test_links_that_were_made_in_ubuntu`. Seen on the way: git on Windows doesn't list such a link to a folder at all, so one
+that a failed fix made stays behind; it holds nothing.
+### M5: fixed
+Test: `test_an_owed_check_of_an_earlier_group_is_made_with_it`.
+### M6: fixed
+A run whose gates couldn't judge is put back and is no try, and no should is waived for it. Before the next one the gates are asked first, on the code as it is, so that no run is spent while they still can't. If they
+could right before the run and can't after it, it counts, since then the run did it. Tests: `test_a_broken_gate_is_no_commit`, `test_what_the_environment_did_is_no_try`.
+### M7: fixed
+With brackets and `pipefail` inside them. In real Ubuntu a failing `tar -xf` is seen now, and the links of a venv and of `node_modules` arrive, in a folder with a space and `ü`. Test: `test_the_copys_links_and_its_tests_place`.
+### M8: fixed
+What a run or its tests made stands in `item.json`'s `made` at its end, and a v1 work without a baseline counts from its first commit. The prompt asks for test files in `/tmp`. Tests:
+`test_data_that_a_test_writes_stops_no_later_run`, `test_made_without_a_baseline`.
+
+### S1: fixed
+RECIPE 5.3, 18.4f and 21.5, FEATURES E89, SPEC 5.11.
+### S2: fixed, but for a few lines
+Two tests added (`test_a_linked_folder_is_not_looked_into`, and the copy's place in `test_the_copys_links_and_its_tests_place`), the test with junctions in the records is gone. The two short looks at an odd `meta` and
+`network` stay: they are the only thing between a mistake in a later flow and a strict app's rule.
+### S3: fixed
+Each gate file is compared with the first commit and with the last one, and `//` in an address is no comment. Test: `test_one_steps_reason_is_not_the_next_ones`.
+### S4: fixed
+A program or module that Ubuntu itself lacks is "broken", with its name. One that the app's own `.venv` lacks stays "failed", since the builder can put it there. The cut is at 1 MB, and `cancelled` has a test. Test:
+`test_a_program_that_isnt_installed`.
+### S5: fixed
+By the same place (`gates.run`), so every gate has it.
+### S6: fixed
+Test: `test_each_file_passes_by_itself`.
+### S7: fixed
+Android and Windows apps get no trial, and the brief's check is told so. Test: `test_an_app_that_needs_the_internet_to_be_built`. An app whose tests need a package has the same trouble in its first group: a note for its brief.
+### S8: fixed
+Tests: `test_a_file_that_cannot_go_holds_the_step`, `test_the_check_of_a_fixed_test_names_its_writer`, `test_one_that_isnt_sealed_stops_its_step`.
+### S9: fixed
+Test: `test_what_a_failed_run_staged_or_committed`.
+### S10: fixed
+All five have a test now, among them `test_the_count_of_tests_may_not_drop` and `test_a_check_that_was_cut_short_doesnt_count`.
+### S11: fixed
+`store\check_text.py` (232 lines) and `flows\putback.py` (187); `group_checks.py` has 705 instead of 1,046, and the four helpers stand in `work_runs.py` once.
+
+### N1: fixed
+### N2: fixed in half
+The `:(literal)` is in. UTF-16 stays: Windows PowerShell writes such files by itself.
+### N3: not done
+As the check says, for later: it needs the emulator to be tried, and an app that does this is seen at once by whoever opens it.
+### N4: not done
+Neither changes what happens.
+### N5: not done
+The folder is v2's own copy.

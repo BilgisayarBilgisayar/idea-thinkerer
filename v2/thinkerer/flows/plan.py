@@ -209,10 +209,6 @@ def problems(ctx: Context, work: work_store.Work) -> list[str]:
 
 # --- the phases -----------------------------------------------------------------------------------------------------
 
-def _tries_key(task: Task) -> str:
-    return runs.tries_key("execute", work=task.work, phase=task.phase, step=task.step)
-
-
 def _paths(ctx: Context, task: Task, *names: str) -> list[str]:
     folder = work_store.work_dir(ctx, task.app or "", task.work or "")
     return [str(folder / name) for name in names]
@@ -321,4 +317,4 @@ for _name, _setup, _prompt, _files, _settle in (
         ("plan", _plan_setup, _plan_prompt, _plan_files, _plan_settle)):
     phases.REGISTRY.register(phases.Phase(
         name=_name, flow="build", job=_name, role=_name, cost_key=_name, setup=_setup, prompt=_prompt,
-        writable=_files, wrap_up_writable=_files, settle=_settle, tries_key=_tries_key))
+        writable=_files, wrap_up_writable=_files, settle=_settle, tries_key=work_runs.tries_key))

@@ -21,7 +21,7 @@ from ..config import Config
 from ..engine import phases
 from ..engine.decide import Task
 from ..engine.phases import RunResult, RunSetup, Settled
-from ..store import apps, files, history, journal, runs, timeline
+from ..store import apps, files, history, journal, timeline
 from ..store import work as work_store
 from ..store.work import Work
 from . import guide_asks, maps, plan, privacy, reads, registry, work_runs
@@ -445,10 +445,6 @@ def _settle(ctx: Context, task: Task, result: RunResult) -> Settled:
     return work_runs.settle(ctx, task, result, "guide book", take)
 
 
-def _tries_key(task: Task) -> str:
-    return runs.tries_key("execute", work=task.work, phase=task.phase, step=task.step)
-
-
 phases.REGISTRY.register(phases.Phase(
     name="guide", flow="build", job="guide", role="guide", cost_key="guide", setup=_setup, prompt=_prompt,
-    writable=_files, wrap_up_writable=_files, settle=_settle, tries_key=_tries_key))
+    writable=_files, wrap_up_writable=_files, settle=_settle, tries_key=work_runs.tries_key))

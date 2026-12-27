@@ -298,10 +298,35 @@ class Trial(Base):
         task, _phase, spec = self.start(acceptance.trial_part)
         self.assertIsNone(reads.guard(self.ctx, spec))
         files.write_text(self.code / "raw" / "one.mat", "made up\n")
-        _task, _phase, spec = self.start(acceptance.trial_part)
-        self.assertIn("is strict", reads.guard(self.ctx, spec) or "")
+        with self.assertRaisesRegex(work_runs.NotNow, "is strict"):       # before anything of it is copied
+            self.start(acceptance.trial_part)
+        self.assertFalse((self.folder / ".trial" / "code" / "raw").exists())
         rules = reads.run_deny(self.ctx, "tuner", "a-tuner", commands=False, folders=[self.folder])
         self.assertTrue(any(".trial/code/raw/one.mat" in rule for rule in rules), rules)
+
+    def test_an_app_that_needs_the_internet_to_be_built(self):
+        """RECIPE 20.5: the throwaway version has none, so there is no trial, and the check of the brief says why."""
+        for form in ("android", "windows"):
+            files.write_json(self.folder / "form.json", {"chosen": [form]})
+            self.assertIsNone(acceptance.trial_part(self.ctx, self.ctx.config, self.work()))
+            self.assertIn("without the internet", acceptance.check_note(self.ctx, self.work(), 1, False))
+
+    def test_the_copys_links_and_its_tests_place(self):
+        """What Ubuntu copies fails when either `tar` does, and the tests run where the original lies: its installed programs
+        name that place."""
+        link = self.code / ".venv" / "bin" / "python3"
+        support.ubuntu_link(link, "/usr/bin/python3")
+        box = Sandbox(lambda script: (0, ""))
+        acceptance._copy(self.ctx, self.code, self.folder / ".trial" / "x", bash=box)
+        self.assertRegex(box.scripts[0], r"(?s)^\(set -o pipefail; .*\| tar -xf - .*\) </dev/null 2>&1 \| tail")
+        with self.assertRaises(OSError):
+            acceptance._copy(self.ctx, self.code, self.folder / ".trial" / "y", bash=Sandbox(lambda script: (2, "")))
+        link.unlink()
+        _done, box = self.trial()
+        at = gates.wsl.to_linux(self.code)
+        self.assertTrue(box.scripts)
+        for script in box.scripts:
+            self.assertRegex(script, rf"--bind \S+/\.trial/\w+ {re.escape(at)} ")
 
     @unittest.skipUnless(os.name == "nt", "Windows' marks")
     def test_an_app_with_a_python_environment(self):
@@ -488,7 +513,9 @@ class Seal(Base):
     def test_a_file_that_cannot_go_holds_the_step(self):
         files.write_text(self.folder / ".trial" / "code" / "x.py", "x")
         with mock.patch.object(acceptance.approval, "_rmtree", side_effect=PermissionError):
-            self.assertIn("deleted", self.seal())
+            with mock.patch.object(acceptance.history, "commit") as commit:
+                self.assertIn("deleted", self.seal())
+        self.assertIn(self.tests / "MANIFEST.json", commit.call_args.args[3])         # the seal is on, so it is committed
         self.assertEqual(acceptance.seal_part(self.ctx, self.ctx.config, self.work()).stage, "building")
 
     def test_work_from_before_has_none_and_is_never_held(self):
@@ -569,6 +596,34 @@ class Activating(Base):
         files.write_text(self.target, "the app's\n")
         self.assertIn("test_one.py", self.on()[0])
         self.assertEqual(files.read_text(self.target), "the app's\n")
+
+    def test_one_that_isnt_sealed_stops_its_step(self):
+        data = self.data()
+        del data["tests"][0]["sha256"]
+        files.write_json(self.tests / "MANIFEST.json", data)
+        self.assertIn("isn't sealed yet", self.on()[0])
+        self.assertFalse(self.target.exists())
+
+    def test_each_file_passes_by_itself(self):
+        """E45: a file with two tests doesn't hide one without any."""
+        self.on(1)
+        self.on(2)
+        facts = plans.facts(PLAN)
+        for second, state in (("1 passed in 0.1s", "passed"), ("no tests ran in 0.01s", "failed"), ("0 passed in 0.1s", "failed")):
+            ran = iter((gates.Ran(0, "2 passed in 0.1s"), gates.Ran(0, second)))
+            self.assertEqual(acceptance.gate(self.ctx, self.work(), facts, lambda c: next(ran)).state, state, second)
+
+    def test_the_check_of_a_fixed_test_names_its_writer(self):
+        """E19: Gemini's fix is called Gemini's, not "another Claude run"."""
+        acceptance.reopen(self.ctx, self.work(), 1, "x")
+        data = self.data()
+        del data["tests"][0]["reopened"]
+        files.write_json(self.tests / "MANIFEST.json", data)
+        self.set_item(problems={}, written_by={"brief-01": "claude", "acceptance-01": "gemini"},
+                      checks={"brief-01": {"by": "gemini"}})
+        _task, _phase, spec = self.start(checks.brief_check_part, "claude")
+        self.assertNotIn("another Claude run", spec.prompt)
+        self.assertIn("Gemini", spec.prompt)
 
     def test_the_next_try_puts_the_copies_back(self):
         """RECIPE 5.3: also the earlier steps' copies, when a later step starts."""

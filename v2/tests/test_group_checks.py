@@ -3,6 +3,7 @@ of the parsing tests are those of this repository's own G5 checks, with made-up 
 import support  # noqa: F401
 
 import argparse
+import os
 import shutil
 import unittest
 from unittest import mock
@@ -13,7 +14,7 @@ from thinkerer.engine import phases, queue, trigger
 from thinkerer.engine.decide import Task
 from thinkerer.engine.phases import RunResult
 from thinkerer.engine.usage import Reading, Window
-from thinkerer.flows import build, checks, gates, group_checks, reads, work_runs
+from thinkerer.flows import build, checks, gates, group_checks, putback, reads, work_runs
 from thinkerer.store import files, history, ideas, runs, timeline
 from thinkerer.store import work as work_store
 
@@ -490,13 +491,51 @@ class CheckRuns(Base):
         self.assertIsNone(self.part())
 
 
+    def test_a_check_that_was_cut_short_doesnt_count(self):
+        """RECIPE 7.2: its text may be whole by chance; the file goes back as it was."""
+        insisted = FINDINGS.replace("(must, safety)", "(must)") + ANSWERED + "\n## Fix check by Gemini (2026-12-27)\n- M1: insisted\n"
+        for player, was, more in (("gemini", FINDINGS + ANSWERED, "\n## Fix check by Gemini (2026-12-27)\n- M1: accepted\n"),
+                                  ("claude", insisted, "\n## Settled by the planner (2026-12-28)\n- M1: stays, because of the brief\n")):
+            self.made()
+            self.write(was)
+            task, phase = self.start(player=player)
+            self.write(was + more)
+            self.assertFalse(self.end(task, phase, CUT).ok, task.phase)
+            self.assertEqual(self.read(), was)
+
+    def test_an_owed_check_of_an_earlier_group_is_made_with_it(self):
+        """E52: the later check reads everything since; the earlier one isn't started again. Not by the family that built it."""
+        self.plan("- Step 01: a\n- Step 02: b\n- Step 03: c\n")
+        files.rename(work_store.brief_path(self.folder, 1, 2), work_store.brief_path(self.folder, 1, 1))
+        files.write_text(work_store.brief_path(self.folder, 2, 2), "# Brief\nRecipe 1.6\n")
+        for builder, over in (("claude", True), ("gemini", False)):
+            self.set_item(checks={"group-01": {"by": "owed", "done": True}}, family={"01": builder, "02": "claude"},
+                          owed=[{"key": "group-01", "at": NOW, "why": "weekly usage"}])
+            task, phase = self.start()
+            self.assertEqual((task.phase, task.step), ("group_check", 2))
+            files.write_text(self.folder / "steps" / task.data["check"], FINDINGS + "\n" * over)
+            done = self.end(task, phase)
+            self.assertTrue(done.ok, done.note)
+            self.assertEqual([r["key"] for r in work_runs.rows(self.item(), "owed")], [] if over else ["group-01"])
+            if over:
+                self.assertTrue(work_runs.table(self.item(), "checks")["group-01"]["done"])
+            task = self.part()
+            self.assertEqual((task.phase, task.step), ("group_fix", 2))
+
+
 class FixRuns(Base):
     def setUp(self):
         super().setUp()
         self.made(commit=self.head())
         self.write(FINDINGS)
         self.gates = gates.Verdict((gates.Gate("tests", "passed"),), 4)
-        patch = mock.patch.object(gates, "run_all", lambda *a, **k: self.gates)
+        self.asked = []
+
+        def run_all(*_args, before, **_kw):
+            self.asked.append(before)
+            return self.gates() if callable(self.gates) else self.gates
+
+        patch = mock.patch.object(gates, "run_all", run_all)
         patch.start()
         self.addCleanup(patch.stop)
 
@@ -601,8 +640,126 @@ class FixRuns(Base):
         task, phase = self.start(player="claude")
         self.run_it()
         self.gates = gates.Verdict((gates.Gate("the environment", "broken", "no sandbox"),))
-        self.assertFalse(self.end(task, phase).ok)
+        runs.set_tries(self.ctx, "execute:a-tuner:group_fix:1", self.ctx.config["runs"]["max_attempts"] - 1)
+        done = self.end(task, phase)
+        self.assertEqual((done.ok, done.counts), (False, False))                 # RECIPE 4.4: the environment's fault is no try
         self.assertEqual(files.read_text(self.code / "store.py"), "old = 2\n")
+        self.assertEqual(work_runs.rows(self.item(), "unchecked"), [])
+        with self.assertRaisesRegex(phases.CantStart, "no sandbox"):              # no run while they still can't judge
+            self.start(player="claude")
+        good, bad = gates.Verdict((gates.Gate("tests", "passed"),), 4), self.gates
+        self.gates = good
+        task, phase = self.start(player="claude")
+        self.run_it()
+        self.gates = bad                                                          # they could a moment ago: it was the fix
+        self.assertTrue(self.end(task, phase).counts)
+        self.gates = good
+        task, phase = self.start(player="claude")
+        self.run_it()
+        self.assertTrue(self.end(task, phase).counts)
+        self.assertNotIn(gates.BROKEN, self.item())
+
+    def test_the_count_of_tests_may_not_drop(self):
+        """E60: the gates get what passed before."""
+        self.set_item(passed=7)
+        task, phase = self.start(player="claude")
+        self.run_it()
+        self.end(task, phase)
+        self.assertEqual(self.asked, [7])
+
+    def test_a_power_cut_during_a_fix(self):
+        """What the lost run did goes back before the next one, so that what is committed is what the gates tested."""
+        self.users_files()
+        self.start(player="claude")
+        self.run_it()                                                             # and then nobody settles it
+        task, phase = self.start(player="claude")
+        self.assert_users_files()
+        self.assertEqual(files.read_text(self.code / "store.py"), "old = 2\n")
+        self.assertFalse((self.code / "test_new.py").exists())
+        self.assertEqual([p.name.partition("-")[0] for p in (self.folder / ".tries").iterdir() if p.is_dir()], ["lost"])
+        self.write(FINDINGS + ANSWERED)
+        files.write_text(self.code / "sub" / "b.py", "b\n")
+        self.assertTrue(self.end(task, phase).ok)
+        self.assertEqual(history.output(self.code, "diff", "--name-only", "HEAD").decode().split(), ["test_store.py"])
+        self.assertEqual([p.name for p in (self.folder / ".tries").iterdir() if p.is_file()], [])
+
+    def test_a_power_cut_after_the_commit(self):
+        """The fix is in already, so nothing of it goes back."""
+        task, _phase = self.start(player="claude")
+        self.run_it()
+        putback.commit(self.work(), self.code, putback.changed(self.code, task.data["was"]), "fix")
+        putback.recover(self.ctx, self.work(), self.code)
+        self.assertEqual(files.read_text(self.code / "store.py"), "old = 3\n")
+        self.assertTrue((self.code / "test_new.py").exists())
+
+    @unittest.skipUnless(os.name == "nt", "Windows' marks")
+    def test_links_that_were_made_in_ubuntu(self):
+        """Windows can't open them: they stop no fix, one the run made goes with it, and a commit leaves it out. (git doesn't
+        see one to a folder at all, so that one stays; it holds nothing.)"""
+        support.ubuntu_link(self.code / "docs" / "latest", "v1")
+        for green in (False, True):
+            self.gates = gates.Verdict((gates.Gate("tests", "passed" if green else "failed", "1 failed"),), 4)
+            task, phase = self.start(player="claude")
+            self.write(FINDINGS + ANSWERED)
+            files.write_text(self.code / "store.py", "old = 3\n")
+            support.ubuntu_link(self.code / "env" / "python3", "/usr/bin/python3")
+            if not green:
+                support.ubuntu_link(self.code / "env" / "lib64", "lib", folder=True)
+            self.assertEqual(self.end(task, phase).ok, green)
+            self.assertEqual(files.read_text(self.code / "store.py"), "old = 3\n" if green else "old = 2\n")
+            self.assertTrue(files.is_link(self.code / "docs" / "latest"))
+            self.assertEqual(files.is_link(self.code / "env" / "python3"), green)
+        self.assertEqual(history.output(self.code, "show", "--name-only", "--format=", "HEAD").decode().split(), ["store.py"])
+
+    def test_what_a_failed_run_staged_or_committed(self):
+        """git's index is as it was too, and a commit the run made by itself is none."""
+        head = self.head()
+        task, phase = self.start(player="claude")
+        self.run_it()
+        history.output(self.code, "add", "store.py")
+        history.output(self.code, "commit", "-q", "-m", "by itself")
+        history.output(self.code, "add", "test_new.py", "test_store.py")
+        self.gates = gates.Verdict((gates.Gate("tests", "failed", "1 failed"),))
+        self.assertFalse(self.end(task, phase).ok)
+        self.assertEqual(self.head(), head)
+        self.assertEqual(history.output(self.code, "status", "--porcelain").decode(), "")
+
+    def test_data_that_a_test_writes_stops_no_later_run(self):
+        """The user on 2026-12-27: ordinary work goes on. A strict app's tests write a small file, and git ignores it or not."""
+        files.write_text(self.records / "rules.json", '{"rules": {"privacy": "strict", "never_read": ["*.csv", "*.local"]}}')
+
+        def tested():
+            files.write_text(self.code / "out_test.csv", "1,2\n")
+            files.write_text(self.code / "out.local", "1,2\n")
+            return gates.Verdict((gates.Gate("tests", "passed"),), 4)
+
+        self.gates = tested
+        task, phase = self.start(player="claude")
+        self.run_it()
+        files.write_text(self.code / "test_store.py", "def test_a_name_outside():\n    pass\n")
+        done = self.end(task, phase)
+        self.assertTrue(done.ok, done.note)
+        self.assertEqual(reads.data_in(self.ctx, "tuner", self.folder), [])
+        files.write_text(self.code / "mine.csv", "the user's\n")
+        self.assertEqual(reads.data_in(self.ctx, "tuner", self.folder), ["repo/mine.csv"])
+
+    def test_a_safety_fix_needs_a_test(self):
+        """E51: "fixed" without one, or "not a problem", leaves it open; so does an answer to what the planner settled."""
+        said = FINDINGS + ANSWERED + "\n## Fix check by Gemini (2026-12-27)\n- M1: insisted, a link still gets out\n"
+        self.write(said)
+        for answer, ok in (("fixed: patched it", False), ("not a problem, because nobody does that", False),
+                           ("fixed: refused too, test_a_name_outside", True)):
+            task, phase = self.start(player="claude")
+            self.assertEqual(task.phase, "safety_fix")
+            self.write(said + f"\n## Answers (Claude, 2026-12-28)\n- M1: {answer}\n")
+            self.assertEqual(self.end(task, phase).ok, ok, answer)
+        self.assertIsNone(self.part())
+        self.made(commit=self.head())
+        said = said.replace("(must, safety)", "(must)") + "\n## Settled by the planner (2026-12-28)\n- M1: to change: refuse links\n"
+        self.write(said + "\n## Answers (Claude, 2026-12-29)\n- M1: fixed: patched it\n")
+        self.assertEqual(self.phase_of(), "group_fix")
+        self.write(said + "\n## Answers (Claude, 2026-12-29)\n- M1: fixed, test_a_name_outside\n")
+        self.assertIsNone(self.part())
 
     def test_the_prompt_quotes_the_findings(self):
         """RECIPE 19.5 and E85."""

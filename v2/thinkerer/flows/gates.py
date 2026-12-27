@@ -25,18 +25,18 @@ from typing import TYPE_CHECKING, Any
 from ..engine import phases, wsl
 from ..store import files, history, plans
 from ..store import work as work_store
-from . import form, rules
+from . import form, reads, rules
 
 if TYPE_CHECKING:
     from ..context import Context
 
 Bash = Callable[..., "subprocess.CompletedProcess[bytes]"]
 
-KEEP = 64 * 1024               # of a command's output, what Ubuntu sends back: its end
+KEEP = 1024 * 1024             # of a command's output, what Ubuntu sends back: its end
 OUT = 8000                     # of that, what a gate keeps
 MAX_FINDINGS = 30
 MAX_TEXT = 1024 * 1024         # a text file over this isn't scanned: a list of packages, or somebody's library
-EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"       # git's own name for no files at all
+EMPTY_TREE = history.EMPTY_TREE
 TESTS, CHECKER, SILENCED, PRIVACY = "its tests", "its checker", "nothing silenced", "privacy"
 
 
@@ -113,6 +113,11 @@ def marked(cfg: Mapping[str, Any], command: str, *, seconds: int, bash: Bash = w
     return Ran(int(last.strip()), out)
 
 
+# a program of the whole system that isn't there: only the user can install it. One of the app's own (`.venv/bin/pytest`)
+# is the builder's to install, so without it the gate fails.
+_MISSING = re.compile(r"bash: line \d+: ([^\s/:]+): command not found$|/usr/(?:local/)?bin/python[\d.]*: No module named (\w+)")
+
+
 def run(cfg: Mapping[str, Any], code: Path, command: str, *, seconds: int = 600, env_file: str = "",
         at: Path | None = None, bash: Bash = wsl.bash) -> Ran:
     """`command` run once in the sandbox (`box`)."""
@@ -122,6 +127,9 @@ def run(cfg: Mapping[str, Any], code: Path, command: str, *, seconds: int = 600,
     ran = marked(cfg, script, seconds=seconds, bash=bash)
     if ran.code and ran.out.startswith("bwrap: "):          # the sandbox itself couldn't be made
         return Ran(None, ran.out, "the sandbox couldn't be set up in Ubuntu")
+    last = ran.out.rstrip().rpartition("\n")[2]
+    if ran.code in (1, 127) and (missing := _MISSING.match(last)):
+        return Ran(None, ran.out, f"`{missing[1] or missing[2]}` isn't installed in Ubuntu")
     return Ran(ran.code, ran.out, f"it didn't end within {seconds} s") if ran.code == 124 else ran
 
 
@@ -422,32 +430,40 @@ def _tools(data: bytes) -> list[str]:
 def _reasons(data: bytes) -> set[str]:
     """The comments of a gate file that say something."""
     lines = (line.strip() for line in data.decode("utf-8", errors="replace").split("\n"))
-    return {found[0] for line in lines if (found := re.search(r"(?:#|;|//).*", line)) and _said(found[0])}
+    return {found[0] for line in lines if (found := re.search(r"(?:#|;|(?<!:)//).*", line)) and _said(found[0])}
+
+
+def _loosened(name: str, was: bytes, now: bytes | None) -> bool:
+    """Whether a gate file isn't as it was, and no new comment in it says why."""
+    if now is None:
+        return True
+    if name.endswith("pyproject.toml"):
+        changed = _tools(was) != _tools(now)
+    else:
+        changed = was.replace(b"\r\n", b"\n") != now.replace(b"\r\n", b"\n")
+    return changed and not _reasons(now) - _reasons(was)
 
 
 def _changed_gates(code: Path, since: str) -> Iterator[str]:
     """The gate files that were changed without a word why: a later step may need a setting (a package without types), and
-    says so in a comment beside it. They are compared with what the work got: as at `since`, else as the first commit after
-    it that added them. One that no commit holds yet is new, and nothing to compare with."""
+    says so in a comment beside it. They are compared with what the work got (as at `since`, else as the first commit after
+    it that added them), and with the last commit, so that one step's reason isn't the next one's too. One that no commit
+    holds yet is new, and nothing to compare with."""
     commits = "HEAD" if since == EMPTY_TREE else f"{since}..HEAD"
     touched = _git(code, "log", "-z", "--format=", "--name-only", "--no-renames", commits, "--").split("\0")
     for name in sorted({*_status(code, since), *(n.strip("\n") for n in touched)}):
         if not _GATE_FILE.search(name) or _linked(code, name):
             continue
-        if _git(code, "ls-tree", "--name-only", since, "--", name):
+        if _git(code, "ls-tree", "--name-only", since, "--", f":(literal){name}"):
             first = since
         else:
             added = _git(code, "log", "--format=%H", "--diff-filter=A", commits, "--", f":(literal){name}").split()
             if not added:
                 continue
             first = added[-1]
-        was = history.output(code, "show", f"{first}:{name}")
         now = (code / name).read_bytes() if (code / name).is_file() else None
-        if name.endswith("pyproject.toml"):
-            changed = _tools(was) != _tools(now or b"")
-        else:
-            changed = now is None or was.replace(b"\r\n", b"\n") != now.replace(b"\r\n", b"\n")
-        if changed and (now is None or not _reasons(now) - _reasons(was)):
+        held = {first, "HEAD"} if _git(code, "ls-tree", "--name-only", "HEAD", "--", f":(literal){name}") else {first}
+        if any(_loosened(name, history.output(code, "show", f"{commit}:{name}"), now) for commit in held):
             yield name
 
 
@@ -602,3 +618,34 @@ def run_all(ctx: Context, work: work_store.Work, *, before: int | None, removed:
         if not Verdict(tuple(gates)).broken:
             gates += starts.start_gates(ctx, work, facts, in_box, env_file=env, bash=bash)
     return Verdict(tuple(gates), passed)
+
+
+# ---- a run that the gates judge ----------------------------------------------------------------------------
+
+BROKEN = "gates_broken"        # in item.json: the gates couldn't judge the last run
+
+
+def ready(ctx: Context, work: work_store.Work) -> bool:
+    """In such a run's setup. When the gates couldn't judge the last one, they are asked first, on the code as it is:
+    CantStart while they still can't, so that no run is made for nothing (RECIPE 4.4). True when they were asked and could:
+    what goes wrong after this run is then the run's own doing."""
+    if not work.item.get(BROKEN):
+        return False
+    if why := run_all(ctx, work, before=None).broken:
+        raise phases.CantStart(why)
+    return True
+
+
+def note(ctx: Context, work: work_store.Work, passed: int | None, broken: bool) -> None:
+    """After such a run, in `item.json`: how many tests passed, whether the gates couldn't judge, and the data files that
+    the run or its tests made. The caller holds the journal's lock and the work's."""
+    item = work_store.load_item(work.dir) or {}
+    new = {key: value for key, value in item.items() if key != BROKEN}
+    if broken:
+        new[BROKEN] = True
+    if passed is not None:
+        new["passed"] = passed
+    if made := reads.made_now(ctx, work.app, work.dir):
+        new["made"] = made
+    if new != item:
+        work_store.save_item(work.dir, new)

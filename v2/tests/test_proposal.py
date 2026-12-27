@@ -622,7 +622,7 @@ class OnlyTheUserDecides(Base):
                     files.write_bytes(path, old.replace(word.encode(), b"REVISE"))
                     if not journal_kept:
                         for act in journal.actions(self.ctx):
-                            journal._rmtree(self.ctx.state / "actions" / act.id)
+                            files.rmtree(self.ctx.state / "actions" / act.id)
                     self.revise()
                     files.write_bytes(path, old)
                     self.upkeep()
@@ -699,8 +699,8 @@ class OnlyTheUserDecides(Base):
                 with self.subTest(word, died=died):
                     for path in (*self.ctx.state.glob("*.json"), self.root / "ideas" / "inbox.json"):
                         path.unlink(missing_ok=True)
-                    journal._rmtree(self.root / "projects" / "demo" / "work")
-                    journal._rmtree(self.root / "projects" / "demo" / "proposals")
+                    files.rmtree(self.root / "projects" / "demo" / "work")
+                    files.rmtree(self.root / "projects" / "demo" / "proposals")
                     task, = self.tasks()
                     self.spec(task)
                     path = self.written(task, app="demo")
@@ -852,7 +852,7 @@ class OnlyTheUserDecides(Base):
             for kind, where in (("propose", key), ("revise", "a"), ("revise", key)):
                 with self.subTest(what, kind=kind, where=where):
                     for name in ("attachments", "wishes"):
-                        journal._rmtree(self.root / "ideas" / name)
+                        files.rmtree(self.root / "ideas" / name)
                     proposed.unlink(missing_ok=True)
                     self.inbox(PIANO)
                     if kind == "revise":

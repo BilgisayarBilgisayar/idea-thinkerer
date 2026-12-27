@@ -22,6 +22,7 @@ REPOS = ("ideas", "projects")
 GIT_CFG = ["-c", "user.name=idea-thinkerer", "-c", "user.email=idea-thinkerer@localhost",
            "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", "-c", f"core.hooksPath={os.devnull}"]
 TIMEOUT = 60
+EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"       # git's own name for no files at all
 LOCK_TIMEOUT = 30.0
 MESSAGE_MAX = 200
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)       # 0 where there is no such flag

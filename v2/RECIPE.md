@@ -504,6 +504,9 @@ emulator and `adb`); now, the conductor session runs them on the PC. A run that 
 - the privacy deny list;
 - the test command.
 
+One exception (since the guards were trimmed on 2026-12-27; 21.5): in an app, a later step may change a setting of its checker or tests, for a package
+without types, say, when a comment beside the change says why. Each change needs a comment of its own.
+
 How that is enforced:
 - **In the app:** these files are on the step runs' protected list (S032).
 - **Now:** the conductor refuses any step commit that touches them.
@@ -955,7 +958,7 @@ lines, then the G2 group check's findings and what came of them.
 | 2026-12-25 | **Version 1.4:** section 20, trials (E75, E76) and three rules from G4 (20.4 to 20.6); on 2026-12-26 also finding out what the user wants (20.7) and ideas on the way (20.8). Carried into SPEC.md, PLAN.md and FEATURES.md (E77–E87) that day. Checked by Gemini and approved by the user on 2026-12-26. In effect from G5 | the user's decisions of 2026-12-25 and 2026-12-26; P19, P20, P23, P24 and P25 of the process log |
 | 2026-12-26 | **Version 1.5:** a claim that a safety rule rests on is tried out or quoted, whoever makes it and whatever it is about (20.4). Approved by the user on 2026-12-26, on Claude's recommendation. Carried into SPEC.md 5.11 and FEATURES.md (E85) the same day. Checked by Gemini the same day; its three clarifications are in 20.4. In effect from G6 | P34 of the process log, after P19 and P25 |
 | 2026-12-26 | **Version 1.6:** section 21: what no one has answered is listed when a session starts, a plan's steps name what they need, and two repeated mistakes become gates. Approved by the user on 2026-12-26, on Claude's recommendation in the summary after G5. Carried into SPEC.md 5.11, PLAN.md (step 42) and FEATURES.md (E88) the same day. On 2026-12-27 a fourth, also approved by the user: a must happens in ordinary use (21.4; SPEC.md 5.11, PLAN.md's step 115, E89). Checked by Gemini on 2026-12-27 (`v2\steps\G6-brief-check-2.md`); what it asked to make clearer is in 2.3, 4.1, 5.1, 8, 14.4 and 21.4, and changes no rule. In effect from G6 | P28, P31, P38, P40 and P43 of the process log |
-| 2026-12-27 | **Version 1.6, a fifth rule:** a guard that stops ordinary use is a mistake like any other, and the privacy scan of an app's code only notes (21.5, 5.1). Approved by the user on 2026-12-27. Gemini checks it with G6's group check | P48 of the process log |
+| 2026-12-27 | **Version 1.6, a fifth rule:** a guard that stops ordinary use is a mistake like any other, and the privacy scan of an app's code only notes (21.5, 5.1). Approved by the user on 2026-12-27. Gemini checked it with G6's group check the same day (`v2\steps\G6-check-A.md`); what it asked to make clearer is in 5.3, 18.4f and 21.5, and changes no rule | P48 of the process log |
 
 ---
 
@@ -1063,11 +1066,10 @@ e. **Active gates never skip in the conductor's run** (for v2: privacy, types, s
    in the sandbox and noted per 5.1). Any active gate that skips fails the step. Every skipped non-gate test is
    listed by name and checked against the declared expected skips (unbuilt steps' acceptance tests and declared
    environment skips with reasons per 5.3); any unexpected skip fails the step. (P5)
-f. **The conductor's privacy gate fails when its deny list is empty** where the conductor runs (on the user's PC or
-   in the app runner). Because the repository is public (SPEC 12) and the deny list is kept out of builders' reach
-   (5.3), builder runs and clones without `v2\local.toml` still run the built-in checks (user paths, emails,
-   key-like strings), while the conductor's own gate run requires a non-empty private deny list (from `v2\local.toml`
-   or outside config, or at least the PC's user name in the app) and fails if none is loaded. (P6)
+f. **The conductor's privacy gate fails when its deny list is empty,** now, while v2 is built. Because the repository is public (SPEC 12) and the deny list is
+   kept out of builders' reach (5.3), builder runs and clones without `v2\local.toml` still run the built-in checks (user paths, emails, key-like strings),
+   while the conductor's own gate run requires a non-empty private deny list (from `v2\local.toml` or outside config) and fails if none is loaded. In the app
+   the privacy scan only notes (21.5), so there it fails nothing. (P6)
 g. **A step's report lists every unexpected failure seen after code was written and before green** (not the expected
    first red run of tests-first, 4.3), in a fixed section (`## Caught before green`, one bullet naming the part —
    unit test, acceptance test, type check or gate — and what mistake it caught, or `none`). Section 18.2 counts
@@ -1367,8 +1369,10 @@ An app that other people will use too (its proposal says so) counts what they wo
 
 - **It is weighed like any other mistake:** a must when an app that people really build can't get through it, a should when it only slows them down or says something the user can't act on.
 - **Every group check plays an ordinary app through the guards** it finds in the group: one with a Python environment or `node_modules`, a form with an email field and a test that writes a small data file; and a strict one, whose data still has to stay out.
-- **A new guard names its case** from ordinary use, or which of the three things of 21.4 it protects. Without one it isn't built.
+- **A new guard names its case** from ordinary use, or which of the three things of 21.4 it protects. Without one it isn't built. Ordinary care is no guard in this sense: a function
+  still says what it does with a missing file, broken input or a number out of range (section 8).
 - **The privacy scan of an app's code only notes what it finds** (5.1), and so does a plan from v1 without a test command. The scan before a commit of v2 itself, which is public, still stops it (18.4f).
+  What looks like a key stands first in the app's report, since it is hard to take out of an app's history once the app is given to other people.
 
 The three things that always count (21.4) stay as they are.
 
@@ -1447,3 +1451,10 @@ The three things that always count (21.4) stay as they are.
 
 ## Reviewed by Claude (2026-12-27)
 - All of it is in, here and in SPEC, FEATURES, the brief and the programs. The rules the user approved are the same. The answers stand at the end of Gemini's file.
+
+## Checked by Gemini Neon (2026-12-27), 21.5 (its text is in `v2\steps\G6-check-A.md`)
+- It can be followed, and found a must at once (M8). 5.3 and 18.4f still said the opposite; E89 and SPEC 5.11 lacked it. Asked for: that it isn't read as leave to skip ordinary checks of
+  input, and that keys stand out in the report of an app that other people get.
+
+## Reviewed by Claude (2026-12-27)
+- All of it is in. The rule the user approved is the same.

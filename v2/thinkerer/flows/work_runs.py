@@ -175,6 +175,11 @@ def _tries(work: str, phase: str, step: int) -> str:
     return runs.tries_key("execute", work=work, phase=phase, step=step)
 
 
+def tries_key(task: Task) -> str:
+    """The `tries_key` of every phase of a build."""
+    return _tries(task.work or "", task.phase or "", task.step)
+
+
 def used_up(ctx: Context, cfg: Config, work: Work, phase: str, step: int = 0) -> bool:
     """Whether this phase of the work has had its tries, so it isn't planned again."""
     return runs.exhausted(ctx, _tries(work.id, phase, step), cfg["runs"]["max_attempts"])
@@ -184,6 +189,20 @@ def last_try(ctx: Context, cfg: Config, task: Task) -> bool:
     """In a settle, where this try isn't counted yet: whether it was the last one."""
     done = runs.attempts(ctx).get(_tries(task.work or "", task.phase or "", task.step), 0)
     return bool(done + 1 >= cfg["runs"]["max_attempts"])
+
+
+# ---- the files of a work ---------------------------------------------------------------------------------------
+
+def code_of(work: Work) -> Path:
+    return work_store.workdir(work.dir, work.item)
+
+
+def bytes_of(path: Path) -> bytes | None:
+    return files.read_bytes(path) if path.is_file() else None
+
+
+def text_of(data: bytes | None) -> str:
+    return (data or b"").decode("utf-8-sig", "replace")
 
 
 # ---- how a run begins ------------------------------------------------------------------------------------------
@@ -207,6 +226,8 @@ def setup(ctx: Context, task: Task, *, commands: bool = False, may_write: Sequen
     try:
         code = approval.code_folder(ctx, app, work.id)
         eff = rules.effective(ctx, app, work.id)
+        if commands and reads.data_in(ctx, app, work.dir):      # the guard says it too, but only after a copy was made
+            raise NotNow(reads.HOLDS_DATA.format(app=app))
         ubuntu = bool(task.data.get("ubuntu"))
         commands = commands and ubuntu and bool(eff.values["commands"])
         add_dirs = [Path(folder) for folder in read]

@@ -12,6 +12,7 @@ import json
 import math
 import os
 import secrets
+import shutil
 import stat
 import time
 from collections.abc import Callable, Iterator
@@ -141,15 +142,34 @@ def is_link(path: StrPath | os.DirEntry[str]) -> bool:
     return stat.S_ISLNK(seen.st_mode) or getattr(seen, "st_reparse_tag", 0) in LINKS
 
 
+def drop_link(path: StrPath) -> None:
+    """Delete a link, never what it leads to. One to a folder (made in Ubuntu, or a junction) goes as a folder does."""
+    folder = getattr(os.lstat(path), "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_DIRECTORY
+    (os.rmdir if folder else os.unlink)(path)
+
+
 def unstick(func: Callable[..., Any], name: str, _err: BaseException) -> None:
     """The `onexc` of `shutil.rmtree`: git's objects are read-only. And a link to a folder that was made in Ubuntu (every
     venv has one, `lib64`) looks like a folder that can't be opened: the link goes, never what it leads to."""
-    seen = os.lstat(name).st_file_attributes
-    if seen & stat.FILE_ATTRIBUTE_REPARSE_POINT and seen & stat.FILE_ATTRIBUTE_DIRECTORY:
-        os.rmdir(name)
+    if is_link(name):
+        drop_link(name)
         return
     os.chmod(name, stat.S_IWRITE)
     func(name)
+
+
+def rmtree(path: StrPath) -> None:
+    """Delete a folder with all in it, with the retry of `unlink`; one that isn't there is fine."""
+    for attempt in range(5):
+        try:
+            shutil.rmtree(path, onexc=unstick)
+            return
+        except FileNotFoundError:
+            return
+        except OSError:
+            if attempt == 4:
+                raise
+            time.sleep(0.05)
 
 
 def rename(src: StrPath, dst: StrPath) -> None:

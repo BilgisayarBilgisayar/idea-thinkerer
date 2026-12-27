@@ -122,10 +122,6 @@ def _safe(root: Path, name: str) -> Path | None:
     return path
 
 
-def _code(work: Work) -> Path:
-    return work_store.workdir(work.dir, work.item)
-
-
 # ---- what a brief must bring ---------------------------------------------------------------------------------------
 
 def wanted(work: Work) -> bool:
@@ -165,7 +161,7 @@ def problems(ctx: Context, work: Work, group: briefs.Group) -> list[str]:
                 '"run"}']
     text = plan.doc(work.dir / plan.PLAN)[0]
     test_command, known = plans.facts(text).test, {p.id for p in plans.promises(text)}
-    out, names, targets, code = [], set[str](), set[str](), _code(work)
+    out, names, targets, code = [], set[str](), set[str](), work_runs.code_of(work)
     runner = _runner(test_command)
     if data["run"].split()[:len(runner)] != runner or "{files}" not in data["run"]:
         out.append(f'"run" must begin like the plan\'s test command (`{test_command}`) and name {{files}}')
@@ -317,7 +313,10 @@ def _no_trial(ctx: Context, work: Work) -> str:
         return ""                                       # the run's setup says why it can't start
     if not commands:
         return "this app's rules allow no commands"
-    return "the code is over 2 GB, so there was no throwaway version" if _too_big(_code(work)) else ""
+    code = work_runs.code_of(work)
+    if {"android", "windows"} & set(form.of(work)):
+        return "an Android app or a Windows program can't be built without the internet, so there was no throwaway version"
+    return "the code is over 2 GB, so there was no throwaway version" if _too_big(code) else ""
 
 
 def trial_part(ctx: Context, cfg: Config, work: Work) -> Task | Wait | None:
@@ -355,9 +354,10 @@ def _copy(ctx: Context, code: Path, target: Path, bash: gates.Bash = wsl.bash) -
 
     shutil.copytree(code, target, ignore=skipped)
     if links:
-        ran = gates.marked(ctx.config, f"cd {shlex.quote(wsl.to_linux(code))} && set -o pipefail && "
+        # in brackets: `marked` asks for the exit code of one command, and either `tar` can be the one that fails
+        ran = gates.marked(ctx.config, f"(set -o pipefail; cd {shlex.quote(wsl.to_linux(code))} && "
                                        f"tar -cf - --null --no-recursion -T <(printf '%s\\0' {shlex.join(links)}) "
-                                       f"| tar -xf - -C {shlex.quote(wsl.to_linux(target))}", seconds=120, bash=bash)
+                                       f"| tar -xf - -C {shlex.quote(wsl.to_linux(target))}) </dev/null", seconds=120, bash=bash)
         if ran.code != 0:
             raise OSError(ran.why or "Ubuntu couldn't copy its links")
 
@@ -373,7 +373,7 @@ def _setup(ctx: Context, task: Task) -> RunSetup:
     try:
         _drop(work.dir, f"{TRIAL}/code")                # left by a crash, or the first round's
         _drop(work.dir, f"{TRIAL}/before")
-        _copy(ctx, _code(work), copy)
+        _copy(ctx, work_runs.code_of(work), copy)
     except (OSError, ValueError) as err:
         raise work_runs.NotNow(f"The code couldn't be copied for the throwaway version ({type(err).__name__}).") from err
     env_file = form.prepare(trial, copy, form.of(work))
@@ -411,11 +411,11 @@ def _outcomes(ctx: Context, work: Work, code: Path, run: str, tests: Sequence[Ma
         if source is None or spot is None:
             raise _CantRun(f"`{test['target']}` can't be written")
         files.write_bytes(spot, files.read_bytes(source))
-    env = form.prepare(work.dir / TRIAL, _code(work), form.of(work))
+    env = form.prepare(work.dir / TRIAL, work_runs.code_of(work), form.of(work))
     out = {}
     for test in tests:
         ran = gates.run(ctx.config, code, run.replace("{files}", shlex.quote(test["target"])),
-                        seconds=gates.limit(ctx.config), env_file=env, at=_code(work), bash=bash)
+                        seconds=gates.limit(ctx.config), env_file=env, at=work_runs.code_of(work), bash=bash)
         if ran.code is None or ran.code in (126, 127):
             raise _CantRun(ran.why or "a program the test command needs isn't in Ubuntu")
         got = gates.counts(ran.out)
@@ -431,7 +431,7 @@ def _tried(ctx: Context, work: Work, group: briefs.Group, bash: gates.Bash) -> l
     tests = [test for test in _tests(data) if test["step"] in steps and not _sealed(test)]
     _drop(work.dir, f"{TRIAL}/before")
     try:
-        _copy(ctx, _code(work), work.dir / TRIAL / "before", bash)
+        _copy(ctx, work_runs.code_of(work), work.dir / TRIAL / "before", bash)
         before = _outcomes(ctx, work, work.dir / TRIAL / "before", data["run"], tests, bash)
     finally:
         _drop(work.dir, f"{TRIAL}/before")
@@ -567,6 +567,7 @@ def seal(ctx: Context, work: Work) -> str:
     if pending and (why := _not_yet(ctx, work, pending)):
         return why
     written: list[Path | str] = []
+    why = ""
     try:
         with ctx.lock("journal", timeout=journal.LOCK_TIMEOUT):
             if pending:
@@ -587,12 +588,12 @@ def seal(ctx: Context, work: Work) -> str:
             try:
                 _drop(work.dir, TRIAL)
             except (OSError, ValueError):
-                return "the throwaway version couldn't be deleted"
+                why = "the throwaway version couldn't be deleted"       # the seal is on: the next pass deletes it
     except files.Locked:
         return registry.BUSY
     if written:
         history.commit(ctx, "projects", f"acceptance tests sealed: {work.app}", written)
-    return ""
+    return why
 
 
 def seal_part(ctx: Context, cfg: Config, work: Work) -> Task | Wait | None:
@@ -616,7 +617,7 @@ def upkeep(ctx: Context) -> None:
 def _switch_on(work: Work, test: dict[str, Any]) -> str:
     """Copy one sealed test to its place in the code, never over a file the program didn't put there; why not, or ""."""
     name, target = test["file"], test["target"]
-    source, spot = _safe(folder(work.dir), name), _safe(_code(work), target)
+    source, spot = _safe(folder(work.dir), name), _safe(work_runs.code_of(work), target)
     if source is None or digest(source) != test["sha256"]:
         return f"`{name}` isn't as it was sealed"
     if spot is None:
@@ -626,7 +627,7 @@ def _switch_on(work: Work, test: dict[str, Any]) -> str:
     if spot.exists() and have != test["sha256"] and (not have or mark.get("target") != target):
         return f"`{target}` holds another file already"
     old = str(mark.get("target"))
-    if mark and old != target and (before := _safe(_code(work), old)) and digest(before) == mark.get("sha256"):
+    if mark and old != target and (before := _safe(work_runs.code_of(work), old)) and digest(before) == mark.get("sha256"):
         files.unlink(before)                            # the program's own copy, as it left it
     if have != test["sha256"]:
         files.write_bytes(spot, files.read_bytes(source))
@@ -700,22 +701,25 @@ def gate(ctx: Context, work: Work, facts: plans.Facts, run: Callable[[str], gate
         return None
     if wrong := broken(work.dir):
         return gates.Gate(ACCEPTANCE, "failed", f"not as it was sealed: {wrong}")
-    ran = run(data["run"].replace("{files}", shlex.join(targets)))
-    out = ran.out[-gates.OUT:]
-    if ran.code is None or ran.code in (126, 127):
-        return gates.Gate(ACCEPTANCE, "broken", ran.why or "a program the tests need isn't in Ubuntu", out)
-    got = gates.counts(ran.out)
-    if ran.code:
-        why = ran.why or f"they ended with exit code {ran.code}"
-    elif got is None:
-        why = "the output names no number of tests"
-    elif got.failed or got.skipped:
-        why = f"{got.failed} failed and {got.skipped} skipped, and none may be"
-    elif got.passed < len(targets):
-        why = f"{got.passed} passed of at least {len(targets)}"
-    else:
-        return gates.Gate(ACCEPTANCE, "passed", out=out)
-    return gates.Gate(ACCEPTANCE, "failed", why, out)
+    out = ""
+    for target in targets:                              # each by itself: a file without a test hides behind no other
+        ran = run(data["run"].replace("{files}", shlex.quote(target)))
+        out = ran.out[-gates.OUT:]
+        if ran.code is None or ran.code in (126, 127):
+            return gates.Gate(ACCEPTANCE, "broken", ran.why or "a program the tests need isn't in Ubuntu", out)
+        got = gates.counts(ran.out)
+        if ran.code:
+            why = ran.why or f"they ended with exit code {ran.code}"
+        elif got is None:
+            why = "the output names no number of tests"
+        elif got.failed or got.skipped:
+            why = f"{got.failed} failed and {got.skipped} skipped, and none may be"
+        elif not got.passed:
+            why = "no test ran"
+        else:
+            continue
+        return gates.Gate(ACCEPTANCE, "failed", f"{target}: {why}", out)
+    return gates.Gate(ACCEPTANCE, "passed", out=out)
 
 
 def reopen(ctx: Context, work: Work, step: int, why: str) -> None:
@@ -755,10 +759,6 @@ def promises_left(ctx: Context, work: Work) -> list[str]:
     return [p.id for p in plans.promises(plan.doc(work.dir / plan.PLAN)[0]) if not p.judged and p.id not in covered]
 
 
-def _tries_key(task: Task) -> str:
-    return work_runs._tries(task.work or "", task.phase or "", task.step)
-
-
 phases.REGISTRY.register(phases.Phase(
     name="trial", flow="build", job="step", role="trial", cost_key="trial", setup=_setup, prompt=_prompt,
-    writable=_files, wrap_up_writable=_files, settle=_settle, tries_key=_tries_key))
+    writable=_files, wrap_up_writable=_files, settle=_settle, tries_key=work_runs.tries_key))

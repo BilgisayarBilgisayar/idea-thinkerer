@@ -519,14 +519,14 @@ class G2Fixes(Base):
                 with self.assertRaises(journal.JournalError):
                     journal.take_back(self.ctx, a.id)
                 self.assertEqual((tree(self.ctx.ideas), tree(self.ctx.projects_dir)), snap)
-                journal._rmtree(self.ctx.state / "actions" / a.id)
+                files.rmtree(self.ctx.state / "actions" / a.id)
                 self.restore_after_approve()
 
     def restore_after_approve(self) -> None:
         """Back to the state before approve(), by hand, so the next subtest can approve again."""
         files.write_bytes(self.ctx.ideas / "inbox.json", INBOX)
         files.write_text(self.ctx.ideas / "proposals" / "x.md", "# X\r\n\r\nText\r\n")
-        journal._rmtree(self.ctx.projects_dir / "x")
+        files.rmtree(self.ctx.projects_dir / "x")
         timeline.remove(self.ctx, {1, 2, 3, 4, 5, 6, 7, 8, 9}, idea="i1")
         timeline.append(self.ctx, {"who": "you", "kind": "message", "text": "first"}, idea="i1")
 

@@ -155,6 +155,7 @@ class Settled:
     note: str = ""
     stage: str | None = None        # the work's new stage, if it changed
     kept: tuple[str, ...] = ()      # files kept
+    counts: bool = True             # False: the environment kept it from being judged, so it is no try (RECIPE 4.4)
 
 
 @dataclass(frozen=True)

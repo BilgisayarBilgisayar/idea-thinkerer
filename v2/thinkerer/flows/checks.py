@@ -321,14 +321,6 @@ def _names(task: Task) -> tuple[str, ...]:
     return (f"steps/{task.data.get('brief')}",)
 
 
-def _bytes(path: Path) -> bytes | None:
-    return files.read_bytes(path) if path.is_file() else None
-
-
-def _text(data: bytes | None) -> str:
-    return (data or b"").decode("utf-8-sig", "replace")
-
-
 def _files(ctx: Context, task: Task) -> list[str]:
     folder = work_store.work_dir(ctx, task.app or "", task.work or "")
     names = [*_names(task)]
@@ -345,7 +337,7 @@ def _setup(ctx: Context, task: Task) -> RunSetup:
     task.data["acceptance"] = tests
     if task.data.get("reopened"):
         task.data["tests"] = acceptance.of_step(work.dir, task.step)
-    task.data["before"] = {name: _bytes(work.dir / name) for name in _names(task)}
+    task.data["before"] = {name: work_runs.bytes_of(work.dir / name) for name in _names(task)}
     if task.phase == "plan_check":
         task.data["problems"] = plan.problems(ctx, work)
     elif tests:
@@ -363,7 +355,7 @@ def _test_problems(ctx: Context, work: Work) -> list[str]:
 
 def _prompt(ctx: Context, task: Task) -> str:
     work = work_runs.now(ctx, task)
-    key = queue.check_key(task.phase or "", task.step)
+    key = queue.check_key(task.phase or "", task.step, bool(task.data.get("reopened")))
     checker = queue.NAMES.get(task.player, "Claude")
     writer = queue.NAMES.get(str(table(work.item, "written_by").get(key)), "Claude")
     if writer == checker:
@@ -404,15 +396,11 @@ def _prompt(ctx: Context, task: Task) -> str:
     return phases.render_prompt(ctx, "execute_check.md", **values, writer=writer, checker=checker, weight=WEIGHT)
 
 
-def _tries_key(task: Task) -> str:
-    return runs.tries_key("execute", work=task.work, phase=task.phase, step=task.step)
-
-
 def _why_unfinished(ctx: Context, task: Task, work: Work, result: RunResult, main: str) -> str:
     """"" for a check that is finished, else why it isn't. `main`: the file it checks, below the work's folder."""
     if not result.stop.startswith("finished"):
         return "the check was cut short"
-    if not finished(_text(task.data["before"][main]), _text(_bytes(work.dir / main))):
+    if not finished(work_runs.text_of(task.data["before"][main]), work_runs.text_of(work_runs.bytes_of(work.dir / main))):
         return 'it added no "## Checked by" section'
     if task.phase == "plan_check":
         new = [line for line in plan.problems(ctx, work) if line not in task.data.get("problems", [])]
@@ -430,7 +418,7 @@ def _put_back(folder: Path, before: Mapping[str, bytes | None]) -> None:
         path = folder / name
         if data is None:
             files.unlink(path)
-        elif _bytes(path) != data:
+        elif work_runs.bytes_of(path) != data:
             files.write_bytes(path, data)
 
 
@@ -461,7 +449,7 @@ def _settle(ctx: Context, task: Task, result: RunResult, bash: Callable[..., Any
             if again:
                 acceptance.recheck(work.dir)
         checked(ctx, work, key, task.player, result.run_id)
-        take_questions(ctx, work, key, _text(_bytes(work.dir / main)), result.run_id)
+        take_questions(ctx, work, key, work_runs.text_of(work_runs.bytes_of(work.dir / main)), result.run_id)
         kept = dict.fromkeys([*before, *tests, *(acceptance.snapshot(work.dir) if tests else {})])
         return Settled(True, note, kept=tuple(kept))
 
@@ -472,4 +460,4 @@ def _settle(ctx: Context, task: Task, result: RunResult, bash: Callable[..., Any
 for _name, _checks in (("plan_check", "plan"), ("brief_check", "brief")):
     phases.REGISTRY.register(phases.Phase(
         name=_name, flow="build", job=None, role="check", cost_key="check", setup=_setup, prompt=_prompt,
-        writable=_files, wrap_up_writable=_files, settle=_settle, tries_key=_tries_key, checks=_checks))
+        writable=_files, wrap_up_writable=_files, settle=_settle, tries_key=work_runs.tries_key, checks=_checks))

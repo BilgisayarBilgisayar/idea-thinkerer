@@ -115,6 +115,7 @@ class Counting(unittest.TestCase):
                           ("Ran 2 tests in 0s\n\nOK\nRan 3 tests in 0s\n\nOK", 3),
                           ("5 passed in 0.1s\ntests: 7 passed, 0 failed, 0 skipped", 7)):
             self.assertEqual(gates.counts(out).passed, want, out)
+        self.assertEqual(gates.counts(NODE_TAP.replace("cancelled 0", "cancelled 2")).failed, 3)
         for out in ("", "all good", "5 passed", "ok  \tx\t0.002s", "no tests ran in 0.01s"):
             self.assertIsNone(gates.counts(out), out)
 
@@ -216,6 +217,16 @@ class Box(unittest.TestCase):
         self.assertNotEqual(first, second)
         self.assertEqual((len(first), bash.timeouts), (32, [90, 90]))
 
+    def test_a_program_that_isnt_installed(self):
+        """RECIPE 4.4: what only the user can install is the environment's fault and named; the app's own is the builder's."""
+        for code, last, name in ((127, "bash: line 1: gradle: command not found", "gradle"),
+                                 (1, "/usr/bin/python3: No module named mypy", "mypy"),
+                                 (127, "bash: line 1: .venv/bin/pytest: No such file or directory", ""),
+                                 (1, "/x/app/.venv/bin/python: No module named mypy", ""),
+                                 (1, "ModuleNotFoundError: No module named 'flask'", "")):
+            got = gates.run({}, self.CODE, "x", bash=Sandbox(f"some output\n{last}\n", code))
+            self.assertEqual((got.code, f"`{name}`" in got.why), (None, True) if name else (code, False), last)
+
     @unittest.skipUnless(GIT_BASH.exists(), "Git Bash isn't installed")
     def test_the_script_in_a_real_shell(self):
         """Every kind of quote reaches the command as it is, the exit code is its own and not tail's, the output is cut to
@@ -230,7 +241,7 @@ class Box(unittest.TestCase):
 
             got = gates.run({}, self.CODE, """printf '%s|' "a 'b'" 'c "d" $X' "\\$Y" `echo e`; cat; exit 3""", bash=bash)
             self.assertEqual((got.code, got.out), (3, """a 'b'|c "d" $X|$Y|e|"""), got.why)
-            got = gates.run({}, self.CODE, "head -c 200000 /dev/zero | tr '\\0' x; echo; echo END >&2", bash=bash)
+            got = gates.run({}, self.CODE, "head -c 1200000 /dev/zero | tr '\\0' x; echo; echo END >&2", bash=bash)
             self.assertEqual((got.code, len(got.out)), (0, gates.KEEP), got.why)
             self.assertTrue(got.out.endswith("x\nEND\n"))
 
@@ -350,6 +361,21 @@ class Silenced(Code):
         self.assertEqual(gates.silenced(self.code, self.base, lock_gates=True).state, "failed")
         self.commit()                                                                  # a run that commits it itself
         self.assertEqual(gates.silenced(self.code, self.base, lock_gates=True).state, "failed")
+
+    def test_one_steps_reason_is_not_the_next_ones(self):
+        """RECIPE 5.3: each change needs a comment of its own, and an address is no comment."""
+        self.put("mypy.ini", "[mypy]\nstrict = True\n")
+        self.put("tsconfig.json", '{"strict": true}\n')
+        self.commit()
+        self.put("mypy.ini", "# this library brings no types\n[mypy]\nstrict = True\n[mypy-x]\nignore_missing_imports = True\n")
+        self.assertEqual(gates.silenced(self.code, self.base, lock_gates=True).state, "passed")
+        self.commit()
+        self.assertEqual(gates.silenced(self.code, self.base, lock_gates=True).state, "passed")
+        self.put("mypy.ini", "# this library brings no types\n[mypy]\nstrict = False\n")
+        self.put("tsconfig.json", '{"$schema": "https://json.schemastore.org/tsconfig", "strict": false}\n')
+        out = gates.silenced(self.code, self.base, lock_gates=True).out
+        self.assertIn("mypy.ini: changed", out)
+        self.assertIn("tsconfig.json: changed", out)
 
     def test_a_gate_file_of_the_baseline(self):
         """RECIPE 5.3: a project's own gate file is compared with the baseline."""

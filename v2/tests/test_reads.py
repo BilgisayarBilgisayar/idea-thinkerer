@@ -243,17 +243,33 @@ class DataIn(Bed):
         self.ok(self.on(cwd=work))
 
 
-class Guard(Bed):
-    @unittest.skipUnless(os.name == "nt", "junctions are Windows'")
-    def test_a_link_to_another_apps_records(self):
-        """X024: the name the spec used counts too, and records that are a link stop it."""
-        records = self.data / "projects" / "hush"
-        records.mkdir(parents=True, exist_ok=True)
-        link = self.data / "projects" / "odd"
-        junction(link, records)
-        deny = reads.run_deny(self.ctx, "hush", None, commands=False, folders=[self.hush, link])
-        self.no(self.on(add_dirs=[link], deny=deny), "odd")
+    def test_made_without_a_baseline(self):
+        """Work from v1 has no baseline: all of a new app is its runs' own, and of a project only what came after its base
+        commit, which is the user's. What a run noted (`made_now`) counts for both."""
+        for kind, folder, want in (("app", "app", []), ("repo", "repo", ["repo/kept.csv"])):
+            work = self.work(work=kind)
+            code = work / folder
+            self.file(code / "kept.csv")
+            support.git("init", "-q", cwd=code)
+            support.git("add", "-A", cwd=code)
+            support.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "all", cwd=code)
+            base = support.git("rev-parse", "HEAD", cwd=code).stdout.strip()
+            files.write_json(work / "item.json", {"kind": kind, **({"base_commit": base} if kind == "repo" else {})})
+            self.assertEqual(reads.data_in(self.ctx, "hush", work), want)
+            self.file(code / "out" / "test.csv")
+            self.assertEqual(reads.made_now(self.ctx, "hush", work), ["kept.csv", "out/test.csv"] if want else ["out/test.csv"])
+            files.write_json(work / "item.json", {**files.read_json(work / "item.json", {}), "made": ["out/test.csv"]})
+            self.assertEqual(reads.data_in(self.ctx, "hush", work), want)
 
+    @unittest.skipUnless(os.name == "nt", "junctions are Windows'")
+    def test_a_linked_folder_is_not_looked_into(self):
+        outside = self.data / "elsewhere"
+        self.file(outside / "theirs.csv")
+        junction(self.hush / "linked", outside)
+        self.assertEqual(list(reads.data_files(self.hush, ["**/*.csv"])), [])
+
+
+class Guard(Bed):
     def test_only_a_link_or_the_real_name_names_an_app(self):
         """X024: an 8.3 spelling of an app's folder isn't a second app."""
         long = self.ctx.copies / "a-rather-long-app-name"

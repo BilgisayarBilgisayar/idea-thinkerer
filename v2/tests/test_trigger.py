@@ -969,6 +969,17 @@ class ThePass(Fixture):
         assert last is not None
         self.assertEqual((last["action"], last["reasons"][-2:]), ("skip", ["A: waits, no run on a", "A2: waits, no run on a"]))
 
+    def test_what_the_environment_did_is_no_try(self) -> None:
+        """RECIPE 4.4: a settle that says the run couldn't be judged leaves the count as it was."""
+        self.saved()
+        for counts, tries in ((False, 0), (True, 1)):
+            runner = Runner()
+            settled = Settled(False, "Ubuntu didn't answer", counts=counts)
+            self.run_pass(trigger.Hooks(sources=[Once(t("A", target="a"))],
+                                        registry=registry(make_phase(settle=lambda ctx, task, result: settled))),
+                          world(claude_run=runner))
+            self.assertEqual((len(runner.calls), runs.attempts(self.ctx).get("propose:a", 0)), (1, tries))
+
     def test_a_no_to_every_run_ends_the_pass(self) -> None:
         """Group check S1: what holds for every run isn't asked for each task; it keeps one day, and any task the check gets
         further with clears it."""

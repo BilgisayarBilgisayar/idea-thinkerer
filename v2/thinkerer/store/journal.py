@@ -21,7 +21,7 @@ import re
 import secrets
 import shutil
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -128,19 +128,6 @@ def _check_rel(ctx: Context, rel: Any, what: str) -> str:
     except files.UnsafePath as err:
         raise JournalError(f"The journal's {what} has an unsafe path ({rel}): {err}") from err
     return rel
-
-
-def _rmtree(path: Path) -> None:
-    for attempt in range(5):
-        try:
-            shutil.rmtree(path, onexc=files.unstick)
-            return
-        except FileNotFoundError:
-            return
-        except OSError:
-            if attempt == 4:
-                raise
-            time.sleep(0.05)
 
 
 def _rmdir(path: Path) -> bool:
@@ -250,7 +237,7 @@ def action(ctx: Context, kind: str, label: str, paths: list[Any], *, app: str | 
             _record_after(ctx, act, existing_dirs)
             _write(ctx, act)
         except BaseException:
-            _rmtree(folder)
+            files.rmtree(folder)
             raise
 
 
@@ -524,7 +511,7 @@ def take_back(ctx: Context, action_id: str) -> list[str]:
                 unstopped = True
         touched = _remove_entries(ctx, act)
         _remove_created(ctx, act, touched)
-        _rmtree(folder)
+        files.rmtree(folder)
         _commit(ctx, f"Took back: {act.label}", act, touched)
         _take_out_answered(ctx)
         if unstopped:
@@ -581,7 +568,7 @@ def _take_out(ctx: Context, act: Action) -> str:
     _put_files_back(ctx, act, folder)
     for rel in sorted(act.created_dirs, key=lambda r: len(_norm(r)), reverse=True):
         _rmdir(files.safe(ctx.data, rel))          # only an empty one goes: a timeline stays
-    _rmtree(folder)
+    files.rmtree(folder)
     if act.paths:
         _commit(ctx, f"Only a question, so taken out: {act.label}", act, [])
     return ""
@@ -673,11 +660,11 @@ def prune(ctx: Context, now: float) -> int:
                 except OSError:
                     continue
                 if old:
-                    _rmtree(folder)
+                    files.rmtree(folder)
                     removed += 1
                 continue
             began = _began(ctx, act)
             if began is not None and now - began > KEEP_DAYS * 86400.0:
-                _rmtree(folder)
+                files.rmtree(folder)
                 removed += 1
     return removed

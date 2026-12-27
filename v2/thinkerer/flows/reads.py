@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from ..engine.phases import RunSpec
 
 
+HOLDS_DATA = "{app} is strict, and a folder of this run holds files that its rules mark as data."
 CODE = ("repo", "app", ".trial/code")      # a piece of work's code folders, below its own (step 117's throwaway version too)
 
 RULES_FILE = phases.RULES_FILE    # "rules.json"; no run may change a work's (X056)
@@ -352,17 +353,36 @@ def data_files(folder: Path, patterns: Sequence[str], inside: str = "") -> Itera
 
 
 def _made(work: Path) -> set[str]:
-    """The files that the work's own runs made and committed since its baseline: a test's made-up .csv is no data of the
-    user's, whatever its name. Empty when git doesn't say."""
+    """The files that the work's own runs made: a test's made-up .csv is no data of the user's, whatever its name. Those
+    committed since its baseline (work from v1 has none: since its base commit, or all of a new app's), and those that no
+    commit holds, which the run's end wrote down (`made_now`)."""
     item = work_store.load_item(work) or {}
-    if not isinstance(item.get("baseline"), str):
-        return set()
+    noted = item.get("made")
+    out = {name for name in noted if isinstance(name, str)} if isinstance(noted, list) else set()
+    since = item.get("baseline") or (item.get("base_commit") if item.get("kind") == "repo" else history.EMPTY_TREE)
+    if not isinstance(since, str):
+        return out
     try:
         names = history.output(work_store.workdir(work, item), "diff", "--name-only", "-z", "--no-renames",
-                               "--diff-filter=A", item["baseline"], "HEAD", "--")
+                               "--diff-filter=A", since, "HEAD", "--")
     except OSError:
-        return set()
-    return set(names.decode("utf-8", errors="replace").split("\0"))
+        return out
+    return out | set(names.decode("utf-8", errors="replace").split("\0"))
+
+
+def made_now(ctx: Context, app: str, work: Path) -> list[str]:
+    """`item.json`'s `made` after a run on a strict app and its gates: with the files that the rules cover, that they made
+    and that no commit holds (a test's .csv that git ignores), so that they stop no later run. All that lies there is
+    theirs: with a file of the user's in it, the run wouldn't have started. [] when there is nothing to write down."""
+    try:
+        strict, patterns = data_rules(ctx, app)
+    except RulesUnreadable:
+        return []
+    item = work_store.load_item(work) or {}
+    made = _made(work) if strict else set()
+    new = [name for name in data_files(work_store.workdir(work, item), patterns) if name not in made] if strict else []
+    noted = item.get("made")
+    return sorted({*(noted if isinstance(noted, list) else ()), *new}) if new else []
 
 
 def _work_data(work: Path, patterns: Sequence[str]) -> Iterator[Path]:
@@ -675,7 +695,7 @@ def _app_problem(ctx: Context, spec: RunSpec, app: str) -> str | None:
             return f"{app} is strict, so no run on it may reach any site."
         if any(next(_data_in(ctx, app, folder, known, spec.deny, commands), None) is not None
                for folder in (spec.cwd, *spec.add_dirs)):
-            return f"{app} is strict, and a folder of this run holds files that its rules mark as data."
+            return HOLDS_DATA.format(app=app)
     meant = spec.meta.get("app")
     work = spec.meta.get("work") if isinstance(meant, str) and meant.casefold() == app.casefold() else None
     folders = [folder for folder in (spec.cwd, *spec.add_dirs) if app.casefold() in _owners(ctx, folder)]

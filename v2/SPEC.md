@@ -234,7 +234,7 @@ sections, and a merge says every clash, connections included.
 | `projects\<name>\use.json` | the weekly sum of the app's use log: validated slug screens/buttons, counts, minutes; no raw timestamps or event lines (E81) | flows.learn |
 | `state\learn.json`, `state\learn_seen.json` | `learn.json`: `{waiting: [{id, text, source, at, folder_hash}], deleted: [fingerprint]}` (points waiting for Keep/Change/Delete; no chat text); `learn_seen.json`: `{looked, summed, seen: {note: fingerprint}, bar, open}` (when the notes were looked at, and when the use logs were summed; `bar`: one hash of what the strict apps and `[learn] never` bar, `open`: the hashes of the folders that look could open, so a point of an app that turned strict is out of sight at once) kept separate so daily collection doesn't break Take it back on Keep/Delete (E83) | flows.learn |
 | `state\approval.json` | an approval into an existing app that isn't finished yet (3.3); not there otherwise | flows.approval |
-| Work item files of the recipe | `steps\acceptance\` with `MANIFEST.json`, `.tries\`, `catches.json`, `process.json`, and `item.json`'s `written_by`, `checks`, `owed`, `unchecked`, `questions`, `gaps`, `problems`, `family`, `recipe`, `estimate`, `stop_at` and `left_out` (5.11) | flows.work_runs, flows.plan, flows.checks, flows.briefs, flows.guide, flows.acceptance, flows.group_checks |
+| Work item files of the recipe | `steps\acceptance\` with `MANIFEST.json`, `.tries\`, `catches.json`, `process.json`, and `item.json`'s `written_by`, `checks`, `owed`, `unchecked`, `questions`, `gaps`, `problems`, `family`, `recipe`, `estimate`, `stop_at`, `left_out`, `made` and `gates_broken` (5.11) | flows.work_runs, flows.plan, flows.checks, flows.briefs, flows.guide, flows.acceptance, flows.group_checks |
 
 ### 3.6 The two git repositories
 
@@ -339,7 +339,8 @@ v1 split each of these three ways, across lab.py, idle_runner.py and webui.py.
 | `work_runs.py` | What every run of a build shares: its folders and rules, whether it stays on Claude, its end | 200 |
 | `plan.py`, `briefs.py` | The form and plan phases; the groups, a brief for each, and the one family that builds a group (E40, E56) | 300, 340 |
 | `gates.py`, `starts.py` | An app's gates and how they are judged (E60, E46); whether it starts, and what it reaches (E60) | 300, 250 |
-| `checks.py`, `group_checks.py`, `acceptance.py` | Who checks, the plan and brief checks and their questions (E19, E87); the group check, its fix and fix check, owed checks (E38, E51, E52); acceptance tests from writing to sealing (E45, E86) | 330, 340, 330 |
+| `checks.py`, `group_checks.py`, `acceptance.py` | Who checks, the plan and brief checks and their questions (E19, E87); the group check, its fix and fix check, owed checks (E38, E51, E52; reading a check is `store\check_text.py`); acceptance tests from writing to sealing (E45, E86) | 460, 710, 760 |
+| `putback.py` | What a run did to a code folder: its commit, or everything as it was, also after a power cut | 190 |
 | `form.py` | What an app becomes (page, Windows program, Android app) and its build environment | 350 |
 | `guide.py` | The guide book: state, drafts, approval with the map, the rule-change answer | 450 |
 | `looks.py` | Three looks, the pick (with notes and combining), the design, its approval, project looks, the picker's data, taste notes | 750 |
@@ -758,7 +759,11 @@ Where the app keeps what RECIPE.md needs, per work item (`projects\<app>\work\<i
   A failure gets at most one planner fix pass and one re-trial before being flagged in the brief check's prompt (E86, RECIPE 20.5).
 - **A plan's steps name what they need** of other steps; a program checks that an earlier step makes it, or the plan goes back (E88, RECIPE 21.2).
 - **A must happens in ordinary use:** the check prompts say what counts, which three things always do, and that for an app other people will use too, what they would really do
-  counts as well (E89, RECIPE 21.4).
+  counts as well (E89, RECIPE 21.4). A guard that stops ordinary use is a mistake like any other, and each group check plays an ordinary app through the guards (RECIPE 21.5).
+- **What a run did to the code can be taken back** also after a power cut: what the folder held before a fix (or a step, G6b) lies in `.tries\open.*` until the run was committed
+  or put back, and the next run puts a lost one back first. When the gates themselves couldn't run (Ubuntu didn't answer, a program isn't installed there), the run is no try; before the
+  next one they are asked first, on the code as it is, and while they still can't, no run starts (`gates_broken`; RECIPE 4.4).
+- **A strict app's data files are told from a run's own** by git, and by `item.json`'s `made`, where a run's end writes down what it or its tests made and no commit holds.
 - **A brief that depends on another program** quotes its documentation with the page and the day (E85, RECIPE 20.4).
   A claim that a safety rule rests on is tried out or quoted too, whatever it is about and whoever makes it, or marked "not known: take the safer reading"; the
   plan, brief, check, fix and step prompts say so. A trial counts only for the system it ran on, and a passing test that holds the claim is a quote.

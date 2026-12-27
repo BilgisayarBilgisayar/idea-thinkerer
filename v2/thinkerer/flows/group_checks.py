@@ -9,10 +9,9 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 import time
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -22,244 +21,22 @@ from ..engine.decide import Task
 from ..engine.phases import RunResult, RunSetup, Settled
 from ..store import files, history, runs, timeline
 from ..store import work as work_store
+from ..store.check_text import (Answer, Finding, Section, answer_line, answers, answers_in, findings, insisted, kind_of,
+                                rulings, sections_of, settled, since, unread)
 from ..store.work import Work
-from . import approval, briefs, checks, gates, guide, work_runs
-from .work_runs import Wait, rows, table
+from . import approval, briefs, checks, gates, guide, putback, work_runs
+from .work_runs import Wait, bytes_of, code_of, rows, table, text_of
 
 if TYPE_CHECKING:
     from ..context import Context
 
 BUDGET = 400_000                     # bytes of diff a check is given in one run
 MOST_READ = 1_000_000                # a bigger file is not looked into for a test's name
-MOST_SAVED = 20_000_000              # a bigger file of yours is left alone: it is never deleted either
 NO_GIT = "The code folder has no history of its own, so a fix there couldn't be put back."
 FIX_WRAP_UP = "Quota wrap-up: stop working now. An unfinished fix is put back, so there is nothing to write down."
-NAME = r"(?:NF|[MSN])\d{1,2}"
 
-_NAMED = re.compile(rf"^ {{0,3}}(?:(?:#{{3,4}} |[-*+] |\d+[.)] |\| ?)\**|\*\*)({NAME})\b(.*)$")
-_ALSO = re.compile(rf"^(?:, | and )({NAME})\b(.*)$")
-_TAG = re.compile(r"^[\s*.]*(?:\(([^()]*)\)|\[([^\[\]]*)\])")
-_WEIGHT = re.compile(r"\b(must|should|nit)\b")
-_VERDICT = re.compile(r"^[\s*:.\u2014|-]*(?:\([^)]*\)[\s*:.\u2014-]*)?(fixed|applied|not a problem)\b(.*)$", re.I | re.S)
-_RULING = re.compile(r"^[\s*:.\u2014|-]*(?:\([^)]*\)[\s*:.\u2014|-]*)*(accept|insist)", re.I)
-_CELL = re.compile(r"\|[\s*]*(accept|insist)(?:ed|s)?\b", re.I)
-_SETTLED = re.compile(r"^[\s*:.\u2014|-]*(stays|to change)\b", re.I)
-_CLEAN = re.compile(r"^\W*(?:nothing (?:to change|found)|no findings)\b", re.I)
-_WHERE = re.compile(r"^[\s*:\u2014\u2013-]*`?([^\s`:]*[\\/.][^\s`]*?:\d+(?:[-\u2013,]\d+)*)`?[`*\s:]*(.*)$", re.S)
 _TEST_NAME = re.compile(r"\b(?:test_\w+|test[A-Z0-9]\w*|Test[A-Z_0-9]\w*|\w+_test|\w+Test)\b")
 _QUOTED = re.compile(r"`([^`\n]{5,80})`|\"([^\"\n]{5,80})\"")
-
-Section = tuple[str, list[str]]                      # (the "## " heading, casefolded; its lines)
-Block = tuple[list[str], str, str, list[str]]        # (the names a line starts with, the rest, the line, the lines below)
-
-
-@dataclass(frozen=True)
-class Finding:
-    id: str
-    weight: str                                      # "must", "should" or "nit"
-    safety: bool
-    where: str
-    text: str
-
-
-@dataclass(frozen=True)
-class Answer:
-    id: str
-    how: str                                         # "fixed" or "not_a_problem"
-    text: str
-
-
-# ---- reading a check -------------------------------------------------------------------------
-
-def _sections(text: str) -> list[Section]:
-    """The "## " sections outside fenced blocks, the lines before the first under ""."""
-    out: list[Section] = [("", [])]
-    fenced = False
-    for line in text.removeprefix(work_store.BOM).replace("\r\n", "\n").split("\n"):
-        if line.lstrip().startswith("```"):
-            fenced = not fenced
-        elif fenced:
-            continue
-        elif line.startswith("## "):
-            out.append((line[3:].strip().casefold().replace("\u2019", "'"), []))
-        else:
-            out[-1][1].append(line)
-    return out
-
-
-def _kind(head: str) -> str:
-    if "answer" in head and "question" not in head:
-        return "answers"
-    for start, kind in (("fix check", "fix"), ("settled", "settled"), ("what i didn't read", "unread"),
-                        ("questions for the user", "questions")):
-        if head.startswith(start):
-            return kind
-    return ""
-
-
-def _from(sections: list[Section], kind: str, last: bool = False) -> list[Section]:
-    """The sections from the first (or last) of this kind on; none without one."""
-    found = [n for n, (head, _lines) in enumerate(sections) if _kind(head) == kind]
-    return sections[found[-1 if last else 0]:] if found else []
-
-
-def _named(line: str) -> tuple[list[str], str]:
-    found = _NAMED.match(line)
-    if not found:
-        return [], ""
-    names, rest = [found[1]], found[2]
-    while more := _ALSO.match(rest):
-        names.append(more[1])
-        rest = more[2]
-    return names, rest
-
-
-def _blocks(lines: Sequence[str], keep: Callable[[str, str], bool] = lambda line, rest: True) -> list[Block]:
-    """Each line that starts with a finding's name and is kept, with the lines up to the next or to a heading."""
-    out: list[Block] = []
-    open_: list[str] | None = None
-    for line in lines:
-        names, rest = _named(line)
-        if names and keep(line, rest):
-            open_ = []
-            out.append((names, rest, line, open_))
-        elif line.startswith("#"):
-            open_ = None
-        elif open_ is not None:
-            open_.append(line)
-    return out
-
-
-def _tags(rest: str) -> tuple[str, str]:
-    """(the words in the brackets right after a name, what follows them)."""
-    words: list[str] = []
-    while found := _TAG.match(rest):
-        words.append(found[1] or found[2] or "")
-        rest = rest[found.end():]
-    return " ".join(words).casefold(), rest
-
-
-def _answer_line(rest: str) -> re.Match[str] | None:
-    """The verdict of a line that answers; a title whose brackets give a weight is a finding."""
-    return None if _WEIGHT.search(_tags(rest)[0]) else _VERDICT.match(rest)
-
-
-def _findings(blocks: Iterable[Block]) -> list[Finding]:
-    out = []
-    for names, rest, _line, below in blocks:
-        words, after = _tags(rest)
-        said = _WEIGHT.search(words)
-        where = _WHERE.match(after)
-        head = where[2] if where else after.lstrip(" \t:.*\u2014\u2013-")
-        body = "\n".join([head.strip(), *below]).strip()
-        for name in names:
-            weight = said[1] if said else {"S": "should", "N": "nit"}.get(name[0], "must")
-            if name.startswith("NF") and not said:
-                weight = "must"
-            out.append(Finding(name, weight, "safety" in words, where[1] if where else "", body))
-    return out
-
-
-def findings(text: str) -> list[Finding] | None:
-    """The findings of a check, a second one with the same id as "M1b"; None for a file that can't be read as a check:
-    it has neither a "Nothing found" line nor findings with one of the sections every check ends with."""
-    sections = _sections(text)
-    mine = [(head, lines) for head, lines in sections if _kind(head) not in ("answers", "fix", "settled")]
-    blocks: list[Block] = []
-    for head, lines in mine:
-        heads_only = _kind(head) in ("unread", "questions")
-        blocks += _blocks(lines, lambda line, rest: not _answer_line(rest) and (line.startswith("#") or not heads_only))
-    if any(line.startswith("#") for _n, _r, line, _b in blocks):    # a bullet below a heading is part of its case
-        blocks = [b for b in blocks if b[2].startswith("#")]
-    out: list[Finding] = []
-    seen: set[str] = set()
-    for found in _findings(blocks):
-        name = found.id
-        while name in seen:
-            name += "b"
-        seen.add(name)
-        out.append(replace(found, id=name))
-    clean = any(_CLEAN.match(line) for _head, lines in mine for line in lines)
-    ends = any(_kind(head) in ("unread", "questions") for head, _lines in sections)
-    return out if clean or (out and ends) else None
-
-
-def _answers(sections: Sequence[Section]) -> list[Answer]:
-    out = []
-    for _head, lines in sections:
-        for names, rest, _line, below in _blocks(lines):
-            found = _answer_line(rest)
-            if found:
-                how = "not_a_problem" if found[1].casefold() == "not a problem" else "fixed"
-                out += [Answer(name, how, "\n".join([rest, *below]).strip()) for name in names]
-    return out
-
-
-def answers(text: str) -> list[Answer]:
-    return _answers(_sections(text))
-
-
-def _rulings(sections: Sequence[Section]) -> list[tuple[Block, str]]:
-    """Each line of the fix check that accepts or insists."""
-    out = []
-    for head, lines in sections:
-        if _kind(head) != "fix":
-            continue
-        for block in _blocks(lines):
-            found = _RULING.match(block[1]) or (_CELL.search(block[1]) if block[2].lstrip().startswith("|") else None)
-            if found:
-                out.append((block, found[1].casefold()))
-    return out
-
-
-def insisted(text: str) -> list[Finding]:
-    """What the fix check still asks for: the findings it insists on, and what it found in the fix itself (no nit)."""
-    original = {f.id: f for f in findings(text) or []}
-    sections = _sections(text)
-    ruled = {block[2]: word for block, word in _rulings(sections)}
-    out: list[Finding] = []
-    for head, lines in sections:
-        if _kind(head) != "fix":
-            continue
-        for names, rest, line, below in _blocks(lines):
-            if line in ruled:
-                if ruled[line] != "insist":
-                    continue
-                said = _findings([(names, rest, line, below)])
-                for name, new in zip(names, said):
-                    old = original.get(name)
-                    out.append(Finding(name, old.weight if old else new.weight, new.safety or bool(old and old.safety),
-                                       old.where if old else "", "\n".join([rest, *below]).strip(" |*:\n")))
-            elif not _answer_line(rest):
-                out += [f for f in _findings([(names, rest, line, below)]) if f.id not in original and f.weight != "nit"]
-    return out
-
-
-def _settled(sections: Sequence[Section]) -> dict[str, tuple[bool, str]]:
-    """{id: (whether the planner says to change it, its line)} of the planner's decisions."""
-    out = {}
-    for head, lines in sections:
-        if _kind(head) != "settled":
-            continue
-        for names, rest, _line, below in _blocks(lines):
-            if found := _SETTLED.match(rest):
-                said = " ".join([rest, *below]).strip(" :*-\u2014")
-                for name in names:
-                    out[name] = (found[1].casefold() == "to change", said)
-    return out
-
-
-def unread(text: str) -> str:
-    """What the last "What I didn't read" names, "" for nothing."""
-    found = [lines for head, lines in _sections(text) if _kind(head) == "unread"]
-    said = []
-    for line in found[-1] if found else []:
-        if line.startswith("#"):
-            break
-        line = line.strip().lstrip("-*+ ")
-        if line and not re.match(r"(?:nothing|none|n/a)\b", line, re.I):
-            said.append(line)
-    return " ".join(said)[:500]
 
 
 # ---- which answers are good ------------------------------------------------------------------
@@ -287,7 +64,7 @@ class _Code:
             for name in self._names():
                 path = self.code / name
                 try:
-                    if not path.is_symlink() and path.is_file() and path.stat().st_size <= MOST_READ:
+                    if not files.is_link(path) and path.is_file() and path.stat().st_size <= MOST_READ:
                         self._texts.append((name, files.read_bytes(path).decode("utf-8", "replace")))
                 except OSError:
                     continue
@@ -302,7 +79,7 @@ class _Code:
 def _good(answer: Answer, code: _Code) -> bool:
     """E51: "fixed" names a test that is there, "not a problem" gives a reason."""
     if answer.how == "not_a_problem":
-        found = _answer_line(answer.text)
+        found = answer_line(answer.text)
         reason = re.sub(r"(?i)^\W*because\b", "", found[2] if found else "")
         return bool(re.search(r"[^\W\d_]{2,}", reason))
     return any(code.holds(name, False) for name in _TEST_NAME.findall(answer.text)) \
@@ -310,18 +87,10 @@ def _good(answer: Answer, code: _Code) -> bool:
 
 
 def _good_ids(sections: Sequence[Section], code: _Code) -> set[str]:
-    return {a.id for a in _answers(sections) if _good(a, code)}
+    return {a.id for a in answers_in(sections) if _good(a, code)}
 
 
 # ---- where a check stands --------------------------------------------------------------------
-
-def _text(data: bytes | None) -> str:
-    return (data or b"").decode("utf-8-sig", "replace")
-
-
-def _bytes(path: Path) -> bytes | None:
-    return files.read_bytes(path) if path.is_file() else None
-
 
 def _split(out: bytes) -> list[str]:
     return [name for name in out.decode("utf-8", "replace").split("\0") if name]
@@ -338,18 +107,14 @@ def _label(group: briefs.Group) -> str:
     return f"step {group.first:02d}" if group.last == group.first else f"steps {group.first:02d} to {group.last:02d}"
 
 
-def _code(work: Work) -> Path:
-    return work_store.workdir(work.dir, work.item)
-
-
 def unanswered(work_dir: Path, first: int) -> list[Finding]:
     """The musts and shoulds of the check of the group that starts at step `first` without a good answer."""
     steps = work_dir / "steps"
     path = next(iter(sorted(steps.glob(f"{first:02d}-*check.md"))), None)
     if path is None:
         return []
-    text = _text(files.read_bytes(path))
-    good = _good_ids(_sections(text), _Code(work_store.workdir(work_dir, work_store.load_item(work_dir) or {})))
+    text = text_of(files.read_bytes(path))
+    good = _good_ids(sections_of(text), _Code(work_store.workdir(work_dir, work_store.load_item(work_dir) or {})))
     return [f for f in findings(text) or [] if f.weight != "nit" and f.id not in good]
 
 
@@ -368,31 +133,32 @@ def _given_up(work: Work) -> set[str]:
 
 def _todo(work: Work, number: str, text: str) -> list[Finding]:
     """What the planner sided with the checker on and has no answer yet."""
-    sections = _sections(text)
-    settled = _settled(sections)
-    done = {a.id for a in _answers(_from(sections, "settled", last=True))}
-    asked = [f for f in insisted(text) if f.id in settled and settled[f.id][0] and f.id not in done]
+    sections = sections_of(text)
+    said = settled(sections)
+    done = _good_ids(since(sections, "settled", last=True), _Code(code_of(work)))
+    asked = [f for f in insisted(text) if f.id in said and said[f.id][0] and f.id not in done]
     if f"should-{number}" in _given_up(work):
         asked = [f for f in asked if f.weight == "must"]
-    return [replace(f, text=settled[f.id][1]) for f in asked]
+    return [replace(f, text=said[f.id][1]) for f in asked]
 
 
-def _unsafe(text: str) -> list[Finding]:
-    """What is about safety, still asked for, and not fixed after the fix check."""
-    fixed = {a.id for a in _answers(_from(_sections(text), "fix")) if a.how == "fixed"}
+def _unsafe(work: Work, text: str) -> list[Finding]:
+    """What is about safety, still asked for, and not fixed after the fix check (with a test, as everywhere)."""
+    code = _Code(code_of(work))
+    fixed = {a.id for a in answers_in(since(sections_of(text), "fix")) if a.how == "fixed" and _good(a, code)}
     return [f for f in insisted(text) if f.safety and f.id not in fixed]
 
 
 def _unsettled(text: str) -> list[Finding]:
     """What is insisted on, isn't about safety and the planner hasn't decided."""
     original = {f.id for f in findings(text) or []}
-    settled = _settled(_sections(text))
-    return [f for f in insisted(text) if not f.safety and f.id in original and f.id not in settled]
+    decided = settled(sections_of(text))
+    return [f for f in insisted(text) if not f.safety and f.id in original and f.id not in decided]
 
 
 def _open(work: Work, number: str, text: str) -> list[Finding]:
     """The musts and shoulds of the check that the fix still has to answer."""
-    good = _good_ids(_sections(text), _Code(_code(work)))
+    good = _good_ids(sections_of(text), _Code(code_of(work)))
     waived = f"should-{number}" in _given_up(work)
     return [f for f in findings(text) or []
             if f.weight != "nit" and f.id not in good and not (waived and f.weight == "should")]
@@ -407,7 +173,7 @@ def state(work: Work, group: briefs.Group) -> str:
     entry, given_up = _entry(work, f"group-{number}"), _given_up(work)
     if f"group-{number}" in given_up or entry.get("by") in ("skipped", "owed"):
         return "done"
-    text = _text(_bytes(work.dir / "steps" / _name(work, group)))
+    text = text_of(bytes_of(work.dir / "steps" / _name(work, group)))
     found = findings(text)
     if not entry.get("by") or found is None:
         return "check"
@@ -415,17 +181,17 @@ def state(work: Work, group: briefs.Group) -> str:
     if unread(text) and not entry.get("unread_done") and follow_up not in given_up \
             and follow_up not in table(work.item, "checks"):
         return "check"
-    sections = _sections(text)
+    sections = sections_of(text)
     musts = {f.id for f in found if f.weight == "must"}
-    ruled = {name for block, _word in _rulings(sections) for name in block[0]}
+    ruled = {name for block, _word in rulings(sections) for name in block[0]}
     fix = f"fix-{number}"
-    if not (_made(work, fix) or (_from(sections, "fix") and musts <= ruled)):
+    if not (_made(work, fix) or (since(sections, "fix") and musts <= ruled)):
         if _entry(work, fix).get("by") in ("skipped", "owed") or fix in given_up:
             return "done"
         if _open(work, number, text):
             return "fix"
         return "fix_check" if musts else "done"
-    if _unsafe(text):
+    if _unsafe(work, text):
         return "safety_fix"
     if _unsettled(text) and f"settle-{number}" not in given_up:
         return "settle"
@@ -442,11 +208,11 @@ def _task(ctx: Context, cfg: Config, work: Work, group: briefs.Group, phase: str
 def _stuck(work: Work, group: briefs.Group, at: str) -> Wait | None:
     """The fix had its tries: a must waits for the user (E51), a should doesn't."""
     number = f"{group.first:02d}"
-    text = _text(_bytes(work.dir / "steps" / _name(work, group)))
+    text = text_of(bytes_of(work.dir / "steps" / _name(work, group)))
     if at == "safety_fix":
-        what, held = "the safety fix of", _unsafe(text)
+        what, held = "the safety fix of", _unsafe(work, text)
     else:
-        fix = _made(work, f"fix-{number}") or bool(_from(_sections(text), "fix"))
+        fix = _made(work, f"fix-{number}") or bool(since(sections_of(text), "fix"))
         asked = _todo(work, number, text) if fix else _open(work, number, text)
         what, held = "the fix of", [f for f in asked if f.weight == "must"]
     if not held:
@@ -469,7 +235,7 @@ def _turn(ctx: Context, cfg: Config, work: Work, group: briefs.Group) -> Task | 
     if work_runs.used_up(ctx, cfg, work, phase, group.first):
         return None
     data = {"unread": _made(work, f"group-{group.first:02d}")
-            and findings(_text(_bytes(work.dir / "steps" / _name(work, group)))) is not None} if at == "check" else {}
+            and findings(text_of(bytes_of(work.dir / "steps" / _name(work, group)))) is not None} if at == "check" else {}
     return _task(ctx, cfg, work, group, phase, what, **data)
 
 
@@ -531,7 +297,7 @@ def owed_part(ctx: Context, cfg: Config, work: Work) -> Task | Wait | None:
         if group is None:
             continue
         # a follow-up adds findings, so it comes before the fix check or not at all
-        if kind == "unread" and _from(_sections(_text(_bytes(work.dir / "steps" / _name(work, group)))), "fix"):
+        if kind == "unread" and since(sections_of(text_of(bytes_of(work.dir / "steps" / _name(work, group)))), "fix"):
             continue
         phase = "fix_check" if kind == "fix" else "group_check"
         if work_runs.used_up(ctx, cfg, work, phase, number) \
@@ -581,10 +347,6 @@ def _write_changes(ctx: Context, work: Work, code: Path, since: str, name: str, 
     files.write_bytes(folder / "log.txt", log)
 
 
-def _head(code: Path) -> str:
-    return history.output(code, "rev-parse", "HEAD").decode().strip() if (code / ".git").is_dir() else ""
-
-
 def _since(work: Work, first: int) -> str:
     """The commit of the latest group check before this group's, else where the scans start."""
     made = [(int(key[6:]), str(entry.get("commit"))) for key, entry in table(work.item, "checks").items()
@@ -601,7 +363,7 @@ def _files(ctx: Context, task: Task) -> list[str]:
     path = _check_path(ctx, task)
     if task.phase in ("group_fix", "safety_fix"):
         work = work_runs.now(ctx, task)
-        return [str(_code(work) / "*"), str(path)]
+        return [str(code_of(work) / "*"), str(path)]
     return [str(path)]
 
 
@@ -609,130 +371,25 @@ def _setup(ctx: Context, task: Task) -> RunSetup:
     """A check's run has no shell: the changes are written out for it. It may write the check's file only."""
     work = work_runs.now(ctx, task)
     ready = work_runs.setup(ctx, task)
-    code, group = _code(work), task.data["group"]
+    code, group = code_of(work), task.data["group"]
     if task.phase == "group_check":
         _write_changes(ctx, work, code, _since(work, group.first), "diff.patch", rest=bool(task.data.get("unread")))
     elif task.phase == "fix_check":
         commit = _entry(work, f"group-{group.first:02d}").get("commit")
         _write_changes(ctx, work, code, str(commit or _since(work, group.first)), "fix.patch")
-    task.data.update(before=_bytes(_check_path(ctx, task)), head=_head(code))
+    task.data.update(before=bytes_of(_check_path(ctx, task)), head=putback.head(code))
     return replace(ready, wrap_up_message=checks.WRAP_UP)
 
 
 # ---- the fix run -----------------------------------------------------------------------------
 
-@dataclass(frozen=True)
-class _Before:
-    """The code folder as a fix run found it: its commit, the bytes of every file that wasn't as that commit has it
-    (None: deleted), which of them git tracks, and every name git didn't know."""
-    head: str
-    saved: dict[str, bytes | None]
-    tracked: frozenset[str]
-    unknown: frozenset[str]                     # casefolded
-
-
-@dataclass(frozen=True)
-class _Changed:
-    """What the run changed: files of the commit, files it made, files that lay there unknown to git."""
-    tracked: list[str]
-    made: list[str]
-    theirs: list[str]
-
-    def __bool__(self) -> bool:
-        return bool(self.tracked or self.made or self.theirs)
-
-
-def _snapshot(code: Path) -> _Before:
-    head = history.output(code, "rev-parse", "HEAD").decode().strip()
-    tracked = _split(history.output(code, "diff", "--name-only", "-z", "--no-renames", head))
-    unknown = _split(history.output(code, "ls-files", "--others", "-z"))      # the ignored ones too
-    packaged = {p.rstrip("/") for p in approval.PACKAGE_EXCLUDES if p.endswith("/")}
-    saved = {name: _bytes(code / name) for name in tracked}
-    for name in unknown:
-        path = code / name
-        if not packaged.intersection(name.split("/")[:-1]) and not path.is_symlink() and path.is_file() \
-                and path.stat().st_size <= MOST_SAVED:
-            saved[name] = files.read_bytes(path)
-    return _Before(head, saved, frozenset(tracked), frozenset(n.casefold() for n in unknown))
-
-
-def _changed(code: Path, before: _Before) -> _Changed:
-    now = _split(history.output(code, "diff", "--name-only", "-z", "--no-renames", before.head))
-    new = _split(history.output(code, "ls-files", "--others", "--exclude-standard", "-z"))
-    return _Changed(
-        [n for n in now if n not in before.saved] + [n for n in before.tracked if _bytes(code / n) != before.saved[n]],
-        [n for n in new if n.casefold() not in before.unknown and not n.endswith("/")],
-        [n for n, data in before.saved.items() if n not in before.tracked and _bytes(code / n) != data])
-
-
-def _delete(code: Path, name: str) -> None:
-    """Delete `name` of the code folder; never through a link or a junction."""
-    path = code
-    for part in name.split("/")[:-1]:
-        path = path / part
-        if path.is_symlink() or path.is_junction():
-            return
-    path = code / name
-    if path.is_symlink() or path.is_file():
-        files.unlink(path)
-
-
-def _restore(code: Path, name: str, data: bytes | None) -> None:
-    if data is None:
-        _delete(code, name)
-        return
-    if (code / name).is_symlink():
-        files.unlink(code / name)
-    files.write_bytes(files.safe(code, name), data)
-
-
-def _put_back(ctx: Context, work: Work, code: Path, before: _Before, run: str) -> None:
-    """The code folder as the run found it. First the run's diff and the files it made go into `.tries\\`. Only what the
-    run changed or made is touched; what git ignores and wasn't there before (a cache, installed packages) stays."""
-    changed = _changed(code, before)
-    kept = work.dir / ".tries" / f"group_fix-{re.sub(r'[^A-Za-z0-9._-]', '_', run)}"
-    patch = b"".join(history.output(code, "diff", "--no-renames", "--no-ext-diff", "--no-textconv", before.head, "--",
-                                    f":(literal){n}") for n in changed.tracked)
-    files.write_bytes(kept / "changes.patch", patch)
-    for name in [*changed.made, *changed.theirs]:
-        path = code / name
-        if not path.is_symlink() and path.is_file():
-            (kept / "new" / name).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(path, kept / "new" / name)
-    committed = set(_split(history.output(code, "ls-tree", "-r", "--name-only", "-z", before.head)))
-    for name in changed.made:
-        _delete(code, name)
-    for name in changed.tracked:
-        if name in before.saved:
-            _restore(code, name, before.saved[name])
-        elif name in committed:
-            history.output(code, "checkout", "-q", before.head, "--", f":(literal){name}")
-        else:
-            _delete(code, name)
-    for name in changed.theirs:
-        _restore(code, name, before.saved[name])
-
-
-def _commit(ctx: Context, work: Work, code: Path, changed: _Changed, message: str) -> None:
-    """One commit of what the run changed and made: nothing that lay there before unknown to git."""
-    differs = set(_split(history.output(code, "diff", "--name-only", "-z", "--no-renames", "HEAD"))) | set(changed.made)
-    names = [n for n in dict.fromkeys([*changed.tracked, *changed.made]) if n in differs]
-    if not names:
-        return
-    listed = work.dir / ".check" / "commit"
-    files.write_bytes(listed, b"".join(f":(literal){n}".encode() + b"\0" for n in names))
-    paths = (f"--pathspec-from-file={listed}", "--pathspec-file-nul")
-    history.output(code, "add", "-A", "-f", *paths)
-    history.output(code, "commit", "-q", "-m", message, *paths)
-
-
 def _asked(work: Work, group: briefs.Group, phase: str) -> tuple[list[Finding], str]:
     """(what the fix run has to answer, the section its answers come after: "" for any)."""
     number = f"{group.first:02d}"
-    text = _text(_bytes(work.dir / "steps" / _name(work, group)))
+    text = text_of(bytes_of(work.dir / "steps" / _name(work, group)))
     if phase == "safety_fix":
-        return _unsafe(text), "fix"
-    if _made(work, f"fix-{number}") or _from(_sections(text), "fix"):
+        return _unsafe(work, text), "fix"
+    if _made(work, f"fix-{number}") or since(sections_of(text), "fix"):
         return _todo(work, number, text), "settled"
     return _open(work, number, text), ""
 
@@ -740,27 +397,30 @@ def _asked(work: Work, group: briefs.Group, phase: str) -> tuple[list[Finding], 
 def _fix_setup(ctx: Context, task: Task) -> RunSetup:
     """A fix has commands in the sandbox. What lies in the code folder before it is kept, to tell what the run did."""
     work = work_runs.now(ctx, task)
+    code = code_of(work)
+    if (code / ".git").is_dir():
+        putback.recover(ctx, work, code)
     ready = work_runs.setup(ctx, task, commands=True)
-    code = _code(work)
     if not (code / ".git").is_dir():
         raise work_runs.NotNow(NO_GIT)
+    task.data["gates_ok"] = gates.ready(ctx, work)
     task.data["asked"], task.data["after"] = _asked(work, task.data["group"], task.phase or "")
     try:
-        task.data["was"] = _snapshot(code)
+        task.data["was"] = putback.begin(work, code)
     except OSError as err:
         raise work_runs.NotNow(f"The code folder can't be read ({type(err).__name__}).") from err
-    task.data["before"] = _bytes(_check_path(ctx, task))
+    task.data["before"] = bytes_of(_check_path(ctx, task))
     return replace(ready, wrap_up_message=FIX_WRAP_UP)
 
 
-def _gate(ctx: Context, work: Work, bash: Callable[..., Any]) -> tuple[str, int | None]:
-    """(why the gates don't let the fix be committed, else ""; the tests that passed)."""
+def _gate(ctx: Context, work: Work, bash: Callable[..., Any]) -> tuple[str, int | None, bool]:
+    """(why the gates don't let the fix be committed, else ""; the tests that passed; whether the gates couldn't judge)."""
     passed = work.item.get("passed")
     verdict = gates.run_all(ctx, work, before=passed if type(passed) is int else None, bash=bash)
     if not verdict.ok:
         gate = next(g for g in verdict.gates if g.state in ("failed", "broken"))
-        return f"{gate.name}: {gate.why}", None
-    return "", verdict.passed
+        return f"{gate.name}: {gate.why}", None, bool(verdict.broken)
+    return "", verdict.passed, False
 
 
 # ---- after a run -----------------------------------------------------------------------------
@@ -814,7 +474,7 @@ def _unfinished(ctx: Context, task: Task, work: Work, result: RunResult, why: st
 
 
 def _unread_heads(text: str) -> int:
-    return sum(_kind(head) == "unread" for head, _lines in _sections(text))
+    return sum(kind_of(head) == "unread" for head, _lines in sections_of(text))
 
 
 def _check_settle(ctx: Context, task: Task, result: RunResult) -> Settled:
@@ -824,8 +484,8 @@ def _check_settle(ctx: Context, task: Task, result: RunResult) -> Settled:
     key = f"{'unread' if follow_up else 'group'}-{number}"
 
     def take(work: Work) -> Settled:
-        before, after = task.data["before"], _bytes(work.dir / name)
-        old, new = _text(before), _text(after)
+        before, after = task.data["before"], bytes_of(work.dir / name)
+        old, new = text_of(before), text_of(after)
         found = findings(new)
         why = ""
         if not result.stop.startswith("finished"):
@@ -847,6 +507,8 @@ def _check_settle(ctx: Context, task: Task, result: RunResult) -> Settled:
             _set(work, key, lambda row: row.update(commit=task.data["head"]))
         for owed in covered:
             checks.checked(ctx, work, owed, task.player, result.run_id)
+            if owed.startswith("group-"):               # it has no file of its own: what was found stands in this one
+                _set(work, owed, lambda row: row.update(commit=task.data["head"], done=True))
         said = new[len(old):] if follow_up and new.startswith(old) else new
         checks.take_questions(ctx, work, f"group-{number}", said, result.run_id)
         _mark(work, group)
@@ -860,13 +522,13 @@ def _fix_check_settle(ctx: Context, task: Task, result: RunResult) -> Settled:
     name, key = f"steps/{task.data['check']}", f"fix-{group.first:02d}"
 
     def take(work: Work) -> Settled:
-        old, new = _text(task.data["before"]), _text(_bytes(work.dir / name))
+        old, new = text_of(task.data["before"]), text_of(bytes_of(work.dir / name))
         musts = {f.id for f in findings(old) or [] if f.weight == "must"}
-        ruled = {n for block, _word in _rulings(_sections(new)) for n in block[0]}
+        ruled = {n for block, _word in rulings(sections_of(new)) for n in block[0]}
         why = ""
         if not result.stop.startswith("finished"):
             why = "the check was cut short"
-        elif findings(new) is None or not _from(_sections(new), "fix") or not musts <= ruled:
+        elif findings(new) is None or not since(sections_of(new), "fix") or not musts <= ruled:
             why = 'its "## Fix check" section doesn\'t rule on every must'
         if why:
             return _unfinished(ctx, task, work, result, why, key)
@@ -885,19 +547,19 @@ def _settle_settle(ctx: Context, task: Task, result: RunResult) -> Settled:
     name, number = f"steps/{task.data['check']}", f"{group.first:02d}"
 
     def take(work: Work) -> Settled:
-        old, new = _text(task.data["before"]), _text(_bytes(work.dir / name))
+        old, new = text_of(task.data["before"]), text_of(bytes_of(work.dir / name))
         asked = [f.id for f in _unsettled(old)]
-        settled = _settled(_sections(new))
+        decided = settled(sections_of(new))
         why = ""
         if not result.stop.startswith("finished"):
             why = "the run was cut short"
-        elif findings(new) is None or not set(asked) <= set(settled):
+        elif findings(new) is None or not set(asked) <= set(decided):
             why = "it didn't decide every finding"
         if why:
             return _unfinished(ctx, task, work, result, why, f"settle-{number}")
         for one in asked:
             timeline.append(ctx, {"who": "claude", "kind": "check", "work": work.id, "call": f"group-{number}-{one}",
-                                  "text": f"A call on the check of {_label(group)}: {one} {settled[one][1]}"},
+                                  "text": f"A call on the check of {_label(group)}: {one} {decided[one][1]}"},
                             app=work.app)
         _mark(work, group)
         return Settled(True, "", kept=(name, work_store.ITEM, str(timeline.path(ctx, app=work.app))))
@@ -910,42 +572,43 @@ def _fix_settle(ctx: Context, task: Task, result: RunResult, bash: Callable[...,
     a good answer."""
     work = work_runs.now(ctx, task)
     group, before = task.data["group"], task.data["was"]
-    number, code, name = f"{group.first:02d}", _code(work), f"steps/{task.data['check']}"
-    why, passed = "", None
+    number, code, name = f"{group.first:02d}", code_of(work), f"steps/{task.data['check']}"
+    why, passed, broken = "", None, False
     if not result.stop.startswith("finished"):
         why = "the fix was cut short"
     else:                                   # the gates and git work outside the journal's lock, which isn't re-entrant
         try:
-            if changed := _changed(code, before):
-                why, passed = _gate(ctx, work, bash)
+            if changed := putback.changed(code, before):
+                why, passed, broken = _gate(ctx, work, bash)
                 if not why:
-                    _commit(ctx, work, code, changed, f"fix what the check of {_label(group)} found")
+                    putback.commit(work, code, changed, f"fix what the check of {_label(group)} found")
         except Exception as err:            # whatever it is, the run's code isn't left half-taken
             ctx.log.exception("%s/%s: the gates of a fix didn't run", work.app, work.id)
             why = f"the gates couldn't run ({type(err).__name__})"
     if why:
-        _put_back(ctx, work, code, before, result.run_id)
+        putback.put_back(work, code, before, f"group_fix-{result.run_id}")
+    putback.end(work)
+    counts = not broken or bool(task.data.get("gates_ok"))       # RECIPE 4.4: what the environment did isn't a try
 
     def take(work: Work) -> Settled:
-        last = runs.try_verdict(False, result.stop) == "count" and work_runs.last_try(ctx, Config(ctx.config), task)
+        gates.note(ctx, work, passed, broken)
+        last = counts and runs.try_verdict(False, result.stop) == "count" and work_runs.last_try(ctx, Config(ctx.config), task)
         asked: list[Finding] = task.data["asked"]
         if why:
             checks._put_back(work.dir / "steps", {str(task.data["check"]): task.data["before"]})
             left, said = asked, why
         else:
-            if passed is not None:
-                work_store.save_item(work.dir, {**(work_store.load_item(work.dir) or {}), "passed": passed})
-            sections = _sections(_text(_bytes(work.dir / name)))
+            sections = sections_of(text_of(bytes_of(work.dir / name)))
             after = task.data["after"]
-            fixed = {a.id for a in _answers(_from(sections, after)) if a.how == "fixed"}
-            good = _good_ids(_from(sections, after, last=after == "settled") if after else sections, _Code(code))
+            fixed = {a.id for a in answers_in(since(sections, after)) if a.how == "fixed"}
+            good = _good_ids(since(sections, after, last=after == "settled") if after else sections, _Code(code))
             left = [f for f in asked if f.id not in (good & fixed if task.phase == "safety_fix" else good)]
             many = "finding has" if len(left) == 1 else "findings have"
             said = f"{len(left)} {many} no good answer yet: {', '.join(f.id for f in left)}" if left else ""
         if last and task.phase == "group_fix" and any(f.weight == "should" for f in left):
             checks.give_up(work, f"should-{number}", said)          # a should holds nothing up
         _mark(work, group)
-        return Settled(not said, said, kept=(work_store.ITEM, *(() if why else (name,))))
+        return Settled(not said, said, kept=(work_store.ITEM, *(() if why else (name,))), counts=counts)
 
     return work_runs.settle(ctx, task, result, f"fix of {_label(group)}", take)
 
@@ -970,13 +633,13 @@ def _notes(ctx: Context, work: Work, group: briefs.Group, checker: str) -> str:
     steps = range(group.first, group.last + 1)
     calls = [f"step {c.step:02d}: {c.text}" for c in work_store.calls_of(work.dir) if c.step in steps]
     silent = [f"step {n:02d}" for n in steps
-              if not re.search(r"(?mi)^## Calls I made", _text(_bytes(work_store.report_path(work.dir, n))))]
+              if not re.search(r"(?mi)^## Calls I made", text_of(bytes_of(work_store.report_path(work.dir, n))))]
     owed = [f"{key}: check it too" for key in _covered_owed(work, group, checker)]
     earlier = []
     for path in sorted((work.dir / "steps").glob("*-check.md")):
         if work_store.brief_first(path.name.replace("-check.md", "-brief.md")) < group.first:
             earlier += [f"{path.name}, {f.id}: {f.text.splitlines()[0] if f.text else ''}"
-                        for f in insisted(_text(files.read_bytes(path))) if f.id.startswith("NF") and not f.safety]
+                        for f in insisted(text_of(files.read_bytes(path))) if f.id.startswith("NF") and not f.safety]
     return "\n".join(filter(None, (
         _listed("The builders' calls (read these first):", calls),
         _listed("Never checked by the other family, so look at these as well:", owed),
@@ -989,7 +652,7 @@ def _notes(ctx: Context, work: Work, group: briefs.Group, checker: str) -> str:
 def _what_to_check(ctx: Context, work: Work, task: Task, folder: str) -> str:
     group, name = task.data["group"], str(task.data["check"])
     if task.data.get("unread"):
-        left = unread(_text(_bytes(work.dir / "steps" / name)))
+        left = unread(text_of(bytes_of(work.dir / "steps" / name)))
         return (f"The check was written already, in `steps\\{name}`, and didn't read: {left}. Read only that "
                 "(`.check\\diff.patch` now holds what didn't fit before). Change nothing that is there. Add at the end of "
                 f"the file `## Follow-up ({time.strftime('%Y-%m-%d', time.localtime(ctx.clock()))})`, your findings under "
@@ -1022,17 +685,13 @@ def _prompt(ctx: Context, task: Task) -> str:
         values.update(writer=builder, weight=checks.WEIGHT)
         return phases.render_prompt(ctx, "fix_check.md", **values)
     if task.phase == "settle_calls":
-        values.update(points=_quoted(_unsettled(_text(_bytes(work.dir / "steps" / name)))))
+        values.update(points=_quoted(_unsettled(text_of(bytes_of(work.dir / "steps" / name)))))
         return phases.render_prompt(ctx, "settle_calls.md", **values)
     what = {"": "Fix what the check found.",
             "fix": "The check insists on this after your fix, and it is about safety: take the safer side and fix it.",
             "settled": "The planner sided with the check on these: change what each line says."}[task.data["after"]]
     values.update(writer=queue.NAMES.get(task.player, "Claude"), what=what, points=_quoted(task.data["asked"]))
     return phases.render_prompt(ctx, "group_fix.md", **values)
-
-
-def _tries_key(task: Task) -> str:
-    return runs.tries_key("execute", work=task.work, phase=task.phase, step=task.step)
 
 
 for _phase, _role, _cost, _checks, _set_up, _end in (
@@ -1043,4 +702,4 @@ for _phase, _role, _cost, _checks, _set_up, _end in (
         ("settle_calls", "plan", "fix_check", None, _setup, _settle_settle)):
     phases.REGISTRY.register(phases.Phase(
         name=_phase, flow="build", job=None, role=_role, cost_key=_cost, setup=_set_up, prompt=_prompt,
-        writable=_files, wrap_up_writable=_files, settle=_end, tries_key=_tries_key, checks=_checks))
+        writable=_files, wrap_up_writable=_files, settle=_end, tries_key=work_runs.tries_key, checks=_checks))

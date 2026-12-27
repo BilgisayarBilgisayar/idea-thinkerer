@@ -1,7 +1,7 @@
 # Map: Idea thinkerer v2
 
 ## Now
-Gemini has looked through the first half of a build, and its findings are being fixed. Then comes carrying out a build's steps, and after that v2 builds tic-tac-toe by itself.
+What Gemini found in the first half of a build is fixed. Next v2 learns to carry out a build's steps and to report what it built, and after that it builds tic-tac-toe by itself.
 
 ## Parts
 - ideas: Your ideas | you write one line, v2 asks what is open and turns it into a proposal

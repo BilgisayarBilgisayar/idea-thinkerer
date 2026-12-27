@@ -786,7 +786,7 @@ def _execute(ctx: Context, task: Task, phase: Phase, key: str, args: argparse.Na
         return
     record = _run_record(task, phase, spec, result, settled.ok, settled.note, base is not None)
     keep(record)
-    _note_try(ctx, key, runs.try_verdict(settled.ok, result.stop, did_not_start=copy_failed))
+    _note_try(ctx, key, runs.try_verdict(settled.ok, result.stop, did_not_start=copy_failed or not settled.counts))
     _last_run(ctx, task, phase, result, settled.ok)
     _say_result(record)
 

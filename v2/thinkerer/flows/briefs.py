@@ -312,10 +312,6 @@ def _tree(folder: Path) -> dict[str, bytes]:
             if path.is_file() and "__pycache__" not in path.parts}
 
 
-def _bytes(path: Path) -> bytes | None:
-    return files.read_bytes(path) if path.is_file() else None
-
-
 def _setup(ctx: Context, task: Task) -> RunSetup:
     work = work_runs.now(ctx, task)
     from . import acceptance
@@ -332,8 +328,8 @@ def _setup(ctx: Context, task: Task) -> RunSetup:
     except (OSError, ValueError) as err:
         raise work_runs.NotNow(f"A building block couldn't be copied ({type(err).__name__}).") from err
     task.data.update(group=group, tests=tests, acceptance=acceptance.snapshot(work.dir),
-                     before=_bytes(work.dir / "steps" / str(task.data["brief"])),
-                     map=_bytes(work.dir / maps.MAP), recipe=_version(work.item, task.step))
+                     before=work_runs.bytes_of(work.dir / "steps" / str(task.data["brief"])),
+                     map=work_runs.bytes_of(work.dir / maps.MAP), recipe=_version(work.item, task.step))
     return ready
 
 
@@ -393,7 +389,7 @@ def _files(ctx: Context, task: Task) -> list[str]:
 def _keep_map(work: Work, before: bytes | None) -> str:
     """A brief run may add only `code:` lines to MAP.md; else the map is put back, and a note says so."""
     path = work.dir / maps.MAP
-    after = _bytes(path)
+    after = work_runs.bytes_of(path)
     if before is None or after == before:
         return ""
     _text, note = maps.settle_code_lines(before.decode("utf-8-sig", "replace"),
@@ -422,7 +418,7 @@ def _settle(ctx: Context, task: Task, result: RunResult) -> Settled:
         from . import acceptance
         brief = work.dir / "steps" / name
         draft = work_store.draft_path(brief)
-        before, after = task.data["before"], _bytes(brief)
+        before, after = task.data["before"], work_runs.bytes_of(brief)
         note = _keep_map(work, task.data["map"])
         was = task.data["acceptance"]
         put = acceptance.keep(work.dir, was) if task.data["tests"] else ""
@@ -466,10 +462,6 @@ def _settle(ctx: Context, task: Task, result: RunResult) -> Settled:
     return work_runs.settle(ctx, task, result, f"brief for {_label(task.data['group'])}", take)
 
 
-def _tries_key(task: Task) -> str:
-    return runs.tries_key("execute", work=task.work, phase=task.phase, step=task.step)
-
-
 phases.REGISTRY.register(phases.Phase(
     name="brief", flow="build", job="brief", role="brief", cost_key="brief", setup=_setup, prompt=_prompt,
-    writable=_files, wrap_up_writable=_files, settle=_settle, tries_key=_tries_key))
+    writable=_files, wrap_up_writable=_files, settle=_settle, tries_key=work_runs.tries_key))

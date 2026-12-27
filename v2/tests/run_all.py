@@ -1,6 +1,7 @@
 """Every test of v2, several processes at a time: `python v2\\tests\\run_all.py [workers]` (P29 of the process log).
 
 `python -m unittest` runs the same tests one after another in minutes, and its last lines can hide whether they passed.
+Names after the workers run only the parts that start with them, and the last line says PART: that is no run before a commit.
 Here a file is one part, a slow file one part for each class, and a slow class several. The number of tests that ran is
 compared with what the loader finds, so a part that was lost is a failure. Exit code 0 only when every test ran and none failed.
 """
@@ -18,7 +19,8 @@ from pathlib import Path
 
 TESTS = Path(__file__).resolve().parent
 REPO = TESTS.parents[1]
-BY_CLASS = ("test_journal", "test_agy", "test_claude", "test_copy_data", "test_history", "test_reply", "test_trigger")
+BY_CLASS = ("test_journal", "test_agy", "test_claude", "test_copy_data", "test_history", "test_reply", "test_trigger",
+            "test_gates", "test_approval", "test_group_checks", "test_proposal")
 IN_PARTS = {"test_journal.TakeBackTests": 4, "test_journal.G2Fixes": 2, "test_claude.Process": 3, "test_history.CommitTests": 3}
 WORKERS = max(2, min(8, (os.cpu_count() or 4) // 2))       # half the processors, so that the PC stays usable
 SKIPPED = "unittest.loader.ModuleSkipped."                 # how the loader names a file that skips itself
@@ -72,7 +74,10 @@ def main() -> int:
     began = time.monotonic()
     sys.path.insert(0, str(TESTS))
     found = list(ids(unittest.defaultTestLoader.discover(str(TESTS))))
-    todo = parts(found)
+    only = tuple(sys.argv[2:])
+    todo = {name: tests for name, tests in parts(found).items() if name.startswith(only or "")}
+    if only:
+        found = [test for test in found if not test.startswith(SKIPPED) and test.startswith(tuple(p.partition(" ")[0] for p in todo))]
     with ThreadPoolExecutor(workers) as pool:
         done = list(pool.map(lambda part: run(*part), todo.items()))
     failed = [d for d in done if d[4]]
@@ -82,7 +87,7 @@ def main() -> int:
         print("=" * 20, name, "\n" + said)
     slowest = ", ".join(f"{d[0]} {d[3]:.0f} s" for d in sorted(done, key=lambda d: -d[3])[:4])
     print(f"slowest: {slowest}")
-    print(f"{'FAILED' if failed or ran != len(found) else 'OK'}: {ran} of {len(found)} tests ran, {sum(d[2] for d in done) + waiting} skipped, "
+    print(f"{'FAILED' if failed or ran != len(found) else 'PART' if only else 'OK'}: {ran} of {len(found)} tests ran, {sum(d[2] for d in done) + waiting} skipped, "
           f"{len(failed)} of {len(done)} parts failed, {time.monotonic() - began:.0f} s")
     return 1 if failed or ran != len(found) else 0
 

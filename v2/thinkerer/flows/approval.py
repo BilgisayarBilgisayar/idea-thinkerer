@@ -24,7 +24,6 @@ import math
 import os
 import re
 import secrets
-import shutil
 import tarfile
 import time
 from collections.abc import Callable, Sequence
@@ -770,7 +769,7 @@ def finish(ctx: Context) -> list[str]:
 
 def _rmtree(path: Path) -> None:
     if path.is_dir():
-        shutil.rmtree(path, onexc=files.unstick)
+        files.rmtree(path)
 
 
 def _source(ctx: Context, app: str) -> tuple[Path, list[str]]:
