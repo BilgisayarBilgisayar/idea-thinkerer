@@ -21,7 +21,7 @@ from thinkerer.store import work as work_store  # noqa: E402
 
 NOW = support.NOW
 CUT = "wrap-up: quota"
-GREEN = gates.Verdict((gates.Gate("tests", "passed"), gates.Gate("privacy", "noted", "looks like a key: a.py:3")), 4)
+GREEN = gates.Verdict((gates.Gate("tests", "passed"), gates.Gate("privacy", "noted", "a key is in what was added", "a.py:3: a key or secret")), 4)
 RED = gates.Verdict((gates.Gate("tests", "failed", "1 failed", "E   assert 1 == 2"),))
 BROKEN = gates.Verdict((gates.Gate("tests", "broken", "Ubuntu didn't answer"),))
 REPORT = "# Step 01\n\n## Built\nThe store.\n\n## Calls I made\n- None\n"
@@ -52,7 +52,8 @@ class Base(unittest.TestCase):
         history.output(self.code, "add", "-A")
         history.output(self.code, "commit", "-q", "-m", "baseline")
         files.write_json(self.folder / "item.json", {"id": "a-tuner", "app": "tuner", "kind": "app", "created": NOW, "last_run": None,
-                                                     "baseline": self.head(), "family": {"01": "claude"}})
+                                                     "baseline": self.head(), "family": {"01": "claude"},
+                                                     "checks": {key: {"at": NOW, "by": "gemini", "run": "r0"} for key in ("plan", "brief-01")}})
         listed = []
         for n, promise in ((1, "P2"), (2, "P1")):
             path = self.tests / f"t{n}.py"
@@ -185,7 +186,7 @@ class Ends(Base):
         self.assertIn("- [ ] 02", self.progress())
         item = self.work().item
         self.assertEqual((item["passed"], item["tested_steps"]), (4, [1]))
-        self.assertIn("looks like a key", str(item["noted"]))
+        self.assertIn("a.py:3: a key or secret", " ".join(item["noted"]))
         self.assertEqual(self.part().step, 2)
 
     def test_green_said_but_red(self):
@@ -241,6 +242,41 @@ class Ends(Base):
         files.write_text(work_store.report_path(self.folder, 1), REPORT)
         self.end(task, phase)
         self.assertEqual(sorted(p.name for p in self.code.iterdir() if p.is_file()), ["README.md"])
+
+    def test_a_power_cut(self):
+        """E46: nobody settled the run, so its ticks and its DONE don't count; its work does."""
+        self.start()
+        self.write(progress=PROGRESS.replace("ACTIVE", "DONE").replace("[ ]", "[x]") + "- half of the store\n")
+        for keep_up in build.FLOW.upkeep:
+            keep_up(self.ctx)
+        now = self.work().progress
+        self.assertEqual((now.state, [s.done for s in now.steps]), ("ACTIVE", [False] * 3))
+        self.assertIn("half of the store", self.progress())
+        self.assertEqual(self.part().step, 1)
+        task, phase, _ = self.start()
+        self.assertTrue((self.code / "store.py").is_file())
+        self.assertTrue(self.end(task, phase).ok)
+        self.assertIn(b"store.py", history.output(self.code, "show", "--stat", "HEAD"))
+        before = self.progress()
+        for keep_up in build.FLOW.upkeep:
+            keep_up(self.ctx)
+        self.assertEqual(self.progress(), before)
+
+    def test_a_step_that_has_begun_goes_first(self):
+        """Rule 1: before an owed check, whose fix would take its work back; what its own brief needs comes with it."""
+        names = [part.__name__ for part in build.PARTS]
+        self.assertLess(names.index("begun_part"), names.index("group_part"))
+
+        def begun():
+            return steps.begun_part(self.ctx, self.ctx.config, self.work())
+
+        self.assertIsNone(begun())
+        task, phase, _ = self.start()
+        self.write(report=None)
+        self.end(task, phase, CUT)
+        self.assertEqual((begun().phase, begun().step), ("step", 1))
+        work_store.update_item(self.ctx, "tuner", "a-tuner", {"problems": {"brief-01": ["its test is wrong"]}})
+        self.assertEqual(begun().phase, "brief")
 
     def test_a_gate_that_cant_judge(self):
         """RECIPE 4.4: the environment's fault is no try, and the work stays; no run starts while it can't."""
@@ -309,6 +345,15 @@ class OwnTests(Base):
         files.unlink(self.code / "tests" / "acceptance" / "test_1.py")
         self.assertIsNone(acceptance.gate(self.ctx, self.work(), facts, run, step=0))
         self.assertEqual(acceptance.gate(self.ctx, self.work(), facts, run).state, "failed")
+
+    def test_the_tests_of_a_step_that_failed(self):
+        """Rule 7: they went away with its code, and the fix of an earlier group is judged without them."""
+        for n in (1, 2):
+            self.assertEqual(acceptance.activate(self.ctx, self.work(), n), [])
+        files.unlink(self.code / "tests" / "acceptance" / "test_2.py")
+        files.write_text(self.folder / "PROGRESS.md", PROGRESS.replace("[ ] 01", "[x] 01"))
+        got = acceptance.gate(self.ctx, self.work(), plan.plans.facts(PLAN), lambda c: gates.Ran(0, "1 passed in 0.1s"), step=0)
+        self.assertEqual((got.state, got.why), ("passed", ""))
 
 
 if __name__ == "__main__":

@@ -50,7 +50,8 @@ class Report(unittest.TestCase):
             "owed": [{"key": "group-01", "at": NOW, "why": "Gemini's week is used up"}],
             "unchecked": [{"key": "plan", "why": "it failed twice"}],
             "gaps": [{"where": "step-02", "what": "no report", "at": NOW}],
-            "noted": ["tests: no test command", "privacy: looks like a key: store.py:3"]})
+            "checks": {"brief-01": {"at": NOW, "by": "skipped", "run": "no other model can check it"}},
+            "noted": ["tests: no test command", "privacy: a key is in what was added", "privacy: store.py:3: a key or secret in the file's name"]})
         files.write_text(self.folder / "PLAN.md", PLAN)
         files.write_text(self.folder / "PROGRESS.md", PROGRESS.replace("[ ]", "[x]"))
         files.write_text(work_store.report_path(self.folder, 1), STEP)
@@ -67,17 +68,24 @@ class Report(unittest.TestCase):
     def part(self):
         return report.report_part(self.ctx, self.ctx.config, self.work())
 
+    def keep_up(self):
+        """A pass begins, and no other part of the build has something to do."""
+        with support.mock.patch.object(build, "PARTS", [report.report_part]):
+            for fn in build.FLOW.upkeep:
+                fn(self.ctx)
+
     def stage(self):
-        return next(build.FLOW.stage(self.ctx, t) for t in build.FLOW.things(self.ctx))
+        with support.mock.patch.object(build, "PARTS", [report.report_part]):
+            return next(build.FLOW.stage(self.ctx, t) for t in build.FLOW.things(self.ctx))
 
     def test_what_nobody_checked_comes_first(self):
         """RECIPE 4.7, 21.5: a key before all else, then every check that never ran."""
         got = report.text(self.ctx, self.work(), "Tuner")
         self.assertLess(got.index("## Not checked"), got.index("## How to open it"))
         top = got[got.index("## Not checked"):got.index("## How to open it")]
-        for said in ("looks like a key", "final check", "Gemini's week is used up", "failed twice", "no report", "no test command", "P1"):
+        for said in ("store.py:3: a key or secret", "no other model can check it", "final check", "Gemini's week is used up", "failed twice", "no report", "no test command", "P1"):
             self.assertIn(said, top)
-        self.assertLess(top.index("looks like a key"), top.index("final check"))
+        self.assertLess(top.index("a key or secret"), top.index("final check"))
         self.assertNotIn("group-01", got)
 
     def test_the_promises_and_the_calls(self):
@@ -102,14 +110,20 @@ class Report(unittest.TestCase):
     def test_it_is_written_once_and_waits_to_be_tried(self):
         """Step 126: only when every step is ticked; the conversation says it is there."""
         files.write_text(self.folder / "PROGRESS.md", PROGRESS)
-        report.upkeep(self.ctx)
+        self.keep_up()
         self.assertFalse((self.folder / "REPORT.md").exists())
         self.assertIsNone(self.part())
         files.write_text(self.folder / "PROGRESS.md", PROGRESS.replace("[ ]", "[x]"))
         self.assertEqual(self.part().stage, "building")
-        report.upkeep(self.ctx)
+        self.assertIs(build.PARTS[-1], report.report_part)
+        busy = support.mock.Mock(return_value=build.Wait("building"))
+        with support.mock.patch.object(build, "PARTS", [busy, report.report_part]):         # an owed check, or a fix
+            for fn in build.FLOW.upkeep:
+                fn(self.ctx)
+        self.assertFalse((self.folder / "REPORT.md").exists())
+        self.keep_up()
         files.write_text(self.folder / "REPORT.md", "mine\n")
-        report.upkeep(self.ctx)
+        self.keep_up()
         self.assertEqual(files.read_text(self.folder / "REPORT.md"), "mine\n")
         self.assertEqual([e["kind"] for e in timeline.read(self.ctx, app="tuner")], ["report"])
         self.assertEqual(self.part().stage, "to_try")
@@ -121,7 +135,7 @@ class Report(unittest.TestCase):
         """B036: the user tried it, so the work is done and gets nothing more."""
         with self.assertRaises(work_store.WorkError):
             report.tried(self.ctx, "tuner", "a-tuner")
-        report.upkeep(self.ctx)
+        self.keep_up()
         report.tried(self.ctx, "tuner", "a-tuner", "the buttons are too small")
         self.assertEqual(self.work().progress.state, "DONE")
         said = timeline.read(self.ctx, app="tuner")[-1]

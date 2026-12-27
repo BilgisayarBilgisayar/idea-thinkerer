@@ -116,6 +116,7 @@ What each part of the pipeline caught, per group. A part that catches nothing fo
 | Conductor's own run of the suite on each part alone, in a throwaway checkout | 7 | 1 unsteady test of step 78, in real Edge (in CATCHES) | the conductor's first explanation, a busy PC, was wrong, though its fix passed every try. The next full run showed it. The cause was found by making the failure happen on purpose |
 | Group check (Gemini), G6, part A: steps 113, 117, 118, 123 and the trimmed guards | 1 | 8 must (3 safety), 11 should, 5 nit; no false alarm, no question for the user | by step (must, should, nit): 113 none, 2, 1; 123 none, 1, 1; 117 none, 3, none; 118 five, 3, 2; the trim, the conductor's own, three, 2, 1. Playing an ordinary app through the guards (21.5) found one of the musts at its first use |
 | Group fix, G6, part A (Opus, the conductor itself) | 1 | all 8 musts and 11 shoulds, two of the nits | taking each new rule out by a program: 31 of 31 noticed. It found nothing by itself, and costs no tokens |
+| Trial of the acceptance tests on a throwaway version (20.5), steps 45 and 126 | 2 rounds | ten holes in a brief of 2,000 words, two of them serious; no test was wrong, but two asked for a text the program never writes | 345,957 tokens (Sonnet), 13.7 min. The second round was worth it: it found that what closed the first holes had two of its own |
 
 ## 3. When the user was needed
 
@@ -253,6 +254,7 @@ boundary):
 | 2026-12-27 08:15 (**all twelve steps of G6 built**) | 17% | 76% | since step 41 started: 10% of a week for steps planned at 64% of a window, their review and four fixes of the conductor's. With the brief, its trial and its check (from 62%) it is 14%. The group check and the fixes come on top; the old way's figure of 0.38 a planned percent would give 24% for all of it |
 | 2026-12-27 12:01 (the guards trimmed) | 30% | 78% | since 08:15: 2% of the week for the prompts of the group check, a talk with the user about the way itself, and the guards (P48) |
 | 2026-12-27 14:15 (the group fix half done) | 12% (a new window since 12:10) | 80% | since 12:01: the new order, Gemini's check read, most of its fixes |
+| 2026-12-27 14:45 (**X4 starts: the short brief of 45 and 126 is written, its trial runs**) | 21% | 82% | since 14:15: the rest of the group fix with its documents, the brief with its tests. 45 and 126 are 10% of a window as planned, so the old way would take about 4% of a week for them, from the brief to the fixes |
 
 The G3 group fix took about 5% of the week and 34% of a 5-hour window, for 7 must and 11 should.
 
@@ -362,6 +364,7 @@ the groups that are left (RECIPE 20.2, point 1: the user agreed to the exception
 - **What gets past:** when G6b is done and fixed, Gemini reads it once more in a fresh chat, only for musts. In G5 the fix check found 8 in about 16,600 lines, which would be 1 or 2 in G6b.
 - **What counts as better:** at least a quarter less quota than G4 and G5 took (**at most 13% of a week**), and than G6 if G6 was cheaper; **at most 2 musts** in that last look, and none about the
   three things of 21.4. Then the lighter way goes into the recipe, after the other family's check and the user's yes. Less than that: the parts are looked at one by one.
+- **Since the new order (P49):** steps 45 and 126 come first, with a brief of their own: 2,453 words after the trial, where seven thousand for nine steps would give them 1,560. Part of it is what all of G6b needs.
 - **X3 goes on inside it:** its two halves of G6b are both built the lighter way. It is judged on G6 first, with G6b beside it.
 
 **Candidates** (2026-12-25, suggested by the conductor after the user asked for more; not chosen yet). At about ten steps a

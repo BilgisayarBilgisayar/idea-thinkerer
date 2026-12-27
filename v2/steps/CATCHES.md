@@ -304,6 +304,12 @@ The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
 | 2026-12-27 | trim | A small data file that a test of a strict app writes stopped every later run | Claude (Opus, conductor) | group check (Gemini) | what a run made is written down, and tests |
 | 2026-12-27 | 113, 117, 118, 123, trim | 11 shoulds: a reason given once let every later step loosen the checker, a file without tests hid behind one with two, a missing program counted as the app's fault, Android and Windows apps failed every trial, nine rules without a test that notices them gone, and what each step says in full in the check | Claude (Sonnet; the trim: Opus) | group check (Gemini) | all fixed, with tests |
 | 2026-12-27 | the group fix | A rule of the fixer's own (no trial while packages aren't installed) went against a sealed acceptance test | Claude (Opus, conductor) | acceptance test | taken out again; a note for the first app with packages |
+| 2026-12-27 | 45 (brief) | A power cut during a step would have left the run's own tick standing, so a step nobody had tested would have counted as done | Claude (Opus, planner) | trial on a throwaway version | the text before the run is kept on disk and put back first; a test |
+| 2026-12-27 | 45 (brief) | (safety) An owed check of an earlier group could start its fix while a step was half done, and that fix takes back the step's work (a copy stays in `.tries`) | Claude (Opus, planner) | trial | a step that has begun goes first; a test |
+| 2026-12-27 | 45 (brief) | The gates would have read the PROGRESS.md the run left: one step unticked by mistake, and its tests would no longer have counted | Claude (Opus, planner) | trial | the program's own text is written back before the gates |
+| 2026-12-27 | 126 (brief) | The report was to name a key found in the code first, but what the program kept didn't hold the finding, and a long list cut it off | Claude (Opus, planner) | trial | the finding is kept, keys come first; a test |
+| 2026-12-27 | 126 (brief) | The report would have been written while an owed check or a fix was still to come, and would then have been out of date | Claude (Opus, planner) | trial | only when nothing else is due; a test |
+| 2026-12-27 | 45, 126 (brief) | Five smaller holes: the tests of a failed step held up another fix, the last group's missing check wasn't named, a stage without its place in Needs you, two settings that weren't said | Claude (Opus, planner) | trial | in the brief, two with tests |
 
 ## Summary so far (2026-12-19)
 
