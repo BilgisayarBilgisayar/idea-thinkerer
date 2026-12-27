@@ -318,6 +318,9 @@ The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
 | 2026-12-27 | 45 (brief) | (safety) A run could have written its own acceptance tests in the code, the plan, other steps' reports and the saved state in `.tries` by a shell command | Claude (Opus, planner) | brief check (Gemini) | all of them are locked for a step's run; a test |
 | 2026-12-27 | 45 (brief) | Two ways to wait for nobody or go round for ever: a test's place that is taken already, and a brief that asks you something while a test is open again | Claude (Opus, planner) | brief check (Gemini) | both go to the planner once; two tests |
 | 2026-12-27 | 45 (brief) | A run that commits by itself, notes or a question lost to a heading written twice, code still writable at the wrap-up, the gates run twice for a shared start | Claude (Opus, planner) | brief check (Gemini) | in the brief, with tests |
+| 2026-12-27 | 42 (R2) | A page always got a server on the PC, also when the approved proposal is one file with nothing to install | Claude (Opus, planner) | real check (R2) | a page can be one file: plan, start check, report, prompts; four tests |
+| 2026-12-27 | 42 (R2) | Every plan of an app with screens ends in Look steps, which nothing can carry out before step 54, so no such build could end | Claude (Opus, planner) | real check (R2) | taken out of the prompt until then |
+| 2026-12-27 | 126 (R2) | The report would have pointed at `index.html` or a command to run, never at the file a page was built into | Claude (Sonnet, builder) | real check (R2) | the plan's file first; a test |
 
 ## Summary so far (2026-12-19)
 

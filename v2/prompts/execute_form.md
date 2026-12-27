@@ -6,9 +6,10 @@ built yet: the app will be made in `{{workdir}}\`.
 The user approved the proposal: you and they agree on what the app is for and what it does. Before
 the plan is written, they want your opinion on what it should become. It can end as one or more of:
 
-- **page**: a page on this PC: a small local server and a page in the browser, at
-  http://127.0.0.1:<port> (how the idea thinkerer itself works). The phone can't reach it unless
-  the PC and the phone share a network and the user opens it up.
+- **page**: a page on this PC. Either one `.html` file that opens by a double click, with nothing to
+  install (for an app that needs nothing from the PC but a browser), or a small local server and a page
+  in the browser, at http://127.0.0.1:<port> (how the idea thinkerer itself works), which the phone can't
+  reach unless the PC and the phone share a network and the user opens it up.
 - **windows**: a Windows program (.exe): built in Ubuntu with .NET (one self-contained file;
   Avalonia for windows) or Go for small tools; not Python. The user starts it by double-clicking
   it. It can't be run while it is built, so its screens are tried by the user by hand.

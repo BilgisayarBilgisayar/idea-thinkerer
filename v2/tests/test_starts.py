@@ -82,6 +82,28 @@ class Parts(unittest.TestCase):
         for at in ("", "http://127.0.0.1:65536/", "https://127.0.0.1:8123/", "http://user@127.0.0.1:8123/"):
             self.assertEqual(starts.page({}, self.code, plans.Start("page", "x", at), bash=Ubuntu()).state, "failed", at)
 
+    def test_a_page_that_is_one_file(self):
+        """E60: no server: the file is there after the build, it is a page, and a browser will run its scripts from disk."""
+        start = plans.Start("page", "make-it", "dist/game.html")
+        good = b"<!DOCTYPE html><script type='module'>go()</script><script src='x.js'></script>"
+        self.assertEqual(starts.page({}, self.code, start, bash=self.built(Ubuntu(), "dist/game.html", good)).state, "passed")
+        for content, why in ((b"console.log(1)", "isn't a web page"),
+                             (b'<html><script type="module" src="./ui.js"></script>', "./ui.js"),
+                             (b"<html><script src=ui.js type=module></script>", "ui.js")):
+            got = starts.page({}, self.code, start, bash=self.built(Ubuntu(), "dist/game.html", content))
+            self.assertEqual((got.state, why in got.why), ("failed", True), got)
+        got = starts.page({}, self.code, start, bash=Ubuntu(("make-it", "SyntaxError", 1)))
+        self.assertEqual((got.state, "SyntaxError" in got.out), ("failed", True))
+        self.assertEqual(starts.page({}, self.code, plans.Start("page", "true", "dist/none.html"), bash=Ubuntu()).state, "failed")
+
+    def test_a_page_written_by_hand_is_not_taken_away(self):
+        """E60: with nothing to build, the file is source: it stays, whatever the command does."""
+        page = self.code / "index.html"
+        page.write_bytes(b"<html>mine</html>")
+        self.assertEqual(starts.page({}, self.code, plans.Start("page", "true", "index.html"), bash=Ubuntu()).state, "passed")
+        starts.page({}, self.code, plans.Start("page", "x", "index.html"), bash=Ubuntu(("bwrap", "", 1)))
+        self.assertEqual(page.read_bytes(), b"<html>mine</html>")
+
     def test_a_build_that_fails_or_makes_nothing(self):
         """E60: a build's own exit code is the app's, a silent Ubuntu isn't; only a `.exe` of the plan is taken away."""
         exe = plans.Start("windows", "make-it", "dist/tuner.exe")

@@ -21,6 +21,7 @@ decides those, with the real code in front of it.
 - Test command: `<the command that runs all the tests>`
 - Checker: `<the type check or lint command>`
 - Start (page): `<command that starts it>` at http://127.0.0.1:<port>/
+- Start (page): `<command that builds it>` makes dist/<name>.html
 - Start (windows): `<command that builds it>` makes dist/<name>.exe
 - Start (android): `<command that builds it>` makes dist/<name>.apk
 - Packages: `<name>` (what for), `<name>` (what for)
@@ -59,7 +60,8 @@ A program reads these, and sends the plan back when something is missing:
   `- Start: none: <why>` (a library). The test command's output has to say how many tests passed: pytest, unittest,
   `node --test`, jest, vitest, cargo, `dotnet test` and `go test -v` do; with any other runner it ends with a line
   `tests: 12 passed, 0 failed, 0 skipped`. One Start line for each form of What you get (for an app that is there already,
-  any form). Packages, or `none`. Internet: `none`, `packages` or `open` (then say why; never `open` for a strict app).
+  any form); a page has one of the two above: at its address when it has a server, or the file it is when it is one file
+  (`true` as the command when nothing builds it). Packages, or `none`. Internet: `none`, `packages` or `open` (then say why; never `open` for a strict app).
   Keys: which, and where they are kept, or `none`. An Android app lists its permissions by their full names in Reach
   (`permissions: android.permission.CAMERA`). A site the build needs beyond the package sites is named on the Internet
   line in backticks. Two more lines only when they apply, both for the guide book: `- Install: <a program that has to
@@ -73,7 +75,8 @@ A program reads these, and sends the plan back when something is missing:
   half dropped. It stays on the user's devices, and the user can look at it, switch it off and delete it in the app.
   Each line is one JSON object, `{"time": <epoch>, "screen": "<slug>", "control": "<slug>"}` and `"typed": true` at
   most, no other key; a slug is 1 to 64 of the characters `a-z0-9_.-`. Build facts name its file, inside the app's
-  folder. A library without a user says `- Use log: none: <why>` and needs no such promise.
+  folder. Two kinds of app say `- Use log: none: <why>` and need no such promise: a library without a user, and a page
+  that is one file, since a page opened from disk can't write a file. Never add a server to get a log.
 - **Promises:** `P1, P2, ...` without a gap, each in the `Promises:` line of at least one step, or marked
   `(judged by the user)`. No step names one that isn't there.
 - **Makes and Needs**, in every step. `Makes:` the paths and names later steps rely on, each in backticks, or `none`;
@@ -88,7 +91,8 @@ isn't ticked, numbered as in `PROGRESS.md`, then the `## Brief groups` section d
 `- [ ] 07 Checkpoint: end-to-end tests for import, matching and picks`. A checkpoint writes tests
 that use the pieces of the steps before it together (fakes instead of the network) and fixes the
 small mismatches it finds. Place one after each group of steps that forms a working piece, usually
-every 4 to 6 steps, and one before the final handover. Not after every step.
+every 4 to 6 steps, and one before the final handover. Not after every step. A build of up to 5
+steps needs only one, and the proposal's own last step (a check of the whole app) can be it.
 Under "Needs from you", ask the user to run the tests after each checkpoint, since idle runs can't run anything.
 
 **Screens: functions first, the look last** (the user's choice). If the product has screens, plan
@@ -98,15 +102,11 @@ working out the functions never has a design in mind. The pictures the subject h
 covers, photos) are functions too: fetch them from the source the app already uses, store them once
 on this PC and show them, with a placeholder, in those plain screens.
 
-Then end the plan with the **Look steps**, after the last checkpoint of the functions and before
-the final report. Each one's text starts with `Look:`, for example
-`- [ ] 15 Look: the shared styles, icons and parts` (always the first) and
-`- [ ] 16 Look: style the library and detail screens`, one per group of related screens, and the
-last `Look: polish every screen against the design`. They form brief groups of their own. They're
-built only after the user has tried the working app, picked one of three looks and approved the
-design (`DESIGN.md`), and they change only how things look, never what they do. A copy of an
-existing project keeps its look: its screens follow the project's existing styles as they are
-built, and it gets no Look steps unless the proposal or the user asks for a new look.
+Plan **no Look steps** (steps whose text starts with `Look:`): the part of the program that shows the
+user three looks and writes the design isn't built yet, and a build with such a step would never
+end. What the proposal itself says about the look (light and dark, X and O apart by shape) is a
+function, and belongs to the steps that make the screens. An existing project keeps its look: its
+screens follow the project's existing styles as they are built.
 
 **Write as you go.** Write `PROGRESS.md` first, then `PLAN.md` section by section, saving after
 each one. Don't compose the whole plan in your head before writing anything: a run that thinks

@@ -60,7 +60,8 @@ def _unchecked(ctx: Context, work: Work, planned: str) -> list[str]:
 
 def _open(work: Work, facts: plans.Facts) -> list[str]:
     code = code_of(work)
-    if (page := code / "index.html").is_file():
+    page = next((code / s.at for s in facts.starts if plans.one_file(s)), code / "index.html")
+    if page.is_file():
         out = [f"Open this file in your browser: `{page}`"]
     else:
         out = [f"- The {_FORMS.get(s.form, s.form)}: in the folder `{code}`, run `{s.command}`"

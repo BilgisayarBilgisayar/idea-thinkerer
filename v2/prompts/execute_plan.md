@@ -19,6 +19,14 @@ from its source with the page and the day; one you can do neither for is written
 - Turn the proposal's plan into numbered steps. Each step produces files, fits in about 10% of a
   5-hour window, and leaves things in a state another run can pick up from. Keep the proposal's
   order and scope. You may split a big step in two.
+- **The user approved the proposal's size**: its steps and what they cost. Stay near it. Add only what
+  the proposal needs to work and the rules below ask for. Example: a proposal of 4 steps and 30% of a
+  window becomes a plan of 4 to 6 steps, not 13. If yours comes to more than half as much again, first
+  look for what you added that nobody asked for; what is then still needed, say in the first line under
+  "Needs from you", with its reason. This doesn't mean leaving out anything the proposal promises.
+- **Nothing the proposal rules out**: if it says nothing to install, one file, or no internet, the plan has no
+  program to install, no server and no download in the finished app. A program that only builds and tests it
+  runs in Ubuntu, not on the user's PC: name it under `Install:` only if it has to be installed there by hand.
 - Size each step at about 300 to 600 new lines in total, including tests. A step that would need
   more becomes two steps. Small steps cost less quota and are easier for the user to check.
 - Add checkpoint steps as described under "Checkpoints" below.

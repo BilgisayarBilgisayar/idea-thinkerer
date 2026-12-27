@@ -124,6 +124,13 @@ class WhatAPlanMustHave(unittest.TestCase):
         self.assertEqual(found(PLAN.replace("- Use log: use.jsonl", "- Use log: none: nobody uses it by hand")
                                    .replace("It keeps a log of its own use.", "It reads files.")), [])
 
+    def test_a_page_that_is_one_file(self):
+        """E37: its start is the file it is, without a server."""
+        start, = plans.facts("## Build facts\n- Start (page): `node build.js` makes dist/game.html\n").starts
+        self.assertEqual((start, plans.one_file(start)), (plans.Start("page", "node build.js", "dist/game.html"), True))
+        for other in (plans.Start("page", "serve", "http://127.0.0.1:8123/x.html"), plans.Start("windows", "x", "a.html")):
+            self.assertFalse(plans.one_file(other), other)
+
     def test_the_promises(self):
         """E44: without a gap or a twin, each made by a step or left to your eye, and no step names another."""
         self.one(found(PLAN.replace("- P3:", "- P4:")), "gap or a twin")

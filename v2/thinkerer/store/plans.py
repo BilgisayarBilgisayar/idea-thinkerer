@@ -153,6 +153,11 @@ def usual(text: str) -> str:
     return name
 
 
+def one_file(start: Start) -> bool:
+    """Whether this is a page that is one file, opened from disk: no server, nothing to install."""
+    return start.form == "page" and start.at.lower().endswith(".html") and "://" not in start.at
+
+
 def _step_sections(plan: str) -> list[tuple[int, str]]:
     return [(int(found[1]), body) for heading, body in work_store.md_sections(plan)
             if (found := _STEP_HEAD.match(heading))]

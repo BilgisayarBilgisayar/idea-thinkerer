@@ -935,7 +935,8 @@ the points, never the code, and writes findings in the check's form. Neither see
 library) is noted in the report.
 
 **The use log** (E81). The plan of every app v2 builds has it as a promise, with a step or part of one (for a CLI tool: command and flag names
-only, never arguments/paths/values; for a pure library: marked n/a in the plan):
+only, never arguments/paths/values; for a pure library: marked n/a in the plan). A page that is one file, opened from disk, has none either,
+since a browser lets it write no file; its guide book says so before the user approves it:
 - One JSONL line per event in a declared path (`use.jsonl`, recorded in `app.json` / `projects.toml`, with rotation/size caps): time, screen, the
   control's fixed id, and `typed` where something was typed. Never the text, its length, a name, a path or a label that holds the user's data.
 - The app shows it, switches it off and deletes it. It sends it nowhere; a phone app's log comes to the PC with its other data (section 11), or stays.

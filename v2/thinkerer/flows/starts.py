@@ -57,6 +57,7 @@ sys.exit(1)
 '''
 
 _ADDRESS = re.compile(r"http://(?:127\.0\.0\.1|localhost):(\d{1,5})(?:[/?]\S*)?")
+_MODULE = re.compile(r"<script\b(?=[^>]*\btype\s*=\s*[\"']?module\b)[^>]*\ssrc\s*=\s*[\"']?(?!data:)([^\"'\s>]+)", re.IGNORECASE)
 _NAME = re.compile(r"[A-Za-z0-9_.$]+")
 _PACKAGE = re.compile(r"^package: name='([^']*)'", re.MULTILINE)
 _ACTIVITY = re.compile(r"^launchable-activity: name='([^']*)'", re.MULTILINE)
@@ -79,11 +80,15 @@ def page_script(command: str, url: str, seconds: int) -> str:
 
 
 def page(cfg: Mapping[str, Any], code: Path, start: plans.Start, *, env_file: str = "", bash: Bash = wsl.bash) -> gates.Gate:
-    """E60: the page's program runs in the sandbox and answers on its address, which is one of the sandbox's own."""
+    """E60: the page's program runs in the sandbox and answers on its address, which is one of the sandbox's own. A page
+    that is one file (it needs no server) is built instead."""
+    if plans.one_file(start):
+        return _file_page(cfg, code, start, env_file, bash)
     address = _ADDRESS.fullmatch(start.at)
     if not address or not 1024 <= int(address[1]) <= 65535:
         return gates.Gate(STARTS, "failed", "the plan's page address must be http://127.0.0.1:<port> or "
-                                            "http://localhost:<port>, with a port from 1024 to 65535")
+                                            "http://localhost:<port>, with a port from 1024 to 65535, or the "
+                                            ".html file it is")
     ran = gates.run(cfg, code, page_script(start.command, start.at, WAIT), seconds=WAIT + 30, env_file=env_file,
                     bash=bash)
     if ran.code is None:
@@ -96,12 +101,15 @@ def page(cfg: Mapping[str, Any], code: Path, start: plans.Start, *, env_file: st
 
 
 def _built(cfg: Mapping[str, Any], code: Path, start: plans.Start, suffix: str, env_file: str,
-           bash: Bash) -> Path | gates.Gate:
-    """The file that this run of the build command made, or the gate that says why there is none."""
+           bash: Bash, *, fresh: bool = True) -> Path | gates.Gate:
+    """The file that this run of the build command made, or the gate that says why there is none. Not `fresh`: the file
+    may be source, written by hand, so it isn't taken away first."""
     if not start.at.lower().endswith(suffix):           # it is deleted first: never a file of another kind
         return gates.Gate(STARTS, "failed", f"the plan names no {suffix} file that the build makes")
     try:
-        files.unlink(files.safe(code, start.at))
+        old = files.safe(code, start.at)
+        if fresh:
+            files.unlink(old)
     except (OSError, files.UnsafePath) as err:
         why = str(err) if isinstance(err, files.UnsafePath) else type(err).__name__
         return gates.Gate(STARTS, "failed", f"the plan's {suffix} file can't be taken away before the build: {why}")
@@ -117,6 +125,21 @@ def _built(cfg: Mapping[str, Any], code: Path, start: plans.Start, suffix: str, 
     except (OSError, files.UnsafePath):
         pass
     return gates.Gate(STARTS, "failed", f"the build didn't make {start.at}", ran.out[-gates.OUT:])
+
+
+def _file_page(cfg: Mapping[str, Any], code: Path, start: plans.Start, env_file: str, bash: Bash) -> gates.Gate:
+    """A page the user opens from disk: it is there after its build, it is a page, and it loads no script module from
+    beside it, which browsers block for a page opened from disk (the page would stay dead)."""
+    made = _built(cfg, code, start, ".html", env_file, bash, fresh=False)
+    if isinstance(made, gates.Gate):
+        return made
+    text = files.read_text(made) or ""
+    if not re.search(r"<(?:!doctype html|html|body)\b", text, re.IGNORECASE):
+        return gates.Gate(STARTS, "failed", f"{start.at} isn't a web page")
+    if found := _MODULE.search(text):
+        return gates.Gate(STARTS, "failed", f"{start.at} loads the script module {found[1]}, which a browser blocks when "
+                                            "the page is opened from disk: join it into the page")
+    return gates.Gate(STARTS, "passed")
 
 
 def windows(cfg: Mapping[str, Any], code: Path, start: plans.Start, *, env_file: str = "",

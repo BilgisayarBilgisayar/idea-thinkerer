@@ -66,9 +66,9 @@ A line for each promise of the plan: step 8.
 {{feature_sections}}
 ```
 {{part_list}}
-5. This guide settles what the product does. How it looks comes last: once every function is built
-   and the user has tried the app, they pick one of three looks, and the Look steps style it. So
-   don't write about colours or styling, and don't design anything.
+5. This guide settles what the product does. Its screens are plain and tidy; picking one of three
+   looks comes with a later version of the program. So don't write about colours or styling beyond
+   what the plan promises, don't design anything, and don't promise a choice of looks.
 6. Write `GUIDE.md` early and improve it, saving as you go. Change no other file.
 7. A program made the lines below from the plan and the app's rules. Put them under
    `## Before you approve`, after your own 3 to 5 points, under `### What you agree to`, each as it

@@ -71,6 +71,14 @@ class Text(Case):
         for said in ("Node 22", "Windows program", "dotnet publish", "out/app.exe"):
             self.assertIn(said, got)
 
+    def test_a_page_that_is_one_file(self):
+        """Rule 2: the file the plan names, before an index.html that is only its source; no command to run."""
+        files.write_text(self.folder / "PLAN.md", "# Plan\n\n## Build facts\n- Start (page): `node build.js` makes `dist/game.html`\n")
+        files.write_text(self.code / "index.html", "<p>source</p>\n")
+        files.write_text(self.code / "dist" / "game.html", "<p>x</p>\n")
+        self.assertEqual(self.section("How to open it"),
+                         f"Open this file in your browser: `{self.code / 'dist' / 'game.html'}`")
+
     def test_a_key_is_listed_before_the_list_is_cut(self):
         """Rule 2: the privacy gate's list is cut off, so keys and secrets stand first in it."""
         history.output(self.code, "init", "-q")

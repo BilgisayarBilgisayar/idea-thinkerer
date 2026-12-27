@@ -34,7 +34,12 @@ CHECKPOINT_RUN = ("Build steps run their tests in a sandbox in Ubuntu (Linux), s
                   'and fixes what fails. Under "Needs from you", list only what can\'t run there: parts that need '
                   "Windows, hardware or real accounts.")
 BUILT_HERE = {
-    "page": "a page on this PC: a small local server and a page in the browser (http://127.0.0.1:<port>).",
+    "page": "a page on this PC, in the lighter of two ways that does what the proposal says. **One file**: a single "
+            "`.html` with its styles and scripts inside, opened by a double click, nothing to install and no server; "
+            "its data stays in the browser. For an app that needs nothing from the PC but a browser. **A small local "
+            "server** and a page in the browser (http://127.0.0.1:<port>): only for an app that reads or writes files, "
+            "calls a program, or works while no page is open. A proposal that promises one file or nothing to install "
+            "gets one file, and no server beside it.",
     "windows": "a Windows program (.exe), built in Ubuntu: .NET (`dotnet publish -r win-x64 --self-contained "
                "-p:PublishSingleFile=true`; Avalonia for windows, its logic testable without a screen) or Go "
                "(`GOOS=windows`) for a small tool; never Python. The .exe can't run here: unit tests check the logic, "
@@ -112,7 +117,8 @@ def form_note(ctx: Context, work: work_store.Work) -> str:
     return ("\n**What you get** (agreed with the user after the proposal; `FORM.md` has Claude's reasons):\n"
             f"{lines}\nPlan the build for exactly this. Say it in PLAN.md's first lines, so every brief and step builds "
             "for it, and end with a step that puts the finished program where the user takes it from: the built "
-            "`.exe`/`.apk` in `dist\\` inside the app, with how to install it in the README.\n")
+            "`.exe`, `.apk` or one-file `.html` in `dist\\` inside the app, with how to install or open it in the "
+            "README.\n")
 
 
 def plan_format(ctx: Context, work: work_store.Work, *, runs: bool) -> str:
