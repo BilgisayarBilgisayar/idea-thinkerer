@@ -554,7 +554,7 @@ def _model_and_effort(task: Task, phase: Phase, cfg: Config, args: argparse.Name
     unstuck = phase.checks == "unstuck"
     if task.player == "gemini":
         raw = task.data.get("effort_key")
-        key = raw if isinstance(raw, str) else "unstuck" if unstuck else "check" if phase.checks in ("plan", "brief") else None
+        key = raw if isinstance(raw, str) else "unstuck" if unstuck else "check" if phase.checks in ("plan", "brief", "group") else None
         job = None if phase.role == "trial" else phase.job         # a trial has its own [effort], not the steps'
         effort: str | None = given_effort or queue.gemini_effort(cfg, job, base, key=key)
     else:

@@ -88,7 +88,7 @@ def checked(ctx: Context, work: Work, key: str, by: str, run: str) -> None:
     work_store.save_item(work.dir, item)
 
 
-def _give_up(work: Work, key: str, why: str) -> None:
+def give_up(work: Work, key: str, why: str) -> None:
     """The check had its tries: it is named as never made, and nothing waits for it. The caller holds both locks."""
     item = _item(work)
     item["unchecked"] = [*_without(item, "unchecked", key), {"key": key, "why": why}]
@@ -280,8 +280,12 @@ def questions_part(ctx: Context, cfg: Config, work: Work) -> Task | Wait | None:
 # ---- the parts ---------------------------------------------------------------------------------------------------
 
 def plan_check_part(ctx: Context, cfg: Config, work: Work) -> Task | Wait | None:
-    """G031: the plan is checked before the guide book. A check that used up its tries is passed by."""
-    if "plan" not in due(work) or work_runs.used_up(ctx, cfg, work, "plan_check"):
+    """G031: the plan is checked before the guide book, an owed one too while there is no yes yet (step 118). A check
+    that used up its tries is passed by."""
+    if "plan" not in due(work):
+        from . import group_checks                              # it uses this module
+        return group_checks.owed_plan_part(ctx, cfg, work)
+    if work_runs.used_up(ctx, cfg, work, "plan_check"):
         return None
     return work_runs.task(ctx, cfg, work_runs.build_of(ctx, work), "plan_check", "check the plan")
 
@@ -447,7 +451,7 @@ def _settle(ctx: Context, task: Task, result: RunResult, bash: Callable[..., Any
             if tests:
                 acceptance.put_back(work.dir, tests)
             if runs.try_verdict(False, result.stop) == "count" and work_runs.last_try(ctx, Config(ctx.config), task):
-                _give_up(work, key, why)
+                give_up(work, key, why)
             return Settled(False, why)
         note = ""
         if tests:

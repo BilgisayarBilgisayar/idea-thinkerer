@@ -114,6 +114,9 @@ guide = 10                         # the guide book and the first visual manual,
 change = 6                         # answering your change, and applying it when it's straightforward (SPEC 5.8;
                                    # one run, about what each of the two guide-change runs cost; to measure)
 trial = 4                          # the throwaway version of a group, before its brief is checked (a guess, to measure)
+group_check = 3                    # the other family checks a built group before the next brief (a guess, to measure)
+group_fix = 6                      # fixing what that check found, with commands (a guess, to measure)
+fix_check = 2                      # the checker looks once at the fix of a must (a guess, to measure)
 step = 4                           # a step without its own "(about N% of a window)" estimate (33 Sonnet
                                    # steps by 12-10: mean 3.4%, most 8%)
 report = 3                         # last run on approved work: REPORT.md

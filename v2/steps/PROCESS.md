@@ -207,6 +207,7 @@ G6, all Sonnet at high effort, one after another (recipe 1.6; the briefs were ch
 | 116 | about 248,000 | 47 | 13.2 | 4% | 449 | yes | `guide_asks.py` 355 lines, a module of its own, against the brief's 170: `guide.py` would have gone over 500. No failure of the program before green but 4 types; a mistake in a test's set-up, and a test that passed only because no `state\` folder was there. No safety doubt. Stopped by the conductor at its last command (P46), so the tokens are from its transcript |
 | 44 | 332,987 | 70 | 14.8 | 6% | 483 | yes | `briefs.py` 437 lines against the brief's 340 (335 without comments and blank lines). One type before green, and two mistakes in its own tests. Two assertions of step 43's tests changed, which the brief didn't name: a brief run now follows the yes to the guide book. No safety doubt |
 | 117 | 362,003 | 72 | 21.6 | 6% | 899 | yes | `acceptance.py` 757 lines against the brief's 330, the largest of the group and past the 400 at which a step stops; the builder finished it and said so. One older test changed that the brief didn't name (the order of `PARTS`). 1 safety doubt, tried by the conductor on real links from Ubuntu: two faults, both closed with a test (the throwaway folder couldn't be deleted once it held a venv, so the build would have waited for ever; the last look before a run didn't know that folder as code). A third one is wider than the step and goes to the group check: with a venv in its folder the guard refuses every build run of a strict app |
+| 118 | 364,464 before its chat was summarized once, 139,533 after | 110 | 26.8 | 6% | 1,121 | yes | `group_checks.py` 1,071 lines against the brief's 340 (818 without comments and blank lines): three times the plan, the worst of the group. Five kinds of runs, each with its own setup, prompt and end; reading the checks of two families; the put-back. The builder made the brief's put-back safer: file by file, where `git reset --hard` would have undone a file the user had changed before. The conductor tried it with real git: everything back byte for byte. 1 safety doubt, accepted |
 
 **Quota readings** (from v1's `state\usage.json`, read with the user's yes of 2026-12-20; from now on at each step
 boundary):
@@ -312,6 +313,7 @@ What G6's builders open, by the same program, against the program lines each ste
 | 116 (with) | 2,748 | 31% | 199 | 945 | 228k | 5.4M | 72k | 449 | 612 | 51k |
 | 44 (without) | 4,998 | 21% | 244 | 1,431 | 332k | 9.0M | 92k | 483 | 1,035 | 69k |
 | 117 (with) | 4,656 | 34% | 182 | 948 | 343k | 9.6M | 140k | 899 | 518 | 38k |
+| 118 (with) | 4,086 | 26% | 674 | 1,173 | 485k | 9.2M | 164k | 1,121 | 364 | 43k |
 
 - **What the numbers can't say:** a part opened only to learn a pattern from, or a sealed test, counts as not used. 35 and 36 hold their later rounds of fixes too. So only the difference
   between the two halves counts, not the share itself.

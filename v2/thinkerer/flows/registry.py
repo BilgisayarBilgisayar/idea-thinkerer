@@ -43,6 +43,7 @@ NOT_FLOWS: Mapping[str, str] = {
     "briefs": "the briefs of a build and the family that builds a group; the flow of a build asks it",
     "checks": "who checks a plan or a brief, and the questions of a check; the flow of a build asks it",
     "form": "what a new app becomes and how its build runs; the flow of a build asks it",
+    "group_checks": "the check of a built group and its fix; the flow of a build asks it",
     "gates": "the tests and checks of an app, which the program runs after a step of its build",
     "guide": "the guide book of a build and the user's yes to it; the flow of a build asks it",
     "guide_asks": "what the guide book asks, its estimate and its sources, for guide",

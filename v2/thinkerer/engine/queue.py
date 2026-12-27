@@ -80,7 +80,9 @@ DEFAULT_GEMINI_EFFORT = {
 DEFAULT_CHOICE = "low"                 # E39 (RECIPE 14.1): when no level sets a job
 
 NAMES = {"claude": "Claude", **quota.PLAYER_NAMES}
-CHECK_PHASES = ("plan_check", "brief_check")      # the other family checks a plan or a brief
+CHECK_PHASES = ("plan_check", "brief_check", "group_check", "fix_check")  # the other family checks
+GROUP_CHECKS = ("group_check", "fix_check")       # of a group: the builder is `family`'s, not `written_by`'s
+FIX_PHASES = ("group_fix", "safety_fix")          # the family that built the group fixes it
 NEVER_CHECKED = "a rule about this app's code keeps the other family out"
 FINAL_CHECK = "final_check"
 SKIP_WHY = "no other model can check it"
@@ -433,14 +435,30 @@ def _project(ctx: Context, task: Task) -> dict[str, Any] | None:
     return apps.settings_of(ctx, task.app, ctx.projects) if task.app else None
 
 
-def check_key(phase: str, step: int = 0, reopened: bool = False) -> str:
+def check_key(phase: str, step: int = 0, again: bool = False) -> str:
     """The key of a check in `item.json`'s `checks` (and of its writer in `written_by`): "plan", "brief-NN",
-    "acceptance-NN" (a brief check of tests taken back) or "final_check" (v1 had no key for the final check)."""
+    "acceptance-NN" (`again`: a brief check of tests taken back), "group-NN", "unread-NN" (`again`: the follow-up on
+    what a group check didn't read), "fix-NN" or "final_check" (v1 had no key for the final check)."""
     if phase in ("plan", "plan_check"):
         return "plan"
     if phase == FINAL_CHECK:
         return FINAL_CHECK
-    return f"{'acceptance' if reopened else 'brief'}-{step:02d}"
+    if phase == "group_check":
+        return f"{'unread' if again else 'group'}-{step:02d}"
+    if phase == "fix_check":
+        return f"fix-{step:02d}"
+    return f"{'acceptance' if again else 'brief'}-{step:02d}"
+
+
+def _task_key(task: Task) -> str:
+    return check_key(task.phase or "", task.step, bool(task.data.get("reopened") or task.data.get("unread")))
+
+
+def _builder(item: Mapping[str, Any], task: Task, project: Mapping[str, Any] | None) -> str:
+    """The family that built the group that starts at the task's step: Claude where Gemini may not build."""
+    family = item.get("family")
+    kept = family.get(f"{task.step:02d}") if isinstance(family, dict) else None
+    return "gemini" if kept == "gemini" and gemini_allowed(task.privacy, project) else "claude"
 
 
 def _family_of(name: Any) -> str:
@@ -449,11 +467,13 @@ def _family_of(name: Any) -> str:
 
 
 def _assign_check(ctx: Context, task: Task, item: dict[str, Any], project: dict[str, Any] | None) -> None:
-    """The other family checks a plan or a brief (G032): Claude's work by Gemini, Gemini's by Claude. Never the writer's
-    own family: when Gemini may not read this app, the check is skipped."""
+    """The other family checks a plan, a brief or a built group (G032, E40): Claude's work by Gemini, Gemini's by Claude.
+    Never the writer's own family: when Gemini may not read this app, the check is skipped."""
     written = item.get("written_by")
-    key = check_key(task.phase or "", task.step, bool(task.data.get("reopened")))
-    writer = written.get(key) if isinstance(written, dict) else None
+    if task.phase in GROUP_CHECKS:
+        writer: Any = _builder(item, task, project)
+    else:
+        writer = written.get(_task_key(task)) if isinstance(written, dict) else None
     writer_name = writer if isinstance(writer, str) and writer in NAMES else "claude"
     other = "claude" if _family_of(writer_name) == "gemini" else "gemini"
     if other == "gemini" and not checks_allowed(project, task.privacy):
@@ -494,6 +514,10 @@ def assign_players(ctx: Context, tasks: list[Task], cfg: Config, reading: Readin
             continue
         if task.phase in CHECK_PHASES:
             _assign_check(ctx, task, _item(folder), _project(ctx, task))
+            continue
+        if task.phase in FIX_PHASES:
+            task.player = _builder(_item(folder), task, _project(ctx, task))
+            task.player_why = f"{NAMES[task.player]} built the group"
             continue
         job = job_of(task.phase)
         if not job:
@@ -585,7 +609,7 @@ def _record_skip(ctx: Context, task: Task) -> None:
             raise FileNotFoundError(f"no work item {task.app}/{task.work}")
         checks = item.get("checks")
         checks = dict(checks) if isinstance(checks, dict) else {}
-        key = check_key(task.phase or "", task.step, bool(task.data.get("reopened")))
+        key = _task_key(task)
         why, at = task.player_why or SKIP_WHY, ctx.clock()
         owe = task.player == "owe"
         checks[key] = {"at": at, "by": "owed" if owe else "skipped", "run": why}

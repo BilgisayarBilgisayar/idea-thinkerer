@@ -293,6 +293,7 @@ The G2 lines are told in full in `v2\steps\G2-check.md`, with the answers.
 | 2026-12-27 | 117 | The throwaway folder couldn't be deleted from Windows once a venv made in Ubuntu was in it (its `lib64` link), so the first step would have waited for ever; the journal's own delete had the same fault | Claude (Sonnet, builder; v1's helper) | conductor (tried on real links) | a shared helper, and a test |
 | 2026-12-27 | 117 | (safety) The last look before a run didn't know the throwaway copy as code, so a strict app's covered file there would have been held back by one layer instead of two | Claude (Opus, planner) | conductor (tried on made-up files) | the copy is a code folder like the others, and a test |
 | 2026-12-27 | 39, 114, 117 | With a venv from Ubuntu in its code folder, every build run of a strict app is refused, and every Gemini run of any app; the throwaway copy leaves those links out, so its tests can't run. The brief's own example plan has such a venv | Claude (Opus, planner) | conductor (tried on a real venv) | not closed yet: first in the group check, before step 45 |
+| 2026-12-27 | 118 (brief) | (safety) A fix that fails its tests was to be undone with `git reset --hard`, which also undoes a file you had changed there before the run | Claude (Opus, planner) | builder | only what the run changed is put back, tried with real git by the conductor |
 
 ## Summary so far (2026-12-19)
 

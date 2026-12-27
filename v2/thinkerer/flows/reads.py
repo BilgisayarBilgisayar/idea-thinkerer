@@ -38,7 +38,8 @@ PRIVACY = ("normal", "strict")
 PUBLISH_DENY = ("Bash(git push)", "Bash(git push *)", "Bash(git remote *)", "Bash(npm publish *)",
                 "Bash(npm login *)", "Bash(twine upload *)", "Bash(gh *)")
 
-CHECK_PHASES = ("plan_check", "brief_check", "final_check")     # the other family checks: `gemini_checks` allows these
+# the other family's checks: `gemini_checks` allows these
+CHECK_PHASES = ("plan_check", "brief_check", "group_check", "fix_check", "final_check")
 MOST_NAMES = 20                                                 # of `data_in`
 OWN_DOCUMENTS = (".md", ".json")        # what the program itself writes in ideas\\ and state\\: no data of an app's
 OWN_PLACES = (("timelines", ".jsonl"), ("wishes", "*", ".png"))      # and by their place in ideas\\: talks and drawings
