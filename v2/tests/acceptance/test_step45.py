@@ -13,7 +13,7 @@ from acceptance.test_step42 import PLAN, PROGRESS  # noqa: E402
 
 from thinkerer import config  # noqa: E402
 from thinkerer.context import Context  # noqa: E402
-from thinkerer.engine import phases  # noqa: E402
+from thinkerer.engine import agy, phases  # noqa: E402
 from thinkerer.engine.phases import CantStart, RunResult  # noqa: E402
 from thinkerer.flows import acceptance, build, gates, plan, registry, steps  # noqa: E402
 from thinkerer.store import files, history, runs  # noqa: E402
@@ -137,6 +137,25 @@ class Setup(Base):
         self.assertIn(str(work_store.report_path(self.folder, 1)), may)
         for name in ("PLAN.md", "steps\\01-02-brief.md", "steps\\*", "*"):
             self.assertNotIn(str(self.folder / name), may)
+        wrap = phase.wrap_up_writable(self.ctx, task)
+        self.assertIn(str(self.folder / "PROGRESS.md"), wrap)
+        self.assertIn(str(work_store.report_path(self.folder, 1)), wrap)
+        self.assertNotIn(str(self.code / "*"), wrap)
+        spec = phases.build_spec(self.ctx, phase, task, failures=0)
+        for locked in (self.code / "tests" / "acceptance" / "test_1.py", self.folder / ".tries" / "open.json",
+                       self.folder / "PLAN.md", self.folder / "steps" / "01-02-brief.md"):
+            self.assertTrue(agy.matches(str(locked), spec.protected), locked)
+        self.assertFalse(agy.matches(str(work_store.report_path(self.folder, 1)), spec.protected))
+
+    def test_a_clashing_target_unseals_the_test(self):
+        """Rule 3: a clash at activate unseals the step's test and notes the brief's problem, so the brief can fix target."""
+        files.write_text(self.code / "tests" / "acceptance" / "test_1.py", "# already there\n")
+        with self.assertRaises(CantStart):
+            self.start()
+        self.assertTrue(self.work().item["problems"]["brief-01"])
+        mine = acceptance.listed(self.folder)["tests"][0]
+        self.assertNotIn("sha256", mine)
+        self.assertEqual(mine.get("reopened"), "needs_fix")
 
     def test_the_steps_own_tests_are_there(self):
         """E45: this step's, not the next one's; the prompt says where."""
@@ -286,6 +305,7 @@ class Ends(Base):
         done = self.end(task, phase)
         self.assertEqual((done.ok, done.counts), (False, False))
         self.assertTrue((self.code / "store.py").is_file())
+        self.assertTrue((self.folder / ".tries" / "open.json").is_file())
         with self.assertRaises(CantStart):
             self.start()
         self.verdict = GREEN
@@ -302,15 +322,63 @@ class Ends(Base):
         self.assertTrue((self.code / "store.py").is_file())
 
     def test_a_test_the_builder_calls_wrong(self):
-        """RECIPE 6.3: it goes to the planner, once, and not to the user."""
+        """RECIPE 6.3: it goes to the planner, once, and not to the user; blocking the brief can't deadlock seal_part."""
         said = PROGRESS.replace("ACTIVE", "BLOCKED") + "\n## Question for you\nFor the planner: t1.py asks for a name the brief lacks.\n"
         task, phase, _ = self.start()
         self.write(report=None, progress=said)
-        self.end(task, phase)
-        self.assertEqual(self.work().progress.state, "ACTIVE")
+        done = self.end(task, phase)
+        self.assertTrue(done.ok)
+        self.assertEqual((self.work().progress.state, self.work().progress.question), ("ACTIVE", ""))
         mine = acceptance.listed(self.folder)["tests"][0]
         self.assertNotIn("sha256", mine)
         self.assertIn("a name the brief lacks", str(self.work().item["problems"]["brief-01"]))
+        # Even if problems is cleared while reopened stays (as after a BLOCKED brief is answered), brief_part still runs
+        work_store.update_item(self.ctx, "tuner", "a-tuner", {}, drop=("problems",))
+        self.assertEqual(steps.begun_part(self.ctx, self.ctx.config, self.work()).phase, "brief")
+
+    def test_preexisting_files_stay_after_a_green_step(self):
+        """RECIPE 21.4, Rule 6: an untracked or ignored file that lay in code before the run isn't lost on green."""
+        files.write_text(self.code / ".gitignore", ".env\n")
+        history.output(self.code, "add", ".gitignore")
+        history.output(self.code, "commit", "-q", "-m", "gitignore")
+        files.write_text(self.code / ".env", "SECRET=keep\n")
+        files.write_text(self.code / "my-notes.txt", "keep me\n")
+        task, phase, _ = self.start()
+        self.write()
+        files.write_text(self.code / ".env", "SECRET=wiped\n")
+        files.unlink(self.code / "my-notes.txt")
+        self.assertTrue(self.end(task, phase).ok)
+        self.assertEqual(files.read_text(self.code / ".env"), "SECRET=keep\n")
+        self.assertEqual(files.read_text(self.code / "my-notes.txt"), "keep me\n")
+        stat = history.output(self.code, "show", "--stat", "HEAD")
+        self.assertIn(b"store.py", stat)
+        self.assertNotIn(b".env", stat)
+        self.assertNotIn(b"my-notes.txt", stat)
+
+    def test_a_run_that_commits_by_itself(self):
+        """Rule 6: a run's own WIP commit is folded back on cut-short (for resume/put_back) and on green (one commit)."""
+        before = self.head()
+        task, phase, _ = self.start()
+        self.write(report=None)
+        history.output(self.code, "add", "store.py")
+        history.output(self.code, "commit", "-q", "-m", "wip")
+        self.assertFalse(self.end(task, phase, CUT).ok)
+        self.assertEqual(self.head(), before)
+        self.assertTrue((self.code / "store.py").is_file())
+        task, phase, _ = self.start()
+        files.write_text(work_store.report_path(self.folder, 1), REPORT)
+        self.verdict = RED
+        self.assertFalse(self.end(task, phase).ok)
+        self.assertEqual(self.head(), before)
+        self.assertFalse((self.code / "store.py").exists())
+        task, phase, _ = self.start()
+        self.write()
+        history.output(self.code, "add", "store.py")
+        history.output(self.code, "commit", "-q", "-m", "wip")
+        self.verdict = GREEN
+        self.assertTrue(self.end(task, phase).ok)
+        self.assertEqual(history.output(self.code, "rev-list", "--count", f"{before}..HEAD").decode().strip(), "1")
+        self.assertIn("step 01", history.output(self.code, "log", "-1", "--format=%s").decode())
 
 
 class Progress(unittest.TestCase):
@@ -326,6 +394,32 @@ class Progress(unittest.TestCase):
         self.assertEqual(steps.progress_after(PROGRESS, "").count("- [ ]"), 3)
         self.assertIn("- [x] 02 The page: page.py (about 6% of a window) done 2026-12-27",
                       steps.progress_after(PROGRESS, PROGRESS, done=2, day="2026-12-27"))
+
+    def test_ordinary_mistakes_in_progress(self):
+        """Rule 5: duplicate sections, emptied file (with or without a lost-run note), extra headings, and CRLF."""
+        before = PROGRESS + "- earlier user answer\n"
+        # Duplicate Notes sections: both kept under one heading
+        dup_notes = before + "\n## Notes for the next run\n- new note\n"
+        got = steps.progress_after(before, dup_notes)
+        self.assertIn("earlier user answer", got)
+        self.assertIn("new note", got)
+        self.assertEqual(got.count("## Notes for the next run"), 1)
+        # Empty first Question section doesn't hide a second non-empty one
+        dup_q = before.replace("ACTIVE", "BLOCKED") + "\n## Question for you\n\n## Question for you\nWhich key?\n"
+        got = steps.progress_after(before, dup_q)
+        self.assertEqual((work_store.parse_progress(got).state, work_store.parse_progress(got).question),
+                         ("BLOCKED", "Which key?"))
+        # Emptied file keeps before's notes; emptied + lost-run note keeps both
+        self.assertIn("earlier user answer", steps.progress_after(before, ""))
+        lost = steps.progress_after(before, "\n\n## Notes for the next run\n- lost run\n")
+        self.assertIn("earlier user answer", lost)
+        self.assertIn("lost run", lost)
+        # Run's own heading drops without losing before's sections; CRLF keeps clean line endings
+        crlf = before.replace("\n", "\r\n")
+        got = steps.progress_after(crlf, crlf + "\r\n## Extra\r\nnoise\r\n", done=1, day="2026-12-27")
+        self.assertIn("done 2026-12-27\r\n", got)
+        self.assertNotIn("\r done", got)
+        self.assertIn("## Needs from you", got)
 
 
 class OwnTests(Base):
