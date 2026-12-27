@@ -204,13 +204,11 @@
     },
     "test_step45.py": {
       "step": "45",
-      "sha256": "57209e02b3822ac4956888d82478974ca0ffa28b13cc6e279870360d8efbbd15",
-      "sealed": false
+      "sha256": "57209e02b3822ac4956888d82478974ca0ffa28b13cc6e279870360d8efbbd15"
     },
     "test_step126.py": {
       "step": "126",
-      "sha256": "c11264535bbbaf84d36ac02c10ade574136dd19744d62742a55a0d60b07b0a51",
-      "sealed": false
+      "sha256": "c11264535bbbaf84d36ac02c10ade574136dd19744d62742a55a0d60b07b0a51"
     }
   }
 }

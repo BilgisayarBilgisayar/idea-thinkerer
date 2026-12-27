@@ -26,7 +26,7 @@ def upkeep(ctx) -> None                                              # rule 5; a
 def progress_after(before: str, after: str, *, done: int = 0, day: str = "") -> str
 def settings(ctx, work) -> tuple[bool, dict[str, Any], list[str]]    # Hooks.base_settings (R050)
 # flows\putback.py
-def begin(work, code, owner: str = "") -> Before                     # the owner is kept in open.json
+def begin(work, code, owner: str = "", beside=()) -> Before          # there already, and so is `owner(work)`: whose run lies in open.json (a fix: "fix-01")
 def resume(work, code, owner: str) -> Before | None                  # what `begin` kept for this owner, while HEAD is still there
 # flows\gates.py and flows\acceptance.py
 def run_all(ctx, work, *, before, removed=0, bash=wsl.bash, step: int | None = None) -> Verdict
@@ -36,7 +36,7 @@ def broken(work_dir, step: int | None = None) -> str
 
 1. **Which step** (B035): the first unticked one, with its brief (`data["brief"]`), its own "(about N%)" as the cost, label `step 03`. BLOCKED: `Wait("blocked")`. Its tries used up: `Wait("failed_twice")` with the step's name and the first line of
    `problems["step-03"]`. The phase is `step`: job `step`, role `execute`, cost key `step`; the trigger already gives it a shared start on its first try.
-   **A step that has begun goes first:** when `open.json` belongs to the first unticked step, `begun_part` gives the first answer of `brief_part`, `trial_part`, `brief_check_part`, `seal_part` and `step_part`; else None. Without it an owed check of an earlier
+   **A step that has begun goes first:** when `putback.owner(work)` is the first unticked step (`step-03`), `begun_part` gives the first answer of `brief_part`, `trial_part`, `brief_check_part`, `seal_part` and `step_part`; else None. Without it an owed check of an earlier
    group could start its fix, and that fix takes back what lies uncommitted in the code folder.
 2. **The family** (E40): the setup asks `briefs.family`. When it isn't the family of `task.player`, `NotNow`: the next pass gives the step to the right one (`queue._keep_family`).
 3. **What the setup does, in this order:** `putback.resume(work, code, "step-03")`; when there is nothing, `putback.recover`. `work_runs.setup(commands=True)`. No `.git`: `NotNow`. The lines of `form.git_excludes` that `.git\info\exclude` lacks are added (B012, B032).
@@ -46,15 +46,16 @@ def broken(work_dir, step: int | None = None) -> str
 5. **PROGRESS.md belongs to the program** (E46). `progress_after` starts from the text before the run, normalizing `\r\n` (keeping `before`'s line ends and BOM). From the run's text it takes two things: all non-empty `## Notes for the next run` sections combined into one (keeping `before`'s notes when the run has none, and appending the run's notes to `before`'s when the run dropped `## Steps`, as after an emptied file with a lost-run note), and `State: BLOCKED` with all non-empty `## Question for you` sections combined (ignoring empty ones so a second section isn't hidden by an empty first). A tick, `State: DONE`, a step line that was changed or is gone: all as before. With `done`, that step gets `[x]` and `done <day>` at the end of its line (S035: whatever the run ticked or didn't).
    The settle does this first of all (under the journal and work locks), before the gates, which read PROGRESS.md too; then `.tries\progress.md` goes. So that file is there only while nobody has looked at a run: when a power cut ended it, `upkeep` does the same (under the journal and work locks) at the start of the next pass, for every work (`work_store.all_work`)
    that has the file, and no tick of a lost run counts.
-6. **How it ends.** "Said done": the report isn't empty, or the run ticked its box.
+6. **How it ends.** First of all, before the gates and in every row: when the run committed by itself, `HEAD` goes back to `before.head` with `git reset --mixed`, so that the gates compare with the step before and `resume` finds its place.
+   "Said done": the report isn't empty, or the run ticked its box.
 
    | The run | The code | What is noted | Settled |
    |---|---|---|---|
    | finished, BLOCKED with a question | stays, `open.*` too | the question and the notes | ok |
-   | finished, said done, gates green | if `HEAD` moved, `git reset --mixed before.head` first; one commit `step 03: <title>`; restore any `done.theirs` outside `form.git_excludes` from `before.saved`; `putback.end` | the tick, the notes, `gates.note`; `noted` (replaced each time): each noted gate as "name: why", and a line "name: <line>" for each line of its `out`, since only there it says what was found; `tested_steps` when it ran commands in Ubuntu (B054); no report: a row in `gaps` | ok |
+   | finished, said done, gates green | one commit `step 03: <title>`; restore any `done.theirs` outside `form.git_excludes` from `before.saved`; `putback.end` | the tick, the notes, `gates.note`; `noted` (replaced each time): each noted gate as "name: why", and a line "name: <line>" for each line of its `out`, since only there it says what was found; `tested_steps` when it ran commands in Ubuntu (B054); no report: a row in `gaps` | ok |
    | finished, not said done or gates failed; or a stop that counts as a try (`runs.try_verdict`) | `putback.put_back(..., "step-03-<run id>")`, `end` (`putback.changed` excludes `before.unknown` from `done.tracked` so a staged pre-existing file over `MOST_SAVED` isn't deleted) | PROGRESS.md as before; report and gate output moved beside the saved patch; `problems["step-03"]`: each failed gate with its why and the last 20 lines, and that folder | not ok |
    | finished, a gate is "broken" | stays, `open.*` too | `gates_broken`; `problems["step-03"]`: the checks couldn't run, the work is still there | not ok, `counts=False`; but when `gates.ready` could ask right before, it is a failed try like the line above |
-   | cut short (quota, a power cut, the user, no connection) | if `HEAD` moved, `git reset --mixed before.head` (keeping working-tree changes); stays, `open.*` too | the notes | not ok |
+   | cut short (quota, a power cut, the user, no connection) | stays, `open.*` too | the notes | not ok |
 
    Green clears `problems["step-03"]`. Gates and git run before `work_runs.settle`, outside the lock; what is noted, inside it.
 7. **`step` in the gates:** `None` is as now, every test that is switched on. A number means those of ticked steps and of that step. It holds for `broken` as well. A step passes its own number, a group fix 0: else the tests of a step that failed, which went away with it, fail a
@@ -161,3 +162,9 @@ Checked step 45 rules 1 and 3 to 8 (played through on made-up temp folders with 
 ## Questions for the user
 
 none
+
+## Reviewed by Claude (2026-12-27)
+- All of it is kept: the six musts and two shoulds each name something that happens in ordinary use. The changed tests were read, not run on a throwaway version again (it is gone, and the week's quota is nearly used up): the builder runs them first, and one that is wrong is a brief fix (RECIPE 6.3).
+- Taking back the run's own commit moved from two rows of rule 6 to its start: the gates need it too (the note on S3 in `G6-fix-check-A.md`), and so does a step that is BLOCKED.
+- Known and left: an ignored file that an earlier step made (a small database, say) and a later step changes goes back to how it was after the commit, as if it were the user's. Which of the two it is can't be told, and losing the user's is worse. The builder names it under `## Doubts` if it meets it.
+- N1 to N3 stay as they are (nits).
