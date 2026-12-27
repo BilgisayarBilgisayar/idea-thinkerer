@@ -36,6 +36,7 @@ MANUAL, MANUAL_META, MANUAL_ASK = "MANUAL.html", "manual.json", "manual_ask.json
 INVESTIGATE_NOTE, INVESTIGATE_ANSWER, INVESTIGATE_OLD = "INVESTIGATE.md", "INVESTIGATE-ANSWER.md", ".investigate"
 REVIEW, COUNCIL_DIR = "GEMINI-REVIEW.md", ".council"      # the council's: old work folders still hold them (D6)
 BUILD_ENV = ".build-env"
+TRIES = ".tries"                   # what a work's code was before a run, and the tries that were put back
 ACCEPTANCE = "steps/acceptance"    # an app's acceptance tests, the planner's runs' to write (step 117)
 BLOCKS = "blocks"                  # the program's copies of the building blocks, read by the runs
 DESIGN, DESIGN_DIR = "DESIGN.md", "design"
@@ -179,6 +180,7 @@ class RunSetup:
     map_ok: bool = False
     wrap_up_message: str = ""      # "": WRAP_UP_MESSAGE, which speaks of a work item's PROGRESS.md
     emulator: bool = False
+    protected: tuple[str, ...] = ()     # more that this run may not change, beside `protected(...)`
 
 
 @dataclass(frozen=True)
@@ -286,7 +288,7 @@ def protected(work_dir: Path, workdir: Path, *, allow: Collection[str] = (), des
            str(top / GUIDE_DIR / "*"), str(top / ATTACH / "*"),
            str(top / MAP_DIR / "*"), str(top / INVESTIGATE_NOTE),
            str(top / INVESTIGATE_ANSWER), str(top / INVESTIGATE_OLD / "*"),
-           str(top / BUILD_ENV / "*")]
+           str(top / BUILD_ENV / "*"), str(top / TRIES / "*")]
     if ACCEPTANCE not in allow:
         out.append(str(top / ACCEPTANCE / "*"))
     out += [str(top / f) for f in WRITTEN_BY_RUNS if f not in allow]
@@ -339,6 +341,7 @@ def build_spec(ctx: Context, phase: Phase, task: Task, *, failures: int, model: 
                          map_ok=setup.map_ok)
         if (setup.work_dir / BLOCKS).is_dir():          # only the program makes them
             keep.append(str(setup.work_dir / BLOCKS / "*"))
+        keep += setup.protected
     meta: dict[str, Any] = {"title": task.title, "app": task.app, "work": task.work, "phase": phase.name,
                             "step": task.step, "cost_key": phase.cost_key, "player": task.player}
     brief = task.data.get("brief")

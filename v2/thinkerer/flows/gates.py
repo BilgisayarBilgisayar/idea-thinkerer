@@ -584,8 +584,8 @@ def since_of(item: Mapping[str, Any]) -> str:
 
 
 def run_all(ctx: Context, work: work_store.Work, *, before: int | None, removed: int = 0,
-            bash: Bash = wsl.bash) -> Verdict:
-    """E60: every gate of the work, each once. `before` and `removed`: see `tests`."""
+            bash: Bash = wsl.bash, step: int | None = None) -> Verdict:
+    """E60: every gate of the work, each once. `before` and `removed`: see `tests`; `step`: see `acceptance.gate`."""
     plan = files.read_text(work.dir / "PLAN.md")
     facts = plans.facts(plan or "")
     if plan is None:
@@ -620,7 +620,7 @@ def run_all(ctx: Context, work: work_store.Work, *, before: int | None, removed:
         gates.append(checker(facts, in_box(facts.checker) if facts.checker else None))
     if not Verdict(tuple(gates)).broken:
         from . import acceptance, starts                    # they use this module
-        if tried := acceptance.gate(ctx, work, facts, in_box):
+        if tried := acceptance.gate(ctx, work, facts, in_box, step):
             gates.append(tried)
         if not Verdict(tuple(gates)).broken:
             gates += starts.start_gates(ctx, work, facts, in_box, env_file=env, bash=bash)

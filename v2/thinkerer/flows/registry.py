@@ -57,6 +57,7 @@ NOT_FLOWS: Mapping[str, str] = {
     "rule_card": "a rule change to press Apply on",
     "rules": "what the runs may do; the other flows ask it",
     "starts": "whether an app starts and what it reaches; its gates ask it",
+    "steps": "a step of an app and how it ends; the flow of a build asks it",
     "suggestions": "a list the other flows fill; shown on pages, never a stage",
     "work_runs": "what the parts of a build share; the flow is build's",
 }
@@ -219,6 +220,7 @@ def hooks(found: Sequence[Flow] | None = None) -> trigger.Hooks:
     finishers = [fn for flow in given if (fn := getattr(flow, "finish_approvals", None)) is not None]
     active = next((fn for flow in given if (fn := getattr(flow, "active", None)) is not None), None)
     titles = next((fn for flow in given if (fn := getattr(flow, "titles", None)) is not None), None)
+    settings = next((fn for flow in given if (fn := getattr(flow, "base_settings", None)) is not None), None)
 
     def finish(ctx: Context) -> None:
         for fn in finishers:
@@ -227,4 +229,5 @@ def hooks(found: Sequence[Flow] | None = None) -> trigger.Hooks:
     return trigger.Hooks(sources=given, upkeep=upkeep, env_checks=[reads.guard], around=[form.emulator_for],
                          status_sections=lambda ctx: needs.status_lines(ctx, given),
                          waiting=lambda ctx: needs.for_notify(ctx, given),
-                         finish_approvals=finish if finishers else None, active=active, titles=titles)
+                         finish_approvals=finish if finishers else None, active=active, titles=titles,
+                         base_settings=settings)

@@ -334,7 +334,7 @@ class Turns(Base):
     def test_the_parts_are_in_the_build(self):
         names = [part.__name__ for part in build.PARTS]
         self.assertEqual(names[names.index("guide_part"):names.index("brief_part") + 1],
-                         ["guide_part", "group_part", "owed_part", "brief_part"])
+                         ["guide_part", "begun_part", "group_part", "owed_part", "brief_part"])
         self.assertIn(group_checks.upkeep, build.FLOW.upkeep)
 
 

@@ -188,7 +188,7 @@ tests not counted; a step whose brief comes to more than 400 is split again ther
 | 124 The pretend user at the final check | in `flows\wishes.py`, its run beside the final check, its findings going to `final_fix` with the other family's (5.14, E78) | it runs in the sandbox with the internet off, and never on real data; where an app can't be used by a run, the report says so | 200 | 4 |
 
 **Audits in a piece of work** (catching up before a brief, the second check before the report: B023, B024) stood in step 46, but need `flows\audits.py`, which steps 58 and 59 build. They
-belong to step 59 now, as phases that join the build there.
+belong to step 59 now, as phases that join the build there; so does pinning an app's audits to a step's commit (v1's `repin_after_step`), which `audit_step.md` already promises.
 
 **Built the lighter way** (trial X4, the user's yes of 2026-12-27): `v2\steps\PROCESS.md`, section 5, says what that is and what would count as better.
 

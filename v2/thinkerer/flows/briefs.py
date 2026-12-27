@@ -249,7 +249,10 @@ def brief_part(ctx: Context, cfg: Config, work: Work) -> Task | Wait | None:
     listed = table(work.item, "problems").get(_key(number))
     if work.progress.state == "BLOCKED":
         return Wait("blocked", {"question": work.progress.question})
-    if group.first in work_store.briefs_written(work.dir) and not isinstance(listed, list):
+    from . import acceptance                                     # it uses this module
+    tests, steps = acceptance.listed(work.dir).get("tests", []), {s.n for s in group.steps}
+    reopened = any(t.get("reopened") and t["step"] in steps for t in tests)      # a test a builder calls wrong
+    if group.first in work_store.briefs_written(work.dir) and not isinstance(listed, list) and not reopened:
         return None
     if group.look and not (work.dir / phases.DESIGN).is_file():
         return Wait("building")                                 # steps 53 and 54 make it before this part

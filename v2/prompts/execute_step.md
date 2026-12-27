@@ -3,7 +3,7 @@
 Today is {{date}}. You are in the folder of this approved proposal (`{{slug}}`). The work is
 in `{{workdir}}\`{{workdir_note}}.
 
-{{read_first}}{{interrupted}}
+{{read_first}}{{interrupted}}{{problems}}{{blocks}}
 Do **step {{step}} only**: "{{step_text}}"
 
 - **Follow the brief.** Its files, interfaces, behaviour and tests are already decided, so build
@@ -21,16 +21,22 @@ Do **step {{step}} only**: "{{step_text}}"
   "not known: take the safer reading".
 - Save as you go, so that after each meaningful change the files on disk are something the next
   run can continue from.
-{{audits}}- When the step is done:
-  1. Write `steps\{{step}}-report.md` covering: {{report_checks}} End it with a `## Calls I made`
-     section: each choice you made on your own that the user might want the other way (a library,
-     a default, how something behaves, something the brief asked for that you did differently or
-     left out), one line each: `- <what you chose> instead of <the other option>: <why>`. Write
-     `- None` if there were none. The user can reverse each one from the page.
-  2. In `PROGRESS.md`, tick the step's box (`- [ ]` becomes `- [x]`) and add the date at the
-     **end** of the line, keeping the number right after the box:
-     `- [x] {{step}} <step text unchanged> done {{date}}`.
-     Then update "Notes for the next run".
+{{audits}}{{acceptance}}- When the step is done, write `steps\{{step}}-report.md`. The program then runs the tests and ticks the
+  step, so don't tick it yourself. The report has these sections, in this order, each with at least one
+  line or `none`:
+  - `## Built`: {{report_checks}}
+  - `## Calls I made`: each choice you made on your own that the user might want the other way (a
+    library, a default, how something behaves, something the brief asked for that you did differently or
+    left out), one line each: `- <what you chose> instead of <the other option>: <why>`. Write `- None`
+    if there were none. The user can reverse each one from the page.
+  - `## Doubts`: what you aren't sure of; one about data, privacy, security or what can't be undone
+    starts with `safety`.
+  - `## Caught before green`: what the tests or checks found that you had to fix.
+  - `## Not tested`: what couldn't be run here, and how the user checks it.
+  - `## Ideas this opened`: three lines at most.
+  - `## Left undone`
+  - `## Tools`
+  Then update "Notes for the next run" in `PROGRESS.md`.
 - If something unexpected stops the step, you may try up to {{max_alt}} alternative approaches.
   Put each in its own folder (`alt-1\`, `alt-2\`) with a `WHY.md` saying what failed and why this
   approach should work. If they fail too, set `State: BLOCKED` in `PROGRESS.md`, add a

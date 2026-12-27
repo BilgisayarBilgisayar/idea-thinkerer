@@ -92,6 +92,21 @@ def owner(work: Work) -> str:
     return str(said.get("owner") or "") if isinstance(said, dict) else ""
 
 
+_owner_of = owner
+
+
+def resume(work: Work, code: Path, owner: str) -> Before | None:
+    """What `begin` kept for this owner, while HEAD is still there: its run goes on."""
+    before = _lost(work) if _owner_of(work) == owner else None
+    return before if before is not None and head(code) == before.head else None
+
+
+def restore(code: Path, before: Before, names: Sequence[str]) -> None:
+    """Files that lay there unknown to git are as they were, after a run that was committed (RECIPE 21.4)."""
+    for name in names:
+        _restore(code, name, before.saved[name])
+
+
 def _lost(work: Work) -> Before | None:
     """What `begin` kept for a run that nobody looked at afterwards."""
     said = files.read_json(work.dir / ".tries" / OPEN, {})
@@ -169,14 +184,15 @@ def _restore(code: Path, name: str, data: bytes | None) -> None:
         files.write_bytes(files.safe(code, name), data)
 
 
-def put_back(work: Work, code: Path, before: Before, name: str) -> None:
-    """The code folder as the run found it. First the run's diff and the files it made go into `.tries\\<name>`. Only what
-    the run changed or made is touched; what git ignores and wasn't there before (a cache, installed packages) stays."""
+def put_back(work: Work, code: Path, before: Before, name: str) -> Path:
+    """The code folder as the run found it. First the run's diff and the files it made go into `.tries\\<name>`, which is
+    returned. Only what the run changed or made is touched; what git ignores and wasn't there before (a cache, installed
+    packages) stays."""
     done = changed(code, before)
+    kept = work.dir / ".tries" / re.sub(r"[^A-Za-z0-9._-]", "_", name)
     if not done:
         history.output(code, "reset", "-q", before.head)       # it may still have staged or committed what lay there
-        return
-    kept = work.dir / ".tries" / re.sub(r"[^A-Za-z0-9._-]", "_", name)
+        return kept
     patch = b"".join(history.output(code, "diff", "--no-renames", "--no-ext-diff", "--no-textconv", before.head, "--",
                                     f":(literal){n}") for n in done.tracked if not files.is_link(code / n))
     files.write_bytes(kept / "changes.patch", patch)
@@ -196,8 +212,8 @@ def put_back(work: Work, code: Path, before: Before, name: str) -> None:
             history.output(code, "checkout", "-q", before.head, "--", f":(literal){n}")
         else:
             _delete(code, n)
-    for n in done.theirs:
-        _restore(code, n, before.saved[n])
+    restore(code, before, done.theirs)
+    return kept
 
 
 def commit(work: Work, code: Path, done: Changed, message: str) -> None:

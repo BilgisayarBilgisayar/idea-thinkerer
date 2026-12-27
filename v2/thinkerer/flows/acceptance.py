@@ -668,8 +668,24 @@ def activate(ctx: Context, work: Work, step: int) -> list[str]:
     return out
 
 
-def broken(work_dir: Path) -> str:
-    """What of the sealed tests, and of their copies in the code, isn't as it was; "" when all is."""
+def _meant(work_dir: Path, data: Mapping[str, Any], step: int | None) -> list[dict[str, Any]]:
+    """All the tests; with a `step`, those of the ticked steps and of that one, since a failed step's went with its code."""
+    if step is None:
+        return _tests(data)
+    progress = work_store.parse_progress(files.read_text(work_dir / work_store.PROGRESS) or "")
+    steps = {s.n for s in progress.steps if s.done} | {step}
+    return [test for test in _tests(data) if test["step"] in steps]
+
+
+def copies(work: Work, step: int | None = None) -> list[Path]:
+    """The tests that are switched on in the code folder (of one step, or all)."""
+    found = (_safe(work_runs.code_of(work), str(_marked(test).get("target"))) for test in _tests(listed(work.dir))
+             if _marked(test) and step in (None, test["step"]))
+    return [path for path in found if path is not None and path.is_file()]
+
+
+def broken(work_dir: Path, step: int | None = None) -> str:
+    """What of the sealed tests, and of their copies in the code, isn't as it was; "" when all is. `step`: see `gate`."""
     if not (folder(work_dir) / MANIFEST).is_file():
         return ""
     data = listed(work_dir)
@@ -677,7 +693,7 @@ def broken(work_dir: Path) -> str:
         return CANT_READ
     code = work_store.workdir(work_dir, work_store.load_item(work_dir) or {})
     wrong = []
-    for test in _tests(data):
+    for test in _meant(work_dir, data, step):
         if not _sealed(test):
             continue
         source = _safe(folder(work_dir), test["file"])
@@ -690,16 +706,17 @@ def broken(work_dir: Path) -> str:
     return ", ".join(wrong)
 
 
-def gate(ctx: Context, work: Work, facts: plans.Facts, run: Callable[[str], gates.Ran]) -> gates.Gate | None:
+def gate(ctx: Context, work: Work, facts: plans.Facts, run: Callable[[str], gates.Ran],
+         step: int | None = None) -> gates.Gate | None:
     """E45, E64: the tests that are switched on, those of the steps done and of the one that goes: each passes, none is
-    skipped. None when there are none. It writes nothing."""
+    skipped. None when there are none. It writes nothing. A step names itself and a group fix 0; None: every one."""
     if not (folder(work.dir) / MANIFEST).is_file():
         return None
     data = listed(work.dir)
-    targets = [str(test["target"]) for test in _tests(data) if _sealed(test) and _marked(test)]
+    targets = [str(test["target"]) for test in _meant(work.dir, data, step) if _sealed(test) and _marked(test)]
     if data and not targets:
         return None
-    if wrong := broken(work.dir):
+    if wrong := broken(work.dir, step):
         return gates.Gate(ACCEPTANCE, "failed", f"not as it was sealed: {wrong}")
     out = ""
     for target in targets:                              # each by itself: a file without a test hides behind no other

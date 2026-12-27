@@ -197,8 +197,9 @@ class Due(Base):
         self.assertIn("step 02 has no section", got.values["what"])
 
     def test_it_is_in_the_build_and_its_check_follows(self):
-        self.assertEqual([p.__name__ for p in build.PARTS][-7:],
-                         ["guide_part", "group_part", "owed_part", "brief_part", "trial_part", "brief_check_part", "seal_part"])
+        self.assertEqual([p.__name__ for p in build.PARTS][-9:],
+                         ["guide_part", "begun_part", "group_part", "owed_part", "brief_part", "trial_part",
+                          "brief_check_part", "seal_part", "step_part"])
         files.write_text(self.path(), brief(1, 2))
         work_runs.written(self.ctx, self.work(), "brief-01", "claude")
         self.assertIsNone(self.next())

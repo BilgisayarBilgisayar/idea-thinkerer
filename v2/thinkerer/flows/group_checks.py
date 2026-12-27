@@ -436,7 +436,7 @@ def _fix_setup(ctx: Context, task: Task) -> RunSetup:
 def _gate(ctx: Context, work: Work, bash: Callable[..., Any]) -> tuple[str, int | None, bool]:
     """(why the gates don't let the fix be committed, else ""; the tests that passed; whether the gates couldn't judge)."""
     passed = work.item.get("passed")
-    verdict = gates.run_all(ctx, work, before=passed if type(passed) is int else None, bash=bash)
+    verdict = gates.run_all(ctx, work, before=passed if type(passed) is int else None, bash=bash, step=0)
     if not verdict.ok:
         gate = next(g for g in verdict.gates if g.state in ("failed", "broken"))
         return f"{gate.name}: {gate.why}", None, bool(verdict.broken)

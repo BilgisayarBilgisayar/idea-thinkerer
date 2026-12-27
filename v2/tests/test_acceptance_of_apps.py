@@ -534,7 +534,7 @@ class Seal(Base):
 
     def test_the_upkeep_and_the_parts_are_in_the_build(self):
         names = [part.__name__ for part in build.PARTS]
-        self.assertEqual(names[names.index("brief_part"):], ["brief_part", "trial_part", "brief_check_part", "seal_part"])
+        self.assertEqual(names[names.index("brief_part"):], ["brief_part", "trial_part", "brief_check_part", "seal_part", "step_part"])
         for upkeep in build.FLOW.upkeep:
             upkeep(self.ctx)
         self.assertTrue(self.data()["tests"][0]["sha256"])
