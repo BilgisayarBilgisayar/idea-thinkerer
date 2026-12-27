@@ -1,8 +1,8 @@
 # Task: write the brief for {{steps_label}} of an approved item
 
-Today is {{date}}. You are in `lab\{{slug}}\`, the sandbox for this approved proposal. The work
+Today is {{date}}. You are in the folder of this approved proposal (`{{slug}}`). The work
 is in `{{workdir}}\`{{workdir_note}}.
-{{attachments}}
+{{attachments}}{{problems}}
 Approved work is built in three phases: an outline of the whole project (`PLAN.md`), then a brief
 before each step or group of steps, then the steps themselves. You write the brief for
 **{{steps_label}}**:
@@ -14,8 +14,9 @@ little thinking time, so it builds what the brief says instead of re-deciding it
 
 1. Everything you need from `PLAN.md` and `PROGRESS.md` is under "Context" at the end; don't
    read those two files. {{audits_read}}Read {{previous_report}}and the code in `{{workdir}}\` that
-   these steps use or change. Read `PROPOSAL.md` only for what the context leaves open; the user's lines
-   under "Your notes" override the rest. Think about these steps only.
+   these steps use or change. Read `GUIDE.md` (the guide book the user approved) and `PROPOSAL.md`
+   only for what the context leaves open; the user's lines under "Your notes" override the rest.
+   Think about these steps only.
    - **Look steps** (their text starts with `Look:`): read `DESIGN.md` and look at
      `design\mock-desktop.png` and `design\mock-phone.png`. Decide every screen detail in its terms
      (its colours, type, parts, pictures and motion, never new ones), and list `DESIGN.md` with the
@@ -26,7 +27,7 @@ little thinking time, so it builds what the brief says instead of re-deciding it
      stylesheet, markup named by role, every state there and usable, and no effort on looks, which
      the Look steps add at the end. A copy of an existing project follows its existing styles; if
      it has a `DESIGN.md`, decide screen details in its terms as for Look steps.
-{{draft_note}}
+{{draft_note}}{{blocks}}
 2. Write `{{brief_file}}` in the format below, with one `## Step NN` section per step. Change no
    other file except as point 4 allows. Don't write the code.{{map_code}}
 3. **Decisions, not code.** Decide everything the coder would otherwise have to guess: names,
@@ -41,12 +42,25 @@ little thinking time, so it builds what the brief says instead of re-deciding it
    step can't be done without the user (a decision only they can make, or anything outside this
    folder), read `PROGRESS.md`, set `State: BLOCKED`, add a `## Question for you` section with one
    clear question, and stop.
-5. Write the file early and improve it, rather than composing it all in your head first: a run
+5. **What a program checks** after you, and sends the brief back for:
+   - its second line is `Recipe {{recipe}}`;
+   - every step above has its `## Step NN` section with all the headings of the format;
+   - in the format's "Silent questions", each line is answered in a few words, or `n/a`, in place of
+     its hint in `< >`. In a group, what holds for every step can stand once under
+     `## Shared by these steps` instead. `Look:` steps have none;
+   - a web address outside this PC has a day (`YYYY-MM-DD`) on the same line: the day of the quote.
+6. **What is claimed is quoted.** A claim that safety rests on (data, privacy, security, what can't
+   be undone) is tried out or quoted from its source with the page and the day, and so is every point
+   where a step depends on how another program behaves. You have no shell and no web access: quote
+   the code or a document that is in this folder, and for anything else write
+   "not known: take the safer reading", and decide the step that way.
+7. Write the file early and improve it, rather than composing it all in your head first: a run
    that thinks for a very long time without writing is stopped, and its thinking is lost.
-6. Reply with one sentence.
+8. Reply with one sentence.
 
 ```markdown
 # Brief: {{steps_label}}
+Recipe {{recipe}}
 
 ## Read first
 The audits of the folders these steps change or use (`{{workdir}}\.claude_audits\<folder>\AUDIT.md`,
@@ -72,7 +86,7 @@ step is done, whoever builds it (Claude or Gemini), so include the ones that try
 code that deletes, moves or overwrites files or builds a path from input, hostile input (`..`, an
 absolute path, a case-only difference, a symlink, the app's own folder); for every retry or loop,
 the failure path (an error, an empty reply, a limit) and what stops it.
-### Not in this step
+{{questions}}### Not in this step
 What to leave alone, and traps to avoid (for example code that must not be rewritten).
 ```
 

@@ -506,6 +506,23 @@ def assign_players(ctx: Context, tasks: list[Task], cfg: Config, reading: Readin
             gemini = quota.fresh_quota(ctx.state, now, gemini_read)
         task.player, task.player_why = pick(job, cfg, ctx.settings, folder, reading, privacy=task.privacy,
                                             project=_project(ctx, task), now=now, gemini=gemini)
+        if job == "step" and folder:
+            _keep_family(task, folder, _project(ctx, task))
+
+
+def _keep_family(task: Task, folder: Path, project: Mapping[str, Any] | None) -> None:
+    """E40: one family builds a group. A step of a group that has one (`item.json`'s `family`, by the brief's first
+    step) goes to it, and waits for its limits as any other. A rule wins: an app the other family may no longer see is
+    Claude's."""
+    first = work_store.brief_first(work_store.briefs_written(folder).get(task.step, ""))
+    table = _item(folder).get("family")
+    kept = table.get(f"{first:02d}") if isinstance(table, dict) else None
+    if kept == "gemini" and not gemini_allowed(task.privacy, project):
+        why = NEVER_CHECKED if kept_out(project) else "strict privacy keeps it on Claude"
+        task.player, task.player_why = "claude", f"Claude takes the group over: {why}"
+    elif kept in ("claude", "gemini") and _family_of(task.player) != kept:
+        task.player = kept
+        task.player_why = f"the group stays with {NAMES[kept]}: it began there"
 
 
 def hold_player_tasks(ctx: Context, tasks: list[Task], cfg: Config, now: float, force: bool,

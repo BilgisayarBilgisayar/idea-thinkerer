@@ -1,6 +1,6 @@
 # Task: read the brief for {{steps_label}} of an approved proposal
 
-Today is {{date}}. You are in `lab\{{slug}}\`, the sandbox for this approved proposal. The work is
+Today is {{date}}. You are in the folder of this approved proposal (`{{slug}}`). The work is
 in `{{workdir}}\`{{workdir_note}}.
 
 This run only reads. It is the shared start for {{steps_label}}: each of the next runs does one of

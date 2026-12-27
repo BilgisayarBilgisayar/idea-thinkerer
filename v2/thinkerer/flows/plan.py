@@ -139,17 +139,22 @@ def _block_list(ctx: Context) -> str:
     return BLOCKS_INTRO + "\n".join(lines) + "\n" if lines else ""
 
 
+def block_names(ctx: Context, work: work_store.Work) -> list[str]:
+    """The blocks the work's plan names that are there."""
+    known = _blocks(ctx)
+    return [name for name in _named(doc(work.dir / PLAN)[0]) if name in known]
+
+
 def blocks_text(ctx: Context, work: work_store.Work) -> str:
     """The whole prompt of each block the work's plan names, for the guide, the briefs and the steps."""
     known = _blocks(ctx)
-    return "\n\n".join(known[name].read_text(encoding="utf-8").strip() for name in _named(_doc(work.dir / PLAN)[0])
-                       if name in known)
+    return "\n\n".join(known[name].read_text(encoding="utf-8").strip() for name in block_names(ctx, work))
 
 
 # --- what a plan lacks ----------------------------------------------------------------------------------------------
 
-def _doc(path: Path) -> tuple[str, str]:
-    """(the text, "") of a file of the plan, or ("", why there is none to read)."""
+def doc(path: Path) -> tuple[str, str]:
+    """(the text, "") of a file of the plan or a brief, or ("", why there is none to read)."""
     try:
         if path.stat().st_size > MAX_DOC:
             return "", f"{path.name} is over 512 KB"
@@ -178,7 +183,7 @@ def _map_problems(ctx: Context, work: work_store.Work, progress: work_store.Prog
     path = work.dir / maps.MAP
     if not path.is_file() and not _draws(ctx, work):
         return []
-    text, unread = _doc(path)
+    text, unread = doc(path)
     if unread:
         return [unread]
     if found := maps.problems(text):
@@ -189,7 +194,7 @@ def _map_problems(ctx: Context, work: work_store.Work, progress: work_store.Prog
 def problems(ctx: Context, work: work_store.Work) -> list[str]:
     """What `plans.problems` finds in the files as they are, and what only the files can tell: the map, the blocks and
     what is in the code folder already."""
-    (plan, no_plan), (said, no_progress) = _doc(work.dir / PLAN), _doc(work.dir / work_store.PROGRESS)
+    (plan, no_plan), (said, no_progress) = doc(work.dir / PLAN), doc(work.dir / work_store.PROGRESS)
     if no_plan or no_progress:
         return [why for why in (no_plan, no_progress) if why]
     progress = work_store.parse_progress(said)

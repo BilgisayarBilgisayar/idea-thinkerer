@@ -538,11 +538,18 @@ def ubuntu_wanted(cfg: Mapping[str, Any], args: argparse.Namespace) -> bool:
 
 def _model_and_effort(task: Task, phase: Phase, cfg: Config, args: argparse.Namespace,
                       tries: int) -> tuple[str | None, str | None]:
-    """The model and effort given to `phases.build_spec` in place of its own, v1's rules for each player. Claude: `--model` and
-    `--effort`, and medium for a stuck-step review; otherwise the phase's own (None). agy: Gemini's effort table
-    (`queue.gemini_effort`, keyed "unstuck" or "check" for those phases, or by `task.data["effort_key"]`), and the agy model
-    of the job (a step that already failed moves up to the strong one)."""
+    """The model and effort given to `phases.build_spec` in place of its own, v1's rules for each player. A brief's task
+    names its group's effort (`task.data["effort"]`), taken when `--effort` isn't given: "low" counts as medium (E39), and
+    only Claude has xhigh and max (v1).
+    Claude: `--model` and `--effort`, and medium for a stuck-step review; otherwise the phase's own (None). agy: Gemini's
+    effort table (`queue.gemini_effort`, keyed "unstuck" or "check" for those phases, or by `task.data["effort_key"]`),
+    and the agy model of the job (a step that already failed moves up to the strong one)."""
     given_model, given_effort = _opt(args, "model"), _opt(args, "effort")
+    group = task.data.get("effort")
+    if not given_effort and group in config_module.EFFORTS:
+        given_effort = "medium" if group == "low" else group
+        if task.player != "claude" and given_effort in ("xhigh", "max"):
+            given_effort = "high"
     base = phases.effort_for(cfg, phase.role)
     unstuck = phase.checks == "unstuck"
     if task.player == "gemini":

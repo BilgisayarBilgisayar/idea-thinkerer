@@ -1,6 +1,6 @@
 # Task: do step {{step}} of an approved proposal
 
-Today is {{date}}. You are in `lab\{{slug}}\`, the sandbox for this approved proposal. The work is
+Today is {{date}}. You are in the folder of this approved proposal (`{{slug}}`). The work is
 in `{{workdir}}\`{{workdir_note}}.
 
 {{read_first}}{{interrupted}}
@@ -16,6 +16,9 @@ Do **step {{step}} only**: "{{step_text}}"
   Build the simplest version that works and is tested. Put extras such as more options, more
   validation, more edge cases or more tests under "Notes for the next run" as ideas for later
   steps, not into this one. Prefer a few clear functions to a framework.
+- A claim that safety rests on (data, privacy, security, what can't be undone) is tried out in a few
+  lines or quoted from its source with the page and the day; one you can do neither for is written
+  "not known: take the safer reading".
 - Save as you go, so that after each meaningful change the files on disk are something the next
   run can continue from.
 {{audits}}- When the step is done:

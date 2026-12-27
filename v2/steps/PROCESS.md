@@ -205,6 +205,7 @@ G6, all Sonnet at high effort, one after another (recipe 1.6; the briefs were ch
 | 115 | 327,063 | 61 | 12.6 | 5% | 461 | yes | `checks.py` 411 lines against the brief's 330: the two check runs with putting back an unfinished one. Before green only the write gate's two agreed lines and two wrong assertions of its own tests. Two tests of `test_queue.py` say "owed" now, as the brief says |
 | 43 | 265,413 | 54 | 14.5 | 6% | 432 | yes | `guide.py` 428 lines against the brief's 340. 2 failures of the program before green, 3 more found by reading its own code. 1 safety doubt, accepted (the yes to Gemini's checks stays when the approval is taken back: it is an action of its own). Two rules of the brief made better by the builder |
 | 116 | about 248,000 | 47 | 13.2 | 4% | 449 | yes | `guide_asks.py` 355 lines, a module of its own, against the brief's 170: `guide.py` would have gone over 500. No failure of the program before green but 4 types; a mistake in a test's set-up, and a test that passed only because no `state\` folder was there. No safety doubt. Stopped by the conductor at its last command (P46), so the tokens are from its transcript |
+| 44 | 332,987 | 70 | 14.8 | 6% | 483 | yes | `briefs.py` 437 lines against the brief's 340 (335 without comments and blank lines). One type before green, and two mistakes in its own tests. Two assertions of step 43's tests changed, which the brief didn't name: a brief run now follows the yes to the guide book. No safety doubt |
 
 **Quota readings** (from v1's `state\usage.json`, read with the user's yes of 2026-12-20; from now on at each step
 boundary):
@@ -307,6 +308,7 @@ What G6's builders open, by the same program, against the program lines each ste
 | 115 (without) | 5,499 | 21% | 221 | 1,187 | 308k | 7.6M | 76k | 461 | 1,193 | 67k |
 | 43 (with) | 3,015 | 27% | 87 | 837 | 246k | 5.8M | 84k | 432 | 698 | 57k |
 | 116 (with) | 2,748 | 31% | 199 | 945 | 228k | 5.4M | 72k | 449 | 612 | 51k |
+| 44 (without) | 4,998 | 21% | 244 | 1,431 | 332k | 9.0M | 92k | 483 | 1,035 | 69k |
 
 - **What the numbers can't say:** a part opened only to learn a pattern from, or a sealed test, counts as not used. 35 and 36 hold their later rounds of fixes too. So only the difference
   between the two halves counts, not the share itself.

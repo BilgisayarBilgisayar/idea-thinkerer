@@ -36,6 +36,7 @@ MANUAL, MANUAL_META, MANUAL_ASK = "MANUAL.html", "manual.json", "manual_ask.json
 INVESTIGATE_NOTE, INVESTIGATE_ANSWER, INVESTIGATE_OLD = "INVESTIGATE.md", "INVESTIGATE-ANSWER.md", ".investigate"
 REVIEW, COUNCIL_DIR = "GEMINI-REVIEW.md", ".council"      # the council's: old work folders still hold them (D6)
 BUILD_ENV = ".build-env"
+BLOCKS = "blocks"                  # the program's copies of the building blocks, read by the runs
 DESIGN, DESIGN_DIR = "DESIGN.md", "design"
 PICTURE_GLOBS = ("*-desktop.png", "*-phone.png")           # the runner's pictures of the design (shots.SIZES)
 WRITTEN_BY_RUNS = (GUIDE, CHANGE, MANUAL, FORM)            # protected unless the run's `may_write` names them
@@ -74,7 +75,7 @@ PLACEHOLDERS: frozenset[str] = frozenset({
     "tag_rule", "with_map", "read_map", "question_part", "feature_sections", "part_list", "guide_arrange",
     "small", "requests", "base", "audits_note", "pictures", "depth_note", "try_note", "checker", "writer",
     "extra_checks", "read_list", "also", "whose", "about", "messages", "history", "standing", "folders", "reply_file",
-    "apps", "use", "noes", "blocks", "problems", "weight", "asks", "promises"})
+    "apps", "use", "noes", "blocks", "problems", "weight", "asks", "promises", "questions", "recipe"})
 
 _PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
 
@@ -332,6 +333,8 @@ def build_spec(ctx: Context, phase: Phase, task: Task, *, failures: int, model: 
     else:
         keep = protected(setup.work_dir, setup.workdir, allow=setup.may_write, design=setup.design,
                          map_ok=setup.map_ok)
+        if (setup.work_dir / BLOCKS).is_dir():          # only the program makes them
+            keep.append(str(setup.work_dir / BLOCKS / "*"))
     meta: dict[str, Any] = {"title": task.title, "app": task.app, "work": task.work, "phase": phase.name,
                             "step": task.step, "cost_key": phase.cost_key, "player": task.player}
     brief = task.data.get("brief")

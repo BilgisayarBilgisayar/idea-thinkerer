@@ -790,6 +790,8 @@ places. **Left as it is:** cases that need a run that cheats on purpose, such as
 - **Steps 50 and 51:** add their two sentences to `guide.waits`.
 - **Step 50, from step 43's report:** a change run that ends on a guide book that isn't approved either puts the text back or calls `guide.agreed`; else the guide counts as half-written and is written again.
 - **Step 45, from step 116:** the yes to a guide book with a "This needs your OK" line (the open internet, a site) doesn't change the app's rule, so such a build would run without it. What it does then is asked in the group check.
+- **Step 45, from step 44's report:** `briefs.family` picks from the saved quota readings, so it can differ from the player the queue gave the group's first step a moment before: the setup follows it or refuses, and never runs on the other one. The step prompts get `plan.blocks_text`, and the setup `briefs.copy_blocks`.
+- **Steps 53 and 54, from step 44's report:** a Look group waits as `building` until `DESIGN.md` is there, so their parts stand before `brief_part`.
 - **Step 50, from step 116's report:** an answer to a point that waited isn't written into the guide book, which can be approved still saying "You weren't asked yet: ..."; a change run puts it in.
 - **Step 45:** the step prompts (`execute_step.md`, `step_read*.md`, `execute_base.md`) still say `lab\` where step 44 didn't change them.
 - **Steps 119 and 121:** BLOCKED "for the planner" (117, rule 7) against BLOCKED for the user; a plan change sets aside briefs, `family`, `recipe` and the sealed tests of its groups.

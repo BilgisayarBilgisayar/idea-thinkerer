@@ -10,7 +10,7 @@ from thinkerer import config
 from thinkerer.context import Context
 from thinkerer.engine import phases, queue
 from thinkerer.engine.phases import RunResult
-from thinkerer.flows import build, guide, maps, privacy, registry, rules, work_runs
+from thinkerer.flows import build, checks, guide, maps, privacy, registry, rules, work_runs
 from thinkerer.store import apps, files, ideas, journal, runs, timeline
 from thinkerer.store import work as work_store
 
@@ -164,7 +164,7 @@ class Gating(Base):
 
     def test_it_is_in_the_build_and_holds_it(self):
         """W012: after the plan's check and its questions; while it waits no build run is planned."""
-        self.assertEqual(build.PARTS[-1], guide.guide_part)
+        self.assertEqual(build.PARTS[3:5], [checks.questions_part, guide.guide_part])
         self.assertEqual([t.phase for t in build.FLOW.tasks(self.ctx, self.ctx.config, NOW)], ["guide"])
         self.run_it()
         self.assertEqual(build.FLOW.tasks(self.ctx, self.ctx.config, NOW), [])
@@ -486,7 +486,7 @@ class WhoMayCheck(Base):
         texts = [e["text"] for e in timeline.read(self.ctx, app="tuner")]
         self.assertEqual(len(texts), 2)
         self.assertIn("Gemini", texts[0])
-        self.assertEqual(build.FLOW.tasks(self.ctx, self.ctx.config, NOW), [])
+        self.assertEqual([t.phase for t in build.FLOW.tasks(self.ctx, self.ctx.config, NOW)], ["brief"])
         journal.take_back(self.ctx, journal.actions(self.ctx)[0].id)
         self.assertEqual(work_runs.table(self.item(), "checks")["plan"]["by"], "skipped")
         self.assertEqual(work_runs.rows(self.item(), "owed"), [])

@@ -19,4 +19,7 @@ End `PLAN.md` with this section:
 - **A brief of its own** only for a step whose design is hard to get right and that much of the
   rest builds on: the core data model, the core algorithm, tricky concurrency, or an unofficial or
   untested API. Expect only a few of these in a whole project.
+- A `Look:` step never shares a group with other steps.
+- A line may name the effort of its brief run: `- Step 10 (effort: xhigh): <why>`. Leave it out for
+  the usual one; `xhigh` for a design that is very hard to get right, `medium` for very plain steps.
 - Say in a few words why, on each line.

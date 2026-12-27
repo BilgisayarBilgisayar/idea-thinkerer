@@ -39,6 +39,7 @@ PAGES: Mapping[str, tuple[str, ...]] = {
 NOT_FLOWS: Mapping[str, str] = {
     "about_me": "sections of about-me.md, for taste and learn",
     "approval": "what the user decides about a proposal; the flow is proposal's",
+    "briefs": "the briefs of a build and the family that builds a group; the flow of a build asks it",
     "checks": "who checks a plan or a brief, and the questions of a check; the flow of a build asks it",
     "form": "what a new app becomes and how its build runs; the flow of a build asks it",
     "gates": "the tests and checks of an app, which the program runs after a step of its build",
