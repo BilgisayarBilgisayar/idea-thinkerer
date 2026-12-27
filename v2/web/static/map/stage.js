@@ -3,16 +3,17 @@
 // their own. It never reloads: moving pushes the address, and Back follows it.
 import { address } from "../address.js";
 import { el, mount } from "../dom.js";
-import { glide, letGo, zoomAt } from "./camera.js";
-import { card, placeLink } from "./card.js";
+import { fit, glide, keep, letGo, zoomAt } from "./camera.js";
+import { card, linkCard, placeLink } from "./card.js";
 import { overMap, partForms, underMap } from "./edit.js";
 import { DEFAULT_LOOK, LOOKS, lookNamed } from "./looks.js";
 import { model as modelOf, placeUrl } from "./model.js";
 import { plain } from "./plain.js";
 const HINT = "Drag to move around, scroll to zoom, click a part to open it. Esc goes back.";
 const DEPTH = "map-depth";
+const PAD = 30; // free beside a map with edges, as `fit` leaves it
 const SHEET = 396; // what the open card covers on a wide window
-const same = (a, b) => a.at === b.at && a.part === b.part;
+const same = (a, b) => a.at === b.at && a.part === b.part && a.link === b.link;
 const known = (name) => (LOOKS.some(([look]) => look === name) ? name : DEFAULT_LOOK);
 const queryOf = (url) => address(url)?.query ?? {};
 /** What tells this map's address from another page's or tab's. */
@@ -32,7 +33,7 @@ function within(from, top, is) {
 const typing = (e) => (["INPUT", "TEXTAREA", "SELECT"].includes(e.tagName.toUpperCase()) && e.getAttribute("type") !== "range")
     || e.hasAttribute("contenteditable");
 /** Drag, wheel and two fingers over `view`, moving `world` (v1's). A drag is never also a click. */
-function pointerCamera(tools, view, world, limits, covered, hint) {
+function pointerCamera(tools, view, world, limits, covered, hint, edge) {
     let cam = { x: 0, y: 0, k: 1 };
     let flight = 0; // the latest movement wins
     let alive = true;
@@ -44,6 +45,15 @@ function pointerCamera(tools, view, world, limits, covered, hint) {
     const apply = (next) => {
         cam = next;
         world.style.setProperty("transform", `translate(${cam.x}px, ${cam.y}px) scale(${cam.k})`);
+        for (const [name, value] of [["--x", `${cam.x}px`], ["--y", `${cam.y}px`], ["--k", `${cam.k}`]])
+            view.style.setProperty(name, value);
+    };
+    /** What your hand asks for, held to the edges of the map. */
+    const held = (next, from) => (edge === undefined ? next : keep(next, edge(), area(), PAD, from));
+    /** Closer or further; no further than the whole map. */
+    const closer = (point, factor) => {
+        const min = edge === undefined ? limits.min : Math.min(1, cam.k, fit(edge(), area(), { min: 0.1, max: limits.max, pad: PAD }).k);
+        return held(zoomAt(cam, point, factor, { min, max: limits.max }));
     };
     const set = (next) => {
         flight++;
@@ -77,7 +87,7 @@ function pointerCamera(tools, view, world, limits, covered, hint) {
     }
     function zoom(factor) {
         const free = area();
-        fly(zoomAt(cam, { x: free.x + free.w / 2, y: free.y + free.h / 2 }, factor, limits), 260);
+        fly(closer({ x: free.x + free.w / 2, y: free.y + free.h / 2 }, factor), 260);
         hint();
     }
     const inView = (p) => {
@@ -109,7 +119,7 @@ function pointerCamera(tools, view, world, limits, covered, hint) {
         if (points.size === 2) {
             const { far, middle } = apart();
             if (pinch > 0)
-                set(zoomAt(cam, inView(middle), far / pinch, limits));
+                set(closer(inView(middle), far / pinch));
             pinch = far;
             moved = true;
             return;
@@ -125,7 +135,7 @@ function pointerCamera(tools, view, world, limits, covered, hint) {
             view.setAttribute("class", "view panning");
             hint();
         }
-        set({ x: cam.x + e.clientX - last.x, y: cam.y + e.clientY - last.y, k: cam.k });
+        set(held({ x: cam.x + e.clientX - last.x, y: cam.y + e.clientY - last.y, k: cam.k }, cam));
         last = { x: e.clientX, y: e.clientY };
     });
     const up = (e) => {
@@ -150,7 +160,7 @@ function pointerCamera(tools, view, world, limits, covered, hint) {
     view.addEventListener("dragstart", (e) => e.preventDefault()); // a link must not be carried off
     view.addEventListener("wheel", (e) => {
         e.preventDefault();
-        set(zoomAt(cam, inView({ x: e.clientX, y: e.clientY }), Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0016)), limits));
+        set(closer(inView({ x: e.clientX, y: e.clientY }), Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0016))));
         hint();
     }, { passive: false });
     return {
@@ -165,7 +175,8 @@ function frame() {
     const zoom = (how, name, words, more = {}) => el("button", { type: "button", "data-zoom": how, "aria-label": name, ...more }, words);
     const corners = el("svg", { viewBox: "0 0 16 16", width: 14, height: 14, fill: "none", stroke: "currentColor", "stroke-width": 1.6,
         "stroke-linecap": "round", "aria-hidden": "true" }, el("path", { d: "M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" }));
-    return [el("div", { key: "over", class: "mp-under over" }), el("section", { class: "mp-stage" }, el("div", { class: "bar" }, el("nav", { class: "where", "aria-label": "Where you are" }), el("div", { class: "depth-slot" }), el("div", { class: "zoom" }, zoom("out", "Zoom out", "\u2212"), zoom("in", "Zoom in", "+"), el("button", { type: "button", "data-zoom": "home" }, "Whole map"), el("button", { type: "button", "data-zoom": "big", "aria-pressed": "false", "aria-label": "Fill the window", title: "Fill the window" }, corners))), el("aside", { class: "panel", "aria-live": "polite" }), el("p", { class: "hint" }), el("div", { class: "dock", role: "group", "aria-label": "Look of the map" }), el("div", { class: "toast", role: "status" })),
+    const half = el("svg", { viewBox: "0 0 16 16", width: 14, height: 14, fill: "none", stroke: "currentColor", "stroke-width": 1.6, "aria-hidden": "true" }, el("circle", { cx: 8, cy: 8, r: 6 }), el("path", { d: "M8 2a6 6 0 0 1 0 12z", fill: "currentColor" }));
+    return [el("div", { key: "over", class: "mp-under over" }), el("section", { class: "mp-stage" }, el("div", { class: "bar" }, el("nav", { class: "where", "aria-label": "Where you are" }), el("div", { class: "depth-slot" }), el("div", { class: "zoom" }, zoom("out", "Zoom out", "\u2212"), zoom("in", "Zoom in", "+"), el("button", { type: "button", "data-zoom": "home" }, "Whole map"), el("button", { type: "button", "data-zoom": "big", "aria-pressed": "false", "aria-label": "Fill the window", title: "Fill the window" }, corners), el("button", { type: "button", "data-zoom": "theme", "aria-label": "Day or night colours", title: "Day or night colours" }, half))), el("aside", { class: "panel", "aria-live": "polite" }), el("p", { class: "hint" }), el("div", { class: "dock", role: "group", "aria-label": "Look of the map" }), el("div", { class: "toast", role: "status" })),
         el("div", { key: "under", class: "mp-under" })];
 }
 export function openMap(host, first, tools) {
@@ -187,7 +198,8 @@ export function openMap(host, first, tools) {
     let shown = null;
     const depth = () => Math.min(model.levels, wanted);
     const broken = () => model.view.problems.length > 0;
-    const open = () => place.part !== "" && model.has(place.part);
+    const open = () => (place.part !== "" && model.has(place.part)) || linked() !== undefined;
+    const linked = () => (place.link === undefined ? undefined : model.link(place.link));
     function hint() {
         hinted = true;
         hintLine.setAttribute("class", "hint gone");
@@ -217,7 +229,9 @@ export function openMap(host, first, tools) {
         drawWhere(here);
         drawSlider();
         // The card's own box scrolls: another part gets another box, which starts at its top.
-        mount(panel, open() ? el("div", { key: place.part, class: "mp-scroll", "data-hue": model.part(place.part).hue }, card(model, place.part, here), model.view.editable ? partForms(model, place.part) : null) : [], doc);
+        const link = linked();
+        mount(panel, link !== undefined ? el("div", { key: `${link.a}>${link.b}`, class: "mp-scroll", "data-hue": model.part(link.a).hue }, linkCard(model, link, place.at, here))
+            : open() ? el("div", { key: place.part, class: "mp-scroll", "data-hue": model.part(place.part).hue }, card(model, place.part, here), model.view.editable ? partForms(model, place.part) : null) : [], doc);
         panel.setAttribute("class", open() ? "panel open" : "panel");
         mount(over, overMap(model), doc);
         mount(under, underMap(model, place), doc);
@@ -250,8 +264,8 @@ export function openMap(host, first, tools) {
             get model() { return model; },
             view, world, tools, camera: null, go, depth, hint,
             place: () => place,
-            pan(limits) {
-                const made = pointerCamera(tools, view, world, limits, open, hint);
+            pan(limits, edge) {
+                const made = pointerCamera(tools, view, world, limits, open, hint, edge);
                 stops.push(made.stop);
                 return made.pan;
             },
@@ -302,7 +316,7 @@ export function openMap(host, first, tools) {
         redraw(true);
     }
     function go(next) {
-        const to = model.place({ in: next.at, part: next.part });
+        const to = model.place({ in: next.at, part: next.part, link: next.link });
         if (same(to, place))
             return;
         seen = placeUrl(tools.here(), to);
@@ -355,6 +369,8 @@ export function openMap(host, first, tools) {
             ask((of) => of.home());
         else if (zoom === "big")
             toggleBig();
+        else if (zoom === "theme")
+            void tools.act("appearance", "", {});
         else
             zoomBy(zoom === "in" ? 1.35 : 1 / 1.35);
     }
@@ -366,7 +382,7 @@ export function openMap(host, first, tools) {
         else if (e.key === "-")
             zoomBy(1 / 1.3);
         else if (e.key === "Escape") {
-            if (place.part !== "")
+            if (place.part !== "" || place.link !== undefined)
                 go({ at: place.at, part: "" });
             else if (place.at !== "")
                 go({ at: model.part(place.at).parent, part: "" });
@@ -390,7 +406,7 @@ export function openMap(host, first, tools) {
     function survive(old) {
         const above = place.at !== "" && old.has(place.at) ? [...old.path(place.at)].reverse() : [];
         const at = above.find((id) => model.has(id) && model.kids(id).length > 0) ?? "";
-        return { at, part: model.has(place.part) ? place.part : "" };
+        return model.place({ in: at, part: place.part, link: place.link });
     }
     function update(view) {
         const old = model;

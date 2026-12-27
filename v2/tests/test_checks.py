@@ -267,7 +267,7 @@ class Prompts(Base):
             self.assertIn(part, text)
         for part in ("lab\\", "{{", "A program found these"):
             self.assertNotIn(part, text)
-        for part in ("ordinary use", "other people will use the app too", "data of a strict app leaves the PC"):
+        for part in ("ordinary use", "other people will use the app too", "A guard can be the mistake", "data of a strict app leaves the PC"):
             self.assertIn(part, checks.WEIGHT)
 
     def test_what_is_wrong_in_the_plan_is_listed(self):

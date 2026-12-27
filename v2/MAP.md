@@ -41,25 +41,25 @@ Between two stages: planning a build is ready, carrying out its steps comes next
   - trials: Trying ways of building | small test apps, to see which way builds best
 
 ## Connections
-- ideas -> build: your yes starts a build
-- build -> apps: gives a finished app
-- engine -> build: does the work in free quota
-- engine -> ideas: writes proposals
-- talk <-> build: questions and your answers
-- apps -> build: a bigger wish becomes a build
-- pages -> talk: the box you write in
-- base -> pages: the facts they show
-- idea-box -> open-points: asks what is unclear
-- planning -> steps: a brief for each group
-- steps -> testing: every step is tested
-- testing -> finish: all steps passed
-- changes -> planning: the plan is changed
-- looks -> planning: the look you picked
-- limits -> queue: how much is left
-- queue -> runs: the next task
-- session -> queue: asks what is due
-- rules -> runs: what it may read and do
-- messages -> needs-you: a question that waits
+- ideas -> build: your yes starts a build | Nothing is built before you say yes. Your yes makes a work folder for the idea with the proposal in it, and the next idle session starts with the plan.
+- build -> apps: gives a finished app | The app is built in a folder of v2's own. When the last check has passed, you try it, and one button puts it into a folder of yours.
+- engine -> build: does the work in free quota | Every piece of a build is one run of Claude or Gemini. The engine starts it when quota is left over before a reset, and the next piece waits for the next chance.
+- engine -> ideas: writes proposals | A line in your idea box is a task like any other. An idle session takes it, guesses what is open and writes the proposal.
+- talk <-> build: questions and your answers | When a build can't go on without you, its question waits under Needs you. Your answer goes back into the build, and the next session goes on from there.
+- apps -> build: a bigger wish becomes a build | A small wish is done right away in the app's copy. A bigger one becomes a proposal, and with your yes a build of its own.
+- pages -> talk: the box you write in | What you write on a page is saved in the app's conversation first, so it can't get lost. Then a short run answers it.
+- base -> pages: the facts they show | The pages keep nothing themselves. They read the saved files each time, so what you see is always what is really there.
+- idea-box -> open-points: asks what is unclear | Before a proposal is written, v2 makes five short guesses of what you could mean. Where they differ, it asks you. Where they agree, it doesn't.
+- planning -> steps: a brief for each group | The plan is cut into groups of steps. Each group gets a brief, which says exactly what to build and how to tell that it works.
+- steps -> testing: every step is tested | After each step v2 runs the tests itself. The step is ticked only when they pass, whatever the run says about it.
+- testing -> finish: all steps passed | Once every group has passed its check, the other family looks at the whole app and you get the report.
+- changes -> planning: the plan is changed | You say what you want, and v2 answers what it understood. Then only the part of the plan that isn't built yet is changed.
+- looks -> planning: the look you picked | Your pick becomes a design page. The steps that make the app's pages have to follow it.
+- limits -> queue: how much is left | Before a task starts, its cost is compared with what is left in the 5-hour window and in the week. If it doesn't fit, it waits.
+- queue -> runs: the next task | The queue names one task and who does it, Claude or Gemini. The run gets only the files and rules for that task.
+- session -> queue: asks what is due | A session wakes up by itself, tidies up what a power cut left behind, and asks the queue for the next task. It does that until the window is used up.
+- rules -> runs: what it may read and do | The rules are turned into a list the run can't get around: which files it may read, which commands it may use and which sites it may reach.
+- messages -> needs-you: a question that waits | When the answer to your message needs a yes from you, it stays under Needs you until you press a button.
 
 ## Steps
 - idea-box

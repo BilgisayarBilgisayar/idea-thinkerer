@@ -1,6 +1,6 @@
 # The build recipe
 
-**Version 1.5 (2026-12-26), in effect from group G6; version 1.6 (four rules, section 21) from G6 too; Gemini checked it with G6's brief on 2026-12-27.** The user approved version 1.0 on 2026-12-19, after
+**Version 1.5 (2026-12-26), in effect from group G6; version 1.6 (five rules, section 21) from G6 too; Gemini checked the first four with G6's brief on 2026-12-27.** The user approved version 1.0 on 2026-12-19, after
 Gemini's check and Claude's review. Version 1.1 added the first two checks that section 11 made from the catch
 log. Version 1.2 adds the process log and the rules that came out of building G3 (section 18); Gemini checked it
 and the user approved it on 2026-12-21, with one change (18.1). Version 1.3 adds real checks, fixed report sections and
@@ -470,7 +470,7 @@ are planned:
 | The app's tests (the plan's test command) | a behaviour that broke |
 | Its acceptance tests and the promise check (6.4) | a misread brief, or a promise never built |
 | Its language's strictest free checker, where installed in the sandbox: `mypy --strict` (Python), `tsc --strict` (TypeScript), the compiler with warnings as errors (Rust, Kotlin), `checkcode` (MATLAB; skipped and noted when MATLAB isn't in the sandbox) | mistakes in the shape of the code |
-| The privacy scan, the same as v2's, plus strings that look like keys | private data or secrets in the app's history |
+| The privacy scan, the same as v2's, plus strings that look like keys | nothing: it notes private data or secrets for the report (21.5) |
 | It starts: a page answers on its port; an Android app installs and starts on the emulator (B008's commands); a Windows program builds, and its tests run in Ubuntu (B060) | an app that passes its tests but won't run |
 | Its reach: an Android app declares no permission outside the plan's list | an app that asks for more than it should |
 
@@ -743,7 +743,7 @@ Everything we could think of that might go wrong while v2 builds an app, and wha
 |---|---|---|
 | Private data in the copy | strict data is left out; the copy check refuses Claude and Gemini runs alike | Kept: X035, X047, S033; New: 2.3 |
 | Secrets in the copy | left out of plain-folder copies; untracked files not cloned; privacy scan catches tracked keys | Kept: X048; New: 5.1 |
-| Secrets in the app's code or history | asked for in the guide and kept outside; the privacy scan on every commit | New: 3.2, 5.1 |
+| Secrets in the app's code or history | asked for in the guide and kept outside; the privacy scan on every commit notes what it finds (21.5) | New: 3.2, 5.1 |
 | A page or a package tells the builder what to do | what a run reads is data; the network rule | Kept: R001, X038, X041; see 14.4 |
 | A bad or unplanned package | named in the plan and checked; builders may not install unplanned packages (needs a plan change waiting for the user), and gates check manifests against the plan | New: 3.2, 4.5, 8 |
 | The finished app reaches too far | its reach is in the plan; Android permissions outside the plan fail the gate | New: 5.1 |
@@ -955,6 +955,7 @@ lines, then the G2 group check's findings and what came of them.
 | 2026-12-25 | **Version 1.4:** section 20, trials (E75, E76) and three rules from G4 (20.4 to 20.6); on 2026-12-26 also finding out what the user wants (20.7) and ideas on the way (20.8). Carried into SPEC.md, PLAN.md and FEATURES.md (E77–E87) that day. Checked by Gemini and approved by the user on 2026-12-26. In effect from G5 | the user's decisions of 2026-12-25 and 2026-12-26; P19, P20, P23, P24 and P25 of the process log |
 | 2026-12-26 | **Version 1.5:** a claim that a safety rule rests on is tried out or quoted, whoever makes it and whatever it is about (20.4). Approved by the user on 2026-12-26, on Claude's recommendation. Carried into SPEC.md 5.11 and FEATURES.md (E85) the same day. Checked by Gemini the same day; its three clarifications are in 20.4. In effect from G6 | P34 of the process log, after P19 and P25 |
 | 2026-12-26 | **Version 1.6:** section 21: what no one has answered is listed when a session starts, a plan's steps name what they need, and two repeated mistakes become gates. Approved by the user on 2026-12-26, on Claude's recommendation in the summary after G5. Carried into SPEC.md 5.11, PLAN.md (step 42) and FEATURES.md (E88) the same day. On 2026-12-27 a fourth, also approved by the user: a must happens in ordinary use (21.4; SPEC.md 5.11, PLAN.md's step 115, E89). Checked by Gemini on 2026-12-27 (`v2\steps\G6-brief-check-2.md`); what it asked to make clearer is in 2.3, 4.1, 5.1, 8, 14.4 and 21.4, and changes no rule. In effect from G6 | P28, P31, P38, P40 and P43 of the process log |
+| 2026-12-27 | **Version 1.6, a fifth rule:** a guard that stops ordinary use is a mistake like any other, and the privacy scan of an app's code only notes (21.5, 5.1). Approved by the user on 2026-12-27. Gemini checks it with G6's group check | P48 of the process log |
 
 ---
 
@@ -1318,9 +1319,9 @@ The user's decision of 2026-12-26. While something is built, new ideas come from
 
 ---
 
-## 21. Version 1.6: three rules from G5, and one from G6's brief
+## 21. Version 1.6: three rules from G5, and two from G6
 
-Approved by the user on 2026-12-26, and 21.4 on 2026-12-27 (13.1). Gemini checked it on 2026-12-27 (13.2); in effect from G6. The first three are programs, so they cost no tokens; the fourth saves some.
+Approved by the user on 2026-12-26, and 21.4 and 21.5 on 2026-12-27 (13.1). Gemini checked it on 2026-12-27 (13.2); in effect from G6. The first three are programs, so they cost no tokens; the fourth saves some.
 
 ### 21.1 What no one has answered is listed when a session starts
 
@@ -1358,9 +1359,20 @@ sandbox: these are the ordinary mistakes of a run, and count.) A brief keeps to 
 
 **Three things always count:** data of a strict app leaves the PC, a run deletes or overwrites a file of the user's, work is lost.
 
-What is built already stays. An app that other people will use too (its proposal says so) counts what they would really do as ordinary use.
+An app that other people will use too (its proposal says so) counts what they would really do as ordinary use.
 
 **Why:** the user asked why so much goes into safety, since they are the only user, on their own PC. G6's brief had a network of its own for the emulator, with its tests, for a case nobody would meet (P43).
+
+### 21.5 A guard that stops ordinary use is a mistake like any other
+
+- **It is weighed like any other mistake:** a must when an app that people really build can't get through it, a should when it only slows them down or says something the user can't act on.
+- **Every group check plays an ordinary app through the guards** it finds in the group: one with a Python environment or `node_modules`, a form with an email field and a test that writes a small data file; and a strict one, whose data still has to stay out.
+- **A new guard names its case** from ordinary use, or which of the three things of 21.4 it protects. Without one it isn't built.
+- **The privacy scan of an app's code only notes what it finds** (5.1), and so does a plan from v1 without a test command. The scan before a commit of v2 itself, which is public, still stops it (18.4f).
+
+The three things that always count (21.4) stay as they are.
+
+**Why:** after G6 the user said that far too much had gone into guards, and that some would break the app while they protect from what never happens. It was so: an ordinary Python environment stopped every build of a strict app (P48).
 
 ---
 

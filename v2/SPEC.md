@@ -1188,6 +1188,12 @@ The user's decision of 2026-12-17: one way of working, in two colour sets, plus 
   colours and type differ; layout, arrows and actions are the same code.
 - **Mind palace** stays as a third look, carried over unchanged. The user wants to improve it later
   and isn't sure how yet: a request on the idea thinkerer's page, when they are.
+- **From using it** (the user, 2026-12-27, on v2's own map: `v2\map.cmd`), in all three looks:
+  - **An arrow explains itself:** a click on it opens a card with how the two parts work together (the connection's note; `map_format.md` asks for one to
+    three plain sentences), and `link=a>b` in the address.
+  - **The map has edges:** your hand can't move or zoom past the board and its title, and a part held at the edge of the view takes the map along, so the
+    map grows with what you drag out.
+  - **Day or night** is a button in the bar (`web\choices.py`, the action `appearance`); without a choice it follows the night hours.
 - **Night sky** goes (never used).
 - The default is Board colours; a saved look that went (rooms, sky) shows the default. The saved names are `board`, `calm` and `palace`.
 

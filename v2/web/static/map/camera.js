@@ -20,6 +20,15 @@ export function zoomAt(cam, point, factor, limits) {
     const times = finite(k / cam.k, 1);
     return { k, x: finite(point.x - (point.x - cam.x) * times, cam.x), y: finite(point.y - (point.y - cam.y) * times, cam.y) };
 }
+/** The camera held to the box: no empty strip wider than `pad` beside a box that is bigger than the area, and a smaller one
+    stays whole in it. `from`: where the camera was; what is outside already may stay there, and goes no further. */
+export function keep(cam, box, area, pad, from) {
+    const hold = (at, was, start, size, first, room) => {
+        const ends = [first + pad - start * cam.k, first + room - pad - (start + size) * cam.k, ...(was === undefined ? [] : [was])];
+        return finite(clamp(at, Math.min(...ends), Math.max(...ends)), at);
+    };
+    return { k: cam.k, x: hold(cam.x, from?.x, box.x, box.w, area.x, area.w), y: hold(cam.y, from?.y, box.y, box.h, area.y, area.h) };
+}
 /** The place in the world under a point of the view. */
 export function toWorld(cam, point) {
     return { x: (point.x - cam.x) / cam.k, y: (point.y - cam.y) / cam.k };

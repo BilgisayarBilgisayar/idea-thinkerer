@@ -81,18 +81,27 @@ export function model(view) {
         }
         return { nodes, inner, outer, ghosts };
     }
+    const link = (key) => {
+        const [a = "", b = ""] = key.split(">");
+        if (!parts.has(a) || !parts.has(b) || inside(a, b) || inside(b, a))
+            return undefined;
+        const items = view.connections.filter((c) => inside(c.a, a) && inside(c.b, b));
+        return items.length > 0 ? { a, b, items } : undefined;
+    };
     /** The place an address names, without what isn't there. You can only be inside a part that has parts. */
     function place(query) {
         const there = (id) => (id !== undefined && parts.has(id) ? id : "");
         let at = there(query["in"]);
         if (at !== "" && part(at).children.length === 0)
             at = part(at).parent;
-        return { at, part: there(query["part"]) };
+        const open = there(query["part"]);
+        const key = query["link"] ?? "";
+        return { at, part: open, ...(open === "" && key !== "" && link(key) !== undefined ? { link: key } : {}) };
     }
     const levels = 1 + view.parts.reduce((deepest, p) => Math.max(deepest, p.depth), 0);
-    return { view, levels, has: (id) => parts.has(id), part, kids, path, inside, shown, links, frac, count, opens, board, place };
+    return { view, levels, has: (id) => parts.has(id), part, kids, path, inside, shown, links, frac, count, opens, board, link, place };
 }
-/** The address `here` with the place in it: the rest of it stays, and `in` and `part` come last. */
+/** The address `here` with the place in it: the rest of it stays, and `in`, `part` and `link` come last. */
 export function placeUrl(here, place) {
     const mark = here.indexOf("#");
     const whole = mark < 0 ? here : here.slice(0, mark);
@@ -100,11 +109,13 @@ export function placeUrl(here, place) {
     const path = start < 0 ? whole : whole.slice(0, start);
     const query = (start < 0 ? "" : whole.slice(start + 1)).split("&").filter((piece) => {
         const name = new URLSearchParams(piece).keys().next().value;
-        return piece !== "" && name !== "in" && name !== "part";
+        return piece !== "" && name !== "in" && name !== "part" && name !== "link";
     });
     if (place.at !== "")
         query.push("in=" + encodeURIComponent(place.at));
     if (place.part !== "")
         query.push("part=" + encodeURIComponent(place.part));
+    if (place.link !== undefined)
+        query.push("link=" + encodeURIComponent(place.link));
     return path + (query.length > 0 ? "?" + query.join("&") : "") + (mark < 0 ? "" : here.slice(mark));
 }

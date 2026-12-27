@@ -5,11 +5,11 @@
 import { address } from "../address.ts";
 import { el, mount, type Tree } from "../dom.ts";
 import type { MapView } from "../views.ts";
-import { glide, letGo, zoomAt, type Box, type Cam, type Limits, type Point } from "./camera.ts";
-import { card, placeLink } from "./card.ts";
+import { fit, glide, keep, letGo, zoomAt, type Box, type Cam, type Limits, type Point } from "./camera.ts";
+import { card, linkCard, placeLink } from "./card.ts";
 import { overMap, partForms, underMap } from "./edit.ts";
 import { DEFAULT_LOOK, LOOKS, lookNamed, type Key, type Look, type LookApi, type Make, type Pan, type Tools } from "./looks.ts";
-import { model as modelOf, placeUrl, type Model, type Place } from "./model.ts";
+import { model as modelOf, placeUrl, type Link, type Model, type Place } from "./model.ts";
 import { plain } from "./plain.ts";
 
 export type { Tools } from "./looks.ts";
@@ -22,9 +22,10 @@ export interface Stage {
 
 const HINT = "Drag to move around, scroll to zoom, click a part to open it. Esc goes back.";
 const DEPTH = "map-depth";
+const PAD = 30;                                               // free beside a map with edges, as `fit` leaves it
 const SHEET = 396;                                            // what the open card covers on a wide window
 
-const same = (a: Place, b: Place): boolean => a.at === b.at && a.part === b.part;
+const same = (a: Place, b: Place): boolean => a.at === b.at && a.part === b.part && a.link === b.link;
 const known = (name: string): string => (LOOKS.some(([look]) => look === name) ? name : DEFAULT_LOOK);
 const queryOf = (url: string): Readonly<Record<string, string>> => address(url)?.query ?? {};
 
@@ -47,7 +48,8 @@ const typing = (e: Element): boolean => (["INPUT", "TEXTAREA", "SELECT"].include
   || e.hasAttribute("contenteditable");
 
 /** Drag, wheel and two fingers over `view`, moving `world` (v1's). A drag is never also a click. */
-function pointerCamera(tools: Tools, view: HTMLElement, world: HTMLElement, limits: Limits, covered: () => boolean, hint: () => void): { pan: Pan; stop(): void } {
+function pointerCamera(tools: Tools, view: HTMLElement, world: HTMLElement, limits: Limits, covered: () => boolean, hint: () => void,
+  edge?: () => Box): { pan: Pan; stop(): void } {
   let cam: Cam = { x: 0, y: 0, k: 1 };
   let flight = 0;                                             // the latest movement wins
   let alive = true;
@@ -60,6 +62,14 @@ function pointerCamera(tools: Tools, view: HTMLElement, world: HTMLElement, limi
   const apply = (next: Cam): void => {
     cam = next;
     world.style.setProperty("transform", `translate(${cam.x}px, ${cam.y}px) scale(${cam.k})`);
+    for (const [name, value] of [["--x", `${cam.x}px`], ["--y", `${cam.y}px`], ["--k", `${cam.k}`]] as const) view.style.setProperty(name, value);
+  };
+  /** What your hand asks for, held to the edges of the map. */
+  const held = (next: Cam, from?: Cam): Cam => (edge === undefined ? next : keep(next, edge(), area(), PAD, from));
+  /** Closer or further; no further than the whole map. */
+  const closer = (point: Point, factor: number): Cam => {
+    const min = edge === undefined ? limits.min : Math.min(1, cam.k, fit(edge(), area(), { min: 0.1, max: limits.max, pad: PAD }).k);
+    return held(zoomAt(cam, point, factor, { min, max: limits.max }));
   };
   const set = (next: Cam): void => {
     flight++;
@@ -91,7 +101,7 @@ function pointerCamera(tools: Tools, view: HTMLElement, world: HTMLElement, limi
   }
   function zoom(factor: number): void {
     const free = area();
-    fly(zoomAt(cam, { x: free.x + free.w / 2, y: free.y + free.h / 2 }, factor, limits), 260);
+    fly(closer({ x: free.x + free.w / 2, y: free.y + free.h / 2 }, factor), 260);
     hint();
   }
   const inView = (p: Point): Point => {
@@ -117,7 +127,7 @@ function pointerCamera(tools: Tools, view: HTMLElement, world: HTMLElement, limi
     points.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (points.size === 2) {
       const { far, middle } = apart();
-      if (pinch > 0) set(zoomAt(cam, inView(middle), far / pinch, limits));
+      if (pinch > 0) set(closer(inView(middle), far / pinch));
       pinch = far;
       moved = true;
       return;
@@ -131,7 +141,7 @@ function pointerCamera(tools: Tools, view: HTMLElement, world: HTMLElement, limi
       view.setAttribute("class", "view panning");
       hint();
     }
-    set({ x: cam.x + e.clientX - last.x, y: cam.y + e.clientY - last.y, k: cam.k });
+    set(held({ x: cam.x + e.clientX - last.x, y: cam.y + e.clientY - last.y, k: cam.k }, cam));
     last = { x: e.clientX, y: e.clientY };
   });
   const up = (e: PointerEvent): void => {
@@ -153,7 +163,7 @@ function pointerCamera(tools: Tools, view: HTMLElement, world: HTMLElement, limi
   view.addEventListener("dragstart", (e) => e.preventDefault());       // a link must not be carried off
   view.addEventListener("wheel", (e: WheelEvent) => {
     e.preventDefault();
-    set(zoomAt(cam, inView({ x: e.clientX, y: e.clientY }), Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0016)), limits));
+    set(closer(inView({ x: e.clientX, y: e.clientY }), Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0016))));
     hint();
   }, { passive: false });
 
@@ -171,13 +181,16 @@ function frame(): Tree[] {
     el("button", { type: "button", "data-zoom": how, "aria-label": name, ...more }, words);
   const corners = el("svg", { viewBox: "0 0 16 16", width: 14, height: 14, fill: "none", stroke: "currentColor", "stroke-width": 1.6,
     "stroke-linecap": "round", "aria-hidden": "true" }, el("path", { d: "M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" }));
+  const half = el("svg", { viewBox: "0 0 16 16", width: 14, height: 14, fill: "none", stroke: "currentColor", "stroke-width": 1.6, "aria-hidden": "true" },
+    el("circle", { cx: 8, cy: 8, r: 6 }), el("path", { d: "M8 2a6 6 0 0 1 0 12z", fill: "currentColor" }));
   return [el("div", { key: "over", class: "mp-under over" }), el("section", { class: "mp-stage" },
     el("div", { class: "bar" },
       el("nav", { class: "where", "aria-label": "Where you are" }),
       el("div", { class: "depth-slot" }),
       el("div", { class: "zoom" }, zoom("out", "Zoom out", "\u2212"), zoom("in", "Zoom in", "+"),
         el("button", { type: "button", "data-zoom": "home" }, "Whole map"),
-        el("button", { type: "button", "data-zoom": "big", "aria-pressed": "false", "aria-label": "Fill the window", title: "Fill the window" }, corners))),
+        el("button", { type: "button", "data-zoom": "big", "aria-pressed": "false", "aria-label": "Fill the window", title: "Fill the window" }, corners),
+        el("button", { type: "button", "data-zoom": "theme", "aria-label": "Day or night colours", title: "Day or night colours" }, half))),
     el("aside", { class: "panel", "aria-live": "polite" }),
     el("p", { class: "hint" }),
     el("div", { class: "dock", role: "group", "aria-label": "Look of the map" }),
@@ -206,7 +219,8 @@ export function openMap(host: Element, first: MapView, tools: Tools): Stage {
 
   const depth = (): number => Math.min(model.levels, wanted);
   const broken = (): boolean => model.view.problems.length > 0;
-  const open = (): boolean => place.part !== "" && model.has(place.part);
+  const open = (): boolean => (place.part !== "" && model.has(place.part)) || linked() !== undefined;
+  const linked = (): Link | undefined => (place.link === undefined ? undefined : model.link(place.link));
 
   function hint(): void {
     hinted = true;
@@ -247,7 +261,9 @@ export function openMap(host: Element, first: MapView, tools: Tools): Stage {
     drawWhere(here);
     drawSlider();
     // The card's own box scrolls: another part gets another box, which starts at its top.
-    mount(panel, open() ? el("div", { key: place.part, class: "mp-scroll", "data-hue": model.part(place.part).hue },
+    const link = linked();
+    mount(panel, link !== undefined ? el("div", { key: `${link.a}>${link.b}`, class: "mp-scroll", "data-hue": model.part(link.a).hue }, linkCard(model, link, place.at, here))
+      : open() ? el("div", { key: place.part, class: "mp-scroll", "data-hue": model.part(place.part).hue },
       card(model, place.part, here), model.view.editable ? partForms(model, place.part) : null) : [], doc);
     panel.setAttribute("class", open() ? "panel open" : "panel");
     mount(over, overMap(model), doc);
@@ -281,8 +297,8 @@ export function openMap(host: Element, first: MapView, tools: Tools): Stage {
       get model() { return model; },
       view, world, tools, camera: null, go, depth, hint,
       place: () => place,
-      pan(limits) {
-        const made = pointerCamera(tools, view, world, limits, open, hint);
+      pan(limits, edge) {
+        const made = pointerCamera(tools, view, world, limits, open, hint, edge);
         stops.push(made.stop);
         return made.pan;
       },
@@ -336,7 +352,7 @@ export function openMap(host: Element, first: MapView, tools: Tools): Stage {
   }
 
   function go(next: Place): void {
-    const to = model.place({ in: next.at, part: next.part });
+    const to = model.place({ in: next.at, part: next.part, link: next.link });
     if (same(to, place)) return;
     seen = placeUrl(tools.here(), to);
     tools.push(seen);
@@ -386,6 +402,7 @@ export function openMap(host: Element, first: MapView, tools: Tools): Stage {
     else if (picked !== null) pick(picked);
     else if (zoom === "home") ask((of) => of.home());
     else if (zoom === "big") toggleBig();
+    else if (zoom === "theme") void tools.act("appearance", "", {});
     else zoomBy(zoom === "in" ? 1.35 : 1 / 1.35);
   }
 
@@ -394,7 +411,7 @@ export function openMap(host: Element, first: MapView, tools: Tools): Stage {
     if (e.key === "+" || e.key === "=") zoomBy(1.3);
     else if (e.key === "-") zoomBy(1 / 1.3);
     else if (e.key === "Escape") {
-      if (place.part !== "") go({ at: place.at, part: "" });
+      if (place.part !== "" || place.link !== undefined) go({ at: place.at, part: "" });
       else if (place.at !== "") go({ at: model.part(place.at).parent, part: "" });
       else if (isBig) toggleBig();
       else return;
@@ -414,7 +431,7 @@ export function openMap(host: Element, first: MapView, tools: Tools): Stage {
   function survive(old: Model): Place {
     const above = place.at !== "" && old.has(place.at) ? [...old.path(place.at)].reverse() : [];
     const at = above.find((id) => model.has(id) && model.kids(id).length > 0) ?? "";
-    return { at, part: model.has(place.part) ? place.part : "" };
+    return model.place({ in: at, part: place.part, link: place.link });
   }
 
   function update(view: MapView): void {

@@ -34,7 +34,7 @@ function works(m, p, here) {
     return [el("h3", null, "Works with"), el("ul", { class: "links" }, mine.map((c) => {
             const other = m.part(c.a === p.id ? c.b : c.a);
             const way = c.both ? "with" : c.a === p.id ? "to" : "from";
-            return el("li", null, placeLink(here, { at: other.parent, part: other.id }, { "data-hue": other.hue }, el("span", { class: "dir" }, way), el("span", { dir: "auto" }, other.name), el("small", { dir: "auto" }, c.label, c.note !== "" ? ` (${c.note})` : "")));
+            return el("li", null, placeLink(here, { at: other.parent, part: other.id }, { "data-hue": other.hue }, el("span", { class: "dir" }, way), el("span", { dir: "auto" }, other.name), el("small", { dir: "auto" }, c.label), c.note === "" ? null : el("small", { class: "how", dir: "auto" }, c.note)));
         }))];
 }
 function steps(m, p) {
@@ -56,4 +56,17 @@ function extra(more) {
 export function card(m, id, here) {
     const p = m.part(id);
     return el("div", { class: "mp-about", key: id, "data-hue": p.hue }, el("button", { type: "button", class: "close", "data-close": true, "aria-label": "Close" }, "\u00d7"), path(m, p, here), el("h2", { dir: "auto" }, el("span", { class: "sw" }), p.name), p.line === "" ? null : el("p", { class: "line", dir: "auto" }, p.line), progress(m, p), p.note === "" ? null : el("div", { class: "keep", dir: "auto" }, el("small", null, "Keep in mind"), p.note), p.children.length === 0 ? null : [el("h3", null, "Inside it"), el("div", { class: "chips" }, p.children.map((c) => placeLink(here, { at: id, part: c }, { dir: "auto", "data-hue": m.part(c).hue, key: c }, m.part(c).name)))], works(m, p, here), steps(m, p), p.code.length === 0 ? null : [el("h3", null, "Its code"), el("div", { class: "chips" }, p.code.map((c) => [el("code", null, c), " "]))], p.extra.map(extra));
+}
+/** The card of an arrow: how the two parts work together. One arrow can stand for several connections, of parts inside. */
+export function linkCard(m, link, at, here) {
+    const name = (id) => m.part(id).name;
+    const end = (id) => {
+        const p = m.part(id);
+        return el("li", null, placeLink(here, { at: p.parent, part: id }, { "data-hue": p.hue }, el("span", { dir: "auto" }, p.name), p.line === "" ? null : el("small", { dir: "auto" }, p.line)));
+    };
+    return el("div", { class: "mp-about", key: `${link.a}>${link.b}`, "data-hue": m.part(link.a).hue }, el("button", { type: "button", class: "close", "data-close": true, "aria-label": "Close" }, "\u00d7"), el("div", { class: "path" }, `A connection in ${at === "" ? m.view.title : name(at)}`), el("h2", { dir: "auto" }, name(link.a), el("span", { class: "way" }, link.items.some((c) => c.both) ? " \u2194 " : " \u2192 "), name(link.b)), link.items.map((c) => [
+        c.a === link.a && c.b === link.b ? null : el("h3", { dir: "auto" }, `${name(c.a)} ${c.both ? "\u2194" : "\u2192"} ${name(c.b)}`),
+        c.label === "" ? null : el("p", { class: "line", dir: "auto" }, c.label),
+        el("p", { class: c.note === "" ? "note" : "how", dir: "auto" }, c.note === "" ? "How it works isn't written down yet." : c.note)
+    ]), el("h3", null, "The two parts"), el("ul", { class: "links" }, end(link.a), end(link.b)));
 }

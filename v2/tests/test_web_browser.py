@@ -13,7 +13,7 @@ from html import unescape
 
 from acceptance.test_step72 import EDGE, in_edge
 from thinkerer.context import Context
-from thinkerer.web import server, site
+from thinkerer.web import choices, server, site
 from thinkerer.web.views import map as mapview
 
 STATIC = support.CODE / "web" / "static"
@@ -305,7 +305,7 @@ drive().catch((e) => { saw.error = String(e?.stack ?? e); }).finally(() => {
 
 BOARD = ("# Map: Films\n\n## Parts\n- lib: Library | your films\n- dl: Downloads | gets each file\n  - engine: Engine | resumes\n"
          "  - rules: Rules | quiet hours\n- web: Web | where they come from\n- log: Log | what was got\n\n"
-         "## Connections\n- lib -> engine: sends what to get\n- web -> log: writes down\n")
+         "## Connections\n- lib -> engine: sends what to get | Each evening it sends the new titles.\n- web -> log: writes down\n")
 
 # The real app page with the looks as they are. It reloads once, to see that a part stays where it was put.
 BOARD_PAGES = r"""
@@ -365,6 +365,33 @@ async function drive() {
   saw.inside = { url: location.search, ghost: card("lib").textContent };
   history.back();
   await until("back", () => card("web") !== null);
+  // Edge without a window draws no frames of its own, and the map glides by them
+  const frames = globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame = (fn) => setTimeout(() => fn(performance.now()), 16);
+  const arrow = () => $('.mp-arrow[data-a="lib"][data-b="dl"]');
+  click(arrow().querySelector(".mp-hit"));
+  await until("the connection", open);
+  saw.link = { url: location.search, words: $(".panel h2").textContent, how: $(".panel").textContent.includes("Each evening it sends"),
+    hot: arrow().classList.contains("hot") };
+  await until("its words beside the card", () => arrow().querySelector(".mp-tag").getBoundingClientRect().right < innerWidth - 396);
+  press(document.body, "Escape");
+  const day = () => document.documentElement.classList.contains("day");
+  const was = day();
+  click($('[data-zoom="theme"]'));
+  await until("the other colours", () => day() !== was);
+  // your hand stops at the edge of the map; a part held at the edge of the view takes the map along
+  const left = () => new DOMMatrix($(".world").style.transform).e;
+  const pan = (by) => { for (const [type, x] of [["down", 500], ["move", 500 + by / 2], ["move", 500 + by], ["up", 500 + by]]) mouse($(".view"), `pointer${type}`, x, 700); };
+  pan(-5000); pan(-5000);
+  const end = left();
+  const box = $(".view").getBoundingClientRect();
+  mouse(card("web"), "pointerdown", 300, 300);
+  mouse(card("web"), "pointermove", box.right - 5, 300);
+  await until("the map to come along", () => left() < end - 200);
+  mouse(card("web"), "pointerup", box.right - 5, 300);
+  saw.edge = { near: card("web").getBoundingClientRect().left < box.right };
+  mouse(card("web"), "click", box.right - 5, 300);
+  globalThis.requestAnimationFrame = frames;
   saw.looks = [];
   for (const [look, part] of [["calm", ".mp-card"], ["palace", ".mcard"], ["board", ".mp-card"]]) {
     click($(`[data-look-pick="${look}"]`));
@@ -592,7 +619,7 @@ class InEdge(unittest.TestCase):
                 text[0] = BOARD.replace("- log:", "- late: Late | came while you held one\n- log:")
             return site.Done("")
 
-        made = site.Site(views={"app": app}, actions={"map.look": look}, attach={},
+        made = site.Site(views={"app": app}, actions={**choices.ACTIONS, "map.look": look}, attach={},
                          live=lambda ctx: "1")
         with support.temp_root() as root:
             for name in ("ideas", "projects/Demo", "state"):
@@ -619,6 +646,8 @@ class InEdge(unittest.TestCase):
         self.assertEqual(saw["enter"], {"url": "?tab=map&part=lib", "sel": True})
         self.assertEqual(saw["inside"]["url"], "?tab=map&in=dl")
         self.assertIn("Outside this board, in Films", saw["inside"]["ghost"])
+        self.assertEqual(saw["link"], {"url": "?tab=map&link=lib%3Edl", "words": "Library \u2192 Downloads", "how": True, "hot": True})
+        self.assertEqual(saw["edge"], {"near": True})
         self.assertEqual([(look, plain) for look, _, plain in saw["looks"]], [("calm", False), ("palace", False), ("board", False)])
         self.assertEqual(saw["held"], [True] * 6)
         self.assertTrue(all(count >= 4 for _, count, _ in saw["looks"]), saw["looks"])

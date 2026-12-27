@@ -1,6 +1,7 @@
 /* The board, in both colour sets (step 78). One code draws them; only .look-board and .look-calm differ here.
    A part's own colour and ink come from data-hue (map.css); day and night come from the base's variables. */
-.mp-stage.look-board .view{background-color:var(--side);background-image:radial-gradient(circle,var(--dot) 1.3px,transparent 1.7px);background-size:26px 26px}
+.mp-stage.look-board .view{background-color:var(--side);background-size:calc(26px*var(--k,1)) calc(26px*var(--k,1));
+background-position:var(--x,0) var(--y,0);background-image:radial-gradient(circle,var(--dot) calc(.5px + .8px*var(--k,1)),transparent calc(.9px + .8px*var(--k,1)))}   /* the paper moves with the map */
 .mp-stage.look-calm .view{background:radial-gradient(ellipse at 30% 20%,color-mix(in srgb,var(--card) 60%,var(--side)),var(--side) 70%)}
 
 .mp-stage .world .mp-card{position:absolute;width:252px;border-radius:22px;padding:14px 16px 16px;cursor:pointer;overflow:hidden;
@@ -59,9 +60,9 @@ filter:none;box-shadow:none}
 .mp-stage .mp-arrow .mp-line{fill:none;stroke:var(--string);stroke-width:2;transition:stroke .2s}
 .mp-stage .mp-arrow .mp-head{fill:var(--string)}
 .mp-stage .mp-arrow.out .mp-line{stroke-dasharray:6 5}
-.mp-stage .mp-arrow .mp-hit{fill:none;stroke:transparent;stroke-width:16;pointer-events:stroke;cursor:help}
+.mp-stage .mp-arrow .mp-hit{fill:none;stroke:transparent;stroke-width:16;pointer-events:stroke;cursor:pointer}
 .mp-stage .mp-arrow .mp-dot{fill:var(--text);opacity:.45}
-.mp-stage .mp-arrow .mp-tag{pointer-events:auto;cursor:help;transition:opacity .2s}
+.mp-stage .mp-arrow .mp-tag{pointer-events:auto;cursor:pointer;transition:opacity .2s}
 .mp-stage .mp-arrow .mp-tag rect{fill:var(--card);stroke:var(--line);stroke-width:1}
 .mp-stage .mp-arrow .mp-tag text{fill:var(--text);font-size:12px}
 .mp-stage .mp-arrow.many .mp-tag{opacity:0;pointer-events:none}

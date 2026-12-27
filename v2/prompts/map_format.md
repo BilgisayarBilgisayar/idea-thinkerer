@@ -9,8 +9,9 @@ project, so draw it for them, not for a programmer.
 - **A part's line** says what it does for the user, in a few plain words.
 - **`code:`** names the folders or files that build the part, relative to the project's folder,
   with forward slashes. Leave it out for a part with no code of its own yet.
-- **Connections** say how two parts work together, in a few words. Add ` | <note>` only where how
-  they connect matters. A connection may join parts at any depth.
+- **Connections** say how two parts work together: a few words for the arrow, then ` | ` and one to three
+  plain sentences that the user reads when they click it. Say how it really works: what goes from one part
+  to the other, when, and what the user notices of it. A connection may join parts at any depth.
 - **Ids** are the name in lower case, words joined by hyphens, unique in the map. An id never
   changes once it's written, even if the part is renamed.
 
@@ -28,9 +29,9 @@ project, so draw it for them, not for a programmer.
   - engine: Engine | resume and speed caps
 
 ## Connections
-- advice -> library: reads your likes
-- net-rules -> engine: allows | the engine asks before each start
-- library <-> downloads: keep each other current
+- advice -> library: reads your likes | Every film you liked counts. Advice looks at them each time you open it, so a new like changes the list at once.
+- net-rules -> engine: allows | The engine asks before each download. Without Wi-Fi, or in quiet hours, the download waits and starts by itself later.
+- library <-> downloads: keep each other current | A finished download shows up in the library. A film you remove there is deleted here too.
 ```
 
 A part is `- <id>: <name> | <one line>`, two spaces deeper for each level inside the part that

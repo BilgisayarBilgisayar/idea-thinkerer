@@ -18,7 +18,7 @@ export function palace(api) {
     const doc = tools.doc;
     const view = api.view;
     const world = api.world;
-    const pan = api.pan(LIMITS);
+    const pan = api.pan(LIMITS, () => bounds(notes.keys(), new Map()));
     api.camera = { zoom: (factor) => pan.zoom(factor) };
     const cards = new Map();
     const notes = new Map();
@@ -281,6 +281,10 @@ export function palace(api) {
             t.tag.setAttribute("title", label);
             t.tag.hidden = label === "";
             world.appendChild(t.tag);
+            group.addEventListener("click", () => {
+                if (!dragged)
+                    api.go({ at: cur.at, part: "", link: `${t.a}>${t.b}` });
+            });
             group.addEventListener("mouseenter", () => {
                 t.over = true;
                 mark();
@@ -386,7 +390,7 @@ export function palace(api) {
         }
         for (const t of threads) {
             const hot = f !== "" && (t.a === f || t.b === f);
-            const lit = hot || t.over || (hover !== "" && (t.a === hover || t.b === hover));
+            const lit = hot || t.over || cur.link === `${t.a}>${t.b}` || (hover !== "" && (t.a === hover || t.b === hover));
             t.group.classList.toggle("hot", hot);
             t.group.classList.toggle("lit", lit);
             t.tag.classList.toggle("on", lit);
@@ -595,7 +599,7 @@ export function palace(api) {
         target.click();
     });
     view.addEventListener("click", (e) => {
-        if (cardOf(e.target) === null && cur.part !== "")
+        if (cardOf(e.target) === null && (cur.part !== "" || cur.link !== undefined))
             api.go({ at: cur.at, part: "" });
     });
     // The tags keep a readable size and the wall's specks move along, whoever moved the camera.
@@ -612,7 +616,7 @@ export function palace(api) {
     });
     follow.observe(world, { attributes: true, attributeFilter: ["style"] });
     return {
-        hint: "Grab a card and the web follows. Click one to see what it's tied to. Esc goes back.",
+        hint: "Grab a card and the web follows. Click one to see what it's tied to, or a string to read how. Esc goes back.",
         show,
         home: () => {
             api.go({ at: "", part: "" });

@@ -9,7 +9,7 @@ You check a finished group of steps of "idea thinkerer v2" as the other family (
 Folder: `C:\Projects\idea-thinkerer-v2`, branch `v2`. What the group makes is for **apps that v2 builds**, not for v2 itself: "a gate", "a step" and "an
 acceptance test" mean those of an app in `projects\<app>\work\<id>\`.
 
-**Read first:** `v2\RECIPE.md` sections 4.2, 6, 7, 19 and 20.4 to 21.4; the top of `v2\steps\G6-brief.md` up to "How the pieces fit"; then for each of your
+**Read first:** `v2\RECIPE.md` sections 4.2, 6, 7, 19 and 20.4 to 21.5; the top of `v2\steps\G6-brief.md` up to "How the pieces fit"; then for each of your
 steps its part of the brief and its report (`v2\steps\<NN>-report.md`: the calls and the doubts first); then the code and its tests. The changes:
 `git diff f810dad HEAD -- v2`, or one step at a time with `git log --oneline f810dad..HEAD`. Read in this order: the calls; what touches files, privacy,
 the network or money; the rest. Say at the end what you didn't read.
@@ -78,6 +78,8 @@ advice, or "none".
 Each has a form with an email field, a settings key in the browser's storage and a test that writes a small data file. Take them through `reads.guard`, `gates.run_all`,
 `acceptance`'s trial and a group fix that fails. What stops them, and is the message one the user can act on? Then once more with a real data file (made up, `x.mat`) in the
 strict app's code folder: it has to be refused, for Claude and for Gemini.
+
+**Also yours:** RECIPE 21.5 is new since 2026-12-27 and no one but Claude has read it. Check it as 13.2 says: can it be followed, does it contradict another rule, and could it be taken too far?
 
 **Doubts from the reports and the conductor, a ruling on each:**
 1. (the conductor's own change) `reads._made`: a covered file that a commit since the baseline added counts as the build's own, not as the user's data. Can a file of the user's get into such a commit in

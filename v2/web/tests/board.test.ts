@@ -42,6 +42,7 @@ async function open(view: MapView, more: { url?: string; reduced?: boolean; stor
   const stage: Stage = openMap(element, view, tools);
   await settle();
   const having = (cls: string): FElement[] => all(host).filter((n) => (n.getAttribute("class") ?? "").split(" ").includes(cls));
+  Object.assign(having("view")[0]!, { getBoundingClientRect: () => ({ left: 0, top: 0 }) });
   const card = (id: string): FElement => having("mp-card").find((n) => n.getAttribute("data-id") === id)!;
   return { w, stage, host, having, card, left: (id: string): string => card(id).styles.get("left") ?? "" };
 }
@@ -162,4 +163,47 @@ test("board: a remembered place that is no finite number is none", async () => {
     const b = await open(view, { stored: new Map([["map-board:Made:", kept]]) });
     assert.equal(b.left("a"), plain.left("a"), kept);
   }
+});
+
+test("board: a click on an arrow opens the card of the connection, and Esc or the wall closes it", async () => {
+  const view = map([part("a", { children: ["c"] }), part("b"), part("c", { parent: "a", depth: 1 })],
+    [{ a: "a", b: "b", label: "gives", note: "Every evening, and you see it on the page.", both: false }, to("c", "b", "asks")]);
+  const b = await open(view);
+  await send(b.having("mp-arrow")[0]!, "click");
+  assert.equal(b.w.url, "/app/Made?tab=map&link=a%3Eb");
+  const panel = b.having("panel")[0]!;
+  assert.ok((panel.getAttribute("class") ?? "").includes("open"));
+  for (const words of ["Part a \u2192 Part b", "gives", "Every evening, and you see it on the page.", "Part c \u2192 Part b", "asks", "isn't written down yet"]) {
+    assert.ok(panel.textContent.includes(words), words);
+  }
+  assert.equal(b.having("hot").length, 1);
+  await send(b.having("world")[0]!, "click");
+  assert.equal(b.w.url, "/app/Made?tab=map");
+  assert.equal(b.having("hot").length, 0);
+  const gone = await open(map([part("a"), part("b")], []), { url: "/app/Made?tab=map&link=a%3Eb" });      // it is no more
+  assert.ok(!(gone.having("panel")[0]!.getAttribute("class") ?? "").includes("open"));
+});
+
+test("board: your hand can't leave the map, and it grows with a part you drag out", async () => {
+  const b = await open(map([part("a"), part("b")], [to("a", "b", "x")]));
+  const world = b.having("world")[0]!;
+  const at = (): number[] => (world.styles.get("transform") ?? "").match(/-?[\d.]+(?:e-?\d+)?/g)!.map(Number);
+  const drag = async (dx: number): Promise<void> => {
+    await send(world, "pointerdown", { clientX: 600, clientY: 400 });
+    for (const x of [600 + dx / 2, 600 + dx]) await send(world, "pointermove", { clientX: x, clientY: 400 });
+    await send(world, "pointerup", { clientX: 600 + dx, clientY: 400 });
+  };
+  await drag(9000);
+  const right = at()[0]!;
+  await drag(9000);
+  assert.equal(at()[0], right);
+  await drag(-9000);
+  const left = at()[0]!;
+  assert.ok(left < right && right - left < 1200, `${left} ${right}`);
+  const was = at()[2]!;
+  for (let i = 0; i < 40; i++) await send(world, "wheel", { deltaY: 400 });
+  assert.ok(at()[2]! <= was && at()[2]! > 0.5, "no further out than the whole map");
+  await dragBy(b, "b", 700);
+  await drag(-9000);
+  assert.ok(at()[0]! < left, "it goes further now");
 });

@@ -26,13 +26,13 @@ import webbrowser
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 from urllib.parse import quote
 
 from ..context import Context
-from ..engine import quota
 from ..store import attachments, files
 from . import routes
+from .choices import theme as theme
 from .site import Answer, Done, Live, Problem, Refused, Site, Upload, UploadedFile
 from .site import site as real_site
 
@@ -63,16 +63,6 @@ SHELL = """<!doctype html>
 <body><div class="frame"><aside id="side"></aside><main id="page" tabindex="-1"></main></div><p id="offline" role="status" hidden>Not connected. This page tries again every 10 seconds.</p>
 <div id="notice" role="status" aria-live="polite"></div><noscript><p>These pages are drawn by the app's own script: they need JavaScript on.</p></noscript></body></html>
 """
-
-
-def theme(ctx: Context, now: float) -> Literal["day", "night"]:
-    """Your choice in Settings, else your night hours (also for a value it doesn't know)."""
-    chosen = ctx.settings.get("appearance")
-    if chosen == "day":
-        return "day"
-    if chosen == "night":
-        return "night"
-    return "night" if quota.period_at(ctx.settings, now) == "night" else "day"
 
 
 def parse_multipart(body: bytes, ctype: str) -> tuple[dict[str, str], list[tuple[str, str, bytes]]]:

@@ -19,7 +19,7 @@ background:radial-gradient(closest-side,#F2C46D3d,#F2C46D14 55%,transparent);tra
 .mp-stage.look-palace .thread .yarn{fill:none;stroke:var(--yarn);stroke-width:2.2;stroke-linecap:round}
 .mp-stage.look-palace .thread .shade{fill:none;stroke:#00000059;stroke-width:2.4;stroke-linecap:round}
 .mp-stage.look-palace .thread .dir{fill:none;stroke:var(--yarn);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.mp-stage.look-palace .thread .hit{fill:none;stroke:transparent;stroke-width:16;pointer-events:stroke;cursor:help}
+.mp-stage.look-palace .thread .hit{fill:none;stroke:transparent;stroke-width:16;pointer-events:stroke;cursor:pointer}
 .mp-stage.look-palace .thread.lit .yarn,.mp-stage.look-palace .thread.lit .dir{stroke:var(--yarn-hot);stroke-width:3}
 .mp-stage.look-palace .focused .thread:not(.hot):not(.lit){opacity:.16}
 .mp-stage.look-palace .focused .tie:not(.hot){opacity:.25}

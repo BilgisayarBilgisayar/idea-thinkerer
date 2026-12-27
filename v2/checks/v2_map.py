@@ -5,7 +5,7 @@
 `MAP.md` holds the parts, the steps of `PLAN.md` in plain words under "## Steps", and one line under "## Now". A step is done
 when its report is there (`steps\\<NN>-report.md`), so nobody ticks anything, and an open page follows by itself.
 
-No tokens and no internet. It writes only the look you pick, in `.v2-map\\` beside v2 (git-ignored)."""
+No tokens and no internet. It writes only the look and the colours you pick, in `.v2-map\\` beside v2 (git-ignored)."""
 
 from __future__ import annotations
 
@@ -21,9 +21,9 @@ sys.path[:0] = [str(ROOT), str(ROOT / "checks")]
 import plan_order  # noqa: E402
 from thinkerer.context import Context  # noqa: E402
 from thinkerer.flows import maps  # noqa: E402
-from thinkerer.store import files, state  # noqa: E402
+from thinkerer.store import files  # noqa: E402
 from thinkerer.store.work import Step  # noqa: E402
-from thinkerer.web import server, site  # noqa: E402
+from thinkerer.web import choices, server, site  # noqa: E402
 from thinkerer.web.views import map as mapview  # noqa: E402
 
 PORT = 8712
@@ -83,13 +83,7 @@ def live(ctx: Context) -> str:
     return "-".join(str(path.stat().st_mtime_ns) for path in there)
 
 
-def look(ctx: Context, target: str, fields: Mapping[str, object]) -> site.Done:
-    if fields.get("look") in mapview.LOOKS:
-        state.update_settings(ctx, {"map_look": fields["look"]})
-    return site.Done("")
-
-
-SITE = site.Site(views={"app": view}, actions={"map.look": look}, attach={}, live=live)
+SITE = site.Site(views={"app": view}, actions=choices.ACTIONS, attach={}, live=live)
 
 
 def context(data: Path = DATA) -> Context:

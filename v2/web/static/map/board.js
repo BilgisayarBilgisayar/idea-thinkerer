@@ -12,7 +12,9 @@ const READABLE = 0.62; // a board too big to read whole starts at its left edge 
 const SHOWN = 12; // with more arrows than this, words show only when you point
 const LONGEST = 30; // characters of an arrow's words
 const DRAG = 5; // pixels before a press is a drag
-const HINT = "Drag a part to put it where you like. Point at one to light its arrows. Go inside to open it.";
+const EDGE = 40; // a part held this near the edge of the view takes the map along
+const SPEED = 14; // pixels a frame, at the very edge
+const HINT = "Drag a part to put it where you like. Click one, or an arrow, to read about it. Go inside to open it.";
 /** Whether the node or one above it, below `top`, has the class or attribute. */
 function within(from, top, is) {
     for (let n = from; n !== null && n !== top; n = n.parentNode)
@@ -61,7 +63,7 @@ function body(m, id, at, depth) {
 export function board(api) {
     const tools = api.tools;
     const view = api.view;
-    const pan = api.pan(LIMITS);
+    const pan = api.pan(LIMITS, () => whole());
     api.camera = { zoom: (factor) => pan.zoom(factor) };
     let at = ""; // the board that is drawn
     let depth = 0;
@@ -69,6 +71,7 @@ export function board(api) {
     let cards = new Map();
     let lines = [];
     let title = null;
+    let heading = { x: 0, y: 0 }; // where the title stands
     let held = null;
     let dragged = false; // the click that follows a drag is none
     let stale = false; // the data came again while a part was in your hand
@@ -76,6 +79,7 @@ export function board(api) {
     let pointed = "";
     let moves = 0; // the latest move between boards wins
     let closed = false;
+    let pulling = false; // the map goes along with the part you hold at its edge
     // ---- what you put where -------------------------------------------------------------------------
     const memory = () => `map-board:${api.model.view.target}:${at}`;
     /** The places you dragged parts to; anything that isn't two finite numbers is none. */
@@ -139,7 +143,7 @@ export function board(api) {
     function line(link, label, full, size, both) {
         const key = `${link.a}>${link.b}`;
         return el("g", { key, class: "mp-arrow", "data-a": link.a, "data-b": link.b,
-            on: { pointerenter: () => over(key, true), pointerleave: () => over(key, false) } }, full === "" ? null : el("title", null, full), el("path", { class: "mp-line" }), el("path", { class: "mp-hit" }), el("path", { class: "mp-head" }), tools.reduced ? null : (both ? [false, true] : [false]).map((back) => el("circle", { key: back ? "back" : "on", class: "mp-dot", r: 3.5 }, el("animateMotion", { repeatCount: "indefinite", ...(back ? { keyPoints: "1;0", keyTimes: "0;1", calcMode: "linear" } : {}) }))), label === "" ? null : el("g", { class: "mp-tag" }, el("rect", { x: -size.w / 2, y: -size.h / 2, width: size.w, height: size.h, rx: size.h / 2 }), el("text", { "text-anchor": "middle", "dominant-baseline": "central" }, label)));
+            on: { pointerenter: () => over(key, true), pointerleave: () => over(key, false), click: () => api.go({ at, part: "", link: key }) } }, full === "" ? null : el("title", null, full), el("path", { class: "mp-line" }), el("path", { class: "mp-hit" }), el("path", { class: "mp-head" }), tools.reduced ? null : (both ? [false, true] : [false]).map((back) => el("circle", { key: back ? "back" : "on", class: "mp-dot", r: 3.5 }, el("animateMotion", { repeatCount: "indefinite", ...(back ? { keyPoints: "1;0", keyTimes: "0;1", calcMode: "linear" } : {}) }))), label === "" ? null : el("g", { class: "mp-tag" }, el("rect", { x: -size.w / 2, y: -size.h / 2, width: size.w, height: size.h, rx: size.h / 2 }), el("text", { "text-anchor": "middle", "dominant-baseline": "central" }, label)));
     }
     function build(enter) {
         const m = api.model;
@@ -164,8 +168,8 @@ export function board(api) {
         const top = at === "" ? null : m.part(at);
         const all = [...level.nodes.map((id) => ({ id, ghost: false })), ...level.ghosts.map((id) => ({ id, ghost: true }))];
         mount(api.world, el("div", { key: `board ${at}`, class: enter ? "mp-board mp-in" : "mp-board" }, el("div", { key: "title", class: "mp-title" }, el("h2", { dir: "auto" }, top === null ? m.view.title : top.name), el("p", { dir: "auto" }, top === null ? m.view.subtitle : top.line)), el("svg", { key: "arrows", class: "mp-arrows" }, drawnLines.map((l) => line(l.link, l.label, l.full, l.size, l.both))), all.map(({ id, ghost }) => card(m, id, ghost))), tools.doc);
-        const [heading, svg, ...elements] = [...api.world.firstChild.childNodes];
-        title = heading ?? null;
+        const [head, svg, ...elements] = [...api.world.firstChild.childNodes];
+        title = head ?? null;
         const sizes = all.map(({ id, ghost }, n) => ({ id, ghost, ...tools.size(elements[n]) }));
         const spots = layout(sizes, links, remembered());
         cards = new Map(all.map(({ id, ghost }, n) => [id, { element: elements[n], ghost, rect: { ...spots.get(id), w: sizes[n].w, h: sizes[n].h } }]));
@@ -174,10 +178,10 @@ export function board(api) {
         for (const c of cards.values())
             put(c);
         route(lines);
-        const head = title === null ? { w: 0, h: 0 } : tools.size(title);
-        const whole = bounds(false);
-        title?.style.setProperty("left", `${whole.x}px`);
-        title?.style.setProperty("top", `${whole.y - head.h - 40}px`);
+        const parts = bounds(false);
+        heading = { x: parts.x, y: parts.y - (title === null ? 0 : tools.size(title).h) - 40 };
+        title?.style.setProperty("left", `${heading.x}px`);
+        title?.style.setProperty("top", `${heading.y}px`);
         mark();
     }
     function put(c) {
@@ -260,13 +264,14 @@ export function board(api) {
     }
     function mark() {
         const on = pointed || selected;
+        const chosen = api.place().link;
         for (const [id, c] of cards) {
             const names = ["mp-card", c.ghost ? "ghost" : "", id === selected ? "sel" : "", held?.moved === true && held.id === id ? "lift" : ""];
             c.element.setAttribute("class", names.filter((n) => n !== "").join(" "));
         }
         for (const l of lines) {
             const hot = on !== "" && (l.link.a === on || l.link.b === on || l.link.items.some((i) => i.a === on || i.b === on));
-            const names = ["mp-arrow", lines.length > SHOWN ? "many" : "", l.out ? "out" : "", hot ? "hot" : "", l.over ? "hover" : ""];
+            const names = ["mp-arrow", lines.length > SHOWN ? "many" : "", l.out ? "out" : "", hot || `${l.link.a}>${l.link.b}` === chosen ? "hot" : "", l.over ? "hover" : ""];
             l.group.setAttribute("class", names.filter((n) => n !== "").join(" "));
         }
     }
@@ -277,23 +282,28 @@ export function board(api) {
         mark();
     }
     function point(id) {
-        if (held?.moved === true || api.place().part !== "")
+        if (held?.moved === true || api.place().part !== "" || api.place().link !== undefined)
             return;
         pointed = id;
         mark();
     }
     // ---- the camera ---------------------------------------------------------------------------------
+    /** The board with its title: this is all there is of the map, and it grows with the part you drag out of it. */
+    function whole() {
+        const all = bounds(true);
+        const size = title === null ? { w: 0, h: 0 } : tools.size(title);
+        const left = title === null ? all.x : heading.x;
+        const x = Math.min(all.x, left);
+        const y = Math.min(all.y, title === null ? all.y : heading.y);
+        return { x, y, w: Math.max(all.x + all.w, left + size.w) - x, h: all.y + all.h - y };
+    }
     /** The whole board when it stays readable, else its left edge. */
     function fitted() {
-        const all = bounds(true);
-        const head = title === null ? 0 : tools.size(title).h + 40;
-        const parts = bounds(false);
-        const top = Math.min(all.y, parts.y - head);
-        const box = { x: all.x, y: top, w: all.w, h: all.y + all.h - top };
+        const box = whole();
         const area = pan.area();
-        const whole = fit(box, area, { ...LIMITS, pad: 30, maxK: 1.1 });
-        if (whole.k >= READABLE)
-            return whole;
+        const all = fit(box, area, { ...LIMITS, pad: 30, maxK: 1.1 });
+        if (all.k >= READABLE)
+            return all;
         return { k: READABLE, x: area.x + 30 - box.x * READABLE, y: area.y + Math.max(30, (area.h - box.h * READABLE) / 2) - box.y * READABLE };
     }
     const near = (r) => fit(r, pan.area(), { ...LIMITS, maxK: LIMITS.max });
@@ -301,20 +311,21 @@ export function board(api) {
         const area = pan.area();
         return { x: area.x + area.w / 2, y: area.y + area.h / 2 };
     };
-    /** A part you opened isn't left under the card. */
+    /** What you opened, a part or an arrow's words, isn't left under the card. */
     function reveal(id) {
-        const c = cards.get(id);
-        if (c === undefined)
+        const chosen = api.place().link;
+        const rect = chosen === undefined ? cards.get(id)?.rect : lines.find((l) => `${l.link.a}>${l.link.b}` === chosen)?.box;
+        if (rect === undefined || rect === null)
             return;
         const area = pan.area();
         const cam = pan.cam;
-        const x = c.rect.x * cam.k + cam.x;
-        const y = c.rect.y * cam.k + cam.y;
+        const x = rect.x * cam.k + cam.x;
+        const y = rect.y * cam.k + cam.y;
         const right = area.x + area.w - 20;
-        let dx = Math.min(0, right - (x + c.rect.w * cam.k));
+        let dx = Math.min(0, right - (x + rect.w * cam.k));
         if (x + dx < area.x + 20)
             dx = area.x + 20 - x;
-        let dy = Math.min(0, area.y + area.h - (y + c.rect.h * cam.k));
+        let dy = Math.min(0, area.y + area.h - (y + rect.h * cam.k));
         if (y + dy < area.y)
             dy = area.y - y;
         if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5)
@@ -387,7 +398,35 @@ export function board(api) {
         const c = cards.get(id);
         if (ghost || c === undefined || e.button !== 0 || within(e.target, c.element, (x) => x.hasAttribute("data-open")))
             return;
-        held = { id, pointer: e.pointerId, x: e.clientX, y: e.clientY, from: { x: c.rect.x, y: c.rect.y }, moved: false };
+        held = { id, pointer: e.pointerId, x: e.clientX, y: e.clientY, from: { x: c.rect.x, y: c.rect.y },
+            now: { x: e.clientX, y: e.clientY }, moved: false };
+    }
+    /** The part you hold, under the pointer. */
+    function carry(h) {
+        const c = cards.get(h.id);
+        const k = pan.cam.k || 1;
+        c.rect = { ...c.rect, x: h.from.x + (h.now.x - h.x) / k, y: h.from.y + (h.now.y - h.y) / k };
+        put(c);
+        route(touching(h.id));
+    }
+    /** Held at the edge of the view, a part takes the map along: this is how the map grows. */
+    function pull() {
+        pulling = false;
+        if (closed || held === null || !held.moved)
+            return;
+        const r = view.getBoundingClientRect();
+        const area = pan.area();
+        const push = (at, room) => (at < EDGE ? Math.min(1, (EDGE - at) / EDGE) : at > room - EDGE ? -Math.min(1, (at - room + EDGE) / EDGE) : 0) * SPEED;
+        const dx = push(held.now.x - r.left - area.x, area.w);
+        const dy = push(held.now.y - r.top - area.y, area.h);
+        if (dx === 0 && dy === 0)
+            return;
+        const cam = pan.cam;
+        pan.set({ ...cam, x: cam.x + dx, y: cam.y + dy });
+        held.from = { x: held.from.x - dx / cam.k, y: held.from.y - dy / cam.k };
+        carry(held);
+        pulling = true;
+        tools.frame(pull);
     }
     const touching = (id) => lines.filter((l) => l.link.a === id || l.link.b === id);
     view.addEventListener("pointermove", (e) => {
@@ -407,10 +446,10 @@ export function board(api) {
             mark();
             api.hint();
         }
-        const k = pan.cam.k || 1;
-        c.rect = { ...c.rect, x: held.from.x + (e.clientX - held.x) / k, y: held.from.y + (e.clientY - held.y) / k };
-        put(c);
-        route(touching(held.id));
+        held.now = { x: e.clientX, y: e.clientY };
+        carry(held);
+        if (!pulling)
+            pull();
     });
     function drop(e) {
         if (held === null || e.pointerId !== held.pointer)
@@ -432,7 +471,7 @@ export function board(api) {
     view.addEventListener("pointercancel", drop);
     view.addEventListener("click", (e) => {
         const place = api.place();
-        if (place.part !== "" && !within(e.target, view, (x) => classed(x, "mp-card") || classed(x, "mp-arrow")))
+        if ((place.part !== "" || place.link !== undefined) && !within(e.target, view, (x) => classed(x, "mp-card") || classed(x, "mp-arrow")))
             api.go({ at: place.at, part: "" });
     });
     return {

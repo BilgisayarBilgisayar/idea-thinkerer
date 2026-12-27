@@ -5,7 +5,7 @@ import { el, type Child, type Tree } from "../dom.ts";
 import { markdown } from "../markdown.ts";
 import { moon } from "../parts.ts";
 import type { MapExtra, MapExtraItem, MapPart, MapView } from "../views.ts";
-import { placeUrl, type Model, type Place } from "./model.ts";
+import { placeUrl, type Link, type Model, type Place } from "./model.ts";
 
 // A part no step builds: [it has code, it has none], by the kind of map.
 const PROGRESS: Readonly<Record<MapView["kind"], readonly [string, string]>> = {
@@ -41,7 +41,7 @@ function works(m: Model, p: MapPart, here: string): Child {
     const way = c.both ? "with" : c.a === p.id ? "to" : "from";
     return el("li", null, placeLink(here, { at: other.parent, part: other.id }, { "data-hue": other.hue },
       el("span", { class: "dir" }, way), el("span", { dir: "auto" }, other.name),
-      el("small", { dir: "auto" }, c.label, c.note !== "" ? ` (${c.note})` : "")));
+      el("small", { dir: "auto" }, c.label), c.note === "" ? null : el("small", { class: "how", dir: "auto" }, c.note)));
   }))];
 }
 
@@ -83,4 +83,23 @@ export function card(m: Model, id: string, here: string): Tree {
     steps(m, p),
     p.code.length === 0 ? null : [el("h3", null, "Its code"), el("div", { class: "chips" }, p.code.map((c) => [el("code", null, c), " "]))],
     p.extra.map(extra));
+}
+
+/** The card of an arrow: how the two parts work together. One arrow can stand for several connections, of parts inside. */
+export function linkCard(m: Model, link: Link, at: string, here: string): Tree {
+  const name = (id: string): string => m.part(id).name;
+  const end = (id: string): Tree => {
+    const p = m.part(id);
+    return el("li", null, placeLink(here, { at: p.parent, part: id }, { "data-hue": p.hue }, el("span", { dir: "auto" }, p.name),
+      p.line === "" ? null : el("small", { dir: "auto" }, p.line)));
+  };
+  return el("div", { class: "mp-about", key: `${link.a}>${link.b}`, "data-hue": m.part(link.a).hue },
+    el("button", { type: "button", class: "close", "data-close": true, "aria-label": "Close" }, "\u00d7"),
+    el("div", { class: "path" }, `A connection in ${at === "" ? m.view.title : name(at)}`),
+    el("h2", { dir: "auto" }, name(link.a), el("span", { class: "way" }, link.items.some((c) => c.both) ? " \u2194 " : " \u2192 "), name(link.b)),
+    link.items.map((c) => [
+      c.a === link.a && c.b === link.b ? null : el("h3", { dir: "auto" }, `${name(c.a)} ${c.both ? "\u2194" : "\u2192"} ${name(c.b)}`),
+      c.label === "" ? null : el("p", { class: "line", dir: "auto" }, c.label),
+      el("p", { class: c.note === "" ? "note" : "how", dir: "auto" }, c.note === "" ? "How it works isn't written down yet." : c.note)]),
+    el("h3", null, "The two parts"), el("ul", { class: "links" }, end(link.a), end(link.b)));
 }

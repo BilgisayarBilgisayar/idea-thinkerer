@@ -36,6 +36,8 @@ WEIGHT = (
     "What needs an attacker, a run that cheats on purpose or a file that somebody edited by hand in a strange way is a "
     "nit: one line, and no rule, test or code for it. (A test made weaker, a gate file changed, `Status: APPROVED` written "
     "into a file and a command asked to run outside the sandbox are ordinary mistakes of a run, and count.)\n"
+    "**A guard can be the mistake.** A check, a refusal or a limit that keeps an ordinary app from being built or used is a "
+    "finding like any other. Ask for a new one only with its case from ordinary use.\n"
     "A should is something that will cost later, such as a missing test or a misleading name. A nit is taste.")
 KINDS = ("money", "privacy", "installing", "deleting", "reach", "irreversible", "feature")   # RECIPE 3.3's
 MOST_ASKED, MOST_TEXT, MOST_READ, MOST_ANSWER = 7, 500, 64 * 1024, 2000

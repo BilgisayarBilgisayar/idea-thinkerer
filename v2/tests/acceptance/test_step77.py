@@ -214,7 +214,7 @@ class Card(Checks):
       assert.deepEqual(one(c, "prog"), ["1 of 1 step built"]);
       assert.deepEqual(one(c, "links").length, 1);
       const rows = flat(classed(c, "links")).filter((x) => x.tag === "li");
-      assert.deepEqual(rows.map((r) => [one(r, "dir")[0], text(r).replace(/\s+/g, " ")]), [["from", "fromLibrarysends what to get (one at a time)"], ["with", "withRulesallows"]]);
+      assert.deepEqual(rows.map((r) => [one(r, "dir")[0], text(r).replace(/\s+/g, " ")]), [["from", "fromLibrarysends what to getone at a time"], ["with", "withRulesallows"]]);
       assert.deepEqual(having(rows, "href").map((a) => a.attrs.href), ["/app/Films?tab=map&part=lib", "/app/Films?tab=map&in=dl&part=rules"]);
       assert.ok(classed(c, "lit").length === 1);
     });

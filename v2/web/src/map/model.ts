@@ -3,10 +3,11 @@
 
 import type { MapConnection, MapPart, MapView } from "../views.ts";
 
-/** Where you are: the part you are inside, and the part whose card is open ("" for none). */
+/** Where you are: the part you are inside, and the part whose card is open ("" for none), or the connection's. */
 export interface Place {
   readonly at: string;
   readonly part: string;
+  readonly link?: string;                                       // "a>b", as its arrow is drawn; never beside a part
 }
 
 /** The connections from one part to another, as they are seen from where you are. */
@@ -38,6 +39,7 @@ export interface Model {
   count(id: string): string;                                    // "1 of 2", or "" for a part without steps
   opens(id: string, at: string, depth: number): boolean;        // its parts are shown when you are at `at`
   board(at: string): Board;
+  link(key: string): Link | undefined;                          // the connections of the arrow "a>b", those of parts inside too
   place(query: Readonly<Record<string, string | undefined>>): Place;
 }
 
@@ -121,19 +123,28 @@ export function model(view: MapView): Model {
     return { nodes, inner, outer, ghosts };
   }
 
+  const link = (key: string): Link | undefined => {
+    const [a = "", b = ""] = key.split(">");
+    if (!parts.has(a) || !parts.has(b) || inside(a, b) || inside(b, a)) return undefined;
+    const items = view.connections.filter((c) => inside(c.a, a) && inside(c.b, b));
+    return items.length > 0 ? { a, b, items } : undefined;
+  };
+
   /** The place an address names, without what isn't there. You can only be inside a part that has parts. */
   function place(query: Readonly<Record<string, string | undefined>>): Place {
     const there = (id: string | undefined): string => (id !== undefined && parts.has(id) ? id : "");
     let at = there(query["in"]);
     if (at !== "" && part(at).children.length === 0) at = part(at).parent;
-    return { at, part: there(query["part"]) };
+    const open = there(query["part"]);
+    const key = query["link"] ?? "";
+    return { at, part: open, ...(open === "" && key !== "" && link(key) !== undefined ? { link: key } : {}) };
   }
 
   const levels = 1 + view.parts.reduce((deepest, p) => Math.max(deepest, p.depth), 0);
-  return { view, levels, has: (id) => parts.has(id), part, kids, path, inside, shown, links, frac, count, opens, board, place };
+  return { view, levels, has: (id) => parts.has(id), part, kids, path, inside, shown, links, frac, count, opens, board, link, place };
 }
 
-/** The address `here` with the place in it: the rest of it stays, and `in` and `part` come last. */
+/** The address `here` with the place in it: the rest of it stays, and `in`, `part` and `link` come last. */
 export function placeUrl(here: string, place: Place): string {
   const mark = here.indexOf("#");
   const whole = mark < 0 ? here : here.slice(0, mark);
@@ -141,9 +152,10 @@ export function placeUrl(here: string, place: Place): string {
   const path = start < 0 ? whole : whole.slice(0, start);
   const query = (start < 0 ? "" : whole.slice(start + 1)).split("&").filter((piece) => {
     const name = new URLSearchParams(piece).keys().next().value;
-    return piece !== "" && name !== "in" && name !== "part";
+    return piece !== "" && name !== "in" && name !== "part" && name !== "link";
   });
   if (place.at !== "") query.push("in=" + encodeURIComponent(place.at));
   if (place.part !== "") query.push("part=" + encodeURIComponent(place.part));
+  if (place.link !== undefined) query.push("link=" + encodeURIComponent(place.link));
   return path + (query.length > 0 ? "?" + query.join("&") : "") + (mark < 0 ? "" : here.slice(mark));
 }

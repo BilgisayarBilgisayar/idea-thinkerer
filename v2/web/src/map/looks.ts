@@ -60,7 +60,7 @@ export interface LookApi {
   hint(): void;                                                // the hint has been read: it goes
   readonly tools: Tools;
   camera: { zoom(factor: number): void } | null;               // the look sets it, for the buttons and keys
-  pan(limits: Limits): Pan;
+  pan(limits: Limits, edge?: () => Box): Pan;                  // edge: the box your hand can't leave, nor zoom out of
 }
 
 export interface Look {
