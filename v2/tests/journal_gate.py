@@ -36,13 +36,13 @@ TIMELINE = re.compile(r"(?:^|/)(?:timeline\.jsonl|timelines/[^/]+)$", re.IGNOREC
 # functions whose caller holds the lock: a test may call them by themselves, the program may not
 UNDER_THE_LOCK: dict[str, str] = {
     "flows.about_me.put": "a kept note and the taste run hold it",
-    "flows.approval.code_folder": "an approval holds it; so must step 42's setup",
     "flows.form.settle": "step 42's settle of a form run holds it, and the work's (its docstring asks for it)",
     "flows.reads.start_strict": "the action that makes a strict app holds it",
     "flows.rules.change": "a card's Apply holds it; so must the page's own action (step 68)",
     "flows.rules.reset": "the same page action as change",
     "flows.shelf.add": "its docstring asks for it",
     "flows.wishes._save": "every caller in the module holds it",
+    "flows.work_runs.written": "a settle holds it, and the work's (its docstring asks for it)",
     "engine.queue.set_idea_choice": "the page's action holds it (step 70)",
 }
 # writes that need no lock: "module.function" -> why

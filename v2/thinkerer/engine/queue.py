@@ -193,14 +193,16 @@ def held_by_you(ctx: Context, tasks: list[Task]) -> tuple[list[Task], list[str]]
 def limit_active(tasks: list[Task], active: Mapping[str, str], max_active: int) -> list[Task]:
     """A waiting app keeps its slot (E59, RECIPE 14.5). `active` maps each started, unfinished work ("<app>/<work>") to
     "building" or "waiting". A build task (kind "execute") of a work that is not in it starts a new item: it stays only
-    while fewer than `max_active` items are started, and at most one new item a pass, a keep-going one first. Builds of
-    works that are already active always stay, and so does every task that isn't a build of a named work."""
+    while fewer than `max_active` items are started and fewer than `max_active - 1` (at least one) are building, so a
+    second starts only while the first waits; at most one new item a pass, a keep-going one first. Builds of works that
+    are already active always stay, and so does every task that isn't a build of a named work."""
     def key(task: Task) -> str | None:
         return f"{task.app}/{task.work}" if task.kind == "execute" and task.app and task.work else None
 
     new = [t for t in tasks if (k := key(t)) is not None and k not in active]
     chosen: str | None = None
-    if new and len(active) < max_active:
+    building = sum(1 for state in active.values() if state == "building")
+    if new and len(active) < max_active and building < max(1, max_active - 1):
         first = next((t for t in new if t.keep_going), new[0])
         chosen = key(first)
     return [t for t in tasks if (k := key(t)) is None or k in active or k == chosen]

@@ -789,7 +789,8 @@ def _source(ctx: Context, app: str) -> tuple[Path, bool, list[str]]:
     if not os.path.lexists(source):
         found = next((a for a in apps.apps(ctx, sync=False) if a.name.casefold() == app.casefold()), None)
         if found is None or not found.folder:
-            raise ValueError(f"{app} has no copy and no folder to take its code from.")
+            raise ValueError(f"{app} has no folder and no copy yet, so there is nothing to build on; put it in a "
+                             "folder first (its About page)")
         source = Path(found.folder)
     if not (source / ".git").exists():
         raise ValueError(f"The code of {app} isn't in a git repository, so its code folder wasn't made.")
@@ -848,15 +849,16 @@ def _make(ctx: Context, app: str, work: str, kind: Any, temp: Path, target: Path
     history.output(temp, "add", "-A", "-f", timeout=GIT_TIMEOUT)             # what is tracked, ignored or not
     history.output(temp, "commit", "-q", "--allow-empty", "-m", message, timeout=GIT_TIMEOUT)
     changes["baseline"] = history.output(temp, "rev-parse", "HEAD").decode().strip()
-    work_store.update_item(ctx, app, work, changes)             # before the rename: a crash makes both again
-    files.rename(temp, target)
+    with ctx.lock("journal", timeout=journal.LOCK_TIMEOUT):     # only now: no button waits while git works
+        work_store.update_item(ctx, app, work, changes)         # before the rename: a crash makes both again
+        files.rename(temp, target)
 
 
 def code_folder(ctx: Context, app: str, work: str) -> Path:
     """P035: the work's `app\\` (empty) or `repo\\` (the tracked files of the app's copy, else of its folder, which is
     only read), less what the rules of a project that isn't strict cover, with a git of its own and a baseline commit; made
-    when it isn't there. ValueError, in words that name
-    the app and no file, when it can't be made."""
+    when it isn't there, and the end of that takes the journal's lock, so the caller doesn't hold it. ValueError, in words
+    that name the app and no file, when it can't be made."""
     try:
         folder = work_store.work_dir(ctx, app, work)
         item = work_store.load_item(folder)
