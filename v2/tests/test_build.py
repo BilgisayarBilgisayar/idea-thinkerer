@@ -219,7 +219,7 @@ class WhatWaits(Base):
         """E14: each waiting stage fills its placeholders and names the work's tab."""
         values = {"blocked": {"question": "Which {one}?"}, "asks": {"what": "The plan", "question": "Q?", "advice": "A."},
                   "failed_twice": {"what": "step 01"}, "alert": {"what": "KeyError"}, "form_unchosen": {},
-                  "guide_unapproved": {}}
+                  "guide_unapproved": {}, "to_try": {"path": "the report"}}
         self.assertEqual(sorted(values), sorted(n for n, k in build.FLOW.stages.items() if k.waits_for == "user"))
         self.add("a", "one")
         for name, given in values.items():

@@ -223,6 +223,7 @@ G6b, the lighter way (X4), Sonnet at high effort:
 | Step (G6b) | Tokens | Tool calls | Minutes | Brief's estimate | Program lines added | Green at the first try | Notes |
 |---|---|---|---|---|---|---|---|
 | 45 | 311,720 | 55 | 15.7 | 7% | 439 (limit 440) | yes | `steps.py` 370 lines against the brief's 270; Gemini's check had added six rules since that guess. The first step of the last thirteen that kept to its limit. No failure of the program before green but one type. 2 safety doubts, both accepted by the conductor: a file the user puts into the code folder while a step waits is taken for the run's, but a copy always stays (as for a fix, step 118); an ignored file of an earlier step goes back after a commit (named in the brief's review). For step 59: nothing pins an app's audits to a step's commit yet, and `audit_step.md` says something does |
+| 126 | 195,226 | 43 | 13.0 | 3% | 159 (limit 190) | yes | `report.py` 139 lines against the brief's 150. No failure of the program before green. It found that the brief was wrong in one place (keys didn't stand first in what the privacy check lists) and put it right with one line. 1 safety doubt, right, and fixed by the conductor in a commit of its own: what the checks noted after a group fix wasn't kept for the report |
 
 **Quota readings** (from v1's `state\usage.json`, read with the user's yes of 2026-12-20; from now on at each step
 boundary):

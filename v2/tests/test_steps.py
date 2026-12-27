@@ -307,9 +307,9 @@ class Ends(Case):
         self.assertEqual(self.asked, [0])
 
     def test_the_parts_and_the_modules(self):
-        """Rule 1: the begun step before the group check, the step last; `steps` is no flow."""
+        """Rule 1: the begun step before the group check, the step before the report alone; `steps` is no flow."""
         names = [part.__name__ for part in build.PARTS]
-        self.assertEqual((names[names.index("group_part") - 1], names[-1]), ("begun_part", "step_part"))
+        self.assertEqual((names[names.index("group_part") - 1], names[-2]), ("begun_part", "step_part"))
         self.assertIn(steps.upkeep, build.FLOW.upkeep)
         self.assertIn("steps", registry.NOT_FLOWS)
         self.assertEqual(phases.REGISTRY.get("step").tries_key, work_runs.tries_key)

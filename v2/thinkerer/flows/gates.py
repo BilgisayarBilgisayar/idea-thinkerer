@@ -570,6 +570,7 @@ def privacy(ctx: Context, code: Path, since: str) -> Gate:
                 found += [f"{shown}:{n}: {kind}" for kind in dict.fromkeys(k for k, _ in _hidden(line, named))]
     except OSError as err:
         return _unread(PRIVACY, err)
+    found.sort(key=lambda line: ": a key or secret" not in line)     # the list is cut off: these stay
     return _findings(PRIVACY, found, "a name, an address, a folder of yours or a key is in what was added", "noted")
 
 

@@ -1,7 +1,7 @@
 # Map: Idea thinkerer v2
 
 ## Now
-v2 is learning to carry out a build's steps, one at a time. Then it learns to report what it built, and after that it builds tic-tac-toe by itself.
+v2 can carry out a build's steps and report what it built. Now it builds its first app by itself, a game of tic-tac-toe, and what goes wrong there decides what comes next.
 
 ## Parts
 - ideas: Your ideas | you write one line, v2 asks what is open and turns it into a proposal

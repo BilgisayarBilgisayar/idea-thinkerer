@@ -14,7 +14,7 @@ from ..engine import queue
 from ..engine.decide import Task
 from ..store import apps, files, ideas
 from ..store import work as work_store
-from . import acceptance, briefs, checks, group_checks, guide, plan, registry, steps, work_runs
+from . import acceptance, briefs, checks, group_checks, guide, plan, registry, report, steps, work_runs
 from .registry import Stage, StageKind, Thing
 from .work_runs import Build, Part, Wait
 
@@ -29,6 +29,7 @@ STAGES: Mapping[str, StageKind] = {
     "asks": StageKind("user", "The check of {title}'s {what} asks: {question} Advised: {advice}", LINK),
     "failed_twice": StageKind("user", "\"{title}\": {what} failed twice and waits for you.", LINK),
     "alert": StageKind("user", "{title} can't go on: {what}. The log says more.", LINK),
+    "to_try": StageKind("user", "\"{title}\" is built: try it. How to open it: {path}", LINK),
     "building": StageKind("app"),
     "queued": StageKind("app"),
     "setting_up": StageKind("app"),
@@ -41,7 +42,7 @@ NO_ITEM = "its item.json can't be read"
 PARTS: list[Part] = [plan.form_part, plan.plan_part, checks.plan_check_part, checks.questions_part,
                      guide.guide_part, steps.begun_part, group_checks.group_part, group_checks.owed_part,
                      briefs.brief_part, acceptance.trial_part, checks.brief_check_part, acceptance.seal_part,
-                     steps.step_part]
+                     steps.step_part, report.report_part]
 
 
 @dataclass(frozen=True)
@@ -84,6 +85,19 @@ def _state(got: Task | Wait | None) -> str:
     return "waiting" if waits else "building"
 
 
+def _reports(ctx: Context) -> None:
+    """Step 126: the report of each work whose build has nothing else to do. One that raises stops no other."""
+    for b in work_runs.builds(ctx):
+        if work_runs.finished(b.work):
+            continue
+        got = _next(ctx, _cfg(ctx), b)
+        if isinstance(got, Wait) and got.values.get("report"):
+            try:
+                report.write(ctx, b)
+            except Exception:
+                ctx.log.exception("%s/%s: its report couldn't be written", b.work.app, b.work.id)
+
+
 def _broken(ctx: Context) -> Iterable[tuple[str, str, str]]:
     """(app, work, title) of each approved proposal whose work folder has no `item.json` that can be read."""
     if apps.projects_problem(ctx):
@@ -103,7 +117,7 @@ def _broken(ctx: Context) -> Iterable[tuple[str, str, str]]:
 class Builds:
     name: str = "build"
     stages: Mapping[str, StageKind] = field(default_factory=lambda: STAGES)
-    upkeep = (group_checks.upkeep, acceptance.upkeep, steps.upkeep)
+    upkeep = (group_checks.upkeep, acceptance.upkeep, steps.upkeep, _reports)
     base_settings = staticmethod(steps.settings)
 
     def things(self, ctx: Context) -> Iterable[Thing]:
