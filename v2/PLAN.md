@@ -56,6 +56,8 @@ design. Science and fine-tuning as a second kind of work get a plan of their own
 2. **Step 45 and step 126,** a simple version of step 47, both from one short brief (the lighter way: X4 in `PROCESS.md`). G6b's other steps wait.
 3. **v2 builds tic-tac-toe by itself,** from the idea to the report, and the user tries it. Its rules are so clear that a fault is v2's and not the idea's. This is the real check R2 as well,
    but with an app the user says yes to and tries: what only the user can answer goes to them.
+   Done on 2026-12-27. **Before the second app** (the user, that day): is v2's way of working the right one? One build of the same game in one go, more reading, then a decision with the user:
+   `trials\WAYS-OF-WORKING.md`.
 4. **The second app is a small first piece of the user's PC helper** (its plan is in the user's `ideas\pc-helper\`): they type a command, the local model picks one of a few fixed actions, shows it,
    and then does it. No clicking in windows, no voice, no deleting and no sending. v2 builds and tests in Ubuntu, so what only Windows can show is the user's to try.
 5. **After each app,** what broke or annoyed the user is written down (`PROCESS.md`), and the next step is chosen from that with them. Until then the groups below say what there is to build and what needs

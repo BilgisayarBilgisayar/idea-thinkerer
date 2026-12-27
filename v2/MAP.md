@@ -1,7 +1,7 @@
 # Map: Idea thinkerer v2
 
 ## Now
-v2 has built its first app by itself, a game of tic-tac-toe. Now you try it, and what broke or annoyed on the way decides what comes next.
+v2 has built its first app by itself, a game of tic-tac-toe, and you tried it: it works, but it looks plain. Now we find out whether v2's way of working is the right one, with one build in one go and more reading.
 
 ## Parts
 - ideas: Your ideas | you write one line, v2 asks what is open and turns it into a proposal
