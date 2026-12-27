@@ -14,6 +14,8 @@ export function fit(box, area, limits) {
         y: finite(area.y + (area.h - box.h * k) / 2 - box.y * k, 0),
     };
 }
+/** The whole box, however small that makes it: what "Whole map" shows, and as far out as your hand can go. */
+export const entire = (box, area, maxK) => fit(box, area, { min: 0.1, max: maxK });
 /** Closer or further, with the place under `point` staying where it is. */
 export function zoomAt(cam, point, factor, limits) {
     const k = clamp(finite(cam.k * factor, cam.k), limits.min, limits.max);

@@ -86,7 +86,7 @@ test("map: the pan stays out from under the card, and zooms about the middle", a
   const w = await open(read("map-build.json"));
   const api = seen[0] as LookApi;
   const pan: Pan = api.pan({ min: 0.3, max: 1.8 });
-  assert.deepEqual(pan.area(), { x: 0, y: 56, w: 1200, h: 688 });
+  assert.deepEqual(pan.area(), { x: 0, y: 132, w: 1200, h: 612 }, "under the title, which is 120 high here");
   api.go({ at: "", part: "shelf" });
   assert.equal(pan.area().w, 1200 - 396);
   pan.set({ x: 10, y: 20, k: 1 });
@@ -94,6 +94,19 @@ test("map: the pan stays out from under the card, and zooms about the middle", a
   assert.equal(world.styles.get("transform"), "translate(10px, 20px) scale(1)");
   pan.zoom(100);
   assert.equal(pan.cam.k, 1.8);
+});
+
+test("map: one title, in the frame and not on the map: the way back, the name of what you look at, and its line", async () => {
+  register("board", fake(""));
+  const view = read("map-build.json");
+  const w = await open(view);
+  const title = (): string[] => w.one("head").childNodes.map((n) => n.textContent);
+  assert.deepEqual(title(), [view.title, view.subtitle]);
+  await w.back("/app/Demo?tab=map&in=kitchen");
+  const kitchen = view.parts.find((p) => p.id === "kitchen")!;
+  assert.deepEqual(title(), [`${view.title} / ${kitchen.name}`, kitchen.line]);
+  assert.deepEqual(all(w.one("where")).filter((n) => n.tagName === "A").map((n) => n.textContent), [view.title], "only what is above it leads somewhere");
+  assert.equal(all(w.host).filter((n) => n.tagName === "H2" && n.textContent === kitchen.name).length, 1);
 });
 
 test("map: keys go up one level at a time, and held keys are the browser's", async () => {

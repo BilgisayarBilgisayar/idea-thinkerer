@@ -1,11 +1,11 @@
-// The map's stage (v1's map.js, its second part): where you are, the bar, the card, the depth slider, the dock of
+// The map's stage (v1's map.js, its second part): the title with where you are, the bar, the card, the depth slider, the dock of
 // looks, keys, and the pointer camera the looks use. The browser comes in through `Tools`, so that tests bring
 // their own. It never reloads: moving pushes the address, and Back follows it.
 
 import { address } from "../address.ts";
 import { el, mount, type Tree } from "../dom.ts";
 import type { MapView } from "../views.ts";
-import { fit, glide, keep, letGo, zoomAt, type Box, type Cam, type Limits, type Point } from "./camera.ts";
+import { entire, glide, keep, letGo, zoomAt, type Box, type Cam, type Limits, type Point } from "./camera.ts";
 import { card, linkCard, placeLink } from "./card.ts";
 import { overMap, partForms, underMap } from "./edit.ts";
 import { DEFAULT_LOOK, LOOKS, lookNamed, type Key, type Look, type LookApi, type Make, type Pan, type Tools } from "./looks.ts";
@@ -22,6 +22,7 @@ export interface Stage {
 
 const HINT = "Drag to move around, scroll to zoom, click a part to open it. Esc goes back.";
 const DEPTH = "map-depth";
+const BAR = 12;                                               // the bar's place from the top of the stage
 const PAD = 30;                                               // free beside a map with edges, as `fit` leaves it
 const SHEET = 396;                                            // what the open card covers on a wide window
 
@@ -48,7 +49,7 @@ const typing = (e: Element): boolean => (["INPUT", "TEXTAREA", "SELECT"].include
   || e.hasAttribute("contenteditable");
 
 /** Drag, wheel and two fingers over `view`, moving `world` (v1's). A drag is never also a click. */
-function pointerCamera(tools: Tools, view: HTMLElement, world: HTMLElement, limits: Limits, covered: () => boolean, hint: () => void,
+function pointerCamera(tools: Tools, view: HTMLElement, world: HTMLElement, limits: Limits, covered: () => boolean, top: () => number, hint: () => void,
   edge?: () => Box): { pan: Pan; stop(): void } {
   let cam: Cam = { x: 0, y: 0, k: 1 };
   let flight = 0;                                             // the latest movement wins
@@ -68,7 +69,7 @@ function pointerCamera(tools: Tools, view: HTMLElement, world: HTMLElement, limi
   const held = (next: Cam, from?: Cam): Cam => (edge === undefined ? next : keep(next, edge(), area(), PAD, from));
   /** Closer or further; no further than the whole map. */
   const closer = (point: Point, factor: number): Cam => {
-    const min = edge === undefined ? limits.min : Math.min(1, cam.k, fit(edge(), area(), { min: 0.1, max: limits.max, pad: PAD }).k);
+    const min = edge === undefined ? limits.min : Math.min(1, cam.k, entire(edge(), area(), limits.max).k);
     return held(zoomAt(cam, point, factor, { min, max: limits.max }));
   };
   const set = (next: Cam): void => {
@@ -79,7 +80,7 @@ function pointerCamera(tools: Tools, view: HTMLElement, world: HTMLElement, limi
     const { w, h } = tools.area();
     const side = covered() && w > 760 ? SHEET : 0;
     const low = covered() && w <= 760 ? h * 0.58 : 0;
-    return { x: 0, y: 56, w: Math.max(0, w - side), h: Math.max(0, h - 112 - low) };
+    return { x: 0, y: top(), w: Math.max(0, w - side), h: Math.max(0, h - top() - 56 - low) };
   }
   function fly(to: Cam, ms: number): void {
     const mine = ++flight;
@@ -185,7 +186,7 @@ function frame(): Tree[] {
     el("circle", { cx: 8, cy: 8, r: 6 }), el("path", { d: "M8 2a6 6 0 0 1 0 12z", fill: "currentColor" }));
   return [el("div", { key: "over", class: "mp-under over" }), el("section", { class: "mp-stage" },
     el("div", { class: "bar" },
-      el("nav", { class: "where", "aria-label": "Where you are" }),
+      el("div", { class: "head" }, el("nav", { class: "where", "aria-label": "Where you are" }), el("p", { class: "about", dir: "auto" })),
       el("div", { class: "depth-slot" }),
       el("div", { class: "zoom" }, zoom("out", "Zoom out", "\u2212"), zoom("in", "Zoom in", "+"),
         el("button", { type: "button", "data-zoom": "home" }, "Whole map"),
@@ -203,7 +204,8 @@ export function openMap(host: Element, first: MapView, tools: Tools): Stage {
   mount(host, frame(), doc);
   const [over, stage, under] = [...host.childNodes] as HTMLElement[] as [HTMLElement, HTMLElement, HTMLElement];
   const [bar, panel, hintLine, dock] = [...stage.childNodes] as HTMLElement[] as [HTMLElement, HTMLElement, HTMLElement, HTMLElement];
-  const [where, slot] = [...bar.childNodes] as HTMLElement[] as [HTMLElement, HTMLElement];
+  const [head, slot] = [...bar.childNodes] as HTMLElement[] as [HTMLElement, HTMLElement];
+  const [where, about] = [...head.childNodes] as HTMLElement[] as [HTMLElement, HTMLElement];
   const big = (bar.childNodes[2] as Element).childNodes[3] as Element;
 
   let model: Model = modelOf(first);
@@ -213,6 +215,7 @@ export function openMap(host: Element, first: MapView, tools: Tools): Stage {
   let place = model.place(queryOf(seen));
   let isBig = false;
   let hinted = false;
+  let top = 56;                                               // where the map begins, under the bar
   const remembered = tools.load(DEPTH) ?? "";
   let wanted = /^[1-9]\d*$/.test(remembered) ? Number(remembered) : 2;
   let shown: { look: Look; api: LookApi; view: HTMLElement; plain: boolean; stops: (() => void)[] } | null = null;
@@ -235,11 +238,19 @@ export function openMap(host: Element, first: MapView, tools: Tools): Stage {
     stage.setAttribute("aria-label", `The map of ${model.view.title}`);
   }
 
+  /** The map's one title, which stays in its corner: the way back, then the name of what you look at and its line. */
   function drawWhere(here: string): void {
-    const ids = ["", ...model.path(place.at)];
-    mount(where, ids.map((id, n) => [n === 0 ? null : el("span", { key: `after ${id}`, class: "sep", "aria-hidden": "true" }, " / "),
-      placeLink(here, { at: id, part: "" }, { key: id, dir: "auto", class: id === place.at ? "here" : null, "aria-current": id === place.at ? "location" : null },
-        id === "" ? model.view.title : model.part(id).name)]), doc);
+    const name = (id: string): string => (id === "" ? model.view.title : model.part(id).name);
+    mount(where, [...["", ...model.path(place.at)].filter((id) => id !== place.at).map((id) => [
+      placeLink(here, { at: id, part: "" }, { key: id, dir: "auto" }, name(id)), el("span", { key: `after ${id}`, class: "sep", "aria-hidden": "true" }, " / ")]),
+      el("h2", { key: "here", dir: "auto", "aria-current": "location" }, name(place.at))], doc);
+    mount(about, place.at === "" ? model.view.subtitle : model.part(place.at).line, doc);
+  }
+
+  /** The title is as high as its words are, and the map stays under it. */
+  function measure(): void {
+    top = Math.max(56, BAR + tools.size(bar).h);
+    stage.style.setProperty("--top", `${top}px`);
   }
 
   function drawSlider(): void {
@@ -268,6 +279,7 @@ export function openMap(host: Element, first: MapView, tools: Tools): Stage {
     panel.setAttribute("class", open() ? "panel open" : "panel");
     mount(over, overMap(model), doc);
     mount(under, underMap(model, place), doc);
+    measure();
   }
 
   // ---- the look ----------------------------------------------------------------------------------
@@ -298,7 +310,7 @@ export function openMap(host: Element, first: MapView, tools: Tools): Stage {
       view, world, tools, camera: null, go, depth, hint,
       place: () => place,
       pan(limits, edge) {
-        const made = pointerCamera(tools, view, world, limits, open, hint, edge);
+        const made = pointerCamera(tools, view, world, limits, open, () => top, hint, edge);
         stops.push(made.stop);
         return made.pan;
       },
@@ -341,7 +353,10 @@ export function openMap(host: Element, first: MapView, tools: Tools): Stage {
     }
   }
 
-  const redraw = (animate: boolean): void => ask((of) => of.show(place, animate));
+  const redraw = (animate: boolean): void => {
+    measure();
+    ask((of) => of.show(place, animate));
+  };
 
   // ---- moving ------------------------------------------------------------------------------------
 

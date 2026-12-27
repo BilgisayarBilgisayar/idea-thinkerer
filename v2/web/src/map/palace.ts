@@ -5,7 +5,7 @@
 // unchanged; it may use the browser's whole DOM.
 
 import { el, mount, type Tree } from "../dom.ts";
-import { fit, letGo, toWorld, type Box, type Cam } from "./camera.ts";
+import { entire, fit, letGo, toWorld, type Box, type Cam } from "./camera.ts";
 import { hash } from "./layout.ts";
 import { register, type Look, type LookApi } from "./looks.ts";
 import type { Place } from "./model.ts";
@@ -548,7 +548,8 @@ export function palace(api: LookApi): Look {
     const rest = glide(moving ? 820 : 0);
     const f = focus();
     const ids = f !== "" ? near(f) : notes.keys();              // look at the thought and what it's tied to
-    const cam: Cam = fit(bounds(ids, rest), pan.area(), { ...LIMITS, pad: 36, maxK: f !== "" ? 1.2 : 1.05 });
+    const box = bounds(ids, rest);
+    const cam: Cam = f !== "" ? fit(box, pan.area(), { ...LIMITS, pad: 36, maxK: 1.2 }) : entire(box, pan.area(), 1.05);
     pan.fly(cam, moving ? 820 : 0);
     if (first && !tools.reduced) burst();
   }

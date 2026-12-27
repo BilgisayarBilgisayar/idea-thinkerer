@@ -51,10 +51,6 @@ filter:none;box-shadow:none}
 .mp-stage .world .mp-card.ghost h3{font-size:19px;margin:0;color:var(--text)}
 .mp-stage .world .mp-card.ghost p{font-size:12.5px;color:var(--mist)}
 
-.mp-stage .mp-title{position:absolute;width:max-content;max-width:640px;pointer-events:none;overflow-wrap:anywhere}
-.mp-stage .world .mp-title h2{font-family:"Sitka Display","Sitka Heading",Georgia,serif;font-size:42px;line-height:1.05;font-weight:600;color:var(--text)}
-.mp-stage .mp-title p{font-family:"Sitka Text",Georgia,serif;font-size:16px;color:var(--mist);margin:8px 0 0}
-
 /* the arrows, their words and the dot that shows which way things go */
 .mp-stage .mp-arrows{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}
 .mp-stage .mp-arrow .mp-line{fill:none;stroke:var(--string);stroke-width:2;transition:stroke .2s}

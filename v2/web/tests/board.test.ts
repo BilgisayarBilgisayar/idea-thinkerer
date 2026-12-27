@@ -207,3 +207,32 @@ test("board: your hand can't leave the map, and it grows with a part you drag ou
   await drag(-9000);
   assert.ok(at()[0]! < left, "it goes further now");
 });
+
+test("board: Whole map shows every part and leaves no empty strip, also after you spread the parts and brought them back", async () => {
+  const view = map([part("a"), part("b"), part("c", { children: ["d"] }), part("d", { parent: "c", depth: 1 })], [to("a", "b", "x")]);
+  /** Where the parts stand on the screen: how far in from the left, the top, the right and the bottom of the free area. */
+  const margins = async (b: Awaited<ReturnType<typeof open>>): Promise<number[]> => {
+    await send(all(b.host).find((n) => n.getAttribute("data-zoom") === "home")!, "click");
+    const [x, y, k] = (b.having("world")[0]!.styles.get("transform") ?? "").match(/-?[\d.]+(?:e-?\d+)?/g)!.map(Number) as [number, number, number];
+    const at = b.having("mp-card").map((n) => [Number.parseFloat(n.styles.get("left")!) * k + x, Number.parseFloat(n.styles.get("top")!) * k + y] as const);
+    return [Math.min(...at.map((p) => p[0])), Math.min(...at.map((p) => p[1])) - 132, 1200 - Math.max(...at.map((p) => p[0] + 252 * k)),
+      612 - Math.max(...at.map((p) => p[1] + 120 * k - 132))];
+  };
+  const places = (far: number): Map<string, string> => new Map([["map-board:Made:", JSON.stringify({ a: { x: 0, y: 0 }, b: { x: far, y: 0 }, c: { x: 0, y: 200 } })]]);
+  for (const url of ["", "&part=a", "&link=a%3Eb", "&in=c"]) {                  // with a card open and from inside a part too
+    for (const far of [400, 1500, 6000]) {
+      const got = await margins(await open(view, { url: `/app/Made?tab=map${url}`, stored: places(far) }));
+      assert.ok(got.every((m) => m >= 29.9), `all of it: ${url} ${far} ${got}`);
+      assert.ok(Math.abs(got[0]! - got[2]!) < 1, `in the middle: ${url} ${far} ${got}`);
+      if (far > 400) assert.ok(got[0]! < 31, `no strip beside it: ${url} ${far} ${got}`);
+    }
+  }
+  const b = await open(view, { stored: places(400) });
+  const before = await margins(b);
+  await dragBy(b, "b", 900);
+  await margins(b);
+  const k = Number((b.having("world")[0]!.styles.get("transform") ?? "").match(/scale\(([\d.]+)/)![1]);
+  const back = 1100 - (Number.parseFloat(b.left("b")) - 400) * k;              // to where it was
+  for (const [type, clientX] of [["down", 1100], ["move", back], ["up", back]] as const) await send(b.card("b"), `pointer${type}`, { clientX, clientY: 100 });
+  (await margins(b)).forEach((m, n) => assert.ok(Math.abs(m - before[n]!) < 0.5, `${m} ${before[n]}`));
+});

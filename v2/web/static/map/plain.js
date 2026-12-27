@@ -10,7 +10,7 @@ function item(m, id, open, here) {
 export function plain(api) {
     const draw = () => {
         const m = api.model;
-        mount(api.world, el("div", { class: "mp-plain" }, el("h2", { dir: "auto" }, m.view.title), m.view.subtitle === "" ? null : el("p", { class: "mp-sub", dir: "auto" }, m.view.subtitle), el("ul", null, m.kids("").map((id) => item(m, id, api.place(), api.tools.here())))), api.tools.doc);
+        mount(api.world, el("div", { class: "mp-plain" }, el("ul", null, m.kids("").map((id) => item(m, id, api.place(), api.tools.here())))), api.tools.doc);
     };
     return {
         hint: "Open a part to read about it. Esc goes back.",

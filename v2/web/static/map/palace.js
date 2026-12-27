@@ -4,7 +4,7 @@
 // its case notes are written out beside it. Grab a card and the web follows. v1's palace.js, its looks and movement
 // unchanged; it may use the browser's whole DOM.
 import { el, mount } from "../dom.js";
-import { fit, letGo, toWorld } from "./camera.js";
+import { entire, fit, letGo, toWorld } from "./camera.js";
 import { hash } from "./layout.js";
 import { register } from "./looks.js";
 const WIDTH = [248, 200, 176]; // a card's width by how deep it sits
@@ -510,7 +510,8 @@ export function palace(api) {
         const rest = glide(moving ? 820 : 0);
         const f = focus();
         const ids = f !== "" ? near(f) : notes.keys(); // look at the thought and what it's tied to
-        const cam = fit(bounds(ids, rest), pan.area(), { ...LIMITS, pad: 36, maxK: f !== "" ? 1.2 : 1.05 });
+        const box = bounds(ids, rest);
+        const cam = f !== "" ? fit(box, pan.area(), { ...LIMITS, pad: 36, maxK: 1.2 }) : entire(box, pan.area(), 1.05);
         pan.fly(cam, moving ? 820 : 0);
         if (first && !tools.reduced)
             burst();

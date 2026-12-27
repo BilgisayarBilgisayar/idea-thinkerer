@@ -382,8 +382,11 @@ async function drive() {
   // your hand stops at the edge of the map; a part held at the edge of the view takes the map along
   const left = () => new DOMMatrix($(".world").style.transform).e;
   const pan = (by) => { for (const [type, x] of [["down", 500], ["move", 500 + by / 2], ["move", 500 + by], ["up", 500 + by]]) mouse($(".view"), `pointer${type}`, x, 700); };
+  const title = () => { const r = $(".where h2").getBoundingClientRect(); return [r.left, r.top]; };
+  const stood = String(title());
   pan(-5000); pan(-5000);
   const end = left();
+  saw.title = { stays: String(title()) === stood, once: document.querySelectorAll(".mp-stage h2").length };
   const box = $(".view").getBoundingClientRect();
   mouse(card("web"), "pointerdown", 300, 300);
   mouse(card("web"), "pointermove", box.right - 5, 300);
@@ -391,6 +394,21 @@ async function drive() {
   mouse(card("web"), "pointerup", box.right - 5, 300);
   saw.edge = { near: card("web").getBoundingClientRect().left < box.right };
   mouse(card("web"), "click", box.right - 5, 300);
+  // the whole of the bigger map: after the button, in the full window, and back in the page
+  const whole = () => {
+    const room = $(".view").getBoundingClientRect(), under = $(".head").getBoundingClientRect().bottom;
+    const all = [...document.querySelectorAll(".mp-card")].map((c) => c.getBoundingClientRect());
+    const free = [Math.min(...all.map((r) => r.left)) - room.left, room.right - Math.max(...all.map((r) => r.right)),
+      Math.min(...all.map((r) => r.top)) - under, room.bottom - 56 - Math.max(...all.map((r) => r.bottom))];
+    // all of it, in the middle, and as big as the width or the height lets it be
+    return free.every((f) => f > 25) && Math.abs(free[0] - free[1]) < 30 && Math.min(...free) < 45;
+  };
+  saw.whole = [whole()];
+  for (const how of ["home", "big", "big"]) {
+    click($(`[data-zoom="${how}"]`));
+    await until(`the whole map after ${how}`, whole);
+    saw.whole.push($(".mp-stage").classList.contains("big"));
+  }
   globalThis.requestAnimationFrame = frames;
   saw.looks = [];
   for (const [look, part] of [["calm", ".mp-card"], ["palace", ".mcard"], ["board", ".mp-card"]]) {
@@ -647,7 +665,9 @@ class InEdge(unittest.TestCase):
         self.assertEqual(saw["inside"]["url"], "?tab=map&in=dl")
         self.assertIn("Outside this board, in Films", saw["inside"]["ghost"])
         self.assertEqual(saw["link"], {"url": "?tab=map&link=lib%3Edl", "words": "Library \u2192 Downloads", "how": True, "hot": True})
+        self.assertEqual(saw["title"], {"stays": True, "once": 1})
         self.assertEqual(saw["edge"], {"near": True})
+        self.assertEqual(saw["whole"], [False, False, True, False])
         self.assertEqual([(look, plain) for look, _, plain in saw["looks"]], [("calm", False), ("palace", False), ("board", False)])
         self.assertEqual(saw["held"], [True] * 6)
         self.assertTrue(all(count >= 4 for _, count, _ in saw["looks"]), saw["looks"])

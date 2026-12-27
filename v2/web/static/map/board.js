@@ -4,7 +4,7 @@
 import { el, mount } from "../dom.js";
 import { moon } from "../parts.js";
 import { arrow, length, pointsOf, spotOn, tailHead } from "./arrows.js";
-import { fit, letGo, zoomAt } from "./camera.js";
+import { entire, fit, letGo, zoomAt } from "./camera.js";
 import { place as layout } from "./layout.js";
 import { register } from "./looks.js";
 const LIMITS = { min: 0.3, max: 1.8 };
@@ -13,6 +13,7 @@ const SHOWN = 12; // with more arrows than this, words show only when you point
 const LONGEST = 30; // characters of an arrow's words
 const DRAG = 5; // pixels before a press is a drag
 const EDGE = 40; // a part held this near the edge of the view takes the map along
+const ROW = 56; // the buttons' row; beside the title, lower than this, a part just lies there
 const SPEED = 14; // pixels a frame, at the very edge
 const HINT = "Drag a part to put it where you like. Click one, or an arrow, to read about it. Go inside to open it.";
 /** Whether the node or one above it, below `top`, has the class or attribute. */
@@ -70,8 +71,6 @@ export function board(api) {
     let built = false;
     let cards = new Map();
     let lines = [];
-    let title = null;
-    let heading = { x: 0, y: 0 }; // where the title stands
     let held = null;
     let dragged = false; // the click that follows a drag is none
     let stale = false; // the data came again while a part was in your hand
@@ -165,11 +164,9 @@ export function board(api) {
             const lane = keys.has(`${link.b}>${link.a}`) ? (link.a < link.b ? -1 : 1) : 0;
             return { link, label, full, size, lane, both: link.items.some((c) => c.both), out: level.outer.includes(link) };
         });
-        const top = at === "" ? null : m.part(at);
         const all = [...level.nodes.map((id) => ({ id, ghost: false })), ...level.ghosts.map((id) => ({ id, ghost: true }))];
-        mount(api.world, el("div", { key: `board ${at}`, class: enter ? "mp-board mp-in" : "mp-board" }, el("div", { key: "title", class: "mp-title" }, el("h2", { dir: "auto" }, top === null ? m.view.title : top.name), el("p", { dir: "auto" }, top === null ? m.view.subtitle : top.line)), el("svg", { key: "arrows", class: "mp-arrows" }, drawnLines.map((l) => line(l.link, l.label, l.full, l.size, l.both))), all.map(({ id, ghost }) => card(m, id, ghost))), tools.doc);
-        const [head, svg, ...elements] = [...api.world.firstChild.childNodes];
-        title = head ?? null;
+        mount(api.world, el("div", { key: `board ${at}`, class: enter ? "mp-board mp-in" : "mp-board" }, el("svg", { key: "arrows", class: "mp-arrows" }, drawnLines.map((l) => line(l.link, l.label, l.full, l.size, l.both))), all.map(({ id, ghost }) => card(m, id, ghost))), tools.doc);
+        const [svg, ...elements] = [...api.world.firstChild.childNodes];
         const sizes = all.map(({ id, ghost }, n) => ({ id, ghost, ...tools.size(elements[n]) }));
         const spots = layout(sizes, links, remembered());
         cards = new Map(all.map(({ id, ghost }, n) => [id, { element: elements[n], ghost, rect: { ...spots.get(id), w: sizes[n].w, h: sizes[n].h } }]));
@@ -178,10 +175,6 @@ export function board(api) {
         for (const c of cards.values())
             put(c);
         route(lines);
-        const parts = bounds(false);
-        heading = { x: parts.x, y: parts.y - (title === null ? 0 : tools.size(title).h) - 40 };
-        title?.style.setProperty("left", `${heading.x}px`);
-        title?.style.setProperty("top", `${heading.y}px`);
         mark();
     }
     function put(c) {
@@ -229,24 +222,22 @@ export function board(api) {
             }
         }
     }
-    /** The box around the parts, and around the arrows too. */
-    function bounds(withArrows) {
+    /** The box around the parts and the arrows: this is all there is of the map, and it grows with the part you drag out of it. */
+    function whole() {
         const xs = [];
         const ys = [];
         for (const c of cards.values()) {
             xs.push(c.rect.x, c.rect.x + c.rect.w);
             ys.push(c.rect.y, c.rect.y + c.rect.h);
         }
-        if (withArrows) {
-            for (const l of lines) {
-                for (const p of l.points) {
-                    xs.push(p.x);
-                    ys.push(p.y);
-                }
-                if (l.box !== null) {
-                    xs.push(l.box.x, l.box.x + l.box.w);
-                    ys.push(l.box.y, l.box.y + l.box.h);
-                }
+        for (const l of lines) {
+            for (const p of l.points) {
+                xs.push(p.x);
+                ys.push(p.y);
+            }
+            if (l.box !== null) {
+                xs.push(l.box.x, l.box.x + l.box.w);
+                ys.push(l.box.y, l.box.y + l.box.h);
             }
         }
         if (xs.length === 0)
@@ -288,16 +279,7 @@ export function board(api) {
         mark();
     }
     // ---- the camera ---------------------------------------------------------------------------------
-    /** The board with its title: this is all there is of the map, and it grows with the part you drag out of it. */
-    function whole() {
-        const all = bounds(true);
-        const size = title === null ? { w: 0, h: 0 } : tools.size(title);
-        const left = title === null ? all.x : heading.x;
-        const x = Math.min(all.x, left);
-        const y = Math.min(all.y, title === null ? all.y : heading.y);
-        return { x, y, w: Math.max(all.x + all.w, left + size.w) - x, h: all.y + all.h - y };
-    }
-    /** The whole board when it stays readable, else its left edge. */
+    /** A board you come to: whole when it stays readable, else its left edge. */
     function fitted() {
         const box = whole();
         const area = pan.area();
@@ -306,6 +288,7 @@ export function board(api) {
             return all;
         return { k: READABLE, x: area.x + 30 - box.x * READABLE, y: area.y + Math.max(30, (area.h - box.h * READABLE) / 2) - box.y * READABLE };
     }
+    const everything = () => entire(whole(), pan.area(), 1.1);
     const near = (r) => fit(r, pan.area(), { ...LIMITS, maxK: LIMITS.max });
     const middle = () => {
         const area = pan.area();
@@ -373,10 +356,11 @@ export function board(api) {
     function show(place, animate) {
         const level = api.depth();
         if (!built || !animate) {
+            const first = !built;
             moves++;
             at = place.at;
             build(false);
-            pan.set(fitted());
+            pan.set(first ? fitted() : everything()); // later: the view has another size
         }
         else if (place.at !== at) {
             travel(place);
@@ -418,7 +402,7 @@ export function board(api) {
         const area = pan.area();
         const push = (at, room) => (at < EDGE ? Math.min(1, (EDGE - at) / EDGE) : at > room - EDGE ? -Math.min(1, (at - room + EDGE) / EDGE) : 0) * SPEED;
         const dx = push(held.now.x - r.left - area.x, area.w);
-        const dy = push(held.now.y - r.top - area.y, area.h);
+        const dy = push(held.now.y - r.top - ROW, area.y + area.h - ROW);
         if (dx === 0 && dy === 0)
             return;
         const cam = pan.cam;
@@ -478,11 +462,8 @@ export function board(api) {
         hint: HINT,
         show,
         home: () => {
-            const place = api.place();
-            if (place.at === "" && place.part === "")
-                pan.fly(fitted(), 500);
-            else
-                api.go({ at: "", part: "" });
+            api.go({ at: "", part: "" });
+            pan.fly(everything(), 500);
         },
         update: () => {
             if (held?.moved === true) { // what you hold stays in your hand

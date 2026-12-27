@@ -22,8 +22,6 @@ export function plain(api: LookApi): Look {
   const draw = (): void => {
     const m = api.model;
     mount(api.world, el("div", { class: "mp-plain" },
-      el("h2", { dir: "auto" }, m.view.title),
-      m.view.subtitle === "" ? null : el("p", { class: "mp-sub", dir: "auto" }, m.view.subtitle),
       el("ul", null, m.kids("").map((id) => item(m, id, api.place(), api.tools.here())))), api.tools.doc);
   };
   return {

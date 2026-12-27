@@ -1,9 +1,9 @@
-// The map's stage (v1's map.js, its second part): where you are, the bar, the card, the depth slider, the dock of
+// The map's stage (v1's map.js, its second part): the title with where you are, the bar, the card, the depth slider, the dock of
 // looks, keys, and the pointer camera the looks use. The browser comes in through `Tools`, so that tests bring
 // their own. It never reloads: moving pushes the address, and Back follows it.
 import { address } from "../address.js";
 import { el, mount } from "../dom.js";
-import { fit, glide, keep, letGo, zoomAt } from "./camera.js";
+import { entire, glide, keep, letGo, zoomAt } from "./camera.js";
 import { card, linkCard, placeLink } from "./card.js";
 import { overMap, partForms, underMap } from "./edit.js";
 import { DEFAULT_LOOK, LOOKS, lookNamed } from "./looks.js";
@@ -11,6 +11,7 @@ import { model as modelOf, placeUrl } from "./model.js";
 import { plain } from "./plain.js";
 const HINT = "Drag to move around, scroll to zoom, click a part to open it. Esc goes back.";
 const DEPTH = "map-depth";
+const BAR = 12; // the bar's place from the top of the stage
 const PAD = 30; // free beside a map with edges, as `fit` leaves it
 const SHEET = 396; // what the open card covers on a wide window
 const same = (a, b) => a.at === b.at && a.part === b.part && a.link === b.link;
@@ -33,7 +34,7 @@ function within(from, top, is) {
 const typing = (e) => (["INPUT", "TEXTAREA", "SELECT"].includes(e.tagName.toUpperCase()) && e.getAttribute("type") !== "range")
     || e.hasAttribute("contenteditable");
 /** Drag, wheel and two fingers over `view`, moving `world` (v1's). A drag is never also a click. */
-function pointerCamera(tools, view, world, limits, covered, hint, edge) {
+function pointerCamera(tools, view, world, limits, covered, top, hint, edge) {
     let cam = { x: 0, y: 0, k: 1 };
     let flight = 0; // the latest movement wins
     let alive = true;
@@ -52,7 +53,7 @@ function pointerCamera(tools, view, world, limits, covered, hint, edge) {
     const held = (next, from) => (edge === undefined ? next : keep(next, edge(), area(), PAD, from));
     /** Closer or further; no further than the whole map. */
     const closer = (point, factor) => {
-        const min = edge === undefined ? limits.min : Math.min(1, cam.k, fit(edge(), area(), { min: 0.1, max: limits.max, pad: PAD }).k);
+        const min = edge === undefined ? limits.min : Math.min(1, cam.k, entire(edge(), area(), limits.max).k);
         return held(zoomAt(cam, point, factor, { min, max: limits.max }));
     };
     const set = (next) => {
@@ -63,7 +64,7 @@ function pointerCamera(tools, view, world, limits, covered, hint, edge) {
         const { w, h } = tools.area();
         const side = covered() && w > 760 ? SHEET : 0;
         const low = covered() && w <= 760 ? h * 0.58 : 0;
-        return { x: 0, y: 56, w: Math.max(0, w - side), h: Math.max(0, h - 112 - low) };
+        return { x: 0, y: top(), w: Math.max(0, w - side), h: Math.max(0, h - top() - 56 - low) };
     }
     function fly(to, ms) {
         const mine = ++flight;
@@ -176,7 +177,7 @@ function frame() {
     const corners = el("svg", { viewBox: "0 0 16 16", width: 14, height: 14, fill: "none", stroke: "currentColor", "stroke-width": 1.6,
         "stroke-linecap": "round", "aria-hidden": "true" }, el("path", { d: "M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" }));
     const half = el("svg", { viewBox: "0 0 16 16", width: 14, height: 14, fill: "none", stroke: "currentColor", "stroke-width": 1.6, "aria-hidden": "true" }, el("circle", { cx: 8, cy: 8, r: 6 }), el("path", { d: "M8 2a6 6 0 0 1 0 12z", fill: "currentColor" }));
-    return [el("div", { key: "over", class: "mp-under over" }), el("section", { class: "mp-stage" }, el("div", { class: "bar" }, el("nav", { class: "where", "aria-label": "Where you are" }), el("div", { class: "depth-slot" }), el("div", { class: "zoom" }, zoom("out", "Zoom out", "\u2212"), zoom("in", "Zoom in", "+"), el("button", { type: "button", "data-zoom": "home" }, "Whole map"), el("button", { type: "button", "data-zoom": "big", "aria-pressed": "false", "aria-label": "Fill the window", title: "Fill the window" }, corners), el("button", { type: "button", "data-zoom": "theme", "aria-label": "Day or night colours", title: "Day or night colours" }, half))), el("aside", { class: "panel", "aria-live": "polite" }), el("p", { class: "hint" }), el("div", { class: "dock", role: "group", "aria-label": "Look of the map" }), el("div", { class: "toast", role: "status" })),
+    return [el("div", { key: "over", class: "mp-under over" }), el("section", { class: "mp-stage" }, el("div", { class: "bar" }, el("div", { class: "head" }, el("nav", { class: "where", "aria-label": "Where you are" }), el("p", { class: "about", dir: "auto" })), el("div", { class: "depth-slot" }), el("div", { class: "zoom" }, zoom("out", "Zoom out", "\u2212"), zoom("in", "Zoom in", "+"), el("button", { type: "button", "data-zoom": "home" }, "Whole map"), el("button", { type: "button", "data-zoom": "big", "aria-pressed": "false", "aria-label": "Fill the window", title: "Fill the window" }, corners), el("button", { type: "button", "data-zoom": "theme", "aria-label": "Day or night colours", title: "Day or night colours" }, half))), el("aside", { class: "panel", "aria-live": "polite" }), el("p", { class: "hint" }), el("div", { class: "dock", role: "group", "aria-label": "Look of the map" }), el("div", { class: "toast", role: "status" })),
         el("div", { key: "under", class: "mp-under" })];
 }
 export function openMap(host, first, tools) {
@@ -184,7 +185,8 @@ export function openMap(host, first, tools) {
     mount(host, frame(), doc);
     const [over, stage, under] = [...host.childNodes];
     const [bar, panel, hintLine, dock] = [...stage.childNodes];
-    const [where, slot] = [...bar.childNodes];
+    const [head, slot] = [...bar.childNodes];
+    const [where, about] = [...head.childNodes];
     const big = bar.childNodes[2].childNodes[3];
     let model = modelOf(first);
     let look = known(first.look);
@@ -193,6 +195,7 @@ export function openMap(host, first, tools) {
     let place = model.place(queryOf(seen));
     let isBig = false;
     let hinted = false;
+    let top = 56; // where the map begins, under the bar
     const remembered = tools.load(DEPTH) ?? "";
     let wanted = /^[1-9]\d*$/.test(remembered) ? Number(remembered) : 2;
     let shown = null;
@@ -210,10 +213,19 @@ export function openMap(host, first, tools) {
         stage.setAttribute("class", names.filter((n) => n !== "").join(" "));
         stage.setAttribute("aria-label", `The map of ${model.view.title}`);
     }
+    /** The map's one title, which stays in its corner: the way back, then the name of what you look at and its line. */
     function drawWhere(here) {
-        const ids = ["", ...model.path(place.at)];
-        mount(where, ids.map((id, n) => [n === 0 ? null : el("span", { key: `after ${id}`, class: "sep", "aria-hidden": "true" }, " / "),
-            placeLink(here, { at: id, part: "" }, { key: id, dir: "auto", class: id === place.at ? "here" : null, "aria-current": id === place.at ? "location" : null }, id === "" ? model.view.title : model.part(id).name)]), doc);
+        const name = (id) => (id === "" ? model.view.title : model.part(id).name);
+        mount(where, [...["", ...model.path(place.at)].filter((id) => id !== place.at).map((id) => [
+                placeLink(here, { at: id, part: "" }, { key: id, dir: "auto" }, name(id)), el("span", { key: `after ${id}`, class: "sep", "aria-hidden": "true" }, " / ")
+            ]),
+            el("h2", { key: "here", dir: "auto", "aria-current": "location" }, name(place.at))], doc);
+        mount(about, place.at === "" ? model.view.subtitle : model.part(place.at).line, doc);
+    }
+    /** The title is as high as its words are, and the map stays under it. */
+    function measure() {
+        top = Math.max(56, BAR + tools.size(bar).h);
+        stage.style.setProperty("--top", `${top}px`);
     }
     function drawSlider() {
         const levels = model.levels;
@@ -235,6 +247,7 @@ export function openMap(host, first, tools) {
         panel.setAttribute("class", open() ? "panel open" : "panel");
         mount(over, overMap(model), doc);
         mount(under, underMap(model, place), doc);
+        measure();
     }
     // ---- the look ----------------------------------------------------------------------------------
     function drop() {
@@ -265,7 +278,7 @@ export function openMap(host, first, tools) {
             view, world, tools, camera: null, go, depth, hint,
             place: () => place,
             pan(limits, edge) {
-                const made = pointerCamera(tools, view, world, limits, open, hint, edge);
+                const made = pointerCamera(tools, view, world, limits, open, () => top, hint, edge);
                 stops.push(made.stop);
                 return made.pan;
             },
@@ -308,7 +321,10 @@ export function openMap(host, first, tools) {
                 usePlain();
         }
     }
-    const redraw = (animate) => ask((of) => of.show(place, animate));
+    const redraw = (animate) => {
+        measure();
+        ask((of) => of.show(place, animate));
+    };
     // ---- moving ------------------------------------------------------------------------------------
     function move(next) {
         place = next;
