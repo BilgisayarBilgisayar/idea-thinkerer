@@ -668,6 +668,16 @@ class FixRuns(Base):
         self.end(task, phase)
         self.assertEqual(self.asked, [7])
 
+    def test_what_the_gates_noted_is_kept_for_the_report(self):
+        """RECIPE 21.5: a key that a fix adds after the last step stands in the report too."""
+        self.set_item(noted=["privacy: from the step before"])
+        self.gates = gates.Verdict((gates.Gate("tests", "passed"), gates.Gate("privacy", "noted", "a key", "a.py:3: a key or secret\n")), 4)
+        task, phase = self.start(player="claude")
+        self.run_it()
+        files.write_text(self.code / "test_store.py", "def test_a_name_outside():\n    pass\n")
+        self.assertTrue(self.end(task, phase).ok)
+        self.assertEqual((self.item()["noted"], self.item()["passed"]), (["privacy: a key", "privacy: a.py:3: a key or secret"], 4))
+
     def test_a_power_cut_during_a_fix(self):
         """What the lost run did goes back before the next one, so that what is committed is what the gates tested."""
         self.users_files()

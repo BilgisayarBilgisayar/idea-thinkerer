@@ -646,15 +646,19 @@ def ready(ctx: Context, work: work_store.Work) -> bool:
     return True
 
 
-def note(ctx: Context, work: work_store.Work, passed: int | None, broken: bool) -> None:
-    """After such a run, in `item.json`: how many tests passed, whether the gates couldn't judge, and the data files that
-    the run or its tests made. The caller holds the journal's lock and the work's."""
+def note(ctx: Context, work: work_store.Work, green: Verdict | None, broken: bool) -> None:
+    """After such a run, in `item.json`: of a `green` one how many tests passed and what was only noted, for the report;
+    whether the gates couldn't judge; the data files that the run or its tests made. The caller holds the journal's lock
+    and the work's."""
     item = work_store.load_item(work.dir) or {}
     new = {key: value for key, value in item.items() if key != BROKEN}
     if broken:
         new[BROKEN] = True
-    if passed is not None:
-        new["passed"] = passed
+    if green is not None:
+        new["noted"] = [f"{g.name}: {line}" for g in green.gates if g.state == "noted"
+                        for line in (g.why, *g.out.splitlines()) if line.strip()]
+        if green.passed is not None:
+            new["passed"] = green.passed
     if made := reads.made_now(ctx, work.app, work.dir):
         new["made"] = made
     if new != item:

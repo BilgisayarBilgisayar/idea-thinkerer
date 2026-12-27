@@ -433,14 +433,14 @@ def _fix_setup(ctx: Context, task: Task) -> RunSetup:
     return replace(ready, wrap_up_message=FIX_WRAP_UP)
 
 
-def _gate(ctx: Context, work: Work, bash: Callable[..., Any]) -> tuple[str, int | None, bool]:
-    """(why the gates don't let the fix be committed, else ""; the tests that passed; whether the gates couldn't judge)."""
+def _gate(ctx: Context, work: Work, bash: Callable[..., Any]) -> tuple[str, gates.Verdict]:
+    """(why the gates don't let the fix be committed, else ""; what they said)."""
     passed = work.item.get("passed")
     verdict = gates.run_all(ctx, work, before=passed if type(passed) is int else None, bash=bash, step=0)
     if not verdict.ok:
         gate = next(g for g in verdict.gates if g.state in ("failed", "broken"))
-        return f"{gate.name}: {gate.why}", None, bool(verdict.broken)
-    return "", verdict.passed, False
+        return f"{gate.name}: {gate.why}", verdict
+    return "", verdict
 
 
 # ---- after a run -----------------------------------------------------------------------------
@@ -593,13 +593,13 @@ def _fix_settle(ctx: Context, task: Task, result: RunResult, bash: Callable[...,
     work = work_runs.now(ctx, task)
     group, before = task.data["group"], task.data["was"]
     number, code, name = f"{group.first:02d}", code_of(work), f"steps/{task.data['check']}"
-    why, passed, broken = "", None, False
+    why, verdict = "", None
     if not result.stop.startswith("finished"):
         why = "the fix was cut short"
     else:                                   # the gates and git work outside the journal's lock, which isn't re-entrant
         try:
             if changed := putback.changed(code, before):
-                why, passed, broken = _gate(ctx, work, bash)
+                why, verdict = _gate(ctx, work, bash)
                 if not why:
                     putback.commit(work, code, changed, f"fix what the check of {_label(group)} found")
         except Exception as err:            # whatever it is, the run's code isn't left half-taken
@@ -608,10 +608,11 @@ def _fix_settle(ctx: Context, task: Task, result: RunResult, bash: Callable[...,
     if why:
         putback.put_back(work, code, before, f"group_fix-{result.run_id}")
     putback.end(work)
+    broken = bool(verdict and verdict.broken)
     counts = not broken or bool(task.data.get("gates_ok"))       # RECIPE 4.4: what the environment did isn't a try
 
     def take(work: Work) -> Settled:
-        gates.note(ctx, work, passed, broken)
+        gates.note(ctx, work, None if why else verdict, broken)
         last = counts and runs.try_verdict(False, result.stop) == "count" and work_runs.last_try(ctx, Config(ctx.config), task)
         asked: list[Finding] = task.data["asked"]
         if why:

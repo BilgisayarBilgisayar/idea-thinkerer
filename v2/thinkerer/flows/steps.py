@@ -323,14 +323,12 @@ def _settle(ctx: Context, task: Task, result: RunResult, bash: Callable[..., Any
 
     def take(work: Work) -> Settled:
         mine = (work_store.PROGRESS, work_store.ITEM, *([f"steps/{report.name}"] if report.is_file() else []))
-        gates.note(ctx, work, verdict.passed if verdict and green else None, bool(broke))
+        gates.note(ctx, work, verdict if green else None, bool(broke))
         if verdict and green:
             day = time.strftime("%Y-%m-%d", time.localtime(ctx.clock()))
             files.write_bytes(path, progress_after(_text(path), _text(path), done=step, day=day).encode("utf-8"))
             work_runs.note_problems(work, key, [])
             item = work_store.load_item(work.dir) or {}
-            item["noted"] = [f"{g.name}: {line}" for g in verdict.gates if g.state == "noted"
-                             for line in (g.why, *g.out.splitlines()) if line.strip()]
             if result.ubuntu and result.commands:                   # B054
                 tested = item.get("tested_steps")
                 item["tested_steps"] = sorted({*(tested if isinstance(tested, list) else []), step})
