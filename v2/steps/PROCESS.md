@@ -68,6 +68,7 @@ quota or a wasted try), *low* (friction).
 | P44 | 2026-12-27 | the cost of the way itself | The user asked how much is left and then why it takes so long, since v1's code was to be used and nothing bloated. Counted: v2 has 17,280 lines of code without comments (all of v1: 16,318) with about 40% done, 46,891 lines of tests (v1: 11,083), and briefs, plans and reports of about 350,000 words. By a rough estimate less than half of the quota goes into building the steps. 102 of the 253 lines in CATCHES are about safety | A lighter way, tried on G6b (X4). Step 87, the way back to v1, was dropped | 1 | high (quota, and the user's time) | Yes: sizes and quota against the plan are worked out by a program after each group and shown to the user, so that they needn't ask |
 | P45 | 2026-12-27 | the conductor's own test run | The full run ended in `tail`, whose exit code is always 0, and the conductor took that for the suite's: it told the user "green" while 9 of 169 parts had failed (false alarms of its own new gate, as it turned out) | It read the suite's last line, said so, mended the gate and ran everything again before the commit | 1 | high (a wrong "green" can be committed) | Yes: `run_all.py`'s own exit code and its last line count, never a pipe's. In the app the runner reads the exit code itself (5.2) |
 | P46 | 2026-12-27 | a builder at night | Step 116's builder had finished and wanted to delete its own scratch files with a loop of `rm`: that asks for the user's permission, and the user was asleep. It hung from 04:40 to 07:14, with 58% of that 5-hour window unused | The wake-up set for the window's reset found it. The conductor stopped the builder, corrected two lines of its report by hand and ran the checks itself; the scratch files stay | 1 | medium (2.5 hours of the night) | Yes, by the prompt: a builder deletes nothing by a command, not even its own scratch files. In the app a run can't ask at all: what isn't allowed is refused and the run goes on |
+| P47 | 2026-12-27 | the size of a step | G6's brief says a step that goes over 400 lines of program stops at the first whole part that is green. The conductor's prompt for the builders said only "if you go well over it, say why", so nobody stopped: 11 of 12 steps went over 400, and the group came out at 6,861 lines against about 3,850 planned (+78%; the worst: 118 with 1,121, 117 with 899, 113 with 725) | The conductor counted after the last step; it had seen each step's size as it came and only logged it | 1 | medium (quota, and more code for the check and for every later reader) | Yes, for G6b: the prompt takes the brief's own words, and X4's limit (a quarter over the planned lines: stop, cut down or split) is checked by the conductor's script before a step is taken |
 
 **Pushing v2 (the user, 2026-12-26):** yes, without the scan for personal data this once; the check of 18.4h was done first.
 
@@ -245,6 +246,7 @@ boundary):
 | 2026-12-27 04:15 (steps 115 and 43 built) | 36% | 72% | since 03:45: two builders and their review |
 | 2026-12-27 07:15 (step 116 built; a new window since 07:10) | 1% | 73% | the last reading of the old window was 42% and 73% at 04:45; nothing ran from 04:40 to 07:14 (P46) |
 | 2026-12-27 07:45 (steps 44 and 117 built) | 10% | 75% | since 07:15: two builders and their review; 117's own check came after this reading |
+| 2026-12-27 08:15 (**all twelve steps of G6 built**) | 17% | 76% | since step 41 started: 10% of a week for steps planned at 64% of a window, their review and four fixes of the conductor's. With the brief, its trial and its check (from 62%) it is 14%. The group check and the fixes come on top; the old way's figure of 0.38 a planned percent would give 24% for all of it |
 
 The G3 group fix took about 5% of the week and 34% of a 5-hour window, for 7 must and 11 should.
 
@@ -323,6 +325,18 @@ What G6's builders open, by the same program, against the program lines each ste
   builder gets `map` of the files it needs and is told to open parts with `show`; the brief of a step "without" is written as G5's were.
 - **What counts as better,** the half with the program against the other half of G6, each per 100 lines of program written: at least **40% fewer code lines opened** and at least **25% fewer
   tokens read the first time**, every step green within the same number of tries, and no more musts per 1,000 lines than the other half plus one. Less than that: can't tell, and nothing changes.
+
+**X3, G6's half of the result** (2026-12-27, before the group check; G6b's halves come beside it):
+
+| Half | Steps | Program lines | Code lines opened per 100 | First-time tokens per 100 | Green within the same tries |
+|---|---|---|---|---|---|
+| With the program | 42, 43, 116, 117, 118, 123 | 3,735 | 496 | 46k | all at the first |
+| Without | 41, 44, 113, 114, 115, 125 | 3,126 | 948 | 59k | all at the first |
+| Difference | | | **48% fewer** (asked: 40%) | **22% fewer** (asked: 25%) | none |
+
+- **What it says:** can't tell, by the numbers set before: the lines pass, the tokens miss by a little. The musts for each step come with the group check, and can't change that for this half alone.
+- **What makes it look better than it is:** both numbers count per line written, and the two largest steps (117 and 118, both far over their plan) are in the half with the program. Without these two it is 570 lines and 52k
+  tokens per 100, so 40% and 12% fewer.
 
 **X4, before it starts** (2026-12-27; the user asked for it after P44). Several changes at once, so it says whether the lighter way works, not which part of it did it. One at a time would take most of
 the groups that are left (RECIPE 20.2, point 1: the user agreed to the exception).
